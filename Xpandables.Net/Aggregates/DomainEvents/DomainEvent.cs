@@ -14,17 +14,15 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-using Xpandables.Net.Primitives;
-
-namespace Xpandables.Net.Operations.Messaging;
+namespace Xpandables.Net.Aggregates.DomainEvents;
 
 /// <summary>
 /// Helper class used to create a domain event with aggregate.
 /// </summary>
 /// <typeparam name="TAggregateId">The type of aggregate.</typeparam>
 /// <remarks>Initializes a new instance of <see cref="DomainEvent{TAggregateId}"/>.</remarks>
-abstract record class DomainEvent<TAggregateId> : IDomainEvent<TAggregateId>
-    where TAggregateId : struct, IPrimitive<TAggregateId, Guid>
+public abstract record class DomainEvent<TAggregateId> : IDomainEvent<TAggregateId>
+    where TAggregateId : struct, IAggregateId<TAggregateId>
 {
     ///<inheritdoc/>
     public required ulong Version { get; init; }

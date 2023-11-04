@@ -14,7 +14,8 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-namespace Xpandables.Net.Operations.Messaging;
+
+namespace Xpandables.Net.Aggregates.IntegrationEvents;
 
 /// <summary>
 /// Represents an integration event.
