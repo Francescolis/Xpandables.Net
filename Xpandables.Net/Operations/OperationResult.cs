@@ -19,7 +19,6 @@ using System.Net;
 using System.Text.Json.Serialization;
 
 using Xpandables.Net.Optionals;
-using Xpandables.Net.Primitives;
 
 namespace Xpandables.Net.Operations;
 
@@ -27,46 +26,13 @@ namespace Xpandables.Net.Operations;
 /// Represents an implementation of 
 /// <see cref="IOperationResult"/> that contains the status of an operation.
 /// </summary>
-public readonly record struct OperationResult : IOperationResult
+public sealed record OperationResult : OperationResultBase
 {
     /// <summary>
-    /// You may use the <see cref="OperationResults"/> builder instead.
+    /// Used by the deserialization process.
     /// </summary>
-    public OperationResult() { }
-
-    ///<inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<object> Result { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<string> LocationUrl { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly ElementCollection Headers { get; internal init; } = [];
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly ElementCollection Errors { get; internal init; } = [];
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly HttpStatusCode StatusCode { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<string> Title { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<string> Detail { get; internal init; }
-
-    ///<inheritdoc/>
-    public readonly bool IsSuccess => StatusCode.IsSuccessStatusCode();
-
-    ///<inheritdoc/>
-    public bool IsFailure => StatusCode.IsFailureStatusCode();
+    [JsonConstructor]
+    internal OperationResult() { }
 
     /// <summary>
     /// Creates a new instance of <see cref="OperationResult"/> class with the specified values.
@@ -86,26 +52,7 @@ public readonly record struct OperationResult : IOperationResult
         ElementCollection? headers = default,
         Optional<string>? title = default,
         Optional<string>? detail = default)
-    {
-        StatusCode = statusCode;
-        Result = result ?? Optional.Empty<object>();
-        Errors = errors ?? [];
-        LocationUrl = locationUrl ?? Optional.Empty<string>();
-        Headers = headers ?? [];
-        Title = title ?? Optional.Empty<string>();
-        Detail = detail ?? Optional.Empty<string>();
-    }
-
-    ///<inheritdoc/>
-    public OperationResult<TResult> ToOperationResult<TResult>()
-        => new(
-            StatusCode,
-            Result.Bind(o => ((TResult?)o).AsOptional()),
-            LocationUrl,
-            Errors,
-            Headers,
-            Title,
-            Detail);
+        : base(statusCode, result, locationUrl, errors, headers, title, detail) { }
 }
 
 /// <summary>
@@ -113,41 +60,13 @@ public readonly record struct OperationResult : IOperationResult
 /// <see cref="IOperationResult{TResult}"/> that contains the status of an operation with generic type result.
 /// </summary>
 /// <typeparam name="TResult">the type of the result.</typeparam>
-public readonly record struct OperationResult<TResult> : IOperationResult<TResult>
+public sealed record OperationResult<TResult> : OperationResultBase<TResult>
 {
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<TResult> Result { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<string> LocationUrl { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly ElementCollection Headers { get; internal init; } = [];
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly ElementCollection Errors { get; internal init; } = [];
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly HttpStatusCode StatusCode { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<string> Title { get; internal init; }
-
-    /// <inheritdoc/>
-    [JsonInclude]
-    public readonly Optional<string> Detail { get; internal init; }
-
-    ///<inheritdoc/>
-    public readonly bool IsSuccess => StatusCode.IsSuccessStatusCode();
-
-    ///<inheritdoc/>
-    public readonly bool IsFailure => StatusCode.IsFailureStatusCode();
+    /// <summary>
+    /// Used by the deserialization process.
+    /// </summary>
+    [JsonConstructor]
+    internal OperationResult() { }
 
     /// <summary>
     /// Creates a new instance of <see cref="OperationResult{TValue}"/> with the specified values.
@@ -167,28 +86,21 @@ public readonly record struct OperationResult<TResult> : IOperationResult<TResul
         ElementCollection? headers = default,
         Optional<string>? title = default,
         Optional<string>? detail = default)
-    {
-        StatusCode = statusCode;
-        Result = result ?? Optional.Empty<TResult>();
-        Errors = errors ?? [];
-        LocationUrl = locationUrl ?? Optional.Empty<string>();
-        Headers = headers ?? [];
-        Title = title ?? Optional.Empty<string>();
-        Detail = detail ?? Optional.Empty<string>();
-    }
+        : base(
+            statusCode,
+            result,
+            locationUrl,
+            errors,
+            headers,
+            title,
+            detail)
+    { }
 
     ///<inheritdoc/>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "<Pending>")]
     public static implicit operator OperationResult(OperationResult<TResult> operation)
-        => operation.ToOperationResult();
-
-    ///<inheritdoc/>
-    public OperationResult ToOperationResult()
-        => new(
-            StatusCode,
-            Result.IsNotEmpty ? Optional.Some<object>(Result.Value) : Optional.Empty<object>(),
-            LocationUrl,
-            Errors,
-            Headers,
-            Title,
-            Detail);
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return (OperationResult)((IOperationResult<TResult>)operation).ToOperationResult();
+    }
 }

@@ -21,13 +21,12 @@ using System.Text.Json.Serialization;
 namespace Xpandables.Net.Operations;
 
 /// <summary>
-/// Converts an <see cref="IOperationResult"/> to JSON when used in Asp.net response.
+/// Converts an <see cref="IOperationResult"/> to JSON.
 /// </summary>
 public sealed class OperationResultJsonConverter : JsonConverter<IOperationResult>
 {
     /// <summary>
     /// Reads and converts the JSON to type <see cref="IOperationResult.Result"/>.
-    /// Not concerned, use with caution.
     /// </summary>
     /// <param name="reader">The reader.</param>
     /// <param name="typeToConvert">The type to convert.</param>
@@ -35,8 +34,10 @@ public sealed class OperationResultJsonConverter : JsonConverter<IOperationResul
     /// <returns>The converted value.</returns>
     public override IOperationResult Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        object? result = JsonSerializer.Deserialize(ref reader, typeToConvert, options);
-        return result is IOperationResult { } operation ? operation : new OperationResult();
+        object? result = JsonSerializer.Deserialize(ref reader, typeof(OperationResult), options);
+        return result is IOperationResult { } operation
+            ? operation
+            : throw new InvalidCastException($"Invalid Json reader to be deserialized to {nameof(IOperationResult)}.");
     }
     /// <summary>
     /// Writes a <see cref="IOperationResult"/> value as JSON.
@@ -48,14 +49,13 @@ public sealed class OperationResultJsonConverter : JsonConverter<IOperationResul
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        if (value.Result.IsNotEmpty)
-            JsonSerializer.Serialize(writer, value.Result.Value, value.Result.Value.GetType(), options);
+        JsonSerializer.Serialize(writer, value, value.GetType(), options);
     }
 }
 
 /// <summary>
-/// Converts an <see cref="OperationResult{TValue}"/> to JSON using only 
-/// the <see cref="OperationResult{TValue}.Result"/> when used in Asp.net response.
+/// Converts an <see cref="IOperationResult{TValue}"/> to JSON using only 
+/// the <see cref="IOperationResult{TValue}.Result"/>.
 /// </summary>
 /// <typeparam name="TValue">The type of the value.</typeparam>
 public sealed class OperationResultJsonConverter<TValue> : JsonConverter<IOperationResult<TValue>>
@@ -67,7 +67,6 @@ public sealed class OperationResultJsonConverter<TValue> : JsonConverter<IOperat
 
     /// <summary>
     /// Reads and converts the JSON to type <see cref="IOperationResult{TResult}"/>.
-    /// Not concerned, use with caution.
     /// </summary>
     /// <param name="reader">The reader.</param>
     /// <param name="typeToConvert">The type to convert.</param>
@@ -78,12 +77,14 @@ public sealed class OperationResultJsonConverter<TValue> : JsonConverter<IOperat
         Type typeToConvert,
         JsonSerializerOptions options)
     {
-        object? result = JsonSerializer.Deserialize(ref reader, typeToConvert, options);
-        return result is OperationResult<TValue> { } operation ? operation : new OperationResult<TValue>();
+        object? result = JsonSerializer.Deserialize(ref reader, typeof(OperationResult<TValue>), options);
+        return result is IOperationResult<TValue> { } operation
+            ? operation
+            : throw new InvalidCastException($"Invalid Json reader to be deserialized to {nameof(IOperationResult<TValue>)}."); ;
     }
 
     /// <summary>
-    /// Writes a <see cref="IOperationResult{TValue}.Result"/> value as JSON.
+    /// Writes a <see cref="IOperationResult{TValue}"/> instance as JSON.
     /// </summary>
     /// <param name="writer">The writer to write to.</param>
     /// <param name="value">The value to convert to JSON.</param>
@@ -92,14 +93,12 @@ public sealed class OperationResultJsonConverter<TValue> : JsonConverter<IOperat
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        if (value.Result.IsNotEmpty)
-            JsonSerializer.Serialize(writer, value.Result.Value, typeof(TValue), options);
+        JsonSerializer.Serialize(writer, value, value.GetType(), options);
     }
 }
 
 /// <summary>
-/// Supports converting <see cref="IOperationResult"/> or <see cref="IOperationResult{TResult}"/> using the appropriate converter
-/// when used in Asp.Net response.
+/// Supports converting <see cref="IOperationResult"/> or <see cref="IOperationResult{TResult}"/> using the appropriate converter.
 /// </summary>
 public sealed class OperationResultJsonConverterFactory : JsonConverterFactory
 {
