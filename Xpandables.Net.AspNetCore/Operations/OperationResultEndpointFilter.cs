@@ -16,16 +16,28 @@
  *
 ************************************************************************************************************/
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 
 namespace Xpandables.Net.Operations;
 
 /// <summary>
-/// A controller used to return error handled before the target controller get called.
+/// Intercepts the operation result and transforms it to a minimal response.
 /// </summary>
-[ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ValidationProblemDetails))]
-[ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ProblemDetails))]
-[ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ValidationProblemDetails))]
-public sealed class OperationResultController : Controller
+/// <remarks>To be applied on many routes, please use <see langword="MapGroup"/> with empty prefix (<see cref="string.Empty"/>).</remarks>
+public sealed class OperationResultEndpointFilter : IEndpointFilter
 {
+    ///<inheritdoc/>
+    public async ValueTask<object?> InvokeAsync(
+        EndpointFilterInvocationContext context,
+        EndpointFilterDelegate next)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(next);
+
+        object? result = await next(context).ConfigureAwait(false);
+
+        if (result is IOperationResult operationResult)
+            return operationResult.ToMinimalResult();
+
+        return result;
+    }
 }

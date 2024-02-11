@@ -15,23 +15,22 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-using System.ComponentModel.DataAnnotations;
-using System.Reflection;
-
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-using static Xpandables.Net.Operations.MiddlewareExtensions;
+using System.Reflection;
 
 namespace Xpandables.Net.Operations;
 
 /// <summary>
-/// Defines the operation result controller middleware.
+/// Transforms the operation result to a minimal response.
 /// </summary>
-public sealed class OperationResultControllerMiddleware : IMiddleware
+public sealed class OperationResultMiddleware(IOperationResultResponseBuilder resultResponseBuilder) : IMiddleware
 {
     private readonly bool _bypassResponseHasStarted = true;
+    private readonly IOperationResultResponseBuilder _resultResponseBuilder = resultResponseBuilder
+        ?? throw new ArgumentNullException(nameof(resultResponseBuilder));
 
     ///<inheritdoc/>
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -48,20 +47,11 @@ public sealed class OperationResultControllerMiddleware : IMiddleware
             if (exception is TargetInvocationException targetInvocation)
                 exception = targetInvocation.InnerException ?? targetInvocation;
 
-            ILogger<OperationResultControllerMiddleware> logger = context.RequestServices.GetRequiredService<ILogger<OperationResultControllerMiddleware>>();
-            logger.ErrorExecutingProcess(nameof(OperationResultControllerMiddleware), exception);
+            ILogger<OperationResultMiddleware> logger = context.RequestServices.GetRequiredService<ILogger<OperationResultMiddleware>>();
+            logger.ErrorExecutingProcess(nameof(OperationResultMiddleware), exception);
 
-            OperationResultController controller = GetExceptionController(context);
-
-            Task task = exception switch
-            {
-                BadHttpRequestException badHttpRequestException => OnBadHttpExceptionAsync(context, badHttpRequestException, controller),
-                OperationResultException operationResultException => OnOperationResultExceptionAsync(context, operationResultException, controller),
-                ValidationException validationException => OnValidationExceptionAsync(context, validationException, controller),
-                _ => OnExceptionAsync(context, exception, controller)
-            };
-
-            await task.ConfigureAwait(false);
+            await _resultResponseBuilder.OnExceptionAsync(context, exception)
+                .ConfigureAwait(false);
         }
     }
 }
