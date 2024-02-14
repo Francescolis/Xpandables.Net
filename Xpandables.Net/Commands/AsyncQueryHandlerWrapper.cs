@@ -15,10 +15,16 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-using Xpandables.Net.Operations;
+namespace Xpandables.Net.Commands;
 
-namespace Xpandables.Net.CQRS.Decorators;
-internal sealed class OperationResultFinalizerInternal : IOperationResultFinalizer
+internal sealed class AsyncQueryHandlerWrapper<TQuery, TResult>(
+    IAsyncQueryHandler<TQuery, TResult> decoratee) : IAsyncQueryHandlerWrapper<TResult>
+    where TQuery : notnull, IAsyncQuery<TResult>
 {
-    public OperationResultFinalizer? Finalizer { get; set; }
+    private readonly IAsyncQueryHandler<TQuery, TResult> _decoratee =
+        decoratee ?? throw new ArgumentNullException($"{decoratee} : {nameof(TQuery)}.{nameof(TResult)}");
+
+    public IAsyncEnumerable<TResult> HandleAsync(
+        IAsyncQuery<TResult> query, CancellationToken cancellationToken = default)
+        => _decoratee.HandleAsync((TQuery)query, cancellationToken);
 }

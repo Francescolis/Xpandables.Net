@@ -32,88 +32,52 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-using Microsoft.Extensions.DependencyInjection;
-
 using Xpandables.Net.Operations;
-using Xpandables.Net.Primitives;
 
-namespace Xpandables.Net.CQRS;
+namespace Xpandables.Net.Commands;
 
 /// <summary>
-/// Provides with extension method for the dispatcher.
+/// Defines a set of methods to automatically dispatches commands and queries.
+/// The implementation must be thread-safe when working in a multi-threaded environment.
 /// </summary>
-public static class DispatcherExtensions
+public interface IDispatcher : IServiceProvider
 {
     /// <summary>
-    /// Asynchronously fetches the result from the query using
+    /// Asynchronously send the command to the <see cref="ICommandHandler{TCommand}"/> implementation handler.
+    /// </summary>
+    /// <param name="command">The command to act on.</param>
+    /// <param name="cancellationToken">A CancellationToken to observe while waiting for the task to complete.</param>
+    /// <exception cref="ArgumentNullException">The <paramref name="command"/> is null.</exception>
+    /// <returns>A task that represents an <see cref="IOperationResult"/>.</returns>
+    ValueTask<IOperationResult> SendAsync<TCommand>(TCommand command, CancellationToken cancellationToken = default)
+        where TCommand : notnull, ICommand;
+
+    /// <summary>
+    /// Asynchronously gets the result of the query using
     /// the <see cref="IQueryHandler{TQuery, TResult}"/> implementation and returns a result.
     /// </summary>
+    /// <typeparam name="TQuery">Type of the query</typeparam>
     /// <typeparam name="TResult">Type of the result.</typeparam>
-    /// <param name="dispatcher">The target dispatcher instance.</param>
     /// <param name="query">The query to act on.</param>
     /// <param name="cancellationToken">A CancellationToken to observe while waiting for the task to complete.</param>
     /// <exception cref="ArgumentNullException">The <paramref name="query"/> is null.</exception>
     /// <returns>A task that represents an <see cref="IOperationResult{TValue}"/>.</returns>
-    public static async ValueTask<IOperationResult<TResult>> GetAsync<TResult>(
-        this IDispatcher dispatcher,
-        IQuery<TResult> query, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(dispatcher);
-
-        try
-        {
-            Type queryWrapperType = typeof(QueryHandlerWrapper<,>)
-                .MakeGenericType(query.GetType(), typeof(TResult));
-
-            IQueryHandlerWrapper<TResult> handler = (IQueryHandlerWrapper<TResult>)dispatcher
-                .GetRequiredService(queryWrapperType);
-
-            return await handler.HandleAsync(query, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not ArgumentNullException
-                                                and not OperationResultException)
-        {
-            return OperationResults
-                .InternalError<TResult>()
-                .WithError(ElementEntry.UndefinedKey, exception)
-                .Build();
-        }
-    }
+    ValueTask<IOperationResult<TResult>> GetAsync<TQuery, TResult>(
+        TQuery query, CancellationToken cancellationToken = default)
+        where TQuery : notnull, IQuery<TResult>;
 
     /// <summary>
-    /// Asynchronously fetches the result from the query
-    /// using the <see cref="IAsyncQueryHandler{TQuery, TResult}"/> implementation
+    /// Asynchronously fetches the result from the query using
+    /// the <see cref="IAsyncQueryHandler{TQuery, TResult}"/> implementation
     /// and returns an enumerator of <typeparamref name="TResult"/> that can be asynchronously enumerated.
     /// </summary>
+    /// <typeparam name="TQuery">Type of the query</typeparam>
     /// <typeparam name="TResult">Type of the result.</typeparam>
-    /// <param name="dispatcher">The target dispatcher instance.</param>
     /// <param name="query">The query to act on.</param>
     /// <param name="cancellationToken">A CancellationToken to observe while waiting for the task to complete.</param>
     /// <exception cref="ArgumentNullException">The <paramref name="query"/> is null.</exception>
     /// <exception cref="OperationResultException">The operation failed.</exception>
     /// <returns>An enumerator of <typeparamref name="TResult"/> that can be asynchronously enumerated.</returns>
-    public static IAsyncEnumerable<TResult> FetchAsync<TResult>(
-        this IDispatcher dispatcher,
-        IAsyncQuery<TResult> query, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentNullException.ThrowIfNull(dispatcher);
-
-        try
-        {
-            Type queryWrapperType = typeof(AsyncQueryHandlerWrapper<,>)
-                .MakeGenericType(query.GetType(), typeof(TResult));
-
-            IAsyncQueryHandlerWrapper<TResult> handler = (IAsyncQueryHandlerWrapper<TResult>)dispatcher
-                .GetRequiredService(queryWrapperType);
-
-            return handler.HandleAsync(query, cancellationToken);
-        }
-        catch (Exception exception) when (exception is not ArgumentNullException
-                                            and not OperationResultException)
-        {
-            throw new OperationResultException(exception.ToOperationResult());
-        }
-    }
+    IAsyncEnumerable<TResult> FetchAsync<TQuery, TResult>(TQuery query, CancellationToken cancellationToken = default)
+        where TQuery : notnull, IAsyncQuery<TResult>;
 }

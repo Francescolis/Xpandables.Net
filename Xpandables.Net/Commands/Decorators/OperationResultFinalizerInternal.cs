@@ -15,26 +15,10 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-namespace Xpandables.Net.CQRS;
+using Xpandables.Net.Operations;
 
-/// <summary>
-/// Provides a base class for CQRS.
-/// </summary>
-public interface ICQRS
+namespace Xpandables.Net.Commands.Decorators;
+internal sealed class OperationResultFinalizerInternal : IOperationResultFinalizer
 {
-    /// <summary>
-    /// Gets the event identifier.
-    /// </summary>
-    public Guid Id => Guid.NewGuid();
-
-    /// <summary>
-    /// Gets When the event occurred.
-    /// </summary>
-    public DateTimeOffset OccurredOn => DateTimeOffset.UtcNow;
-
-    /// <summary>
-    /// Gets the name of the user running associated with the current event.
-    /// The default value is associated with the current thread.
-    /// </summary>
-    public string CreatedBy => Environment.UserName;
+    public OperationResultFinalizer? Finalizer { get; set; }
 }
