@@ -18,18 +18,18 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Xpandables.Net.IntegrationEvents;
+using Xpandables.Net.Aggregates.Notifications;
 using Xpandables.Net.Repositories;
 
 namespace Xpandables.Net.Aggregates.Configurations;
 
 /// <summary>
-/// Defines the <see cref="IntegrationEventRecord"/> configuration.
+/// Defines the <see cref="EntityNotification"/> configuration.
 /// </summary>
-public sealed class IntegrationEventRecordTypeConfiguration : IEntityTypeConfiguration<IntegrationEventRecord>
+public sealed class EntityNotificationTypeConfiguration : IEntityTypeConfiguration<EntityNotification>
 {
     ///<inheritdoc/>
-    public void Configure(EntityTypeBuilder<IntegrationEventRecord> builder)
+    public void Configure(EntityTypeBuilder<EntityNotification> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 

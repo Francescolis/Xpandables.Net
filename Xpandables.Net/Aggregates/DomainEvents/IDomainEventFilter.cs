@@ -28,7 +28,7 @@ namespace Xpandables.Net.Aggregates.DomainEvents;
 public interface IDomainEventFilter
 {
     /// <summary>
-    /// Gets or sets the event unique identity.
+    /// Gets or sets the aggregate unique identity.
     /// </summary>
     Guid? AggregateId { get; init; }
 

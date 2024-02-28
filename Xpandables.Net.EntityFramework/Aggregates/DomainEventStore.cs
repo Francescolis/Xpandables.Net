@@ -15,10 +15,10 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
+using Microsoft.EntityFrameworkCore;
+
 using System.Linq.Expressions;
 using System.Text.Json;
-
-using Microsoft.EntityFrameworkCore;
 
 using Xpandables.Net.Aggregates.DomainEvents;
 using Xpandables.Net.Expressions;
@@ -48,7 +48,7 @@ public sealed class DomainEventStore(DomainDataContext dataContext, JsonSerializ
     {
         ArgumentNullException.ThrowIfNull(@event);
 
-        DomainEventRecord disposable = DomainEventRecord.FromDomainEvent(@event, serializerOptions);
+        EntityDomainEvent disposable = EntityDomainEvent.TEntityDomainEvent(@event, serializerOptions);
         Array.Resize(ref _disposables, _disposables.Length + 1);
         _disposables[^1] = disposable;
 
@@ -69,7 +69,7 @@ public sealed class DomainEventStore(DomainDataContext dataContext, JsonSerializ
             .AsNoTracking()
             .Where(e => e.AggregateId == aggregateId.Value && e.AggregateIdTypeName == aggregateIdName)
             .OrderBy(e => e.Version)
-            .Select(s => DomainEventRecord.ToDomainEventRecord<TAggregateId>(s, serializerOptions))
+            .Select(s => EntityDomainEvent.ToDomainEvent<TAggregateId>(s, serializerOptions))
             .OfType<IDomainEvent<TAggregateId>>()
             .AsAsyncEnumerable();
     }
@@ -83,7 +83,7 @@ public sealed class DomainEventStore(DomainDataContext dataContext, JsonSerializ
         ArgumentNullException.ThrowIfNull(filter);
 
         return BuildQueryExpression(filter, dataContext.Events.AsNoTracking())
-             .Select(s => DomainEventRecord.ToDomainEventRecord<TAggregateId>(s, serializerOptions))
+             .Select(s => EntityDomainEvent.ToDomainEvent<TAggregateId>(s, serializerOptions))
              .OfType<IDomainEvent<TAggregateId>>()
              .AsAsyncEnumerable();
     }
@@ -101,11 +101,11 @@ public sealed class DomainEventStore(DomainDataContext dataContext, JsonSerializ
             .ConfigureAwait(false);
     }
 
-    private static IQueryable<DomainEventRecord> BuildQueryExpression(
+    private static IQueryable<EntityDomainEvent> BuildQueryExpression(
         IDomainEventFilter filter,
-        IQueryable<DomainEventRecord> eventRecords)
+        IQueryable<EntityDomainEvent> eventRecords)
     {
-        QueryExpression<DomainEventRecord, bool> expression = QueryExpressionFactory.Create<DomainEventRecord>();
+        QueryExpression<EntityDomainEvent, bool> expression = QueryExpressionFactory.Create<EntityDomainEvent>();
 
         if (filter.AggregateId is not null)
             expression = expression.And(x =>
@@ -140,9 +140,9 @@ public sealed class DomainEventStore(DomainDataContext dataContext, JsonSerializ
                 filter.DataCriteria,
                 Expression.PropertyOrField(
                     EventFilterEntityVisitor.EventEntityParameter,
-                    nameof(DomainEventRecord.Data)));
+                    nameof(EntityDomainEvent.Data)));
 
-            Expression<Func<DomainEventRecord, bool>> dataCriteria = Expression.Lambda<Func<DomainEventRecord, bool>>(
+            Expression<Func<EntityDomainEvent, bool>> dataCriteria = Expression.Lambda<Func<EntityDomainEvent, bool>>(
                 EventFilterEntityVisitor.EventEntityVisitor.Visit(filter.DataCriteria.Body),
                 EventFilterEntityVisitor.EventEntityVisitor.Parameter);
 

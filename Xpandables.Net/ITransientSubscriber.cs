@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-namespace Xpandables.Net.IntegrationEvents.Messaging;
+namespace Xpandables.Net;
 
 /// <summary>
 /// Defines a method to automatically subscribe to events.

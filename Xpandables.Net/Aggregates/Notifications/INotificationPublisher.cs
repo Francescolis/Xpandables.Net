@@ -1,4 +1,5 @@
-﻿/************************************************************************************************************
+﻿
+/************************************************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,22 +17,24 @@
 ************************************************************************************************************/
 using Xpandables.Net.Operations;
 
-namespace Xpandables.Net.IntegrationEvents.Messaging;
+namespace Xpandables.Net.Aggregates.Notifications;
 
 /// <summary>
-/// Defines a method to automatically publish events to subscribers.
+/// Defines a method to automatically publish notifications.
 /// </summary>
-public interface ITransientPublisher
+public interface INotificationPublisher
 {
     /// <summary>
-    /// Publishes the specified event to all registered subscribers.
+    /// Publishes the specified notification to all registered subscribers.
     /// </summary>
-    /// <typeparam name="T">Type of event.</typeparam>
-    /// <param name="event">The event to be published.</param>
+    /// <typeparam name="TNotification">Type of notification.</typeparam>
+    /// <param name="event">The notification to be published.</param>
     /// <param name="cancellationToken">A CancellationToken to observe while waiting for the task to complete.</param>
-    /// <returns>A value that represents an <see cref="IOperationResult"/>.</returns>
+    /// <returns>A task that represents an asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">The <paramref name="event"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The operation failed. See inner exception.</exception>
-    ValueTask<IOperationResult> PublishAsync<T>(T @event, CancellationToken cancellationToken = default)
-        where T : notnull;
+    /// <returns>A value that represents an implementation of <see cref="IOperationResult"/>.</returns>
+    ValueTask<IOperationResult> PublishAsync<TNotification>(
+        TNotification @event,
+        CancellationToken cancellationToken = default)
+        where TNotification : notnull, INotification;
 }

@@ -18,31 +18,29 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Xpandables.Net.Aggregates.DomainEvents;
 using Xpandables.Net.Repositories;
+using Xpandables.Net.SnapShots;
 
 namespace Xpandables.Net.Aggregates.Configurations;
 
 /// <summary>
-/// Defines the base <see cref="DomainEventRecord"/> configuration.
+/// Defines the <see cref="EntitySnapShot"/> configuration.
 /// </summary>
-public sealed class DomainEventRecordTypeConfiguration : IEntityTypeConfiguration<DomainEventRecord>
+public sealed class EntitySnapShotTypeConfiguration : IEntityTypeConfiguration<EntitySnapShot>
 {
     ///<inheritdoc/>
-    public void Configure(EntityTypeBuilder<DomainEventRecord> builder)
+    public void Configure(EntityTypeBuilder<EntitySnapShot> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         _ = builder.Property(p => p.Id).IsRequired();
         _ = builder.HasKey(p => p.Id);
-        _ = builder.HasIndex(p => new { p.Id, p.EventTypeName, p.Version }).IsUnique();
+        _ = builder.HasIndex(p => p.Id).IsUnique();
 
-        _ = builder.Property(p => p.Id);
-        _ = builder.Property(p => p.AggregateIdTypeName);
-        _ = builder.Property(p => p.AggregateId);
+        _ = builder.Property(p => p.ObjectId);
+        _ = builder.Property(p => p.ObjectTypeName);
+        _ = builder.Property(p => p.MementoTypeName);
         _ = builder.Property(p => p.Data);
-        _ = builder.Property(p => p.EventTypeFullName);
-        _ = builder.Property(p => p.EventTypeName);
         _ = builder.Property(p => p.Version);
 
         _ = builder.HasQueryFilter(f => f.Status == EntityStatus.ACTIVE);

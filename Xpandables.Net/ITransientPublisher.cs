@@ -1,5 +1,4 @@
-﻿
-/************************************************************************************************************
+﻿/************************************************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,24 +16,22 @@
 ************************************************************************************************************/
 using Xpandables.Net.Operations;
 
-namespace Xpandables.Net.IntegrationEvents;
+namespace Xpandables.Net;
 
 /// <summary>
-/// Defines a method to automatically publish integration events.
+/// Defines a method to automatically publish events to subscribers.
 /// </summary>
-public interface IIntegrationEventPublisher
+public interface ITransientPublisher
 {
     /// <summary>
     /// Publishes the specified event to all registered subscribers.
     /// </summary>
-    /// <typeparam name="TIntegrationEvent">Type of event.</typeparam>
+    /// <typeparam name="T">Type of event.</typeparam>
     /// <param name="event">The event to be published.</param>
     /// <param name="cancellationToken">A CancellationToken to observe while waiting for the task to complete.</param>
-    /// <returns>A task that represents an asynchronous operation.</returns>
+    /// <returns>A value that represents an <see cref="IOperationResult"/>.</returns>
     /// <exception cref="ArgumentNullException">The <paramref name="event"/> is null.</exception>
-    /// <returns>A value that represents an implementation of <see cref="IOperationResult"/>.</returns>
-    ValueTask<IOperationResult> PublishAsync<TIntegrationEvent>(
-        TIntegrationEvent @event,
-        CancellationToken cancellationToken = default)
-        where TIntegrationEvent : notnull, IIntegrationEvent;
+    /// <exception cref="InvalidOperationException">The operation failed. See inner exception.</exception>
+    ValueTask<IOperationResult> PublishAsync<T>(T @event, CancellationToken cancellationToken = default)
+        where T : notnull;
 }
