@@ -15,9 +15,10 @@
  * limitations under the License.
  *
 ************************************************************************************************************/
-using System.Reflection;
-
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+
+using System.Reflection;
 
 using Xpandables.Net.Operations;
 using Xpandables.Net.Optionals;
@@ -35,6 +36,9 @@ public static partial class ServiceCollectionExtensions
     /// of <see cref="IEndpointRoute.AddRoutes(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)"/> 
     /// found in the specified assemblies.
     /// <para>The implementation classes must declare a parameterless constructor.</para>
+    /// <para>However, if you used the 
+    /// <see cref="ServiceCollectionEndpointExtensions.AddXEndpointRoutes(Microsoft.Extensions.DependencyInjection.IServiceCollection, Assembly[])"/>,
+    /// all the implementations will be resolved from the service collection.</para>
     /// </summary>
     /// <param name="builder">The application configuration.</param>
     /// <param name="assemblies">The assemblies to scan for implemented types. 
@@ -47,6 +51,17 @@ public static partial class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(assemblies);
+
+        if (ServiceCollectionEndpointExtensions.ResolveEndpointFromServiceCollection)
+        {
+            IEnumerable<IEndpointRoute> endpointRoutes = builder.Services.GetServices<IEndpointRoute>();
+            foreach (IEndpointRoute endpointRoute in endpointRoutes)
+            {
+                endpointRoute.AddRoutes(builder);
+            }
+
+            return builder;
+        }
 
         if (assemblies.Length == 0)
         {
