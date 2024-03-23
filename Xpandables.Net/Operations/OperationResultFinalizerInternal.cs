@@ -1,5 +1,5 @@
 ﻿
-/************************************************************************************************************
+/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,11 +14,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-************************************************************************************************************/
-using Xpandables.Net.Operations;
+********************************************************************************/
 
-namespace Xpandables.Net.Commands.Decorators;
-internal sealed class OperationResultFinalizerInternal : IOperationResultFinalizer
+// Ignore Spelling: Finalizer
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace Xpandables.Net.Operations;
+internal sealed class OperationResultFinalizerInternal
+    : IOperationResultFinalizer
 {
     public OperationResultFinalizer? Finalizer { get; set; }
+    [MemberNotNullWhen(true, nameof(Finalizer))]
+    public bool CallFinalizerOnException { get; set; }
 }
