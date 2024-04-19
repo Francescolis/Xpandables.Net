@@ -15,24 +15,22 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
-
-namespace Xpandables.Net.Primitives;
+namespace Xpandables.Net.Http;
 
 /// <summary>
-/// Provides a set of static (Shared in Visual Basic)
-/// methods for <see cref="JsonSerializerOptions"/>.
+/// An interface, when implemented in a request, will return a class 
+/// representing an <see cref="HttpClientAttribute"/> to be dynamically 
+/// applied on the implementing class.
+/// This interface takes priority over the <see cref="HttpClientAttribute"/> 
+/// declaration.
 /// </summary>
-public static class JsonSerializerDefaultOptions
+public interface IHttpClientAttributeProvider
 {
-    /// <inheritdoc/>
-    public static JsonSerializerOptions OptionPropertyNameCaseInsensitiveTrue
-        => new() { PropertyNameCaseInsensitive = true };
-
-    /// <inheritdoc/>
-    public static JsonSerializerOptions OptionDefaultWeb
-        => new(JsonSerializerDefaults.Web);
-
-    /// <inheritdoc/>
-    public static JsonSerializerOptions Options => new();
+    /// <summary>
+    /// Returns the <see cref="HttpClientAttribute"/> to be applied on 
+    /// the implementing instance.
+    /// </summary>
+    /// <param name="serviceProvider">The ambient service provider.</param>
+    /// <returns>A new instance of <see cref="HttpClientAttribute"/>.</returns>
+    HttpClientAttribute Build(IServiceProvider serviceProvider);
 }

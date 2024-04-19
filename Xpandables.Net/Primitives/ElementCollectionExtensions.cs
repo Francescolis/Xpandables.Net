@@ -17,27 +17,22 @@
 namespace Xpandables.Net.Primitives;
 
 /// <summary>
-/// A marker interface that allows classes that act like decorator, not to
-/// be registered as normal implementations.
+/// Provides a set of static methods for <see cref="ElementCollection"/>
 /// </summary>
-#pragma warning disable CA1040 // Avoid empty interfaces
-public interface IDecorator
-#pragma warning restore CA1040 // Avoid empty interfaces
+public static class ElementCollectionExtensions
 {
-}
-
-/// <summary>
-/// Defines a set of methods that add extension methods 
-/// to the <see cref="IDecorator"/> interface.
-/// </summary>
-public static class IDecoratorExtensions
-{
-    ///<summary>
-    /// Determines whether the specified type is a decorator.
+    /// <summary>
+    /// Converts the enumerable collection of <see cref="ElementEntry"/>s 
+    /// to <see cref="ElementCollection"/>.
     /// </summary>
-    /// <param name="type">The type to check.</param>
-    /// <returns><see langword="true"/> if the specified type is a decorator; 
-    /// otherwise, <see langword="false"/>.</returns>
-    public static bool IsNotDecorator(this Type type)
-        => !typeof(IDecorator).IsAssignableFrom(type);
+    /// <param name="entries">The source collection.</param>
+    /// <returns>A <see cref="ElementCollection"/> that contains values 
+    /// of <see cref="ElementEntry"/> selected from the collection.</returns>
+    public static ElementCollection ToElementCollection(
+        this IEnumerable<ElementEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+
+        return ElementCollection.With(entries.ToArray());
+    }
 }

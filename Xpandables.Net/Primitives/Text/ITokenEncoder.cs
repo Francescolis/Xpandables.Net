@@ -15,22 +15,24 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Http;
+using System.Security.Claims;
+
+namespace Xpandables.Net.Primitives.Text;
 
 /// <summary>
-/// An interface, when implemented in a request, will return a class representing
-/// an <see cref="HttpClientAttribute"/> to be dynamically applied on the 
-/// implementing class.
-/// This interface takes priority over the <see cref="HttpClientAttribute"/> 
-/// declaration.
+///  Defines a method to encode a token from a collection of claims.
 /// </summary>
-public interface IHttpClientAttributeBuilder
+public interface ITokenEncoder
 {
     /// <summary>
-    /// Returns the <see cref="HttpClientAttribute"/> to be applied on 
-    /// the implementing instance.
+    /// Uses the collection of claims to encode a token.
     /// </summary>
-    /// <param name="serviceProvider">The ambient service provider.</param>
-    /// <returns>A new instance of <see cref="HttpClientAttribute"/>.</returns>
-    HttpClientAttribute Build(IServiceProvider serviceProvider);
+    /// <param name="claims">The collection of claims to be used for encoding 
+    /// token .</param>
+    /// <returns>An instance of <see cref="AccessToken"/> token.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// The <paramref name="claims"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Unable to encode the token 
+    /// with the specified claims. See inner exception.</exception>
+    AccessToken EncodeToken(IEnumerable<Claim> claims);
 }

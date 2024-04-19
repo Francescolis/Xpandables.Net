@@ -15,30 +15,36 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
+
+using Xpandables.Net.Primitives.Text;
 
 namespace Xpandables.Net.Primitives;
 
 /// <summary>
-/// Base class for JSON Type Only Converter.
+/// Contains the properties : <see cref="Key"/>, <see cref="Value"/> and
+/// <see cref="Salt"/> of an encrypted data.
 /// </summary>
-/// <typeparam name="T">The type to parse to.</typeparam>
-public abstract class JsonTypeOnlyConverter<T> : JsonConverter<T>
+/// <remarks>Used with <see cref="TextCryptography"/></remarks>
+[DebuggerDisplay("Key = {Key}, Value = {Value}, Salt = {Salt}")]
+public readonly record struct EncryptedValue
 {
-    ///<inheritdoc/>
-    public sealed override T Read(
-        ref Utf8JsonReader reader,
-        Type typeToConvert,
-        JsonSerializerOptions options)
-        => DoRead(ref reader);
+    /// <summary>
+    /// Gets the encryption key.
+    /// </summary>
+    [Required, DataType(DataType.Text)]
+    public required string Key { get; init; }
 
     /// <summary>
-    /// When implemented in derived classes, will return 
-    /// the an instance of <typeparamref name="T"/>
-    /// from <paramref name="reader"/> value.
+    /// Gets the base64 encrypted value.
     /// </summary>
-    /// <param name="reader">The reader element of the current JSON.</param>
-    /// <returns>An object of <typeparamref name="T"/> type if available.</returns>
-    protected abstract T DoRead(ref Utf8JsonReader reader);
+    [Required, DataType(DataType.Text)]
+    public required string Value { get; init; }
+
+    /// <summary>
+    /// Gets the base64 salt value.
+    /// </summary>
+    [Required, DataType(DataType.Text)]
+    public required string Salt { get; init; }
 }

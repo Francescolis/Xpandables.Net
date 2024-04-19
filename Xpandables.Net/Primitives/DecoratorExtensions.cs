@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,10 +15,19 @@
  *
 ********************************************************************************/
 namespace Xpandables.Net.Primitives;
+
 /// <summary>
-/// A marker interface that allows a handler class 
-/// implementation to use persistence data across the control flow.
+/// Defines a set of methods that add extension methods 
+/// to the <see cref="IDecorator"/> interface.
 /// </summary>
-#pragma warning disable CA1040 // Avoid empty interfaces
-public interface IPersistenceDecorator { }
-#pragma warning restore CA1040 // Avoid empty interfaces
+public static class DecoratorExtensions
+{
+    ///<summary>
+    /// Determines whether the specified type is a decorator.
+    /// </summary>
+    /// <param name="type">The type to check.</param>
+    /// <returns><see langword="true"/> if the specified type is a decorator; 
+    /// otherwise, <see langword="false"/>.</returns>
+    public static bool IsNotDecorator(this Type type)
+        => !typeof(IDecorator).IsAssignableFrom(type);
+}

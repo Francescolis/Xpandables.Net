@@ -15,13 +15,23 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Primitives;
+using System.Security.Claims;
+
+namespace Xpandables.Net.Primitives.Text;
 
 /// <summary>
-/// A marker interface that allows the command handler
-/// class implementation to be decorated with transaction behavior according to
-/// the decorated class type.
+///  Defines a method to decode a collection of claims from a token.
 /// </summary>
-#pragma warning disable CA1040 // Avoid empty interfaces
-public interface ITransactionDecorator { }
-#pragma warning restore CA1040 // Avoid empty interfaces
+public interface ITokenDecoder
+{
+    /// <summary>
+    /// Decodes the token and returns a collection of claims.
+    /// </summary>
+    /// <param name="token">The token string to act on.</param>
+    /// <returns>An collection of claims.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// The <paramref name="token"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Unable to decode the 
+    /// specified token. See inner exception.</exception>
+    IEnumerable<Claim> DecodeToken(string token);
+}

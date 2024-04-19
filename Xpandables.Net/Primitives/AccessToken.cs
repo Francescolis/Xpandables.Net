@@ -16,21 +16,32 @@
  *
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
 
 namespace Xpandables.Net.Primitives;
+
 /// <summary>
-/// Contains properties for an access token.
-/// <para>Returns a new instance of <see cref="AccessToken"/> 
-/// with its properties.</para>
+/// Contains the properties : <see cref="Value"/>, <see cref="Type"/> and
+/// <see cref="Expiry"/> of an access token.
 /// </summary>
-/// <param name="Value">The value of the token.</param>
-/// <param name="Type">The type of the token.</param>
-/// <param name="Expiry">The token expiry date.</param>
-/// <exception cref="ArgumentNullException">The 
-/// <paramref name="Value"/> is null.</exception>
-/// <exception cref="ArgumentNullException">The 
-/// <paramref name="Type"/> is null.</exception>
-public readonly record struct AccessToken(
-    [property: Required, DataType(DataType.Text)] string Value,
-    [property: Required, DataType(DataType.Text)] string Type,
-    [property: Required, DataType(DataType.DateTime)] DateTime Expiry);
+[DebuggerDisplay("Value = {Value}, Type = {Type}, Expiry = {Expiry}")]
+public readonly record struct AccessToken
+{
+    /// <summary>
+    /// Gets the value of the token.
+    /// </summary>
+    [Required, DataType(DataType.Text)]
+    public required string Value { get; init; }
+
+    /// <summary>
+    /// Gets the type of the token.
+    /// </summary>
+    [Required, DataType(DataType.Text)]
+    public required string Type { get; init; }
+
+    /// <summary>
+    /// Gets the token expiry date.
+    /// </summary>
+    [Required, DataType(DataType.DateTime)]
+    public required DateTime Expiry { get; init; }
+}

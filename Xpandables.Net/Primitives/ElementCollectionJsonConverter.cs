@@ -21,12 +21,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-using Xpandables.Net.Primitives;
+namespace Xpandables.Net.Primitives;
 
-namespace Xpandables.Net.Operations;
-
-///<inheritdoc/>
-public sealed class OperationResultCollectionJsonConverter
+/// <summary>
+/// Converts a <see cref="ElementCollection"/> to or from JSON.
+/// </summary>
+public sealed class ElementCollectionJsonConverter
     : JsonConverter<ElementCollection>
 {
     ///<inheritdoc/>

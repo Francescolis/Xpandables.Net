@@ -15,26 +15,24 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.Primitives;
+using System.Text.Json;
 
-namespace Xpandables.Net.Operations;
+namespace Xpandables.Net.Primitives.Converters;
 
 /// <summary>
-/// Provides a set of static methods for <see cref="ElementCollection"/>
+/// Provides a set of static (Shared in Visual Basic)
+/// methods for <see cref="JsonSerializerOptions"/>.
 /// </summary>
-public static partial class OperationResultExtensions
+public static class JsonSerializerDefaultOptions
 {
-    /// <summary>
-    /// Converts the enumerable collection of <see cref="ElementEntry"/> 
-    /// to <see cref="ElementCollection"/>.
-    /// </summary>
-    /// <param name="this">The source collection.</param>
-    /// <returns>A <see cref="ElementCollection"/> that contains values 
-    /// of <see cref="ElementEntry"/> selected from the collection.</returns>
-    public static ElementCollection ToOperationCollection(
-        this IEnumerable<ElementEntry> @this)
-    {
-        ArgumentNullException.ThrowIfNull(@this);
-        return ElementCollection.With(@this.ToArray());
-    }
+    /// <inheritdoc/>
+    public static JsonSerializerOptions OptionPropertyNameCaseInsensitiveTrue
+        => new() { PropertyNameCaseInsensitive = true };
+
+    /// <inheritdoc/>
+    public static JsonSerializerOptions OptionDefaultWeb
+        => new(JsonSerializerDefaults.Web);
+
+    /// <inheritdoc/>
+    public static JsonSerializerOptions Options => new();
 }
