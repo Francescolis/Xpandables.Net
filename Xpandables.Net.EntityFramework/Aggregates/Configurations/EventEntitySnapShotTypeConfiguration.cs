@@ -25,7 +25,7 @@ namespace Xpandables.Net.Aggregates.Configurations;
 /// <summary>
 /// Defines the <see cref="EventEntitySnapshot"/> configuration.
 /// </summary>
-public sealed class EntitySnapShotTypeConfiguration
+public sealed class EventEntitySnapShotTypeConfiguration
     : IEntityTypeConfiguration<EventEntitySnapshot>
 {
     ///<inheritdoc/>

@@ -25,7 +25,7 @@ namespace Xpandables.Net.Aggregates.Configurations;
 /// <summary>
 /// Defines the <see cref="EventEntityNotification"/> configuration.
 /// </summary>
-public sealed class EntityNotificationTypeConfiguration
+public sealed class EventEntityNotificationTypeConfiguration
     : IEntityTypeConfiguration<EventEntityNotification>
 {
     ///<inheritdoc/>
