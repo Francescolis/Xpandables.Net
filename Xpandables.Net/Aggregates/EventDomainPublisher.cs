@@ -24,10 +24,10 @@ using Xpandables.Net.Primitives.Text;
 
 namespace Xpandables.Net.Aggregates;
 
-internal sealed class DomainEventPublisher<TAggregateId>(
+internal sealed class EventDomainPublisher<TAggregateId>(
     IServiceProvider serviceProvider,
     IOptions<EventOptions> options)
-    : IDomainEventPublisher<TAggregateId>
+    : IEventDomainPublisher<TAggregateId>
     where TAggregateId : struct, IAggregateId<TAggregateId>
 {
     public async ValueTask<IOperationResult> PublishAsync<TDomainEvent>(
@@ -37,9 +37,9 @@ internal sealed class DomainEventPublisher<TAggregateId>(
     {
         ArgumentNullException.ThrowIfNull(@event);
 
-        List<IDomainEventHandler<TDomainEvent, TAggregateId>> handlers =
+        List<IEventDomainHandler<TDomainEvent, TAggregateId>> handlers =
             serviceProvider
-            .GetServices<IDomainEventHandler<TDomainEvent, TAggregateId>>()
+            .GetServices<IEventDomainHandler<TDomainEvent, TAggregateId>>()
             .ToList();
 
         if (handlers.Count <= 0)
@@ -57,7 +57,7 @@ internal sealed class DomainEventPublisher<TAggregateId>(
                     .Build();
         }
 
-        foreach (IDomainEventHandler<TDomainEvent, TAggregateId>? handler
+        foreach (IEventDomainHandler<TDomainEvent, TAggregateId>? handler
             in handlers)
         {
             if (await handler

@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,38 +15,32 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Xpandables.Net.Operations;
+
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Used to persist and read an object to/from an snapshot.
+/// Allows an application author to define a handler for specific type 
+/// notification.The notification must implement <see cref="IEventNotification"/>
+/// interface. The implementation must be thread-safe when working 
+/// in a multi-threaded environment.
 /// </summary>
-public interface ISnapshotStore
+/// <typeparam name="TEventNotification">The notification event 
+/// type to be handled.</typeparam>
+public interface IEventNotificationHandler<in TEventNotification>
+    where TEventNotification : notnull, IEventNotification
 {
     /// <summary>
-    /// Asynchronously appends the specified snapshot to the store.
+    /// Asynchronously handles the notification of specific type.
     /// </summary>
-    /// <param name="event">The snapshot to act on.</param>
+    /// <param name="event">The notification instance to act on.</param>
     /// <param name="cancellationToken">A CancellationToken to observe 
     /// while waiting for the task to complete.</param>
     /// <exception cref="ArgumentNullException">The 
     /// <paramref name="event"/> is null.</exception>
-    /// <returns>A value that represents an asynchronous 
-    /// operation.</returns>
-    ValueTask AppendAsync(
-       IEventSnapshot @event,
-       CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Asynchronously returns a snapshot from the last snapshot 
-    /// matching the specified identifier.
-    /// </summary>
-    /// <param name="objectId">The expected object identifier to search
-    /// for.</param>
-    /// <param name="cancellationToken">A CancellationToken to observe 
-    /// while waiting for the task to complete.</param>
-    /// <returns>A value that represents an asynchronous operation
-    /// that returns the snapshot.</returns>
-    ValueTask<IEventSnapshot?> ReadAsync(
-        Guid objectId,
+    /// <returns>A value that 
+    /// represents an <see cref="IOperationResult"/>.</returns>
+    ValueTask<IOperationResult> HandleAsync(
+        TEventNotification @event,
         CancellationToken cancellationToken = default);
 }

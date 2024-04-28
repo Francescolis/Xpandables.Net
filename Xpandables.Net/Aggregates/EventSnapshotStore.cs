@@ -15,11 +15,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Runtime.CompilerServices;
-
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
+using Xpandables.Net.Optionals;
 using Xpandables.Net.Primitives.I18n;
 using Xpandables.Net.Primitives.Text;
 using Xpandables.Net.Repositories;
@@ -27,22 +26,21 @@ using Xpandables.Net.Repositories;
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Represents the domain event store.
+/// Represents a snapshot store that stores the snapshot of the aggregate.
 /// </summary>
 /// <typeparam name="TEventEntity">The type of the event entity.</typeparam>
 /// <param name="unitOfWork">The unit of work to use.</param>
-/// <param name="options">The event configuration options.</param>
-public sealed class DomainEventStore<TEventEntity>(
+/// <param name="options">The event configuration options to use.</param>
+public sealed class EventSnapshotStore<TEventEntity>(
     [FromKeyedServices(EventOptions.UnitOfWorkKey)] IUnitOfWork unitOfWork,
     IOptions<EventOptions> options) :
-    EventStore<TEventEntity>(unitOfWork, options), IDomainEventStore
-    where TEventEntity : class, IEventEntityDomain
+    EventStore<TEventEntity>(unitOfWork, options), IEventSnapshotStore
+    where TEventEntity : class, IEventEntitySnapshot
 {
     ///<inheritdoc/>
-    public async ValueTask AppendAsync<TAggregateId>(
-        IEventDomain<TAggregateId> @event,
+    public async ValueTask AppendAsync(
+        IEventSnapshot @event,
         CancellationToken cancellationToken = default)
-        where TAggregateId : struct, IAggregateId<TAggregateId>
     {
         ArgumentNullException.ThrowIfNull(@event);
 
@@ -51,19 +49,26 @@ public sealed class DomainEventStore<TEventEntity>(
     }
 
     ///<inheritdoc/>
-    public async IAsyncEnumerable<IEventDomain<TAggregateId>> ReadAsync<TAggregateId>(
-        TAggregateId aggregateId,
-         [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        where TAggregateId : struct, IAggregateId<TAggregateId>
+    public async ValueTask<IEventSnapshot?> ReadAsync(
+        Guid objectId,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(aggregateId);
+        ArgumentNullException.ThrowIfNull(objectId);
 
         EntityFilter<TEventEntity> filter = new()
         {
-            Criteria = x => x.AggregateId == aggregateId.Value
-            && x.AggregateIdTypeName == typeof(TAggregateId)
-                .GetNameWithoutGenericArity()
+            Criteria = x => x.ObjectId == objectId,
+            OrderBy = x => x.OrderByDescending(o => o.Version),
         };
+
+        Optional<TEventEntity> entityOptional = await Repository
+            .TryFindAsync(filter, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (entityOptional.IsEmpty)
+            return default;
+
+        TEventEntity entity = entityOptional.Value;
 
         EventConverter<TEventEntity> converter = Options
             .Converters
@@ -71,28 +76,12 @@ public sealed class DomainEventStore<TEventEntity>(
             .As<EventConverter<TEventEntity>>()
             ?? throw new InvalidOperationException(
                 I18nXpandables.AggregateFailedToFindConverter
-                    .StringFormat(
-                        typeof(TEventEntity).GetNameWithoutGenericArity()));
+                    .StringFormat(typeof(TEventEntity)
+                        .GetNameWithoutGenericArity()));
 
-        await foreach (TEventEntity entity in Repository
-           .FetchAsync(filter, cancellationToken))
-        {
-            yield return converter
-                .ConvertFrom(entity, Options.SerializerOptions)
-                .AsRequired<IEventDomain<TAggregateId>>();
-        }
-    }
+        IEventSnapshot @event = (IEventSnapshot)converter
+            .ConvertFrom(entity, Options.SerializerOptions);
 
-    ///<inheritdoc/>
-    public IAsyncEnumerable<IEventDomain<TAggregateId>> ReadAsync<TAggregateId>(
-       IEventFilter eventFilter,
-       CancellationToken cancellationToken = default)
-        where TAggregateId : struct, IAggregateId<TAggregateId>
-    {
-        ArgumentNullException.ThrowIfNull(eventFilter);
-
-        return ReadEventAsync<IEventDomain<TAggregateId>>(
-            eventFilter,
-            cancellationToken);
+        return @event;
     }
 }

@@ -14,23 +14,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
-
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Represents a snapshot.
+/// Represents a notification.
 /// </summary>
-public sealed record Snapshot : Event, IEventSnapshot
+public abstract record EventNotification : Event, IEventNotification
 {
-    ///<inheritdoc/>
-    public IMemento Memento { get; init; } = default!;
-
-    ///<inheritdoc/>
-    public Guid ObjectId { get; init; }
-
-    ///<inheritdoc/>
-    public string EntityTypeName { get; init; } = default!;
-
-    ///<inheritdoc/>
-    public string EntityTypeFullName { get; init; } = default!;
 }

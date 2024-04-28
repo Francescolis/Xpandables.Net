@@ -24,19 +24,19 @@ using Xpandables.Net.Primitives.Text;
 
 namespace Xpandables.Net.Aggregates;
 
-internal sealed class NotificationPublisher(
+internal sealed class EventNotificationPublisher(
     IServiceProvider serviceProvider,
-    IOptions<EventOptions> options) : INotificationPublisher
+    IOptions<EventOptions> options) : IEventNotificationPublisher
 {
-    public async ValueTask<IOperationResult> PublishAsync<TNotification>(
-        TNotification @event,
+    public async ValueTask<IOperationResult> PublishAsync<TEventNotification>(
+        TEventNotification @event,
         CancellationToken cancellationToken = default)
-        where TNotification : notnull, IEventNotification
+        where TEventNotification : notnull, IEventNotification
     {
         ArgumentNullException.ThrowIfNull(@event);
 
-        List<INotificationHandler<TNotification>> handlers = serviceProvider
-            .GetServices<INotificationHandler<TNotification>>()
+        List<IEventNotificationHandler<TEventNotification>> handlers = serviceProvider
+            .GetServices<IEventNotificationHandler<TEventNotification>>()
             .ToList();
 
         if (handlers.Count == 0)
@@ -54,7 +54,7 @@ internal sealed class NotificationPublisher(
                     .Build();
         }
 
-        foreach (INotificationHandler<TNotification>? handler in handlers)
+        foreach (IEventNotificationHandler<TEventNotification>? handler in handlers)
         {
             if (await handler
                 .HandleAsync(@event, cancellationToken)

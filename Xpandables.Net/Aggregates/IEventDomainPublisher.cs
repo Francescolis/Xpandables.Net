@@ -23,13 +23,13 @@ namespace Xpandables.Net.Aggregates;
 /// Defines a method to automatically publish events.
 /// </summary>
 /// <typeparam name="TAggregateId"></typeparam>
-public interface IDomainEventPublisher<TAggregateId>
+public interface IEventDomainPublisher<TAggregateId>
     where TAggregateId : struct, IAggregateId<TAggregateId>
 {
     /// <summary>
     /// Publishes the specified event to all registered subscribers.
     /// </summary>
-    /// <typeparam name="TDomainEvent">Type of event.</typeparam>
+    /// <typeparam name="TEventDomain">Type of event.</typeparam>
     /// <param name="event">The event to be published.</param>
     /// <param name="cancellationToken">A CancellationToken to observe 
     /// while waiting for the task to complete.</param>
@@ -37,8 +37,8 @@ public interface IDomainEventPublisher<TAggregateId>
     /// <paramref name="event"/> is null.</exception>
     /// <returns>A value that represents an implementation 
     /// of <see cref="IOperationResult"/>.</returns>
-    ValueTask<IOperationResult> PublishAsync<TDomainEvent>(
-        TDomainEvent @event,
+    ValueTask<IOperationResult> PublishAsync<TEventDomain>(
+        TEventDomain @event,
         CancellationToken cancellationToken = default)
-        where TDomainEvent : notnull, IEventDomain<TAggregateId>;
+        where TEventDomain : notnull, IEventDomain<TAggregateId>;
 }

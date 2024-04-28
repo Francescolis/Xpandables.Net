@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,11 +14,23 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.HostedServices;
 
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Provides with a method to schedule notifications when requested.
+/// Represents a snapshot.
 /// </summary>
-public interface INotificationScheduler : IBackgroundService { }
+public sealed record EventSnapshot : Event, IEventSnapshot
+{
+    ///<inheritdoc/>
+    public IMemento Memento { get; init; } = default!;
+
+    ///<inheritdoc/>
+    public Guid ObjectId { get; init; }
+
+    ///<inheritdoc/>
+    public string EntityTypeName { get; init; } = default!;
+
+    ///<inheritdoc/>
+    public string EntityTypeFullName { get; init; } = default!;
+}
