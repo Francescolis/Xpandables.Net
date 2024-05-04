@@ -14,7 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Http;
+using System.Text.Json;
+
+namespace Xpandables.Net.Http.Builders;
 
 /// <summary>
 /// Build the request for the <see cref="HttpClient"/>.
@@ -29,14 +31,42 @@ public abstract class HttpClientRequestBuilder
     /// <summary>
     /// When overridden in a derived class, determines whether the builder
     /// instance can build the specified request implementing the
-    /// <typeparamref name="TInterfaceRequest"/> type.
+    /// a specific interface type.
     /// </summary>
-    /// <typeparam name="TInterfaceRequest">The type of interface implement by 
-    /// the request to build.</typeparam>
+    /// <param name="targetType">The type of the target interface.</param>
     /// <returns><see langword="true"/> if the instance can build the
     /// specified request; otherwise, <see langword="false"/>.</returns>
-    public abstract bool CanBuild<TInterfaceRequest>();
+    public abstract bool CanBuild(Type targetType);
+
+    /// <summary>
+    /// Gets the <see cref="JsonSerializerOptions"/> to be used.
+    /// </summary>
+    public static readonly JsonSerializerOptions SerializerOptions
+        = new(JsonSerializerDefaults.Web)
+        {
+            PropertyNameCaseInsensitive = true,
+            PropertyNamingPolicy = null,
+            WriteIndented = true,
+        };
 }
+
+/// <summary>
+/// Build the attribute for a request.
+/// </summary>
+public abstract class HttpClientRequestAttributeBuilder :
+    HttpClientRequestBuilder
+{
+    /// <summary>
+    /// Builds the attribute for a <see cref="IHttpClientRequest"/>.
+    /// </summary>
+    /// <param name="request">The request data source to use.</param>
+    /// <param name="serviceProvider">The service provider to use.</param>
+    /// <returns>The built attribute.</returns>
+    public abstract HttpClientAttribute Build(
+        IHttpClientAttributeProvider request,
+        IServiceProvider serviceProvider);
+}
+
 
 /// <summary>
 /// Build the request for the <see cref="HttpClient"/>.
@@ -44,21 +74,15 @@ public abstract class HttpClientRequestBuilder
 /// <typeparam name="TInterfaceRequest">The type of the interface
 /// implemented by the request source.</typeparam>
 public abstract class HttpClientRequestBuilder<TInterfaceRequest> :
-    HttpClientRequestBuilder
+    HttpClientRequestBuilder, IHttpClientRequestBuilder<TInterfaceRequest>
     where TInterfaceRequest : class
 {
     /// <inheritdoc/>
     public sealed override Type? Type => typeof(TInterfaceRequest);
 
-    /// <summary>
-    /// Builds the request for the <see cref="HttpClient"/>.
-    /// </summary>
-    /// <param name="request">The request source to use.</param>
-    /// <param name="requestMessage">The request message to act on.</param>
-    /// <param name="serviceProvider">The service provider to use.</param>
-    /// <returns>The built request.</returns>
+    /// <inheritdoc/>
     public abstract HttpRequestMessage Build(
+        HttpClientAttribute attribute,
         TInterfaceRequest request,
-        HttpRequestMessage requestMessage,
-        IServiceProvider serviceProvider);
+        HttpRequestMessage requestMessage);
 }
