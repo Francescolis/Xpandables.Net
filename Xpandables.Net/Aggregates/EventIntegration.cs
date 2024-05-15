@@ -17,12 +17,8 @@
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Represents a notification event entity.
+/// Represents an integration event.
 /// </summary>
-public interface IEventEntityNotification : IEventEntity
+public abstract record EventIntegration : Event, IEventIntegration
 {
-    /// <summary>
-    /// Gets or sets the error message of the notification.
-    /// </summary>
-    string? ErrorMessage { get; set; }
 }

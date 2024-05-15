@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,15 +15,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Xpandables.Net.HostedServices;
+
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Defines a marker interface to be used to mark an object to act
-/// as a notification.
-/// A notification is "something that has happened in the past".
-/// A notification is an event that can cause side effects 
-/// to other micro-services, Bounded-Contexts or external systems.
+/// Provides with a method to schedule integration events when requested.
 /// </summary>
-public interface IEventNotification : IEvent
-{
-}
+public interface IEventIntegrationScheduler : IBackgroundService { }
