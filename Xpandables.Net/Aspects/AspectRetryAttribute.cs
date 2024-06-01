@@ -23,7 +23,7 @@ namespace Xpandables.Net.Aspects;
 /// <summary>
 /// Aspect retry attribute, when applied to a class that implements the
 /// <typeparamref name="TInterface"/>,specifies that, for all the methods of
-/// this class, the method should be retried if it fails.
+/// this class, the method should be retried if it fails <see cref="MaxRetries"/> times.
 /// </summary>
 /// <typeparam name="TInterface">The type of the interface.</typeparam>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method,
@@ -51,12 +51,6 @@ public sealed class AspectRetryAttribute<TInterface> :
     /// </summary>
     /// <remarks>The default value is 1000.</remarks>
     public TimeSpan Delay { get; set; } = TimeSpan.FromMilliseconds(1000);
-
-    /// <summary>
-    /// Determines whether the aspect is disabled.
-    /// </summary>
-    /// <remarks>The default value is <see langword="false"/>.</remarks>
-    public bool IsDisabled { get; set; }
 
     ///<inheritdoc/>
     public override IInterceptor Create(IServiceProvider serviceProvider)

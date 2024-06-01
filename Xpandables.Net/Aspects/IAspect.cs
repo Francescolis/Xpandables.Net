@@ -17,7 +17,7 @@
 namespace Xpandables.Net.Aspects;
 
 /// <summary>
-/// Base interface used to mark an aspect.
+/// Base interface used to define an aspect.
 /// </summary>
 public interface IAspect
 {
