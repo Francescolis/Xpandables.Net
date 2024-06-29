@@ -20,7 +20,7 @@ using Xpandables.Net.Operations;
 using Xpandables.Net.Primitives;
 
 namespace Xpandables.Net.Decorators;
-internal sealed class OperationFinalizerCommandDecorator<TCommand>(
+internal sealed class FinalizerCommandDecorator<TCommand>(
     ICommandHandler<TCommand> decoratee,
     IOperationFinalizer operationResultFinalizer)
     : ICommandHandler<TCommand>, IDecorator

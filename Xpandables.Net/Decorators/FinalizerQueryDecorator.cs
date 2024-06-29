@@ -20,7 +20,7 @@ using Xpandables.Net.Operations;
 using Xpandables.Net.Primitives;
 
 namespace Xpandables.Net.Decorators;
-internal sealed class OperationFinalizerQueryDecorator<TQuery, TResult>(
+internal sealed class FinalizerQueryDecorator<TQuery, TResult>(
     IQueryHandler<TQuery, TResult> decoratee,
     IOperationFinalizer operationResultFinalizer)
     : IQueryHandler<TQuery, TResult>, IDecorator
