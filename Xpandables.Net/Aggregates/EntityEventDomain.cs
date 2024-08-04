@@ -14,35 +14,38 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
-/// Represents a snapshot event entity.
+/// Represents a domain event entity.
 /// </summary>
 /// <remarks>
-/// Initializes a new instance of <see cref="EventEntitySnapshot"/> with
+/// Initializes a new instance of <see cref="EntityEventDomain"/> with 
 /// the specified values.
 /// </remarks>
 /// <param name="id">The identifier of the event.</param>
-/// <param name="eventTypeName">The name of the event type.</param>
-/// <param name="eventTypeFullName">The full name of the event type.</param>
-/// <param name="data">The data of the event.</param>
-/// <param name="objectId">The object identifier.</param>
 /// <param name="version">The version of the event.</param>
-public sealed class EventEntitySnapshot(
+/// <param name="aggregateId">The identifier of the aggregate.</param>
+/// <param name="aggregateTypeName">The type name of the aggregate.</param>
+/// <param name="data">The data of the event.</param>
+/// <param name="eventTypeFullName">The full name of the event type.</param>
+/// <param name="eventTypeName">The name of the event type.</param>
+public sealed class EntityEventDomain(
     Guid id,
     string eventTypeName,
     string eventTypeFullName,
     ulong version,
     JsonDocument data,
-    Guid objectId) :
-    EventEntity(id, eventTypeName, eventTypeFullName, version, data), IEventEntitySnapshot
+    Guid aggregateId,
+    string aggregateTypeName) :
+    EventEntity(id, eventTypeName, eventTypeFullName, version, data), IEventEntityDomain
 {
 
     ///<inheritdoc/>
-    [Key]
-    public Guid ObjectId { get; } = objectId;
+    public Guid AggregateId { get; } = aggregateId;
+
+    ///<inheritdoc/>
+    public string AggregateTypeName { get; } = aggregateTypeName;
 }

@@ -22,7 +22,7 @@ namespace Xpandables.Net.Aggregates;
 /// Represents an integration event entity.
 /// </summary>
 /// <remarks>
-/// Initializes a new instance of <see cref="EventEntityIntegration"/> with
+/// Initializes a new instance of <see cref="EntityEventIntegration"/> with
 /// the specified values.
 /// </remarks>
 /// <param name="id">The identifier of the event.</param>
@@ -31,7 +31,7 @@ namespace Xpandables.Net.Aggregates;
 /// <param name="version">The version of the event.</param>
 /// <param name="data">The data of the event.</param>
 /// <param name="errorMessage">The error message of the event.</param>
-public sealed class EventEntityIntegration(
+public sealed class EntityEventIntegration(
     Guid id,
     string eventTypeName,
     string eventTypeFullName,
