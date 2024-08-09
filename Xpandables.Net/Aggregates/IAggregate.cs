@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Xpandables.Net.Events;
+
 namespace Xpandables.Net.Aggregates;
 
 /// <summary>
@@ -23,7 +25,7 @@ namespace Xpandables.Net.Aggregates;
 /// A DDD aggregate is a cluster of objects that can be treated 
 /// as a single unit.</para>
 /// </summary>
-public interface IAggregate : IEventDomainSourcing
+public interface IAggregate : IEventSourcing
 {
     /// <summary>
     /// Gets the unique aggregate identifier.
