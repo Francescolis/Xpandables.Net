@@ -15,19 +15,22 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Net;
 
-namespace Xpandables.Net.Http;
+// Ignore Spelling: Multipart
+
+using static Xpandables.Net.Http.Requests.HttpClientParameters;
+
+namespace Xpandables.Net.Http.Requests;
 
 /// <summary>
-/// Builds the response from the <see cref="HttpRequestMessage"/>.
+/// Provides with a method to retrieve the query 
+/// string content for query string Uri when using <see cref="Location.Query"/>.
+/// This can be combined with other locations.
 /// </summary>
-public abstract class HttpClientResponseBuilderBase :
-    IHttpClientResponseBuilderBase
+public interface IHttpRequestQueryString : IHttpRequest
 {
-    /// <inheritdoc/>
-    public abstract Type? Type { get; }
-
-    /// <inheritdoc/>
-    public abstract bool CanBuild(HttpStatusCode targetStatusCode);
+    /// <summary>
+    /// Returns the keys and values for the query string Uri.
+    /// </summary>
+    IDictionary<string, string?>? GetQueryStringSource();
 }

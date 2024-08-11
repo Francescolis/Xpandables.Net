@@ -17,9 +17,10 @@
 ********************************************************************************/
 using Xpandables.Net.Api.Primitives;
 using Xpandables.Net.Http;
+using Xpandables.Net.Http.Requests;
 using Xpandables.Net.Primitives;
 
-using static Xpandables.Net.Http.HttpClientParameters;
+using static Xpandables.Net.Http.Requests.HttpClientParameters;
 
 namespace Xpandables.Net.Api.Features.RegisterPerson;
 
