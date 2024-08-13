@@ -15,22 +15,21 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.Aggregates;
+
 using Xpandables.Net.Operations;
 
-namespace Xpandables.Net.Commands;
+namespace Xpandables.Net.Distribution.Internals;
 
-internal sealed class CommandHandlerWrapper<TCommand, TAggregate>(
-    ICommandHandler<TCommand, TAggregate> decoratee)
-    : ICommandHandlerWrapper<TAggregate>
-    where TAggregate : class, IAggregate
-    where TCommand : class, ICommand<TAggregate>
+internal sealed class RequestHandlerWrapper<TRequest, TResponse>(
+    IRequestHandler<TRequest, TResponse> decoratee)
+    : IRequestHandlerWrapper<TResponse>
+    where TRequest : notnull, IRequest<TResponse>
 {
-    public async Task<IOperationResult> HandleAsync(
-        ICommand<TAggregate> command,
+    public async Task<IOperationResult<TResponse>> HandleAsync(
+        IRequest<TResponse> request,
         CancellationToken cancellationToken = default)
         => await decoratee.HandleAsync(
-            (TCommand)command,
+            (TRequest)request,
             cancellationToken)
         .ConfigureAwait(false);
 }

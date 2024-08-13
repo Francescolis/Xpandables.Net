@@ -15,17 +15,27 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Commands;
+using Xpandables.Net.Aggregates;
+using Xpandables.Net.Optionals;
+using Xpandables.Net.Primitives;
 
-internal sealed class AsyncQueryHandlerWrapper<TQuery, TResult>(
-    IAsyncQueryHandler<TQuery, TResult> decoratee)
-    : IAsyncQueryHandlerWrapper<TResult>
-    where TQuery : notnull, IAsyncQuery<TResult>
+namespace Xpandables.Net.Distribution;
+
+/// <summary>
+/// This interface is used as a marker for requests targeting aggregate. 
+/// It's used for implementing the Decider pattern. 
+/// </summary>
+public interface IRequestAggregate<TAggregate> : IAggregateDecorator
+    where TAggregate : IAggregate
 {
-    public IAsyncEnumerable<TResult> HandleAsync(
-        IAsyncQuery<TResult> query,
-        CancellationToken cancellationToken = default)
-        => decoratee.HandleAsync(
-            (TQuery)query,
-            cancellationToken);
+    /// <summary>
+    /// Gets or sets the aggregate instance.
+    /// </summary>
+    /// <remarks>This get populated by the aspect/decorator.</remarks>
+    Optional<TAggregate> Aggregate { get; set; }
+
+    /// <summary>
+    /// Gets the key aggretate identitifer
+    /// </summary>
+    Guid KeyId { get; }
 }

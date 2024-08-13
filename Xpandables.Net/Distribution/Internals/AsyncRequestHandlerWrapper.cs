@@ -14,15 +14,18 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.Transactions;
 
-namespace Xpandables.Net.Commands;
+namespace Xpandables.Net.Distribution.Internals;
 
-/// <summary>
-/// Describe a contract for a command handler transaction persistence.
-/// </summary>
-/// <remarks>You may derive from <see cref="Transactional"/> class to
-/// implement a custom behavior.</remarks>
-public interface ICommandTransactional : ITransactional
+internal sealed class AsyncRequestHandlerWrapper<TRequest, TResponse>(
+    IAsyncRequestHandler<TRequest, TResponse> decoratee)
+    : IAsyncRequestHandlerWrapper<TResponse>
+    where TRequest : notnull, IAsyncRequest<TResponse>
 {
+    public IAsyncEnumerable<TResponse> HandleAsync(
+        IAsyncRequest<TResponse> request,
+        CancellationToken cancellationToken = default)
+        => decoratee.HandleAsync(
+            (TRequest)request,
+            cancellationToken);
 }
