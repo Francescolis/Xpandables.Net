@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,17 +16,20 @@
  *
 ********************************************************************************/
 
+using Xpandables.Net.Operations;
+
 namespace Xpandables.Net.Distribution.Internals;
 
-internal sealed class AsyncRequestHandlerWrapper<TRequest, TResponse>(
-    IAsyncRequestHandler<TRequest, TResponse> decoratee)
-    : IAsyncRequestHandlerWrapper<TResponse>
-    where TRequest : notnull, IAsyncRequest<TResponse>
+internal sealed class RequestResponseHandlerWrapper<TRequest, TResponse>(
+    IRequestHandler<TRequest, TResponse> decoratee)
+    : IRequestHandlerWrapper<TResponse>
+    where TRequest : notnull, IRequest<TResponse>
 {
-    public IAsyncEnumerable<TResponse> HandleAsync(
-        IAsyncRequest<TResponse> request,
+    public async Task<IOperationResult<TResponse>> HandleAsync(
+        IRequest<TResponse> request,
         CancellationToken cancellationToken = default)
-        => decoratee.HandleAsync(
+        => await decoratee.HandleAsync(
             (TRequest)request,
-            cancellationToken);
+            cancellationToken)
+        .ConfigureAwait(false);
 }
