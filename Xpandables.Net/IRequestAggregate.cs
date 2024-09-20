@@ -16,35 +16,26 @@
  *
 ********************************************************************************/
 using Xpandables.Net.Aggregates;
+using Xpandables.Net.Decorators;
 using Xpandables.Net.Optionals;
 
-namespace Xpandables.Net.Distribution;
+namespace Xpandables.Net;
 
 /// <summary>
-/// Represents a request that targets an aggregate.
+/// This interface is used as a marker for requests targeting aggregate. 
+/// It's used for implementing the Decider pattern. 
 /// </summary>
-/// <typeparam name="TAggregate">The type of the aggregate.</typeparam>
-public abstract record RequestAggregate<TAggregate> : IRequestAggregate<TAggregate>
-    where TAggregate : class, IAggregate
+public interface IRequestAggregate<TAggregate> : IAggregateDecorator
+    where TAggregate : IAggregate
 {
     /// <summary>
-    /// Constructs a new instance of <see cref="RequestAggregate{TAggregate}"/>.
+    /// Gets or sets the aggregate instance.
     /// </summary>
-    protected RequestAggregate()
-    {
-    }
+    /// <remarks>This get populated by the decorator.</remarks>
+    Optional<TAggregate> Aggregate { get; set; }
 
     /// <summary>
-    /// Constructs a new instance of <see cref="RequestAggregate{TAggregate}"/>.
+    /// Gets the key aggretate identitifer
     /// </summary>
-    protected RequestAggregate(Guid keyId) => KeyId = keyId;
-
-    ///<inheritdoc/>
-    public Optional<TAggregate> Aggregate { get; set; } = Optional.Empty<TAggregate>();
-
-    ///<inheritdoc/>
-    public Guid KeyId { get; init; }
-
-    ///<inheritdoc/>
-    public virtual bool ContinueWhenNotFound => false;
+    Guid KeyId { get; }
 }

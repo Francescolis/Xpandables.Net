@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2023 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,32 +14,32 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Xpandables.Net.Aggregates;
 using Xpandables.Net.Operations;
 
-namespace Xpandables.Net.Distribution;
+namespace Xpandables.Net;
+
 
 /// <summary>
-/// Represents a wrapper interface that avoids use of C# dynamics with 
-/// request pattern and allows type inference 
-/// for <see cref="IAsyncRequestHandler{TRequest, TResponse}"/>.
+/// Represents a wrapper interface that avoids use of C# dynamics 
+/// with decider pattern and allows 
+/// type inference for <see cref="IRequestAggregateHandler{TRequest, TAggregate}"/>.
 /// </summary>
-/// <typeparam name="TResponse">Type of the response.</typeparam>
-public interface IAsyncRequestHandlerWrapper<TResponse>
+/// <typeparam name="TAggregate">Type of the aggregate.</typeparam>
+public interface IRequestAggregateHandlerWrapper<TAggregate>
+    where TAggregate : class, IAggregate
 {
     /// <summary>
-    /// Asynchronously handles the specified request 
-    /// and returns an asynchronous response type.
+    /// Asynchronously handles the specified request.
     /// </summary>
     /// <param name="request">The request to act on.</param>
-    /// <param name="cancellationToken">A CancellationToken
+    /// <param name="cancellationToken">A CancellationToken 
     /// to observe while waiting for the task to complete.</param>
     /// <exception cref="ArgumentNullException">The 
     /// <paramref name="request"/> is null.</exception>
-    /// <exception cref="OperationResultException">
-    /// The operation failed.</exception>
-    /// <returns>An enumerator of <typeparamref name="TResponse"/> 
-    /// that can be asynchronously enumerated.</returns>
-    IAsyncEnumerable<TResponse> HandleAsync(
-        IAsyncRequest<TResponse> request,
+    /// <returns>A task that represents an 
+    /// object of <see cref="IOperationResult"/>.</returns>
+    Task<IOperationResult> HandleAsync(
+        IRequestAggregate<TAggregate> request,
         CancellationToken cancellationToken = default);
 }
