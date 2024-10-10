@@ -17,8 +17,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 
-using Xpandables.Net.Collections;
-
 namespace Xpandables.Net.Operations.Executors;
 
 /// <summary>
@@ -28,7 +26,7 @@ public sealed class OperationResultFileExecutor : IOperationResultExecutor
 {
     ///<inheritdoc/>
     public bool CanExecute(IOperationResult operationResult) =>
-        operationResult.Result is ResultFile;
+        operationResult.IsResultFile();
 
     ///<inheritdoc/>
     public async Task ExecuteAsync(
@@ -41,17 +39,10 @@ public sealed class OperationResultFileExecutor : IOperationResultExecutor
                 "The operation result is not a file result.");
         }
 
-        context.Response.StatusCode = (int)operationResult.StatusCode;
         context.Response.Headers
             .Append(
                 "Content-Disposition",
                 $"attachment; filename={resultFile.FileName}");
-
-        foreach (ElementEntry entry in operationResult.Headers)
-        {
-            context.Response.Headers
-                .Append(entry.Key, new StringValues([.. entry.Values]));
-        }
 
         IResult result = Results.File(
             resultFile.Content,
