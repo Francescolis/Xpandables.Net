@@ -18,30 +18,28 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpandables.Net.Operations.Minimals;
+namespace Xpandables.Net.Operations.Minimal;
 
 /// <summary>
-/// Represents a filter that validates the operation result in a minimal API 
-/// endpoint.
+/// Provides a factory for creating endpoint filters that validate operation results.
 /// </summary>
-public sealed class OperationResultValidationFilter : IEndpointFilter
+public static class OperationResultValidationFilterFactory
 {
-    /// <summary>
-    /// Invokes the filter asynchronously.
-    /// </summary>
-    /// <param name="context">The context for the endpoint filter invocation.</param>
-    /// <param name="next">The delegate to invoke the next filter in the pipeline.</param>
-    /// <returns>A task that represents the asynchronous operation, containing 
-    /// the result of the filter invocation.</returns>
-    public ValueTask<object?> InvokeAsync(
-        EndpointFilterInvocationContext context,
+    /// <summary>  
+    /// Creates an endpoint filter delegate that validates the operation result.  
+    /// </summary>  
+    /// <param name="context">The context for the endpoint filter factory.</param>  
+    /// <param name="next">The next endpoint filter delegate in the pipeline.</param>  
+    /// <returns>An endpoint filter delegate that validates the operation result.</returns>  
+    public static EndpointFilterDelegate FilterFactory(
+        EndpointFilterFactoryContext context,
         EndpointFilterDelegate next)
     {
         IOperationResultValidator validator = context
-            .HttpContext
-            .RequestServices
+            .ApplicationServices
             .GetRequiredService<IOperationResultValidator>();
 
-        return validator.ValidateAsync(context, next);
+        return invocationContext =>
+            validator.ValidateAsync(invocationContext, next);
     }
 }
