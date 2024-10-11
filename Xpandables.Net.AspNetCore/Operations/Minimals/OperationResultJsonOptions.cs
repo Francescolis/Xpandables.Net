@@ -15,26 +15,26 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 
 namespace Xpandables.Net.Operations.Minimals;
+
 /// <summary>  
-/// Represents a filter that processes the result of an endpoint invocation and converts it to a minimal result if it implements <see cref="IOperationResult"/>.  
+/// Configures JSON options for operation results with minimal settings.  
 /// </summary>  
-public sealed class OperationResultMinimalFilter : IEndpointFilter
+public sealed class OperationResultJsonOptions : IConfigureOptions<JsonOptions>
 {
     /// <inheritdoc/>  
-    public async ValueTask<object?> InvokeAsync(
-        EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next)
+    public void Configure(JsonOptions options)
     {
-        object? result = await next(context).ConfigureAwait(false);
+        options.SerializerOptions.PropertyNameCaseInsensitive = true;
+        options.SerializerOptions.PropertyNamingPolicy = null;
 
-        if (result is IOperationResult operationResult)
-        {
-            return operationResult.ToMinimalResult();
-        }
-
-        return result;
+        options.SerializerOptions.Converters
+            .Add(new OperationResultJsonConverterFactory()
+            {
+                UseAspNetCoreCompatibility = true
+            });
     }
 }
