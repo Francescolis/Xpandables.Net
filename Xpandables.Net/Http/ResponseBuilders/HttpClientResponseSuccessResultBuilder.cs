@@ -62,6 +62,7 @@ public sealed class HttpClientResponseSuccessResultBuilder : IHttpClientResponse
             context.ResponseMessage.StatusCode,
             context.ResponseMessage.ToNameValueCollection(),
             result,
+            null,
             context.ResponseMessage.Version,
             context.ResponseMessage.ReasonPhrase)!;
     }
