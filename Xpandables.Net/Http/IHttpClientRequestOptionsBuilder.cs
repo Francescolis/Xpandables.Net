@@ -25,11 +25,8 @@ namespace Xpandables.Net.Http;
 public interface IHttpClientRequestOptionsBuilder
 {
     /// <summary>
-    /// Builds the <see cref="HttpClientRequestOptionsAttribute"/> using the 
-    /// provided <see cref="IServiceProvider"/>.
+    /// Builds the <see cref="HttpClientRequestOptionsAttribute"/>.
     /// </summary>
-    /// <param name="serviceProvider">The service provider to use for 
-    /// building the options.</param>
     /// <returns>The built <see cref="HttpClientRequestOptionsAttribute"/>.</returns>
-    HttpClientRequestOptionsAttribute Build(IServiceProvider serviceProvider);
+    HttpClientRequestOptionsAttribute Build();
 }
