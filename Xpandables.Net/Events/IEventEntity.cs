@@ -23,7 +23,7 @@ namespace Xpandables.Net.Events;
 /// <summary>
 /// Represents an event entity that contains event-related data.
 /// </summary>
-public interface IEventEntity : IEntityRelational, IDisposable
+public interface IEventEntity : IEntity, IDisposable
 {
     /// <summary>
     /// Gets the name of the event.
@@ -36,6 +36,11 @@ public interface IEventEntity : IEntityRelational, IDisposable
     string EventFullName { get; }
 
     /// <summary>
+    /// Gets the version of the event.
+    /// </summary>
+    ulong Version { get; }
+
+    /// <summary>
     /// Gets the data associated with the event.
     /// </summary>
     JsonDocument EventData { get; }
@@ -45,11 +50,10 @@ public interface IEventEntity : IEntityRelational, IDisposable
 /// Represents an event entity with a specific key and version.
 /// </summary>
 /// <typeparam name="TKey">The type of the key.</typeparam>
-/// <typeparam name="TVersion">The type of the version.</typeparam>
-public interface IEventEntity<out TKey, out TVersion> :
+/// <typeparam name="TTimeStamp">The type of the timestamp.</typeparam>
+public interface IEventEntity<out TKey, out TTimeStamp> :
     IEventEntity,
-    IEntityRelational<TKey>,
-    IEntityConcurrency<TVersion>
+    IEntity<TKey, TTimeStamp>
     where TKey : notnull, IComparable
-    where TVersion : notnull, IComparable
+    where TTimeStamp : notnull, IComparable
 { }
