@@ -20,7 +20,7 @@ namespace Xpandables.Net.Events.Aggregates;
 /// <summary>
 /// Represents an aggregate with an identifier and version.
 /// </summary>
-public interface IAggregate
+public interface IAggregate : IEventSourcing
 {
     /// <summary>
     /// Gets the unique identifier of the aggregate.
