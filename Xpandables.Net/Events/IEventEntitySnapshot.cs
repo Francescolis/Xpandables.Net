@@ -24,7 +24,7 @@ public interface IEventEntitySnapshot : IEventEntity
     /// <summary>
     /// Gets the owner of the event entity snapshot.
     /// </summary>
-    string Owner { get; }
+    string OwnerId { get; }
 }
 
 /// <summary>
