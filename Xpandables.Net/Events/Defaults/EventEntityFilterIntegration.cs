@@ -19,21 +19,20 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Text.Json;
 
-using Xpandables.Net.Events.Entities;
 using Xpandables.Net.Repositories;
 
-namespace Xpandables.Net.Events.Filters;
+namespace Xpandables.Net.Events.Defaults;
 
 /// <summary>
 /// Represents a filter for event entity integration.
 /// </summary>
-public sealed record EventEntityIntegrationFilter :
+public sealed record EventEntityFilterIntegration :
     EntityFilter<EventEntityIntegration>,
     IEventFilter<EventEntityIntegration>
 {
     /// <inheritdoc/>
     [SetsRequiredMembers]
-    public EventEntityIntegrationFilter() : base() { }
+    public EventEntityFilterIntegration() : base() { }
 
     /// <inheritdoc/>
     public Expression<Func<JsonDocument, bool>>? EventDataPredicate { get; init; }

@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events.Entities;
+namespace Xpandables.Net.Events.Defaults;
 /// <summary>
 /// Represents an integration event entity with a GUID identifier.
 /// </summary>

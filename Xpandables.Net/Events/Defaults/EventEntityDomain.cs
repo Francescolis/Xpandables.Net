@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events.Entities;
+namespace Xpandables.Net.Events.Defaults;
 
 /// <summary>
 /// Represents a class an event entity in a domain context.

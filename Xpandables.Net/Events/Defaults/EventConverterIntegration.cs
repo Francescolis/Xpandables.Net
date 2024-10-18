@@ -17,14 +17,14 @@
 ********************************************************************************/
 using System.Text.Json;
 
-using Xpandables.Net.Events.Entities;
+using Xpandables.Net.Events.Converters;
 
-namespace Xpandables.Net.Events.Converters;
+namespace Xpandables.Net.Events.Defaults;
 
 /// <summary>
 /// Converts event entities to and from <see cref="IEventIntegration"/>.
 /// </summary>
-public sealed class EventIntegrationConverter : EventConverter
+public sealed class EventConverterIntegration : EventConverter
 {
     /// <inheritdoc/>
     public override Type EventType => typeof(IEventIntegration);

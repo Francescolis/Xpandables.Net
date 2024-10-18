@@ -18,21 +18,22 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Text.Json;
 
-using Xpandables.Net.Events.Entities;
 using Xpandables.Net.Repositories;
 
-namespace Xpandables.Net.Events.Filters;
+namespace Xpandables.Net.Events.Defaults;
 
 /// <summary>
 /// Represents a filter for event entity domains.
 /// </summary>
-public sealed record EventEntityDomainFilter :
+public sealed record EventEntityFilterDomain :
     EntityFilter<EventEntityDomain>,
     IEventFilter<EventEntityDomain>
 {
-    /// <inheritdoc/>
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EventEntityFilterDomain"/> class.
+    /// </summary>
     [SetsRequiredMembers]
-    public EventEntityDomainFilter() : base() { }
+    public EventEntityFilterDomain() : base() { }
 
     /// <inheritdoc/>
     public Expression<Func<JsonDocument, bool>>? EventDataPredicate { get; init; }
