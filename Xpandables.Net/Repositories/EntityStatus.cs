@@ -40,4 +40,9 @@ public static class EntityStatus
     /// It is suspended (for any reason).
     /// </summary>
     public const string SUSPENDED = nameof(SUSPENDED);
+
+    /// <summary>
+    /// It is in an error state.
+    /// </summary>
+    public const string ONERROR = nameof(ONERROR);
 }
