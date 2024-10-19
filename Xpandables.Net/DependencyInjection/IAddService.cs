@@ -37,6 +37,5 @@ public interface IAddService
     /// <param name="configuration">The configuration to use for adding services.</param>
     public void AddServices(
         IServiceCollection services,
-        IConfiguration configuration)
-    { }
+        IConfiguration configuration) => AddServices(services);
 }
