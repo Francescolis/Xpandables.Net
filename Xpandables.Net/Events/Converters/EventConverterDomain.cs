@@ -17,21 +17,19 @@
 ********************************************************************************/
 using System.Text.Json;
 
-using Xpandables.Net.Events.Converters;
-
-namespace Xpandables.Net.Events.Defaults;
+namespace Xpandables.Net.Events.Converters;
 
 /// <summary>
-/// Converts event snapshots to and from their entity representations.
+/// Converts event entities to domain events and vice versa.
 /// </summary>
-public sealed class EventConverterSnapshot : EventConverter
+public sealed class EventConverterDomain : EventConverter
 {
     /// <inheritdoc/>
-    public override Type EventType => typeof(IEventSnapshot);
+    public override Type EventType => typeof(IEventDomain);
 
     /// <inheritdoc/>
-    public override bool CanConvert(Type typeToConvert) =>
-        EventType.IsAssignableFrom(typeToConvert);
+    public override bool CanConvert(Type type) =>
+        EventType.IsAssignableFrom(type);
 
     /// <inheritdoc/>
     public override IEvent ConvertFrom(
@@ -46,7 +44,7 @@ public sealed class EventConverterSnapshot : EventConverter
                 ?? throw new InvalidOperationException(
                     $"Failed to deserialize the event data to {eventType.Name}.");
 
-            return (IEventSnapshot)@event;
+            return (IEventDomain)@event;
         }
         catch (Exception exception)
             when (exception is not InvalidOperationException)
@@ -64,23 +62,24 @@ public sealed class EventConverterSnapshot : EventConverter
     {
         try
         {
-            IEventSnapshot snapshot = (IEventSnapshot)@event;
+            IEventDomain eventDomain = (IEventDomain)@event;
 
-            return new EventEntitySnapshot
+            return new EventEntityDomain()
             {
-                Id = snapshot.EventId,
-                OwnerId = snapshot.OwnerId,
-                EventVersion = snapshot.EventVersion,
-                EventName = snapshot.GetType().Name,
-                EventFullName = snapshot.GetType().AssemblyQualifiedName!,
-                EventData = SerializeEvent(snapshot, options)
+                Id = eventDomain.EventId,
+                AggregateId = Guid.Parse(eventDomain.AggregateId.ToString()!),
+                EventName = eventDomain.GetType().Name,
+                EventFullName = eventDomain.GetType().AssemblyQualifiedName!,
+                EventVersion = eventDomain.EventVersion,
+                EventData = SerializeEvent(eventDomain, options)
             };
         }
         catch (Exception exception)
             when (exception is not InvalidOperationException)
         {
-
-            throw;
+            throw new InvalidOperationException(
+                $"Failed to convert the event {@event?.GetType().Name} to entity. " +
+                $"See inner exception for details.", exception);
         }
     }
 }

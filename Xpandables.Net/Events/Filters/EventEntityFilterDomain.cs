@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,42 +20,44 @@ using System.Text.Json;
 
 using Xpandables.Net.Repositories;
 
-namespace Xpandables.Net.Events.Defaults;
+namespace Xpandables.Net.Events.Filters;
 
 /// <summary>
-/// Represents a filter for event entity snapshots.
+/// Represents a filter for event entity domains.
 /// </summary>
-public sealed record class EventEntityFilterSnapshot :
-    EntityFilter<EventEntitySnapshot>,
-    IEventFilter<EventEntitySnapshot>
+public sealed record EventEntityFilterDomain :
+    EntityFilter<EventEntityDomain>,
+    IEventFilter<EventEntityDomain>
 {
-    /// <inheritdoc/>
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EventEntityFilterDomain"/> class.
+    /// </summary>
     [SetsRequiredMembers]
-    public EventEntityFilterSnapshot() : base() { }
+    public EventEntityFilterDomain() : base() { }
 
     /// <inheritdoc/>
-    public Type EventType => typeof(IEventSnapshot);
+    public Type EventType => typeof(IEventDomain);
 
     /// <inheritdoc/>
     public Expression<Func<JsonDocument, bool>>? EventDataPredicate { get; init; }
 }
 
 /// <summary>
-/// Represents a filter for event entity snapshots with a specified result type.
+/// Represents a filter for event entity domains with a specific result type.
 /// </summary>
 /// <typeparam name="TResult">The type of the result.</typeparam>
-public sealed record EventEntitySnapshotFilter<TResult> :
-    EntityFilter<EventEntitySnapshot, TResult>,
-    IEventFilter<EventEntitySnapshot, TResult>
+public sealed record EventEntityDomainFilter<TResult> :
+    EntityFilter<EventEntityDomain, TResult>,
+    IEventFilter<EventEntityDomain, TResult>
 {
     /// <inheritdoc/>
-    public Type EventType => typeof(IEventSnapshot);
+    public Type EventType => typeof(IEventDomain);
 
     /// <inheritdoc/>
     public Expression<Func<JsonDocument, bool>>? EventDataPredicate { get; init; }
 
     /// <inheritdoc/>
     public override required
-        Expression<Func<EventEntitySnapshot, TResult>> Selector
+        Expression<Func<EventEntityDomain, TResult>> Selector
     { get; init; }
 }

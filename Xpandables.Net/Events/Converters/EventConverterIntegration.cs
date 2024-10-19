@@ -17,9 +17,7 @@
 ********************************************************************************/
 using System.Text.Json;
 
-using Xpandables.Net.Events.Converters;
-
-namespace Xpandables.Net.Events.Defaults;
+namespace Xpandables.Net.Events.Converters;
 
 /// <summary>
 /// Converts event entities to and from <see cref="IEventIntegration"/>.

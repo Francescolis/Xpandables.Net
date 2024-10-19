@@ -24,16 +24,5 @@ public interface IEventEntitySnapshot : IEventEntity
     /// <summary>
     /// Gets the owner of the event entity snapshot.
     /// </summary>
-    string OwnerId { get; }
-}
-
-/// <summary>
-/// Represents a snapshot of an event entity with an owner and a specific key type.
-/// </summary>
-/// <typeparam name="TKey">The type of the key.</typeparam>
-public interface IEventEntitySnapshot<out TKey> :
-    IEventEntity<TKey>,
-    IEventEntitySnapshot
-    where TKey : notnull, IComparable
-{
+    Guid OwnerId { get; }
 }
