@@ -20,29 +20,29 @@ using Xpandables.Net.Responsibilities;
 namespace Xpandables.Net.Decorators;
 
 /// <summary>
-/// Represents a delegate that handles asynchronous queries and returns an 
-/// asynchronous enumerable result.
+/// Represents a delegate that handles asynchronous request and returns an 
+/// asynchronous enumerable response.
 /// </summary>
-/// <typeparam name="TResult">The type of the result.</typeparam>
-public delegate IAsyncEnumerable<TResult> RequestAsyncHandlerDelegate<TResult>();
+/// <typeparam name="TResponse">The type of the response.</typeparam>
+public delegate IAsyncEnumerable<TResponse> RequestAsyncHandlerDelegate<TResponse>();
 
 /// <summary>
 /// Defines a decorator for handling asynchronous queries.
 /// </summary>
-/// <typeparam name="TQuery">The type of the query.</typeparam>
-/// <typeparam name="TResult">The type of the result.</typeparam>
-public interface IAsyncPipelineDecorator<TQuery, TResult>
-    where TQuery : class, IQueryAsync<TResult>
+/// <typeparam name="TRequest">The type of the request.</typeparam>
+/// <typeparam name="TResponse">The type of the response.</typeparam>
+public interface IAsyncPipelineDecorator<TRequest, TResponse>
+    where TRequest : class, IQueryAsync<TResponse>
 {
     /// <summary>
-    /// Handles the asynchronous query.
+    /// Handles the asynchronous request.
     /// </summary>
-    /// <param name="query">The query to handle.</param>
+    /// <param name="request">The request to handle.</param>
     /// <param name="next">The next delegate in the chain.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>An asynchronous enumerable of the result.</returns>
-    IAsyncEnumerable<TResult> HandleAsync(
-        TQuery query,
-        RequestAsyncHandlerDelegate<TResult> next,
+    /// <returns>An asynchronous enumerable of the response.</returns>
+    IAsyncEnumerable<TResponse> HandleAsync(
+        TRequest request,
+        RequestAsyncHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken = default);
 }
