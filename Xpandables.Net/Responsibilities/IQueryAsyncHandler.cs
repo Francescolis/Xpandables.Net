@@ -21,7 +21,7 @@ namespace Xpandables.Net.Responsibilities;
 /// <typeparam name="TQuery">The type of the query.</typeparam>
 /// <typeparam name="TResult">The type of the result.</typeparam>
 public interface IQueryAsyncHandler<in TQuery, TResult>
-    where TQuery : notnull, IQueryAsync<TResult>
+    where TQuery : class, IQueryAsync<TResult>
 {
     /// <summary>
     /// Handles the asynchronous query.
@@ -32,32 +32,4 @@ public interface IQueryAsyncHandler<in TQuery, TResult>
     IAsyncEnumerable<TResult> HandleAsync(
         TQuery query,
         CancellationToken cancellationToken = default);
-}
-
-/// <summary>
-/// Defines a wrapper for handling asynchronous queries.
-/// </summary>
-/// <typeparam name="TResult">The type of the result.</typeparam>
-public interface IQueryAsyncHandlerWrapper<TResult>
-{
-    /// <summary>
-    /// Handles the asynchronous query.
-    /// </summary>
-    /// <param name="query">The query to handle.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>An asynchronous enumerable of the result.</returns>
-    IAsyncEnumerable<TResult> HandleAsync(
-         IQueryAsync<TResult> query,
-         CancellationToken cancellationToken = default);
-}
-
-internal sealed class QueryAsyncHandlerWrapper<TQuery, TResult>(
-    IQueryAsyncHandler<TQuery, TResult> decoratee) :
-    IQueryAsyncHandlerWrapper<TResult>
-    where TQuery : notnull, IQueryAsync<TResult>
-{
-    public IAsyncEnumerable<TResult> HandleAsync(
-        IQueryAsync<TResult> query,
-        CancellationToken cancellationToken = default) =>
-        decoratee.HandleAsync((TQuery)query, cancellationToken);
 }
