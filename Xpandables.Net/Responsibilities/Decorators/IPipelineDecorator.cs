@@ -14,9 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
+
 using Xpandables.Net.Operations;
 
-namespace Xpandables.Net.Decorators;
+namespace Xpandables.Net.Responsibilities.Decorators;
 
 /// <summary>
 /// Represents a delegate that handles requests and returns a response.

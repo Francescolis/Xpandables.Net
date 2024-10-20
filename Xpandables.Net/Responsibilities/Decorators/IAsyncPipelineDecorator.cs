@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,9 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.Responsibilities;
 
-namespace Xpandables.Net.Decorators;
+namespace Xpandables.Net.Responsibilities.Decorators;
 
 /// <summary>
 /// Represents a delegate that handles asynchronous request and returns an 

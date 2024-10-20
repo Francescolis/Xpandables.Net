@@ -14,21 +14,21 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.DataAnnotations;
+using Microsoft.Extensions.Logging;
+
 using Xpandables.Net.Operations;
 
-namespace Xpandables.Net.Decorators;
+namespace Xpandables.Net.Responsibilities.Decorators;
 
 /// <summary>
-/// A decorator that validates the request before passing it to the next 
-/// handler in the pipeline.
+/// A decorator that logs the handling of a request and its response.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
 /// <typeparam name="TResponse">The type of the response.</typeparam>
-public sealed class ValidationPipelineDecorator<TRequest, TResponse>(
-    ICompositeValidator<TRequest> validators) :
+public sealed class LoggingPipelineDecorator<TRequest, TResponse>(
+    ILogger<LoggingPipelineDecorator<TRequest, TResponse>> logger) :
     PipelineDecorator<TRequest, TResponse>
-    where TRequest : class, IUseValidation
+    where TRequest : class
     where TResponse : IOperationResult
 {
     /// <inheritdoc/>
@@ -37,13 +37,24 @@ public sealed class ValidationPipelineDecorator<TRequest, TResponse>(
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken = default)
     {
-        IOperationResult result = await validators.ValidateAsync(query);
+        logger.LogInformation("Handling {RequestName} with request: " +
+            "{@Request}", typeof(TRequest).Name, query);
 
-        if (!result.IsSuccessStatusCode)
+        try
         {
-            return MatchResponse(result);
-        }
+            TResponse response = await next().ConfigureAwait(false);
 
-        return await next();
+            logger.LogInformation("Handled {RequestName} with response: " +
+                "{@Response}", typeof(TRequest).Name, response);
+
+            return response;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Error handling {RequestName} with request: " +
+                "{@Request}", typeof(TRequest).Name, query);
+
+            throw;
+        }
     }
 }
