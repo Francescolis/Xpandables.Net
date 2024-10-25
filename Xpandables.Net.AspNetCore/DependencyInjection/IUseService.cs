@@ -30,5 +30,5 @@ public interface IUseService
     /// </summary>  
     /// <param name="application">The <see cref="WebApplication"/> 
     /// to configure.</param>  
-    void UseServices(WebApplication application);
+    public virtual void UseServices(WebApplication application) { }
 }
