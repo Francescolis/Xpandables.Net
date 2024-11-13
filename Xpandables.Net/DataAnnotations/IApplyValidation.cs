@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,16 +15,13 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Http;
+namespace Xpandables.Net.DataAnnotations;
+
 /// <summary>
-/// Represents an HTTP request stream that builds the request and provides 
-/// the stream content.
+/// Defines a marker interface to indicate that the class uses a validator.
 /// </summary>
-public interface IHttpRequestStream : IHttpRequestDefinition
+#pragma warning disable CA1040 // Avoid empty interfaces
+public interface IApplyValidation
+#pragma warning restore CA1040 // Avoid empty interfaces
 {
-    /// <summary>
-    /// Returns the stream content.
-    /// </summary>
-    /// <returns>The stream content.</returns>
-    StreamContent GetStreamContent();
 }
