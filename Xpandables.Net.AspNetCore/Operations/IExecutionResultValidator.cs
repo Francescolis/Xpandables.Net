@@ -19,16 +19,16 @@ using Microsoft.AspNetCore.Http;
 
 namespace Xpandables.Net.Operations;
 /// <summary>
-/// Defines a validator for operation results.
+/// Defines a validator for execution results.
 /// </summary>
-public interface IOperationResultValidator
+public interface IExecutionResultValidator
 {
     /// <summary>
-    /// Validates the operation result asynchronously.
+    /// Validates the execution result asynchronously.
     /// </summary>
     /// <param name="context">The context of the endpoint filter invocation.</param>
     /// <param name="next">The next delegate to invoke.</param>
-    /// <returns>A task that represents the asynchronous validation operation. 
+    /// <returns>A task that represents the asynchronous validation execution. 
     /// The task result contains the validation result.</returns>
     ValueTask<object?> ValidateAsync(
         EndpointFilterInvocationContext context,

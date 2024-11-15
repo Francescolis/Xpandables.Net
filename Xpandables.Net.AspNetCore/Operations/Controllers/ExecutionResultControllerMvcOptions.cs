@@ -16,30 +16,26 @@
  *
 ********************************************************************************/
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.Options;
 
 namespace Xpandables.Net.Operations.Controllers;
 
-/// <summary>  
-/// Represents an action filter attribute that validates the model state before 
-/// executing the action.  
-/// </summary>  
-public sealed class OperationResultControllerValidationFilterAttribute :
-    ActionFilterAttribute
+/// <summary>
+/// Configures MVC options for the ExecutionResultController.
+/// </summary>
+public sealed class ExecutionResultControllerMvcOptions :
+    IConfigureOptions<MvcOptions>
 {
-    /// <inheritdoc/>  
-    public override void OnActionExecuting(ActionExecutingContext context)
+    /// <inheritdoc/>
+    public void Configure(MvcOptions options)
     {
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(options);
 
-        if (context.ModelState.IsValid)
-        {
-            return;
-        }
+        options.EnableEndpointRouting = false;
+        options.RespectBrowserAcceptHeader = true;
+        options.ReturnHttpNotAcceptable = true;
 
-        IOperationResult operationResult =
-            context.ModelState.ToOperationResult();
-
-        context.Result = new BadRequestObjectResult(operationResult);
+        _ = options.Filters.Add<ExecutionResultControllerValidationFilterAttribute>();
+        _ = options.Filters.Add<ExecutionResultControllerFilter>(int.MinValue);
     }
 }

@@ -20,18 +20,18 @@ using Microsoft.AspNetCore.Http;
 namespace Xpandables.Net.Operations;
 
 /// <summary>
-/// Defines a method to execute an operation result within the given HTTP context.
+/// Defines a method to execute an execution result within the given HTTP context.
 /// </summary>
-public interface IOperationResultExecute
+public interface IExecutionResultExecute
 {
     /// <summary>
-    /// Executes the operation result asynchronously within the given HTTP context.
+    /// Executes the execution result asynchronously within the given HTTP context.
     /// </summary>
     /// <param name="httpContext">The HTTP context in which to execute the 
-    /// operation result.</param>
-    /// <param name="operationResult">The operation result to execute.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
+    /// execution result.</param>
+    /// <param name="executionResult">The execution result to execute.</param>
+    /// <returns>A task that represents the asynchronous execution.</returns>
     Task ExecuteAsync(
         HttpContext httpContext,
-        IOperationResult operationResult);
+        IExecutionResult executionResult);
 }
