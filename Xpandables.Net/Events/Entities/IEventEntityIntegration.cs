@@ -14,13 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Events.Entities;
 
 /// <summary>
-/// Represents an abstract base class for event entities in a domain context.
+/// Represents an integration event entity that includes an error message.
 /// </summary>
-public sealed class EventEntityDomain : EventEntity, IEventEntityDomain
+public interface IEventEntityIntegration : IEventEntity
 {
-    /// <inheritdoc/>
-    public required Guid AggregateId { get; init; }
+    /// <summary>
+    /// Gets the error message associated with the event entity.
+    /// </summary>
+    string? ErrorMessage { get; }
 }

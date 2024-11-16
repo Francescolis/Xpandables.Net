@@ -14,14 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Events.Entities;
+
 /// <summary>
-/// Represents an event entity domain that includes aggregate information.
+/// Represents a snapshot of an event entity.
 /// </summary>
-public interface IEventEntityDomain : IEventEntity
+public sealed class EventEntitySnapshot : EventEntity, IEventEntitySnapshot
 {
     /// <summary>
-    /// Gets the identifier of the aggregate.
+    /// Gets the owner of the event entity snapshot.
     /// </summary>
-    Guid AggregateId { get; }
+    public required Guid OwnerId { get; init; }
 }

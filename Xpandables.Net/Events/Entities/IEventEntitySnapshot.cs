@@ -14,15 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Events.Entities;
 
 /// <summary>
-/// Represents an integration event entity.
+/// Represents a snapshot of an event entity with an owner.
 /// </summary>
-public sealed class EventEntityIntegration : EventEntity, IEventEntityIntegration
+public interface IEventEntitySnapshot : IEventEntity
 {
     /// <summary>
-    /// Gets the error message associated with the event entity.
+    /// Gets the owner of the event entity snapshot.
     /// </summary>
-    public string? ErrorMessage { get; set; }
+    Guid OwnerId { get; }
 }

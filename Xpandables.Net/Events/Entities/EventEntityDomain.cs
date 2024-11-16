@@ -14,26 +14,13 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
-
-using Xpandables.Net.Repositories;
-
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Events.Entities;
 
 /// <summary>
-/// Represents an abstract base class for event entities.
+/// Represents an abstract base class for event entities in a domain context.
 /// </summary>
-public abstract class EventEntity : Entity<Guid>, IEventEntity
+public sealed class EventEntityDomain : EventEntity, IEventEntityDomain
 {
     /// <inheritdoc/>
-    public required string EventName { get; init; }
-
-    /// <inheritdoc/>
-    public required string EventFullName { get; init; }
-
-    /// <inheritdoc/>
-    public required JsonDocument EventData { get; init; }
-
-    /// <inheritdoc/>
-    public required ulong EventVersion { get; init; }
+    public required Guid AggregateId { get; init; }
 }

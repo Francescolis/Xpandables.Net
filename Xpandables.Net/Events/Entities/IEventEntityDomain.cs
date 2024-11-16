@@ -14,15 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
-
+namespace Xpandables.Net.Events.Entities;
 /// <summary>
-/// Represents an integration event entity that includes an error message.
+/// Represents an event entity domain that includes aggregate information.
 /// </summary>
-public interface IEventEntityIntegration : IEventEntity
+public interface IEventEntityDomain : IEventEntity
 {
     /// <summary>
-    /// Gets the error message associated with the event entity.
+    /// Gets the identifier of the aggregate.
     /// </summary>
-    string? ErrorMessage { get; }
+    Guid AggregateId { get; }
 }
