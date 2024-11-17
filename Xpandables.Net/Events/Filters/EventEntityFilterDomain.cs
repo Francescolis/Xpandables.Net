@@ -15,8 +15,6 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
-using System.Linq.Expressions;
-using System.Text.Json;
 
 using Xpandables.Net.Events.Entities;
 using Xpandables.Net.Repositories;
@@ -38,7 +36,4 @@ public sealed record EventEntityFilterDomain :
 
     /// <inheritdoc/>
     public Type EventType => typeof(IEventDomain);
-
-    /// <inheritdoc/>
-    public Expression<Func<JsonDocument, bool>>? EventDataPredicate { get; init; }
 }
