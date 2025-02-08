@@ -23,15 +23,15 @@ using Xpandables.Net.Operations;
 namespace Xpandables.Net.Pipelines;
 
 /// <summary>
-/// Decorator for handling <see cref="ICommandDecider{TDependency}"/>> in a pipeline.
-/// it provides a way to apply the decider pattern to the command object.
+/// Decorator for handling <see cref="IDecider{TDependency}"/>> in a pipeline.
+/// it provides a way to apply the decider pattern to the request object.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
 /// <typeparam name="TResponse">The type of the response.</typeparam>
 public sealed class PipelineDeciderDecorator<TRequest, TResponse>(
-    ICommandDeciderDependencyProvider dependencyProvider) :
+    IDeciderDependencyManager dependencyManager) :
     PipelineDecorator<TRequest, TResponse>
-    where TRequest : class, ICommandDecider
+    where TRequest : class, IDecider
     where TResponse : IExecutionResult
 {
     /// <inheritdoc/>
@@ -42,6 +42,9 @@ public sealed class PipelineDeciderDecorator<TRequest, TResponse>(
     {
         try
         {
+            IDeciderDependencyProvider dependencyProvider = dependencyManager
+                .GetDependencyProvider(request.Type);
+
             object dependency = await dependencyProvider
                 .GetDependencyAsync(request, cancellationToken)
                 .ConfigureAwait(false);
@@ -53,10 +56,12 @@ public sealed class PipelineDeciderDecorator<TRequest, TResponse>(
             return result;
         }
         catch (Exception exception)
-            when (exception is not ValidationException and not InvalidOperationException)
+            when (exception is not ValidationException
+                and not InvalidOperationException
+                and not UnauthorizedAccessException)
         {
             throw new InvalidOperationException(
-                $"An error occurred when applying decider pattern to the object " +
+                $"An error occurred getting dependency of the object " +
                 $"with the key '{request.KeyId}'.",
                 exception);
         }
