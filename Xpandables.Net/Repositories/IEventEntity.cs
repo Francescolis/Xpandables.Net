@@ -14,13 +14,30 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events.Entities;
+namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Represents a class for event entities in a domain context.
+/// Represents an event entity that contains event-related data.
 /// </summary>
-public sealed class EventEntityDomain : EventEntity, IEventEntityDomain
+public interface IEventEntity : IEntity<Guid>
 {
-    /// <inheritdoc/>
-    public required Guid AggregateId { get; init; }
+    /// <summary>
+    /// Gets the name of the event.
+    /// </summary>
+    string EventName { get; }
+
+    /// <summary>
+    /// Gets the full name of the event.
+    /// </summary>
+    string EventFullName { get; }
+
+    /// <summary>
+    /// Gets the version of the event.
+    /// </summary>
+    ulong EventVersion { get; }
+
+    /// <summary>
+    /// Gets the data associated with the event.
+    /// </summary>
+    ReadOnlyMemory<byte> EventData { get; }
 }

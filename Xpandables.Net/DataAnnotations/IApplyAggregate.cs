@@ -14,26 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
-
-using Xpandables.Net.Events.Entities;
-using Xpandables.Net.Repositories;
-
-namespace Xpandables.Net.Events.Filters;
+namespace Xpandables.Net.DataAnnotations;
 
 /// <summary>
-/// Represents a filter for event entity domains.
+/// Defines a marker interface to indicate that the class uses an aggregate
+/// and need appending process.
 /// </summary>
-public sealed record EventEntityFilterDomain :
-    EntityFilter<IEventEntityDomain>,
-    IEventFilter<IEventEntityDomain>
+#pragma warning disable CA1040 // Avoid empty interfaces
+public interface IApplyAggregate
+#pragma warning restore CA1040 // Avoid empty interfaces
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="EventEntityFilterDomain"/> class.
-    /// </summary>
-    [SetsRequiredMembers]
-    public EventEntityFilterDomain() : base() { }
-
-    /// <inheritdoc/>
-    public Type EventType => typeof(IEventDomain);
 }

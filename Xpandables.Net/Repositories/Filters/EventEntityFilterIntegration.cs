@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,14 +15,23 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events.Entities;
+using System.Diagnostics.CodeAnalysis;
+
+using Xpandables.Net.Events;
+
+namespace Xpandables.Net.Repositories.Filters;
+
 /// <summary>
-/// Represents an event entity domain that includes aggregate information.
+/// Represents a filter for event entity integration.
 /// </summary>
-public interface IEventEntityDomain : IEventEntity
+public sealed record EventEntityFilterIntegration :
+    EntityFilter<IEventEntityIntegration>,
+    IEventFilter<IEventEntityIntegration>
 {
-    /// <summary>
-    /// Gets the identifier of the aggregate.
-    /// </summary>
-    Guid AggregateId { get; }
+    /// <inheritdoc/>
+    [SetsRequiredMembers]
+    public EventEntityFilterIntegration() : base() { }
+
+    /// <inheritdoc/>
+    public Type EventType => typeof(IEventIntegration);
 }

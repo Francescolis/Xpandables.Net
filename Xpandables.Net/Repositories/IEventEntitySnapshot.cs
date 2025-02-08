@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,24 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
-
-using Xpandables.Net.Events.Entities;
-using Xpandables.Net.Repositories;
-
-namespace Xpandables.Net.Events.Filters;
+namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Represents a filter for event entity integration.
+/// Represents a snapshot of an event entity with an owner.
 /// </summary>
-public sealed record EventEntityFilterIntegration :
-    EntityFilter<IEventEntityIntegration>,
-    IEventFilter<IEventEntityIntegration>
+public interface IEventEntitySnapshot : IEventEntity
 {
-    /// <inheritdoc/>
-    [SetsRequiredMembers]
-    public EventEntityFilterIntegration() : base() { }
-
-    /// <inheritdoc/>
-    public Type EventType => typeof(IEventIntegration);
+    /// <summary>
+    /// Gets the owner of the event entity snapshot.
+    /// </summary>
+    Guid OwnerId { get; }
 }

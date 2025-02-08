@@ -14,32 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.Repositories;
-
-namespace Xpandables.Net.Events.Entities;
+namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Represents an event entity that contains event-related data.
+/// Represents an integration event entity.
 /// </summary>
-public interface IEventEntity : IEntity<Guid>
+public sealed class EventEntityIntegration : EventEntity, IEventEntityIntegration
 {
     /// <summary>
-    /// Gets the name of the event.
+    /// Gets the error message associated with the event entity.
     /// </summary>
-    string EventName { get; }
-
-    /// <summary>
-    /// Gets the full name of the event.
-    /// </summary>
-    string EventFullName { get; }
-
-    /// <summary>
-    /// Gets the version of the event.
-    /// </summary>
-    ulong EventVersion { get; }
-
-    /// <summary>
-    /// Gets the data associated with the event.
-    /// </summary>
-    ReadOnlyMemory<byte> EventData { get; }
+    public string? ErrorMessage { get; set; }
 }
