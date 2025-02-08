@@ -17,24 +17,21 @@
 ********************************************************************************/
 using System.Text.Json;
 
-using Xpandables.Net.Events.Entities;
+using Xpandables.Net.Events;
 
-namespace Xpandables.Net.Events.Converters;
+namespace Xpandables.Net.Repositories.Converters;
 
 /// <summary>
-/// Converts event entities to domain events and vice versa.
+/// Converts event entities to and from <see cref="IEventIntegration"/>.
 /// </summary>
-public sealed class EventConverterDomain : EventConverter
+public sealed class EventConverterIntegration : EventConverter
 {
     /// <inheritdoc/>
-    public override Type EventType => typeof(IEventDomain);
+    public override Type EventType => typeof(IEventIntegration);
 
     /// <inheritdoc/>
-    public override bool CanConvert(Type type)
-    {
-        ArgumentNullException.ThrowIfNull(type);
-        return EventType.IsAssignableFrom(type);
-    }
+    public override bool CanConvert(Type type) =>
+        EventType.IsAssignableFrom(type);
 
     /// <inheritdoc/>
     public override IEvent ConvertFrom(
@@ -47,7 +44,8 @@ public sealed class EventConverterDomain : EventConverter
 
             IEvent @event = DeserializeEvent(entity.EventData, eventType, options);
 
-            return (IEventDomain)@event;
+            return (IEventIntegration)@event;
+
         }
         catch (Exception exception)
             when (exception is not InvalidOperationException)
@@ -65,16 +63,15 @@ public sealed class EventConverterDomain : EventConverter
     {
         try
         {
-            IEventDomain eventDomain = (IEventDomain)@event;
+            IEventIntegration eventIntegration = (IEventIntegration)@event;
 
-            return new EventEntityDomain()
+            return new EventEntityIntegration
             {
-                KeyId = eventDomain.EventId,
-                AggregateId = Guid.Parse(eventDomain.AggregateId.ToString()!),
-                EventName = eventDomain.GetType().Name,
-                EventFullName = eventDomain.GetType().AssemblyQualifiedName!,
-                EventVersion = eventDomain.EventVersion,
-                EventData = SerializeEvent(eventDomain, options)
+                KeyId = eventIntegration.EventId,
+                EventName = eventIntegration.GetType().Name,
+                EventFullName = eventIntegration.GetType().AssemblyQualifiedName!,
+                EventVersion = eventIntegration.EventVersion,
+                EventData = SerializeEvent(eventIntegration, options)
             };
         }
         catch (Exception exception)

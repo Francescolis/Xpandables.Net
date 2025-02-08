@@ -17,17 +17,17 @@
 ********************************************************************************/
 using System.Text.Json;
 
-using Xpandables.Net.Events.Entities;
+using Xpandables.Net.Events;
 
-namespace Xpandables.Net.Events.Converters;
+namespace Xpandables.Net.Repositories.Converters;
 
 /// <summary>
-/// Converts event entities to and from <see cref="IEventIntegration"/>.
+/// Converts event snapshots to and from their entity representations.
 /// </summary>
-public sealed class EventConverterIntegration : EventConverter
+public sealed class EventConverterSnapshot : EventConverter
 {
     /// <inheritdoc/>
-    public override Type EventType => typeof(IEventIntegration);
+    public override Type EventType => typeof(IEventSnapshot);
 
     /// <inheritdoc/>
     public override bool CanConvert(Type type) =>
@@ -44,8 +44,7 @@ public sealed class EventConverterIntegration : EventConverter
 
             IEvent @event = DeserializeEvent(entity.EventData, eventType, options);
 
-            return (IEventIntegration)@event;
-
+            return (IEventSnapshot)@event;
         }
         catch (Exception exception)
             when (exception is not InvalidOperationException)
@@ -63,15 +62,16 @@ public sealed class EventConverterIntegration : EventConverter
     {
         try
         {
-            IEventIntegration eventIntegration = (IEventIntegration)@event;
+            IEventSnapshot snapshot = (IEventSnapshot)@event;
 
-            return new EventEntityIntegration
+            return new EventEntitySnapshot
             {
-                KeyId = eventIntegration.EventId,
-                EventName = eventIntegration.GetType().Name,
-                EventFullName = eventIntegration.GetType().AssemblyQualifiedName!,
-                EventVersion = eventIntegration.EventVersion,
-                EventData = SerializeEvent(eventIntegration, options)
+                KeyId = snapshot.EventId,
+                OwnerId = snapshot.OwnerId,
+                EventVersion = snapshot.EventVersion,
+                EventName = snapshot.GetType().Name,
+                EventFullName = snapshot.GetType().AssemblyQualifiedName!,
+                EventData = SerializeEvent(snapshot, options)
             };
         }
         catch (Exception exception)

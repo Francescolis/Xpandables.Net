@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,24 +17,21 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 
-using Xpandables.Net.Events.Entities;
-using Xpandables.Net.Repositories;
+using Xpandables.Net.Events;
 
-namespace Xpandables.Net.Events.Filters;
+namespace Xpandables.Net.Repositories.Filters;
 
 /// <summary>
-/// Represents a filter for event entity domains.
+/// Represents a filter for event entity integration.
 /// </summary>
-public sealed record EventEntityFilterDomain :
-    EntityFilter<IEventEntityDomain>,
-    IEventFilter<IEventEntityDomain>
+public sealed record EventEntityFilterIntegration :
+    EntityFilter<IEventEntityIntegration>,
+    IEventFilter<IEventEntityIntegration>
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="EventEntityFilterDomain"/> class.
-    /// </summary>
+    /// <inheritdoc/>
     [SetsRequiredMembers]
-    public EventEntityFilterDomain() : base() { }
+    public EventEntityFilterIntegration() : base() { }
 
     /// <inheritdoc/>
-    public Type EventType => typeof(IEventDomain);
+    public Type EventType => typeof(IEventIntegration);
 }

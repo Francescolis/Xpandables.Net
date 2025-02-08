@@ -14,15 +14,25 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events.Entities;
+using System.Diagnostics.CodeAnalysis;
+
+using Xpandables.Net.Events;
+
+namespace Xpandables.Net.Repositories.Filters;
 
 /// <summary>
-/// Represents a snapshot of an event entity with an owner.
+/// Represents a filter for event entity domains.
 /// </summary>
-public interface IEventEntitySnapshot : IEventEntity
+public sealed record EventEntityFilterDomain :
+    EntityFilter<IEventEntityDomain>,
+    IEventFilter<IEventEntityDomain>
 {
     /// <summary>
-    /// Gets the owner of the event entity snapshot.
+    /// Initializes a new instance of the <see cref="EventEntityFilterDomain"/> class.
     /// </summary>
-    Guid OwnerId { get; }
+    [SetsRequiredMembers]
+    public EventEntityFilterDomain() : base() { }
+
+    /// <inheritdoc/>
+    public Type EventType => typeof(IEventDomain);
 }
