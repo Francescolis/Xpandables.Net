@@ -17,30 +17,20 @@
 ********************************************************************************/
 using Microsoft.AspNetCore.Http;
 
-using Xpandables.Net.Executions;
-
-namespace Xpandables.Net.Operations.Minimal;
-/// <summary>  
-/// Represents a filter that processes the result of an endpoint invocation and 
-/// converts it to a minimal result if it implements <see cref="IExecutionResult"/>.  
-/// </summary>  
-public sealed class ExecutionResultFilter : IEndpointFilter
+namespace Xpandables.Net.DataAnnotations;
+/// <summary>
+/// Defines a validator for endpoints.
+/// </summary>
+public interface IEndpointValidator
 {
-    /// <inheritdoc/>  
-    public async ValueTask<object?> InvokeAsync(
+    /// <summary>
+    /// Validates the endpoint asynchronously.
+    /// </summary>
+    /// <param name="context">The context of the endpoint filter invocation.</param>
+    /// <param name="next">The next delegate to invoke.</param>
+    /// <returns>A task that represents the asynchronous validation execution. 
+    /// The task result contains the validation result.</returns>
+    ValueTask<object?> ValidateAsync(
         EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(next);
-
-        object? result = await next(context).ConfigureAwait(false);
-
-        if (result is IExecutionResult executionResult)
-        {
-            return executionResult.ToMinimalResult();
-        }
-
-        return result;
-    }
+        EndpointFilterDelegate next);
 }

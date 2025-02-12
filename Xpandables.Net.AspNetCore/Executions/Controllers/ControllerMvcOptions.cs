@@ -15,22 +15,29 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
-namespace Xpandables.Net.Operations;
+using Xpandables.Net.DataAnnotations;
+
+namespace Xpandables.Net.Executions.Controllers;
+
 /// <summary>
-/// Defines a validator for execution results.
+/// Configures MVC options for the ExecutionResultController.
 /// </summary>
-public interface IExecutionResultValidator
+public sealed class ControllerMvcOptions : IConfigureOptions<MvcOptions>
 {
-    /// <summary>
-    /// Validates the execution result asynchronously.
-    /// </summary>
-    /// <param name="context">The context of the endpoint filter invocation.</param>
-    /// <param name="next">The next delegate to invoke.</param>
-    /// <returns>A task that represents the asynchronous validation execution. 
-    /// The task result contains the validation result.</returns>
-    ValueTask<object?> ValidateAsync(
-        EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next);
+    /// <inheritdoc/>
+    public void Configure(MvcOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.EnableEndpointRouting = false;
+        options.RespectBrowserAcceptHeader = true;
+        options.ReturnHttpNotAcceptable = true;
+
+        _ = options.Filters.Add<ControllerValidationFilterAttribute>();
+        _ = options.Filters.Add<ControllerFilter>(int.MinValue);
+        options.ModelBinderProviders.Insert(0, new FromModelBinderProvider());
+    }
 }

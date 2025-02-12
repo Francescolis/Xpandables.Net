@@ -15,33 +15,30 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Http;
 
-using Xpandables.Net.Executions;
-
-namespace Xpandables.Net.Operations.Controllers;
-
+namespace Xpandables.Net.Executions.Minimals;
 /// <summary>  
-/// Represents an action filter attribute that validates the model state before 
-/// executing the action.  
+/// Represents a filter that processes the result of an endpoint invocation and 
+/// converts it to a minimal result if it implements <see cref="IExecutionResult"/>.  
 /// </summary>  
-public sealed class ExecutionResultControllerValidationFilterAttribute :
-    ActionFilterAttribute
+public sealed class MinimalFilter : IEndpointFilter
 {
     /// <inheritdoc/>  
-    public override void OnActionExecuting(ActionExecutingContext context)
+    public async ValueTask<object?> InvokeAsync(
+        EndpointFilterInvocationContext context,
+        EndpointFilterDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(next);
 
-        if (context.ModelState.IsValid)
+        object? result = await next(context).ConfigureAwait(false);
+
+        if (result is IExecutionResult executionResult)
         {
-            return;
+            return executionResult.ToMinimalResult();
         }
 
-        IExecutionResult executionResult =
-            context.ModelState.ToExecutionResult();
-
-        context.Result = new BadRequestObjectResult(executionResult);
+        return result;
     }
 }

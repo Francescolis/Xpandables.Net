@@ -17,14 +17,12 @@
 ********************************************************************************/
 using Microsoft.AspNetCore.Http;
 
-using Xpandables.Net.Executions;
-
-namespace Xpandables.Net.Operations;
+namespace Xpandables.Net.Executions;
 
 /// <summary>
 /// Defines a method to execute an execution result within the given HTTP context.
 /// </summary>
-public interface IExecutionResultExecute
+public interface IEndpointExecute
 {
     /// <summary>
     /// Executes the execution result asynchronously within the given HTTP context.

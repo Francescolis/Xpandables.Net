@@ -15,28 +15,32 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Mvc;
+using System.Text.Json.Serialization;
+
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 
-namespace Xpandables.Net.Operations.Controllers;
+namespace Xpandables.Net.Executions.Minimals;
 
-/// <summary>
-/// Configures MVC options for the ExecutionResultController.
-/// </summary>
-public sealed class ExecutionResultControllerMvcOptions :
-    IConfigureOptions<MvcOptions>
+/// <summary>  
+/// Configures JSON options for endpoints with minimal settings.  
+/// </summary>  
+public sealed class MinimalJsonOptions : IConfigureOptions<JsonOptions>
 {
-    /// <inheritdoc/>
-    public void Configure(MvcOptions options)
+    /// <inheritdoc/>  
+    public void Configure(JsonOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        options.EnableEndpointRouting = false;
-        options.RespectBrowserAcceptHeader = true;
-        options.ReturnHttpNotAcceptable = true;
+        options.SerializerOptions.PropertyNameCaseInsensitive = true;
+        options.SerializerOptions.PropertyNamingPolicy = null;
 
-        _ = options.Filters.Add<ExecutionResultControllerValidationFilterAttribute>();
-        _ = options.Filters.Add<ExecutionResultControllerFilter>(int.MinValue);
-        options.ModelBinderProviders.Insert(0, new FromModelBinderProvider());
+        options.SerializerOptions.Converters
+            .Add(new JsonStringEnumConverter());
+        options.SerializerOptions.Converters
+            .Add(new ExecutionResultJsonConverterFactory()
+            {
+                UseAspNetCoreCompatibility = true
+            });
     }
 }
