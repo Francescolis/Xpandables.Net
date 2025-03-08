@@ -17,7 +17,11 @@
 namespace Xpandables.Net.DataAnnotations;
 
 /// <summary>
-/// Interface to mark a request that uses a finalizer.
+/// Defines a marker interface to indicate that the class uses an aggregate
+/// and need appending process.
 /// </summary>
 #pragma warning disable CA1040 // Avoid empty interfaces
-public interface IApplyFinalizer { }
+public interface IAggregateAppender
+#pragma warning restore CA1040 // Avoid empty interfaces
+{
+}

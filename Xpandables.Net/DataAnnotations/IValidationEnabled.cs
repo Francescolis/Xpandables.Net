@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,8 +18,10 @@
 namespace Xpandables.Net.DataAnnotations;
 
 /// <summary>
-/// Marker interface to indicate that a request should use a unit of work
-/// whatever the outcome of the request.
+/// Defines a marker interface to indicate that the class uses a validator.
 /// </summary>
 #pragma warning disable CA1040 // Avoid empty interfaces
-public interface IApplyUnitOfWork { }
+public interface IValidationEnabled
+#pragma warning restore CA1040 // Avoid empty interfaces
+{
+}
