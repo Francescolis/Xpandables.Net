@@ -1,5 +1,4 @@
-﻿
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,22 +14,24 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Http;
-
 namespace Xpandables.Net.DataAnnotations;
+
 /// <summary>
-/// Defines a validator for endpoints.
+/// Provides methods to get a validator for a given type.
 /// </summary>
-public interface IEndpointValidator
+public interface IValidatorProvider
 {
     /// <summary>
-    /// Validates the endpoint asynchronously.
+    /// Returns a validator for the specified type.
     /// </summary>
-    /// <param name="context">The context of the endpoint filter invocation.</param>
-    /// <param name="next">The next delegate to invoke.</param>
-    /// <returns>A task that represents the asynchronous validation execution. 
-    /// The task result contains the validation result.</returns>
-    ValueTask<object?> ValidateAsync(
-        EndpointFilterInvocationContext context,
-        EndpointFilterDelegate next);
+    /// <param name="type">The type to get a validator for.</param>
+    /// <returns>The validator for the specified type.</returns>
+    IValidator? GetValidator(Type type);
+
+    /// <summary>
+    /// Returns a validator for the specified type.
+    /// </summary>
+    /// <typeparam name="TArgument">The type to get a validator for.</typeparam>
+    /// <returns>The validator for the specified type.</returns>
+    IValidator? GetValidator<TArgument>();
 }
