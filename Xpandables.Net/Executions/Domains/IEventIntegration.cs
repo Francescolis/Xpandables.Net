@@ -14,21 +14,33 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.States;
+using Xpandables.Net.Executions.Tasks;
 
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Executions.Domains;
 /// <summary>
-/// Represents a snapshot of an event with its associated memento and owner.
+/// Represents an integration event that is part of the event-driven architecture.
 /// </summary>
-public sealed record EventSnapshot : Event, IEventSnapshot
+public interface IEventIntegration : IEvent
+{
+}
+
+/// <summary>
+/// Represents an integration event with a specific event domain.
+/// </summary>
+/// <typeparam name="TEventDomain">The type of the event domain.</typeparam>
+public interface IEventIntegration<TEventDomain> : IEventIntegration
+    where TEventDomain : notnull, IEventDomain
 {
     /// <summary>
-    /// Gets the memento associated with the event snapshot.
+    /// Gets the event domain.
     /// </summary>
-    public required IMemento Memento { get; init; }
+    TEventDomain EventDomain { get; }
+}
 
-    /// <summary>
-    /// Gets the owner of the event snapshot.
-    /// </summary>
-    public required Guid OwnerId { get; init; }
+/// <summary>
+/// Represents an integration event that is used to communicate between 
+/// different systems.
+/// </summary>
+public record EventIntegration : Event, IEventIntegration
+{
 }

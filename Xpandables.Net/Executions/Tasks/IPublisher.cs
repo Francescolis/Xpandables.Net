@@ -14,23 +14,24 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Executions.Tasks;
 /// <summary>
-/// Represents an integration event that is part of the event-driven architecture.
+/// Defines a contract for publishing events.
 /// </summary>
-public interface IEventIntegration : IEvent
-{
-}
-
-/// <summary>
-/// Represents an integration event with a specific event domain.
-/// </summary>
-/// <typeparam name="TEventDomain">The type of the event domain.</typeparam>
-public interface IEventIntegration<TEventDomain> : IEventIntegration
-    where TEventDomain : notnull, IEventDomain
+public interface IPublisher
 {
     /// <summary>
-    /// Gets the event domain.
+    /// Publishes the specified event asynchronously.
     /// </summary>
-    TEventDomain EventDomain { get; }
+    /// <typeparam name="TEvent">The type of event to publish.</typeparam>
+    /// <param name="event">The event to publish.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation 
+    /// requests.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    /// <exception cref="InvalidOperationException">Publishing the event failed.
+    /// See inner exception for details.</exception>
+    Task PublishAsync<TEvent>(
+        TEvent @event,
+        CancellationToken cancellationToken = default)
+        where TEvent : notnull, IEvent;
 }

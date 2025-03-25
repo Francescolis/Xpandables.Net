@@ -14,25 +14,28 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Executions.Tasks;
 
 /// <summary>
-/// Represents an event with a timestamp, version, and unique identifier.
+/// Defines a subscriber for events.
 /// </summary>
-public interface IEvent
+public interface ISubscriber : IDisposable
 {
     /// <summary>
-    /// Gets the date and time when the event occurred.
+    /// Subscribes to an event with a specified action.
     /// </summary>
-    DateTimeOffset OccurredOn { get; init; }
+    /// <typeparam name="TEvent">The type of the event.</typeparam>
+    /// <param name="subscriber">The action to be executed when the event 
+    /// is published.</param>
+    void Subscribe<TEvent>(Action<TEvent> subscriber)
+        where TEvent : notnull, IEvent;
 
     /// <summary>
-    /// Gets the version of the event.
+    /// Subscribes to an event with a specified asynchronous function.
     /// </summary>
-    ulong EventVersion { get; init; }
-
-    /// <summary>
-    /// Gets the unique identifier of the event.
-    /// </summary>
-    Guid EventId { get; init; }
+    /// <typeparam name="TEvent">The type of the event.</typeparam>
+    /// <param name="subscriber">The asynchronous function to be executed 
+    /// when the event is published.</param>
+    void Subscribe<TEvent>(Func<TEvent, Task> subscriber)
+        where TEvent : notnull, IEvent;
 }

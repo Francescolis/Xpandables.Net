@@ -15,9 +15,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Xpandables.Net.Executions.Tasks;
 using Xpandables.Net.States;
 
-namespace Xpandables.Net.Events;
+namespace Xpandables.Net.Executions.Domains;
 
 /// <summary>
 /// Represents an event snapshot that includes a memento and its owner.
@@ -33,4 +34,16 @@ public interface IEventSnapshot : IEvent
     /// Gets the owner of the event snapshot.
     /// </summary>
     Guid OwnerId { get; }
+}
+
+/// <summary>
+/// Represents a snapshot of an event with its associated memento and owner.
+/// </summary>
+public sealed record EventSnapshot : Event, IEventSnapshot
+{
+    ///<inheritdoc/>
+    public required IMemento Memento { get; init; }
+
+    ///<inheritdoc/>
+    public required Guid OwnerId { get; init; }
 }

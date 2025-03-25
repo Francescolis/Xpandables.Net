@@ -14,11 +14,19 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Events;
+using Microsoft.Extensions.Hosting;
+
+namespace Xpandables.Net.Executions.Tasks;
+
 /// <summary>
-/// Represents an integration event that is used to communicate between 
-/// different systems.
+/// Defines a scheduler for events.
 /// </summary>
-public record EventIntegration : Event, IEventIntegration
+public interface IScheduler : IHostedService, IDisposable
 {
+    /// <summary>
+    /// Schedules events asynchronously.
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>A task that represents the asynchronous operation.</returns>
+    Task ScheduleAsync(CancellationToken cancellationToken = default);
 }
