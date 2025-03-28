@@ -29,12 +29,12 @@ public record RequestContext
     /// <summary>
     /// Gets the attribute associated with the HTTP client request.
     /// </summary>
-    public required MapRequestAttribute Attribute { get; init; }
+    public required MapHttpAttribute Attribute { get; init; }
 
     /// <summary>
     /// Gets the client request.
     /// </summary>
-    public required IRequestHttp Request { get; init; }
+    public required IHttpRequest Request { get; init; }
 
     /// <summary>
     /// Gets the HTTP request message.
