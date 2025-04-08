@@ -19,7 +19,7 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
-namespace Xpandables.Net.Events.Converters;
+namespace Xpandables.Net.Executions.Domains.Converters;
 
 /// <summary>
 /// Converts a <see cref="JsonDocument"/> to a <see cref="string"/> and vice versa.
