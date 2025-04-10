@@ -19,7 +19,7 @@ using System.Text.Json;
 
 using static Xpandables.Net.Http.Rest;
 
-namespace Xpandables.Net.Http.Builders.Requests;
+namespace Xpandables.Net.Http.Requests;
 
 /// <summary>
 /// Composes the request content for a REST API call based on the provided context. It serializes string content and adds

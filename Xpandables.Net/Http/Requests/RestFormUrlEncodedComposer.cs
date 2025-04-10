@@ -1,4 +1,5 @@
-﻿/*******************************************************************************
+﻿
+/*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,30 +17,30 @@
 ********************************************************************************/
 using static Xpandables.Net.Http.Rest;
 
-namespace Xpandables.Net.Http.Builders.Requests;
+namespace Xpandables.Net.Http.Requests;
 
 /// <summary>
-/// Composes the HTTP request body as a byte array based on the provided context. It handles both multipart and single
-/// content types.
+/// Composes the HTTP request body as URL-encoded form data based on the request context. It adds the content to the
+/// message or a multipart form.
 /// </summary>
-public sealed class RestByteArrayComposer<TRestRequest> : IRestRequestComposer<TRestRequest>
-    where TRestRequest : class, IRestByteArray
+public sealed class RestFormUrlEncodedComposer<TRestRequest> : IRestRequestComposer<TRestRequest>
+    where TRestRequest : class, IRestFormUrlEncoded
 {
     /// <inheritdoc/>
     public void Compose(RestRequestContext<TRestRequest> context)
     {
         if ((context.Attribute.Location & Location.Body) == Location.Body
-             && context.Attribute.BodyFormat == BodyFormat.ByteArray)
+            && context.Attribute.BodyFormat == BodyFormat.FormUrlEncoded)
         {
-            ByteArrayContent byteArray = context.Request.GetByteArrayContent();
+            FormUrlEncodedContent content = context.Request.GetFormUrlEncodedContent();
 
             if (context.Message.Content is MultipartFormDataContent multipart)
             {
-                multipart.Add(byteArray);
+                multipart.Add(content);
             }
             else
             {
-                context.Message.Content = byteArray;
+                context.Message.Content = content;
             }
         }
     }

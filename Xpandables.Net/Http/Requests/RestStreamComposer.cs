@@ -15,43 +15,40 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text;
-using System.Text.Json;
-
 using static Xpandables.Net.Http.Rest;
 
-namespace Xpandables.Net.Http.Builders.Requests;
+namespace Xpandables.Net.Http.Requests;
 
 /// <summary>
-/// Composes the HTTP request body for a PATCH operation based on the provided context. It serializes patch operations
-/// into a StringContent.
+/// Composes the request content for HTTP requests based on the provided context. It handles stream content and multipart
+/// form data.
 /// </summary>
-public sealed class RestPatchComposer<TRestRequest> : IRestRequestComposer<TRestRequest>
-    where TRestRequest : class, IRestPatch
+public sealed class RestStreamComposer<TRestRequest> : IRestRequestComposer<TRestRequest>
+    where TRestRequest : class, IRestStream
 {
     /// <inheritdoc/>
     public void Compose(RestRequestContext<TRestRequest> context)
     {
         if ((context.Attribute.Location & Location.Body) == Location.Body
-            && context.Attribute.BodyFormat == BodyFormat.String)
+            || context.Attribute.BodyFormat == BodyFormat.Stream)
         {
+            StreamContent streamContent = context.Request.GetStreamContent();
 
-#pragma warning disable CA2000 // Dispose objects before losing scope
-            StringContent content = new(
-                JsonSerializer.Serialize(
-                    context.Request.PatchOperations,
-                    context.SerializerOptions),
-                Encoding.UTF8,
-                context.Attribute.ContentType);
-#pragma warning restore CA2000 // Dispose objects before losing scope
-
-            if (context.Message.Content is MultipartFormDataContent multipart)
+            if (context.Message.Content is MultipartFormDataContent multiPartcontent)
             {
-                multipart.Add(content);
+                if (context.Request is IRestMultipart)
+                {
+                    multiPartcontent.Add(streamContent);
+                }
+                else
+                {
+                    multiPartcontent.Add(streamContent);
+                    context.Message.Content = multiPartcontent;
+                }
             }
             else
             {
-                context.Message.Content = content;
+                context.Message.Content = streamContent;
             }
         }
     }
