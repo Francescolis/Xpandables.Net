@@ -28,7 +28,7 @@ public sealed class PipelineExceptionDecorator<TRequest, TResponse> :
     where TResponse : notnull
 {
     /// <inheritdoc/>
-    protected override async Task<TResponse> HandleCoreAsync(
+    public override async Task<TResponse> HandleAsync(
         TRequest request,
         RequestHandler<TResponse> next,
         CancellationToken cancellationToken = default)

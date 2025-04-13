@@ -34,32 +34,22 @@ public sealed class PipelineUnitOfWorkDecorator<TRequest, TResponse>(
     where TResponse : notnull
 {
     /// <inheritdoc/>
-    protected override async Task<TResponse> HandleCoreAsync(
+    public override async Task<TResponse> HandleAsync(
         TRequest request,
         RequestHandler<TResponse> next,
         CancellationToken cancellationToken = default)
     {
-        bool isUowStarted = false;
         try
         {
             TResponse response = await next().ConfigureAwait(false);
 
-            isUowStarted = true;
-
-            await unitOfWork
-                .SaveChangesAsync(cancellationToken)
-                .ConfigureAwait(false);
-
             return response;
         }
-        catch (Exception)
-            when (!isUowStarted)
+        finally
         {
             await unitOfWork
                 .SaveChangesAsync(cancellationToken)
                 .ConfigureAwait(false);
-
-            throw;
         }
     }
 }

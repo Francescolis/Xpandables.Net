@@ -17,7 +17,7 @@
 namespace Xpandables.Net.Executions.Domains;
 
 /// <summary>
-/// Interface for event sourcing, providing methods to handle events.
+/// Interface for event sourcing in a domain-driven design.
 /// </summary>
 public interface IEventSourcing
 {
@@ -33,7 +33,7 @@ public interface IEventSourcing
     IReadOnlyCollection<IEventDomain> GetUncommittedEvents();
 
     /// <summary>
-    /// Loads events from history.
+    /// Loads a collection of events from history into the aggregate root.
     /// </summary>
     /// <param name="events">The collection of events to load.</param>
     void LoadFromHistory(IEnumerable<IEventDomain> events);
@@ -45,9 +45,8 @@ public interface IEventSourcing
     void LoadFromHistory(IEventDomain @event);
 
     /// <summary>
-    /// Adds an event to the system for processing or handling. 
-    /// This allows the system to respond to specific occurrences.
+    /// Pushes an event into the aggregate root for processing.
     /// </summary>
-    /// <param name="event">The input represents an occurrence that needs to be processed by the system.</param>
+    /// <param name="event"> The event to push.</param>
     void PushEvent(IEventDomain @event);
 }
