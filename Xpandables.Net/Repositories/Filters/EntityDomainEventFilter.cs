@@ -13,14 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
-namespace Xpandables.Net.Repositories;
+ ********************************************************************************/
+
+using Xpandables.Net.Executions.Domains;
+
+namespace Xpandables.Net.Repositories.Filters;
 
 /// <summary>
-/// Represents a class for event entities in a domain context.
+/// Represents a filter for event entity domains.
 /// </summary>
-public sealed class EventEntityDomain : EventEntity, IEventEntityDomain
-{
-    /// <inheritdoc/>
-    public required Guid AggregateId { get; init; }
-}
+public sealed record EntityDomainEventFilter : EntityEventFilter<IEntityEventDomain, IDomainEvent>;

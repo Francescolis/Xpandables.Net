@@ -13,16 +13,22 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
+
 namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Represents a snapshot of an event entity.
+/// Represents an integration event entity.
 /// </summary>
-public sealed class EventEntitySnapshot : EventEntity, IEventEntitySnapshot
+public sealed class EntityIntegrationEvent : EntityEvent, IEntityEventIntegration
 {
     /// <summary>
-    /// Gets the owner of the event entity snapshot.
+    /// Constructs a new instance of the <see cref="EntityIntegrationEvent" /> class.
     /// </summary>
-    public required Guid OwnerId { get; init; }
+    public EntityIntegrationEvent() => SetStatus(EntityStatus.PENDING);
+
+    /// <summary>
+    /// Gets the error message associated with the event entity.
+    /// </summary>
+    public string? ErrorMessage { get; init; }
 }

@@ -13,16 +13,34 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
+
+using System.Text.Json;
+
 namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Represents a snapshot of an event entity with an owner.
+/// Represents an event entity that contains event-related data.
 /// </summary>
-public interface IEventEntitySnapshot : IEventEntity
+public interface IEntityEvent : IEntity<Guid>, IDisposable
 {
     /// <summary>
-    /// Gets the owner of the event entity snapshot.
+    /// Gets the name of the event.
     /// </summary>
-    Guid OwnerId { get; }
+    string EventName { get; }
+
+    /// <summary>
+    /// Gets the full name of the event.
+    /// </summary>
+    string EventFullName { get; }
+
+    /// <summary>
+    /// Gets the version of the event.
+    /// </summary>
+    ulong EventVersion { get; }
+
+    /// <summary>
+    /// Gets the data associated with the event.
+    /// </summary>
+    JsonDocument EventData { get; }
 }

@@ -13,25 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
-using System.Text.Json;
+ ********************************************************************************/
 
 namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Represents an abstract base class for event entities.
+/// Represents a snapshot of an event entity with an owner.
 /// </summary>
-public abstract class EventEntity : Entity<Guid>, IEventEntity
+public interface IEntityEventSnapshot : IEntityEvent
 {
-    /// <inheritdoc/>
-    public required string EventName { get; init; }
-
-    /// <inheritdoc/>
-    public required string EventFullName { get; init; }
-
-    /// <inheritdoc/>
-    public required JsonDocument EventData { get; init; }
-
-    /// <inheritdoc/>
-    public required ulong EventVersion { get; init; }
+    /// <summary>
+    /// Gets the owner of the event entity snapshot.
+    /// </summary>
+    Guid OwnerId { get; }
 }
