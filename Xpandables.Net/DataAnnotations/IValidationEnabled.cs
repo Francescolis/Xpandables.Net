@@ -20,8 +20,6 @@ namespace Xpandables.Net.DataAnnotations;
 /// <summary>
 /// Defines a marker interface to indicate that the class uses a validator.
 /// </summary>
-#pragma warning disable CA1040 // Avoid empty interfaces
-public interface IValidationEnabled
-#pragma warning restore CA1040 // Avoid empty interfaces
+public interface IValidationEnabled : IAnnotation
 {
 }

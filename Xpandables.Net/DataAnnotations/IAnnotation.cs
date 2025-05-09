@@ -17,8 +17,14 @@
 namespace Xpandables.Net.DataAnnotations;
 
 /// <summary>
-/// Marker interface to indicate that a request should use a unit of work
-/// whatever the outcome of the request.
+/// Represents an annotation with metadata about its usage.
 /// </summary>
-#pragma warning disable CA1040 // Avoid empty interfaces
-public interface IUnitOfWorkApplier { }
+/// <remarks>This interface provides a mechanism to associate metadata, such as the usage timestamp, with an
+/// annotation.</remarks>
+public interface IAnnotation
+{
+    /// <summary>
+    /// The date and time when the annotation was used.
+    /// </summary>
+    public DateTime UsedOn => DateTime.UtcNow;
+}
