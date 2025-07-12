@@ -15,11 +15,22 @@
  *
  ********************************************************************************/
 
+using System.Diagnostics.CodeAnalysis;
+
 using Xpandables.Net.Executions.Domains;
 
 namespace Xpandables.Net.Repositories.Filters;
 
 /// <summary>
-/// Represents a filter for event entity integration.
+/// Represents a filter for event entity domains.
 /// </summary>
-public sealed record EntityIntegrationEventFilter : EntityEventFilter<IEntityEventIntegration, IIntegrationEvent>;
+public sealed record EventFilterDomain : EventFilter<EntityDomainEvent, IDomainEvent>
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="EventFilterDomain"/> class.
+    /// </summary>
+    /// <remarks>This constructor sets the required members of the <see cref="EventFilterDomain"/>
+    /// class.</remarks>
+    [SetsRequiredMembers]
+    public EventFilterDomain() : base() { }
+}
