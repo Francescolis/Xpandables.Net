@@ -26,10 +26,10 @@ namespace Xpandables.Net.Executions.Pipelines;
 /// changes are saved to the database context via the <see cref="IUnitOfWork"/>
 /// after processing the request and response in a pipeline execution.
 /// </summary>
-/// <typeparam name="TRequest">The type of the request object that must implement <see cref="IUnitOfWorkApplied"/>.</typeparam>
+/// <typeparam name="TRequest">The type of the request object that must implement <see cref="IRequiresUnitOfWork"/>.</typeparam>
 public sealed class PipelineUnitOfWorkDecorator<TRequest>(IUnitOfWork unitOfWork) :
     IPipelineDecorator<TRequest>
-    where TRequest : class, IRequest, IUnitOfWorkApplied
+    where TRequest : class, IRequest, IRequiresUnitOfWork
 {
     /// <inheritdoc/>
     public async Task<ExecutionResult> HandleAsync(
