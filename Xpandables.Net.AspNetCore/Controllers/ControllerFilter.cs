@@ -17,28 +17,34 @@
 ********************************************************************************/
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpandables.Net.Executions.Controllers;
+using Xpandables.Net.Executions;
+
+namespace Xpandables.Net.Controllers;
 
 /// <summary>
-/// Validates the model state before an action executes. If the model state is invalid, it sets the result to a
-/// BadRequest response.
+/// A filter that executes an <see cref="ExecutionResult"/> if the result 
+/// is of type <see cref="ObjectResult"/>.
 /// </summary>
-public sealed class ControllerValidationFilterAttribute : ActionFilterAttribute
+public sealed class ControllerFilter : IAsyncAlwaysRunResultFilter
 {
-    /// <inheritdoc/>  
-    public override void OnActionExecuting(ActionExecutingContext context)
+    /// <inheritdoc/>
+    public Task OnResultExecutionAsync(
+        ResultExecutingContext context,
+        ResultExecutionDelegate next)
     {
-        ArgumentNullException.ThrowIfNull(context);
-
-        if (context.ModelState.IsValid)
+        if (context.Result is ObjectResult objectResult
+            && objectResult.Value is ExecutionResult executionResult)
         {
-            return;
+            IEndpointProcessor execute = context
+                .HttpContext
+                .RequestServices
+                .GetRequiredService<IEndpointProcessor>();
+
+            return execute.ProcessAsync(context.HttpContext, executionResult);
         }
 
-        ExecutionResult executionResult =
-            context.ModelState.ToExecutionResult();
-
-        context.Result = new BadRequestObjectResult(executionResult);
+        return next();
     }
 }

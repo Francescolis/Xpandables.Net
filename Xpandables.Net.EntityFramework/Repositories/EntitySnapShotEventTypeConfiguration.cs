@@ -17,9 +17,7 @@
 
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Xpandables.Net.Repositories;
-
-namespace Xpandables.Net.Executions.Domains;
+namespace Xpandables.Net.Repositories;
 
 /// <summary>
 /// Configuration class for the <see cref="EntitySnapshotEvent" /> entity.

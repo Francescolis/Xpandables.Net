@@ -19,7 +19,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 using Xpandables.Net.Text;
 
-namespace Xpandables.Net.Executions.Domains.Converters;
+namespace Xpandables.Net.Repositories.Converters;
 /// <summary>
 /// Converts a primitive type to a value type and vice versa.
 /// </summary>

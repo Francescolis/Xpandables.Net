@@ -15,23 +15,29 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Xpandables.Net.DataAnnotations;
 
-namespace Xpandables.Net.Executions.Domains.Converters;
+namespace Xpandables.Net.Controllers;
 
 /// <summary>
-/// Converts a <see cref="JsonDocument"/> to a <see cref="string"/> and vice versa.
+/// Configures MVC options for the ExecutionResultController.
 /// </summary>
-public sealed class JsonDocumentValueConverter : ValueConverter<JsonDocument, string>
+public sealed class ControllerMvcOptions : IConfigureOptions<MvcOptions>
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="JsonDocumentValueConverter"/> class.
-    /// </summary>
-    public JsonDocumentValueConverter() :
-        base(
-        jsonDocument => jsonDocument.RootElement.GetRawText(),
-        json => JsonDocument.Parse(json, default))
-    { }
+    /// <inheritdoc/>
+    public void Configure(MvcOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        options.EnableEndpointRouting = false;
+        options.RespectBrowserAcceptHeader = true;
+        options.ReturnHttpNotAcceptable = true;
+
+        _ = options.Filters.Add<ControllerValidationFilterAttribute>();
+        _ = options.Filters.Add<ControllerFilter>(int.MinValue);
+        options.ModelBinderProviders.Insert(0, new FromModelBinderProvider());
+    }
 }

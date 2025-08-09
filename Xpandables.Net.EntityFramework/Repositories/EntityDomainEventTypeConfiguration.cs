@@ -17,21 +17,21 @@
 
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-using Xpandables.Net.Repositories;
-
-namespace Xpandables.Net.Executions.Domains;
+namespace Xpandables.Net.Repositories;
 
 /// <summary>
-/// Provides configuration for the <see cref="EntityIntegrationEvent" /> entity.
+/// Provides configuration for the <see cref="EntityDomainEvent" /> entity type.
 /// </summary>
-public sealed class EntityIntegrationEventTypeConfiguration : EntityEventTypeConfiguration<EntityIntegrationEvent>
+public sealed class EntityDomainEventTypeConfiguration : EntityEventTypeConfiguration<EntityDomainEvent>
 {
     /// <inheritdoc />
-    public sealed override void Configure(EntityTypeBuilder<EntityIntegrationEvent> builder)
+    public sealed override void Configure(EntityTypeBuilder<EntityDomainEvent> builder)
     {
         base.Configure(builder);
 
-        _ = builder.HasIndex(e => new { e.KeyId, e.Name, e.Sequence });
-        _ = builder.Property(e => e.ErrorMessage).IsRequired(false).HasMaxLength(int.MaxValue);
+        _ = builder.HasIndex(e => new { e.KeyId, e.AggregateId, e.Name, e.StreamVersion });
+        _ = builder.Property(e => e.AggregateId).IsRequired();
+        _ = builder.Property(e => e.StreamVersion).IsRequired();
+        _ = builder.Property(e => e.AggregateName).IsRequired().HasMaxLength(short.MaxValue / 8);
     }
 }
