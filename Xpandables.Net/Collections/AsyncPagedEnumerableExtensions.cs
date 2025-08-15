@@ -14,6 +14,9 @@
  * limitations under the License.
  *
  ********************************************************************************/
+
+using System.Runtime.CompilerServices;
+
 namespace Xpandables.Net.Collections;
 
 /// <summary>
@@ -27,19 +30,19 @@ public readonly record struct AsyncPagedEnumerableData<T>(IReadOnlyList<T> Data,
 /// <summary>
 /// Provides extension methods for working with <see cref="IAsyncPagedEnumerable{T}"/>.
 /// </summary>
-public static class AsyncPagedEnumerableExtensions
+public static partial class AsyncPagedEnumerableExtensions
 {
     /// <summary>
     /// Determines whether the specified type implements the <see cref="IAsyncPagedEnumerable{T}"/> interface.
     /// </summary>
     /// <param name="type">The type to check for implementation of <see cref="IAsyncPagedEnumerable{T}"/>.</param>
     /// <returns><see langword="true"/> if the specified type implements <see cref="IAsyncPagedEnumerable{T}"/>; 
-    /// otherwise, <see
-    /// langword="false"/>.</returns>
+    /// otherwise, <see langword="false"/>.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsAsyncPagedEnumerable(Type type) =>
         type.GetInterfaces()
-            .Any(i => i.IsGenericType &&
-                     i.GetGenericTypeDefinition() == typeof(IAsyncPagedEnumerable<>));
+            .Any(i => i.IsGenericType
+                && i.GetGenericTypeDefinition() == typeof(IAsyncPagedEnumerable<>));
 
     /// <summary>
     /// Determines whether the specified asynchronous enumerable is an instance of <see
@@ -49,20 +52,28 @@ public static class AsyncPagedEnumerableExtensions
     /// <param name="source">The asynchronous enumerable to check. Cannot be <see langword="null"/>.</param>
     /// <returns><see langword="true"/> if the specified <paramref name="source"/> is an <see cref="IAsyncPagedEnumerable{T}"/>;
     /// otherwise, <see langword="false"/>.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsAsyncPagedEnumerable<T>(this IAsyncEnumerable<T> source) =>
         source is IAsyncPagedEnumerable<T>;
 
-
     /// <summary>
-    /// Converts an <see cref="IAsyncEnumerable{T}"/> to an <see cref="IAsyncPagedEnumerable{T}"/> with default pagination.
+    /// Converts an <see cref="IAsyncEnumerable{T}"/> to an <see cref="IAsyncPagedEnumerable{T}"/> with smart pagination.
+    /// Uses memory-efficient caching and automatic cleanup to prevent memory leaks.
     /// </summary>
     /// <typeparam name="TSource">The type of items in the collection.</typeparam>
     /// <param name="source">The source async enumerable.</param>
-    /// <returns>An async paged enumerable with default pagination metadata.</returns>
+    /// <returns>An async paged enumerable with optimized pagination metadata.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IAsyncPagedEnumerable<TSource> WithPagination<TSource>(
         this IAsyncEnumerable<TSource> source)
     {
         ArgumentNullException.ThrowIfNull(source);
+
+        if (source is IAsyncPagedEnumerable<TSource> existingPaged)
+        {
+            return existingPaged;
+        }
+
         return source.WithPagination(Pagination.Without());
     }
 
@@ -91,6 +102,7 @@ public static class AsyncPagedEnumerableExtensions
     /// <param name="source">The source async enumerable.</param>
     /// <param name="pagination">The pagination information.</param>
     /// <returns>An async paged enumerable with pagination metadata.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IAsyncPagedEnumerable<TSource> WithPagination<TSource>(
         this IAsyncEnumerable<TSource> source,
         Pagination pagination)
@@ -152,13 +164,13 @@ public static class AsyncPagedEnumerableExtensions
     /// <param name="source">The source queryable.</param>
     /// <param name="pagination">The pagination information to apply.</param>
     /// <returns>An async paged enumerable with pagination metadata.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IAsyncPagedEnumerable<TSource> WithPagination<TSource>(
         this IQueryable<TSource> source, Pagination pagination)
     {
         ArgumentNullException.ThrowIfNull(source);
 
         var asyncEnumerable = source as IAsyncEnumerable<TSource> ?? source.ToAsyncEnumerable();
-
         return asyncEnumerable.WithPagination(pagination);
     }
 
