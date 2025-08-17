@@ -18,7 +18,6 @@
         <Copyright>Copyright © 2024 Kamersoft</Copyright>
         <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
         <PackageIcon>Xpandables.Net.png</PackageIcon>
-        <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageOutputPath>../../Nugets</PackageOutputPath>
         <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
         <PackageTags>Optional Pipeline DDD Aggregate Http Repository State EntityFramework MinimalApi</PackageTags>
