@@ -7,7 +7,7 @@
 		<LangVersion>preview</LangVersion>
 
 		<Title>Xpandables.Net.Events.Abstractions</Title>
-		<Description>Provide basic objects.</Description>
+		<Description>Provide basic events objects.</Description>
 		<Company>Kamersoft</Company>
 		<Authors>Francescolis</Authors>
 
@@ -21,7 +21,7 @@
 
 		<PackageIcon>Xpandables.Net.png</PackageIcon>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
-		<PackageTags>ElementEntry, ElementCollection</PackageTags>
+		<PackageTags>IAggregate, IDomainEvent, IIntegrationEvent, IEventStore, IOutboxStore</PackageTags>
 		<NeutralLanguage>en-US</NeutralLanguage>
 		<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
 		<PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
