@@ -31,7 +31,7 @@ namespace Xpandables.Net.DependencyInjection;
 /// methods are intended to be used as extension methods and should be called on an existing <see
 /// cref="IServiceCollection"/> object.</remarks>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
-public static class IServiceCollectionExtensions
+public static class IRepoPipelineExtensions
 {
     /// <summary>
     /// Provides extension methods for configuring and managing services within an <see cref="IServiceCollection"/>
