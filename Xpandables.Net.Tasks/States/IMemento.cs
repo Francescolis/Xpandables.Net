@@ -14,16 +14,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.DataAnnotations;
-
-namespace Xpandables.Net.Repositories;
+namespace Xpandables.Net.Tasks.States;
 
 /// <summary>
-/// Marker interface to indicate that a request requires automatic 
-/// unit of work management, ensuring database changes are persisted
-/// regardless of the request outcome.
+/// Represents a memento interface for capturing and restoring the state of 
+/// an object.
 /// </summary>
-/// <remarks>Implement this interface to signal that the implementing class should be used within a unit of work
-/// pattern. This interface does not define any members and serves as a semantic indicator for dependency injection or
-/// other framework-specific behaviors.</remarks>
-public interface IRequiresUnitOfWork : IAnnotation;
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "<Pending>")]
+public interface IMemento;

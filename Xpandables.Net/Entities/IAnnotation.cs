@@ -1,5 +1,5 @@
 ﻿/*******************************************************************************
- * Copyright (C) 2024 Kamersoft
+ * Copyright (C) 2025 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,22 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.States;
+namespace Xpandables.Net.Entities;
 
 /// <summary>
-/// Represents an originator that can save and restore its state.
+/// Marker interface to indicate that a request requires automatic 
+/// unit of work management, ensuring database changes are persisted
+/// regardless of the request outcome.
 /// </summary>
-public interface IOriginator
-{
-    /// <summary>
-    /// Saves the current state of the originator.
-    /// </summary>
-    /// <returns>A memento containing the saved state.</returns>
-    IMemento Save();
-
-    /// <summary>
-    /// Restores the state of the originator from the given memento.
-    /// </summary>
-    /// <param name="memento">The memento containing the state to restore.</param>
-    void Restore(IMemento memento);
-}
+/// <remarks>Implement this interface to signal that the implementing class should be used within a unit of work
+/// pattern. This interface does not define any members and serves as a semantic indicator for dependency injection or
+/// other framework-specific behaviors.</remarks>
+public interface IRequiresUnitOfWork : IAnnotation;
