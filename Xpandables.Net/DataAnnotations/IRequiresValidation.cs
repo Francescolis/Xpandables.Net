@@ -1,5 +1,5 @@
 ﻿/*******************************************************************************
- * Copyright (C) 2024 Kamersoft
+ * Copyright (C) 2025 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,9 +15,7 @@
  *
 ********************************************************************************/
 
-using Xpandables.Net.DataAnnotations;
-
-namespace Xpandables.Net.Validators;
+namespace Xpandables.Net.DataAnnotations;
 
 /// <summary>
 /// Represents an interface that indicates a requirement for validation capabilities.

@@ -1,5 +1,5 @@
 ﻿/*******************************************************************************
- * Copyright (C) 2024 Kamersoft
+ * Copyright (C) 2025 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,39 +14,36 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
-
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Xpandables.Net.Validators;
+namespace Xpandables.Net.ExecutionResults.DataAnnotations;
 
 /// <summary>
-/// Provides a factory for creating endpoint filter delegates that perform execution result validation on incoming
-/// requests.
+/// Provides an endpoint filter that validates the execution result using a registered
+/// IExecutionResultEndpointValidator.
 /// </summary>
-public static class ExecutionResultEndpointValidationFilterFactory
+public sealed class ExecutionResultEndpointValidationFilter : IEndpointFilter
 {
-    /// <summary>  
-    /// Creates an endpoint filter delegate that validates the request.  
-    /// </summary>  
-    /// <param name="context">The context for the endpoint filter factory.</param>  
-    /// <param name="next">The next endpoint filter delegate in the pipeline.</param>  
-    /// <returns>An endpoint filter delegate that validates the execution result.</returns>  
-    [RequiresDynamicCode("Use dynamic code access")]
-    [RequiresUnreferencedCode("Use unreferenced code access")]
-    public static EndpointFilterDelegate FilterFactory(
-        EndpointFilterFactoryContext context,
+    /// <summary>
+    /// Invokes the filter asynchronously.
+    /// </summary>
+    /// <param name="context">The context for the endpoint filter invocation.</param>
+    /// <param name="next">The delegate to invoke the next filter in the pipeline.</param>
+    /// <returns>A task that represents the asynchronous execution, containing 
+    /// the result of the filter invocation.</returns>
+    public ValueTask<object?> InvokeAsync(
+        EndpointFilterInvocationContext context,
         EndpointFilterDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
 
         IExecutionResultEndpointValidator validator = context
-            .ApplicationServices
+            .HttpContext
+            .RequestServices
             .GetRequiredService<IExecutionResultEndpointValidator>();
 
-        return invocationContext =>
-            validator.ValidateAsync(invocationContext, next);
+        return validator.ValidateAsync(context, next);
     }
 }
