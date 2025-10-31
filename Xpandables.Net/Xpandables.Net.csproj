@@ -75,17 +75,14 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <Compile Remove="Cqrs\**" />
 	  <Compile Remove="Events\**" />
 	  <Compile Remove="Repositories\**" />
 	  <Compile Remove="Rests\**" />
 	  <Compile Remove="Tasks\**" />
-	  <EmbeddedResource Remove="Cqrs\**" />
 	  <EmbeddedResource Remove="Events\**" />
 	  <EmbeddedResource Remove="Repositories\**" />
 	  <EmbeddedResource Remove="Rests\**" />
 	  <EmbeddedResource Remove="Tasks\**" />
-	  <None Remove="Cqrs\**" />
 	  <None Remove="Events\**" />
 	  <None Remove="Repositories\**" />
 	  <None Remove="Rests\**" />
