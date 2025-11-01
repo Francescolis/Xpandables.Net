@@ -85,12 +85,17 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="..\Xpandables.Net.Requests\Xpandables.Net.Requests.csproj" />
-	  <ProjectReference Include="..\Xpandables.Net\Xpandables.Net.csproj" />
+		<ProjectReference Include="..\Xpandables.Net.Requests\Xpandables.Net.Requests.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
-	  <Folder Include="Tasks\Pipelines\" />
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0-rc.2.25502.107" />
+		<PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0-rc.2.25502.107" />
+		<PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.0-rc.2.25502.107" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Folder Include="Tasks\Pipelines\" />
 	</ItemGroup>
 
 </Project>

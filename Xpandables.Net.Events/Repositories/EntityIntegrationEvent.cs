@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Xpandables.Net.Entities;
-
 namespace Xpandables.Net.Events.Repositories;
 
 /// <summary>
@@ -26,7 +24,7 @@ public sealed class EntityIntegrationEvent : EntityEvent, IEntityEventIntegratio
     /// <summary>
     /// Constructs a new instance of the <see cref="EntityIntegrationEvent" /> class.
     /// </summary>
-    public EntityIntegrationEvent() => SetStatus(EntityStatus.PENDING);
+    public EntityIntegrationEvent() => SetStatus(EventStatus.PENDING);
 
     /// <inheritdoc/>
     public string? ErrorMessage { get; init; }
