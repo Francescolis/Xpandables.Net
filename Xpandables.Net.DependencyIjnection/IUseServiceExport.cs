@@ -14,21 +14,22 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace Xpandables.Net.Exports;
+
+namespace Xpandables.Net.DependencyInjection;
 
 /// <summary>
-/// Interface for adding service exports to the service collection.
+/// Interface for exporting services to be used in a web application.
 /// <code>
-/// [Export(typeof(IAddServiceExport))]
-/// public class MyServiceExport : IAddServiceExport
+/// [Export(typeof(IUseServiceExport))]
+/// public class MyServiceExport : IUseServiceExport
 /// </code>
 /// </summary>
 /// <remarks>That interface allows external libraries to register 
 /// types to the services collection.
 /// It's used with MEF : Managed Extensibility Framework.
 /// The implementation class must be decorated with the attribute 
-/// <see langword="ComponentModel.Composition.ExportAttribute"/> attribute,
-/// with <see cref="IAddServiceExport"/> type as contract type.</remarks>
-public interface IAddServiceExport : IAddService
+/// <see cref="System.ComponentModel.Composition.ExportAttribute"/> attribute,
+/// with <see cref="IUseServiceExport"/> type as contract type.</remarks>
+public interface IUseServiceExport : IUseService
 {
 }
