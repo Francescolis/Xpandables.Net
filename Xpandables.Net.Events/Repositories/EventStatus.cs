@@ -21,7 +21,7 @@ using System.Runtime.CompilerServices;
 namespace Xpandables.Net.Events.Repositories;
 
 /// <summary>
-/// Represents an immutable, high-performance entity status primitive with automatic JSON serialization support.
+/// Represents an immutable, high-performance event status primitive.
 /// Provides predefined status values and efficient validation for .NET 10 applications.
 /// </summary>
 /// <remarks>
