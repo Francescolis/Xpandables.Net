@@ -15,21 +15,23 @@
  *
 ********************************************************************************/
 
-namespace Xpandables.Net.DependencyInjection;
+using Xpandables.Net.DependencyInjection;
+
+namespace Xpandables.Net.Exports;
 
 /// <summary>
-/// Interface for exporting services to be used in a web application.
+/// Interface for adding service exports to the service collection.
 /// <code>
-/// [Export(typeof(IUseServiceExport))]
-/// public class MyServiceExport : IUseServiceExport
+/// [Export(typeof(IAddServiceExport))]
+/// public class MyServiceExport : IAddServiceExport
 /// </code>
 /// </summary>
 /// <remarks>That interface allows external libraries to register 
 /// types to the services collection.
 /// It's used with MEF : Managed Extensibility Framework.
 /// The implementation class must be decorated with the attribute 
-/// <see cref="System.ComponentModel.Composition.ExportAttribute"/> attribute,
-/// with <see cref="IUseServiceExport"/> type as contract type.</remarks>
-public interface IUseServiceExport : IUseService
+/// <see langword="ComponentModel.Composition.ExportAttribute"/> attribute,
+/// with <see cref="IAddServiceExport"/> type as contract type.</remarks>
+public interface IAddServiceExport : IAddService
 {
 }
