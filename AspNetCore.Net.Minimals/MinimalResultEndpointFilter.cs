@@ -114,7 +114,7 @@ public sealed class MinimalResultEndpointFilter : IEndpointFilter
             {
                 BadHttpRequestException badHttpRequestException => badHttpRequestException.ToOperationResult(),
                 ResultException executionResultException => executionResultException.Result,
-                _ => exception.ToFailureResult()
+                _ => exception.ToResult()
             };
 
             await WriteProblemDetailsAsync(context.HttpContext, execution).ConfigureAwait(false);

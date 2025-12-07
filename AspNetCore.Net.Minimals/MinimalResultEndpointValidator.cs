@@ -85,7 +85,7 @@ public sealed class MinimalResultEndpointValidator(IRuleValidatorProvider valida
             }
             catch (ValidationException validationException)
             {
-                _ = failureBuilder.Merge(validationException.ToFailureResult());
+                _ = failureBuilder.Merge(validationException.ToResult());
             }
             catch (ResultException executionException)
             {
