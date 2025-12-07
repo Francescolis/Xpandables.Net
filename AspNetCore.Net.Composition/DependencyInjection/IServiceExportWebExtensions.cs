@@ -18,8 +18,6 @@ using System.Composition;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
-using AspNetCore.Net;
-
 using Microsoft.AspNetCore.Builder;
 
 
