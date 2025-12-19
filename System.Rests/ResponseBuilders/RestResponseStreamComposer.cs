@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Json;
 using System.Rests.Abstractions;
 using System.Text.Json;
@@ -25,10 +26,8 @@ namespace System.Rests.ResponseBuilders;
 /// <summary>
 /// Composes a stream RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
-/// <typeparam name="TResult"> The type of the response payload contained in the stream.</typeparam>
 /// <remarks>This implementation returns an <see cref="IAsyncEnumerable{T}"/>.</remarks>
-public sealed class RestResponseStreamComposer<TResult> : IRestResponseStreamComposer<TResult>
-    where TResult : notnull
+public sealed class RestResponseStreamComposer : IRestResponseComposer
 {
     /// <inheritdoc/>
     public bool CanCompose(RestResponseContext context)
@@ -37,12 +36,12 @@ public sealed class RestResponseStreamComposer<TResult> : IRestResponseStreamCom
 
         return context.Message.IsSuccessStatusCode
         && context.Request.ResultType is not null
-        && context.Request.IsRequestStream;
+        && context.Request is IRestRequestStream;
     }
 
     /// <inheritdoc/>
-    public async ValueTask<RestResponse<IAsyncEnumerable<TResult>>> ComposeAsync(
-        RestResponseStreamContext<TResult> context, CancellationToken cancellationToken = default)
+    public async ValueTask<RestResponse> ComposeAsync(
+        RestResponseContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -58,11 +57,12 @@ public sealed class RestResponseStreamComposer<TResult> : IRestResponseStreamCom
         {
             await Task.Yield();
 
-            JsonTypeInfo<TResult>? typeInfo = (JsonTypeInfo<TResult>?)(options.TypeInfoResolver?.GetTypeInfo(typeof(TResult), options))
+            Type type = ((IRestRequestStream)context.Request).ResultType;
+            JsonTypeInfo? typeInfo = options.TypeInfoResolver?.GetTypeInfo(type, options)
                 ?? throw new InvalidOperationException(
-                    $"{nameof(ComposeAsync)}: The JsonTypeInfo for type {typeof(TResult)} could not be resolved.");
+                    $"{nameof(ComposeAsync)}: The JsonTypeInfo for type {type.Name} could not be resolved.");
 
-            var asyncPagedResult = response.Content.ReadFromJsonAsAsyncEnumerable(typeInfo, cancellationToken);
+            var asyncResult = ReadFromJsonAsyncEnumerable(response.Content, typeInfo, cancellationToken);
 
             return new RestResponse
             {
@@ -70,7 +70,7 @@ public sealed class RestResponseStreamComposer<TResult> : IRestResponseStreamCom
                 ReasonPhrase = response.ReasonPhrase,
                 Headers = response.Headers.ToElementCollection(),
                 Version = response.Version,
-                Result = asyncPagedResult
+                Result = asyncResult
             };
         }
         catch (Exception exception)
@@ -85,5 +85,19 @@ public sealed class RestResponseStreamComposer<TResult> : IRestResponseStreamCom
                 Exception = exception
             };
         }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+    static object? ReadFromJsonAsyncEnumerable(HttpContent content, JsonTypeInfo jsonTypeInfo, CancellationToken cancellationToken)
+    {
+        var method = typeof(HttpContentJsonExtensions)
+            .GetMethod(nameof(HttpContentJsonExtensions.ReadFromJsonAsAsyncEnumerable),
+            [typeof(HttpContent), typeof(JsonSerializerOptions), typeof(CancellationToken)])
+            ?? throw new InvalidOperationException(
+                $"{nameof(ReadFromJsonAsyncEnumerable)}: Could not find method {nameof(HttpContentJsonExtensions.ReadFromJsonAsAsyncEnumerable)}.");
+
+        var genericMethod = method.MakeGenericMethod(jsonTypeInfo.Type);
+        return genericMethod.Invoke(null, [content, jsonTypeInfo.Options, cancellationToken]);
     }
 }
