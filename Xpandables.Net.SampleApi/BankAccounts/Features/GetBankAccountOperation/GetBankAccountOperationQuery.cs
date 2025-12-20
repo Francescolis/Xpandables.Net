@@ -20,7 +20,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Xpandables.Net.SampleApi.BankAccounts.Features.GetBankAccountOperation;
 
-public sealed record GetBankAccountOperationQuery : IStreamRequest<GetBankAccountOperationResult>
+public sealed record GetBankAccountOperationQuery : IStreamPagedRequest<GetBankAccountOperationResult>
 {
     [Required, FromRoute]
     public required Guid AccountId { get; init; }
