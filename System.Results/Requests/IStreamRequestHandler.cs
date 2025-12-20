@@ -35,7 +35,7 @@ public interface IStreamRequestHandler<in TRequest, TResponse> : IRequestHandler
     /// <param name="request">The request to be processed.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task that represents the asynchronous operation, containing a stream of responses.</returns>
-    new Task<Result<IAsyncPagedEnumerable<TResponse>>> HandleAsync(
+    new Task<Result<IAsyncEnumerable<TResponse>>> HandleAsync(
         TRequest request,
         CancellationToken cancellationToken = default);
 
