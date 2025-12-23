@@ -89,8 +89,4 @@
 		</None>
 	</ItemGroup>
 
-	<ItemGroup>
-	  <ProjectReference Include="..\System.Composition\System.Composition.csproj" />
-	</ItemGroup>
-
 </Project>
