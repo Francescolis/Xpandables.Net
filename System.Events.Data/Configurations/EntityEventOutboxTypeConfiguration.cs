@@ -20,10 +20,10 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace System.Events.Data.Configurations;
 
 /// <summary>
-/// Provides the Entity Framework Core configuration for the EntityIntegrationEvent entity type.
+/// Provides the Entity Framework Core configuration for the EntityEventOutbox entity type.
 /// </summary>
 /// <remarks>This configuration defines property requirements, default values, and indexes for the
-/// EntityIntegrationEvent entity when used with Entity Framework Core. It customizes how the entity is mapped to the
+/// EntityEventOutbox entity when used with Entity Framework Core. It customizes how the entity is mapped to the
 /// database schema, including optional properties and index definitions.</remarks>
 public sealed class EntityEventOutboxTypeConfiguration : EntityEventTypeConfiguration<EntityEventOutbox>
 {
@@ -31,7 +31,7 @@ public sealed class EntityEventOutboxTypeConfiguration : EntityEventTypeConfigur
     public sealed override void Configure(EntityTypeBuilder<EntityEventOutbox> builder)
     {
         base.Configure(builder);
-        builder.ToTable("IntegrationEvents", "Events");
+        builder.ToTable("OutboxEvents", "Events");
 
         builder.Property(e => e.ClaimId).IsRequired(false);
         builder.Property(e => e.AttemptCount).HasDefaultValue(0);
@@ -44,15 +44,15 @@ public sealed class EntityEventOutboxTypeConfiguration : EntityEventTypeConfigur
                .IsConcurrencyToken();
 
         builder.HasIndex(e => new { e.Status, e.NextAttemptOn })
-               .HasDatabaseName("IX_IntegrationEvent_Status_NextAttemptOn");
+               .HasDatabaseName("IX_OutboxEvent_Status_NextAttemptOn");
 
         builder.HasIndex(e => e.ClaimId)
-               .HasDatabaseName("IX_IntegrationEvent_ClaimId");
+               .HasDatabaseName("IX_OutboxEvent_ClaimId");
 
         builder.HasIndex(e => new { e.Status, e.NextAttemptOn, e.Sequence })
-               .HasDatabaseName("IX_IntegrationEvent_Processing");
+               .HasDatabaseName("IX_OutboxEvent_Processing");
 
         builder.HasIndex(e => new { e.Status, e.AttemptCount, e.NextAttemptOn })
-               .HasDatabaseName("IX_IntegrationEvent_Retry");
+               .HasDatabaseName("IX_OutboxEvent_Retry");
     }
 }

@@ -33,9 +33,9 @@ namespace System.Events.Data;
 public sealed class OutboxStoreDataContext(DbContextOptions<OutboxStoreDataContext> options) : EventDataContext(options)
 {
     /// <summary>
-    /// Gets or sets the DbSet for EventEntityIntegration.
+    /// Gets or sets the DbSet for EventEntityOutbox.
     /// </summary>
-    public DbSet<EntityEventOutbox> Integrations { get; set; } = null!;
+    public DbSet<EntityEventOutbox> OutboxEvents { get; set; } = null!;
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
