@@ -23,7 +23,7 @@ namespace Xpandables.Net.SampleApi.Migrations.OutboxStoreData
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("System.Events.Data.EntityIntegrationEvent", b =>
+            modelBuilder.Entity("System.Events.Data.EntityEventOutbox", b =>
                 {
                     b.Property<Guid>("KeyId")
                         .ValueGeneratedOnAdd()
@@ -35,12 +35,14 @@ namespace Xpandables.Net.SampleApi.Migrations.OutboxStoreData
                         .HasDefaultValue(0);
 
                     b.Property<string>("CausationId")
+                        .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
                     b.Property<Guid?>("ClaimId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("CorrelationId")
+                        .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("CreatedOn")
@@ -82,20 +84,20 @@ namespace Xpandables.Net.SampleApi.Migrations.OutboxStoreData
                     b.HasKey("KeyId");
 
                     b.HasIndex("ClaimId")
-                        .HasDatabaseName("IX_IntegrationEvent_ClaimId");
+                        .HasDatabaseName("IX_OutboxEvent_ClaimId");
 
                     b.HasIndex("Sequence");
 
                     b.HasIndex("Status", "NextAttemptOn")
-                        .HasDatabaseName("IX_IntegrationEvent_Status_NextAttemptOn");
+                        .HasDatabaseName("IX_OutboxEvent_Status_NextAttemptOn");
 
                     b.HasIndex("Status", "AttemptCount", "NextAttemptOn")
-                        .HasDatabaseName("IX_IntegrationEvent_Retry");
+                        .HasDatabaseName("IX_OutboxEvent_Retry");
 
                     b.HasIndex("Status", "NextAttemptOn", "Sequence")
-                        .HasDatabaseName("IX_IntegrationEvent_Processing");
+                        .HasDatabaseName("IX_OutboxEvent_Processing");
 
-                    b.ToTable("IntegrationEvents", "Events");
+                    b.ToTable("OutboxEvents", "Events");
                 });
 #pragma warning restore 612, 618
         }
