@@ -217,11 +217,3 @@ public interface IRepository : IDisposable, IAsyncDisposable
         CancellationToken cancellationToken = default)
         where TEntity : class;
 }
-
-/// <summary>
-/// Defines a repository interface for data operations within a specified data context type.
-/// </summary>
-/// <typeparam name="TDataContext">The type of the data context within which the repository operates. 
-/// Must be a reference type.</typeparam>
-public interface IRepository<TDataContext> : IRepository
-    where TDataContext : class;

@@ -446,20 +446,3 @@ public class Repository(DataContext context) : IRepository
         }
     }
 }
-
-/// <summary>
-/// Provides a repository implementation for Entity Framework operations using the specified data context type.
-/// </summary>
-/// <typeparam name="TDataContext">The type of the Entity Framework data context to be used by the repository. Must inherit from <see
-/// cref="DataContext"/>.</typeparam>
-/// <param name="context">The data context instance used to access and manage entities within the repository. Cannot be null.</param>
-public class Repository<TDataContext>(TDataContext context) : Repository(context), IRepository<TDataContext>
-    where TDataContext : DataContext
-{
-    /// <summary>
-    /// Provides access to the underlying data context used for database operations.
-    /// </summary>
-    /// <remarks>This field is intended for use by derived classes to interact with the data source. The data
-    /// context should be properly initialized before use.</remarks>
-    protected TDataContext Context => context;
-}
