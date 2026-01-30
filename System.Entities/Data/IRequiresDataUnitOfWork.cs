@@ -27,7 +27,7 @@ namespace System.Entities.Data;
 /// or rolled back on failure.
 /// </para>
 /// <para>
-/// This is the ADO.NET equivalent of <see cref="IRequiresUnitOfWork"/> which is used
+/// This is the ADO.NET equivalent of <see cref="IRequiresEntityUnitOfWork"/> which is used
 /// for Entity Framework Core persistence.
 /// </para>
 /// </remarks>
