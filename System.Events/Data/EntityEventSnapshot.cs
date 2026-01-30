@@ -14,15 +14,19 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace System.Events.Data;
 
 /// <summary>
 /// Represents a snapshot of an event entity.
 /// </summary>
+[Table("SnapshotEvents")]
 public sealed class EntityEventSnapshot : EntityEvent, IEntityEventSnapshot
 {
     /// <summary>
     /// Gets the owner of the event entity snapshot.
     /// </summary>
+    [Column("OwnerId")]
     public required Guid OwnerId { get; init; }
 }
