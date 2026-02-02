@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Entities.Data;
-
 using Microsoft.EntityFrameworkCore;
 
 namespace Xpandables.Net.SampleApi.ReadStorage;
