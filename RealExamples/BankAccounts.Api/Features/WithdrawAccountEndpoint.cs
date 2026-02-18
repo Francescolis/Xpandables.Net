@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 
+using System.ComponentModel.DataAnnotations;
 using System.Results.Tasks;
 
 using BankAccounts.Domain.Features.WithdrawAccount;
@@ -23,6 +24,19 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace BankAccounts.Api.Features;
 
+public sealed record WithdrawAccountRequest : IRequiresValidation
+{
+	[Required]
+	[Range(0.01, double.MaxValue)]
+	public required decimal Amount { get; init; }
+	[Required]
+	[StringLength(3, MinimumLength = 3)]
+	public required string Currency { get; init; }
+	[Required]
+	[StringLength(250, MinimumLength = 3)]
+	public required string Description { get; init; }
+}
+
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1515:Consider making public types internal", Justification = "<Pending>")]
 public sealed class WithdrawAccountEndpoint : IMinimalEndpointRoute
 {
@@ -30,18 +44,25 @@ public sealed class WithdrawAccountEndpoint : IMinimalEndpointRoute
 	{
 		ArgumentNullException.ThrowIfNull(app);
 
-		app.MapPost("/bank-accounts/{accountId}/withdraw",
+		app.MapPost("/bank-accounts/{accountId:guid:required}/withdraw",
 			async (
 				[FromRoute] Guid accountId,
-				WithdrawAccountCommand command,
+				WithdrawAccountRequest request,
 				IMediator mediator) =>
-			await mediator.SendAsync(command with { AccountId = accountId }).ConfigureAwait(false))
+				await mediator.SendAsync(new WithdrawAccountCommand
+				{
+					AccountId = accountId,
+					Amount = request.Amount,
+					Currency = request.Currency,
+					Description = request.Description
+				})
+			.ConfigureAwait(false))
 			.AllowAnonymous()
 			.WithTags("BankAccounts")
 			.WithName("WithdrawBankAccount")
 			.WithSummary("Withdraws money from a bank account.")
 			.WithDescription("Withdraws money from a bank account with the provided details.")
-			.Accepts<WithdrawAccountCommand>()
+			.Accepts<WithdrawAccountRequest>()
 			.Produces201Created<WithdrawAccountResult>()
 			.Produces400BadRequest()
 			.Produces401Unauthorized()
