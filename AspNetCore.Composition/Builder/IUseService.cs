@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,10 +22,10 @@ namespace Microsoft.AspNetCore.Builder;
 /// </summary>  
 public interface IUseService
 {
-    /// <summary>  
-    /// Configures the middleware for the specified <see cref="WebApplication"/>.  
-    /// </summary>  
-    /// <param name="application">The <see cref="WebApplication"/> 
-    /// to configure.</param>  
-    public virtual void UseServices(WebApplication application) { }
+	/// <summary>  
+	/// Configures the middleware for the specified <see cref="WebApplication"/>.  
+	/// </summary>  
+	/// <param name="application">The <see cref="WebApplication"/> 
+	/// to configure.</param>  
+	void UseServices(WebApplication application);
 }
