@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,16 +21,16 @@ namespace System.Data;
 /// </summary>
 public interface IDataUnitOfWorkFactory
 {
-    /// <summary>
-    /// Creates a new unit of work asynchronously with an open connection.
-    /// </summary>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <returns>A new unit of work instance.</returns>
-    Task<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Creates a new unit of work asynchronously with an open connection.
+	/// </summary>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>A new unit of work instance.</returns>
+	Task<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Creates a new unit of work synchronously with an open connection.
-    /// </summary>
-    /// <returns>A new unit of work instance.</returns>
-    IDataUnitOfWork Create();
+	/// <summary>
+	/// Creates a new unit of work synchronously with an open connection.
+	/// </summary>
+	/// <returns>A new unit of work instance.</returns>
+	IDataUnitOfWork Create();
 }
