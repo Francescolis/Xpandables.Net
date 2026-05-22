@@ -33,7 +33,7 @@ namespace System.Results;
 	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
 	WriteIndented = false,
 	IgnoreReadOnlyProperties = false)]
-[JsonSerializable(typeof(Result<object>))]
+[JsonSerializable(typeof(IExecutionResult<object>))]
 [JsonSerializable(typeof(SuccessResult))]
 [JsonSerializable(typeof(SuccessResult<object>))]
 [JsonSerializable(typeof(FailureResult))]

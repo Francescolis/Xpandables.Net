@@ -1,7 +1,6 @@
-﻿using System.Net;
+﻿using FluentAssertions;
+using System.Net;
 using System.Results;
-
-using FluentAssertions;
 
 namespace Xpandables.Net.UnitTests.Systems.Results;
 
@@ -11,10 +10,10 @@ public sealed class ResultConversionTests
 	public void NaturalUpcast_FromGenericToBase_PreservesRuntimeType()
 	{
 		// Arrange
-		SuccessResult<int> typedResult = ResultWith.Success(42);
+		SuccessResult<int> typedResult = System.Results.ExecutionResult.Success(42);
 
 		// Act — natural reference upcast via inheritance
-		Result result = typedResult;
+		IExecutionResult result = typedResult;
 
 		// Assert
 		SuccessResult<int> success = Assert.IsType<SuccessResult<int>>(result);
@@ -27,10 +26,10 @@ public sealed class ResultConversionTests
 	public void Cast_FromNonGenericSuccessToGeneric_PreservesCompatibleValue()
 	{
 		// Arrange
-		SuccessResult source = ResultWith.Success("payload");
+		SuccessResult source = ExecutionResult.Success("payload");
 
 		// Act
-		SuccessResult<string> typed = source;
+		SuccessResult<string> typed = source.ToResult<string>();
 
 		// Assert
 		Assert.Equal(HttpStatusCode.OK, typed.StatusCode);
@@ -41,10 +40,10 @@ public sealed class ResultConversionTests
 	public void Cast_FromNonGenericSuccessToGeneric_IncompatibleValueUsesDefault()
 	{
 		// Arrange
-		SuccessResult source = ResultWith.Success(123);
+		SuccessResult source = System.Results.ExecutionResult.Success(123);
 
 		// Act
-		SuccessResult<string> typed = source;
+		SuccessResult<string> typed = source.ToResult<string>();
 
 		// Assert
 		Assert.Equal(HttpStatusCode.OK, typed.StatusCode);
@@ -55,13 +54,13 @@ public sealed class ResultConversionTests
 	public void Cast_FromGenericToNonGeneric_PreservesMetadataAndValue()
 	{
 		// Arrange
-		SuccessResult<int> original = ResultWith.Success(42);
+		SuccessResult<int> original = System.Results.ExecutionResult.Success(42);
 
 		// Act
 		SuccessResult converted = original;
 
 		// Assert
 		Assert.Equal(HttpStatusCode.OK, converted.StatusCode);
-		converted.GetValue().Should().Be(42);
+		converted.GetObjectValue().Should().Be(42);
 	}
 }

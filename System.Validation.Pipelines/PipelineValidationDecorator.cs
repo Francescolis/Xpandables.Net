@@ -36,7 +36,7 @@ public sealed class PipelineValidationDecorator<TRequest>(ICompositeValidator<TR
 	where TRequest : class, IRequest, IRequiresValidation
 {
 	/// <inheritdoc/>
-	public async Task<Result> HandleAsync(
+	public async Task<IExecutionResult> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -44,7 +44,7 @@ public sealed class PipelineValidationDecorator<TRequest>(ICompositeValidator<TR
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		Result validationResult = await validators
+		IExecutionResult validationResult = await validators
 			.ValidateAsync(context.Request)
 			.ConfigureAwait(false);
 

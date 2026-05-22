@@ -33,12 +33,13 @@ namespace Microsoft.AspNetCore.Http;
 public sealed class ResultHeaderWriter : IResultHeaderWriter
 {
 	/// <inheritdoc/>
-	public async Task WriteAsync(HttpContext context, Result result)
+	public async Task WriteAsync(HttpContext context, IExecutionResult result)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(result);
 
-		var info = ResultInfo.FromResult(result);
+		(HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) info = ExtractInfo(result);
+
 		context.Response.ContentType ??= context.GetContentType("application/json; charset=utf-8");
 		context.Response.StatusCode = (int)info.StatusCode;
 
@@ -88,5 +89,16 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 				}
 			}
 		}
+	}
+
+	private static (HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) ExtractInfo(IExecutionResult result)
+	{
+		return result switch
+		{
+			SuccessResult success => (success.StatusCode, success.Headers, success.Location),
+			FailureResult failure => (failure.StatusCode, failure.Headers, default),
+			_ => throw new InvalidOperationException(
+				$"Unsupported result type: {result.GetType().FullName}")
+		};
 	}
 }

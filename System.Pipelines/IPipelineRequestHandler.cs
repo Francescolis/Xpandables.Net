@@ -31,6 +31,6 @@ public interface IPipelineRequestHandler<in TRequest>
 	/// </summary>
 	/// <param name="request">The request instance containing required information for processing.</param>
 	/// <param name="cancellationToken">A token that enables the operation to be cancelled, if requested.</param>
-	/// <returns>A task representing the asynchronous execution, providing an <see cref="Result"/> upon completion.</returns>
-	Task<Result> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
+	/// <returns>A task representing the asynchronous execution, providing an <see cref="IExecutionResult"/> upon completion.</returns>
+	Task<IExecutionResult> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
 }

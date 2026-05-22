@@ -35,7 +35,7 @@ public sealed class PipelineAfterCommitDomainEventDecorator<TRequest>() :
 	where TRequest : class, IRequest, IRequiresEventStorage
 {
 	/// <inheritdoc/>
-	public async Task<Result> HandleAsync(
+	public async Task<IExecutionResult> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -45,7 +45,7 @@ public sealed class PipelineAfterCommitDomainEventDecorator<TRequest>() :
 
 		try
 		{
-			Result response = await nextHandler(cancellationToken).ConfigureAwait(false);
+			IExecutionResult response = await nextHandler(cancellationToken).ConfigureAwait(false);
 
 			return response;
 		}

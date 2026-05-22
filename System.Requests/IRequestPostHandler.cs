@@ -32,8 +32,8 @@ public interface IRequestPostHandler<TRequest>
     /// <param name="cancellationToken">A token to monitor for cancellation requests, allowing the operation to be cancelled.</param>
     /// <returns>A task representing the asynchronous operation, containing the final execution result after processing the
     /// request.</returns>
-    Task<Result> HandleAsync(
+    Task<IExecutionResult> HandleAsync(
         RequestContext<TRequest> context,
-        Result response,
+        IExecutionResult response,
         CancellationToken cancellationToken = default);
 }

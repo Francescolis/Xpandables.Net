@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.Results;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -69,15 +69,15 @@ public sealed class ValidatorFactoryTests
 	private sealed class TestValidator : IValidator<TestValidatable>
 	{
 		public int Order { get; } = 0;
-		public Result Validate(TestValidatable instance) => ResultWith.Success();
+		public IExecutionResult Validate(TestValidatable instance) => System.Results.ExecutionResult.Success();
 
-		public ValueTask<Result> ValidateAsync(TestValidatable instance) =>
-			ValueTask.FromResult<Result>(ResultWith.Success());
+		public ValueTask<IExecutionResult> ValidateAsync(TestValidatable instance) =>
+			ValueTask.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
 
-		ValueTask<Result> IValidator<TestValidatable>.ValidateAsync(TestValidatable instance) =>
+		ValueTask<IExecutionResult> IValidator<TestValidatable>.ValidateAsync(TestValidatable instance) =>
 			ValidateAsync(instance);
 
-		Result IValidator.Validate(object instance) => Validate((TestValidatable)instance);
+		IExecutionResult IValidator.Validate(object instance) => Validate((TestValidatable)instance);
 	}
 
 	private sealed class ResolverStub(Type targetType, IValidator instance) : IValidatorResolver

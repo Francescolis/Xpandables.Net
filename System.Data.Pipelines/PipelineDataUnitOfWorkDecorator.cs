@@ -36,7 +36,7 @@ public sealed class PipelineDataUnitOfWorkDecorator<TRequest>(IDataUnitOfWork? u
 	where TRequest : class, IRequest, IRequiresDataUnitOfWork
 {
 	/// <inheritdoc/>
-	public async Task<Result> HandleAsync(
+	public async Task<IExecutionResult> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -58,7 +58,7 @@ public sealed class PipelineDataUnitOfWorkDecorator<TRequest>(IDataUnitOfWork? u
 		{
 			try
 			{
-				Result response = await nextHandler(cancellationToken).ConfigureAwait(false);
+				IExecutionResult response = await nextHandler(cancellationToken).ConfigureAwait(false);
 
 				if (response is SuccessResult)
 				{

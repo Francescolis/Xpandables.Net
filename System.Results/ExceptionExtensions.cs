@@ -29,7 +29,7 @@ namespace System.Results;
 public static class ExceptionExtensions
 {
 	/// <summary>
-	/// Creates an <see cref="Result"/> representing the outcome of the current exception, optionally using
+	/// Creates an <see cref="IExecutionResult"/> representing the outcome of the current exception, optionally using
 	/// a specified HTTP status code and reason phrase.
 	/// </summary>
 	/// <remarks>In development environments, the operation result includes detailed exception
@@ -40,7 +40,7 @@ public static class ExceptionExtensions
 	/// determined from the exception.</param>
 	/// <param name="reason">An optional reason phrase to include in the operation result. If <see langword="null"/>, the exception
 	/// message or status code title is used depending on the environment.</param>
-	/// <returns>A <see cref="Result"/> describing the failure, including status code, error details, and exception
+	/// <returns>A <see cref="IExecutionResult"/> describing the failure, including status code, error details, and exception
 	/// information.</returns>
 	public static FailureResult ToResult(
 		this Exception exception,
@@ -55,7 +55,7 @@ public static class ExceptionExtensions
 		if (exception is ResultException resultException)
 		{
 			FailureResult executionResult = resultException.Result;
-			return ResultWith
+			return ExecutionResult
 				.Failure(executionResult.StatusCode)
 				.WithTitle(executionResult.StatusCode.Title)
 				.WithDetail(executionResult.StatusCode.Detail)
@@ -70,14 +70,14 @@ public static class ExceptionExtensions
 		{
 			statusCode = validationException.GetHttpStatusCode();
 			FailureResult result = validationException.ToResult();
-			return ResultWith
+			return ExecutionResult
 				.Failure(statusCode.Value)
 				.WithTitle("one or more validation errors occurred.")
 				.WithDetail(statusCode.Value.Detail)
 				.WithErrors(result.Errors);
 		}
 
-		return ResultWith
+		return ExecutionResult
 			.Failure(statusCode.Value)
 			.WithTitle(isDevelopment ? reason ?? exception.Message : statusCode.Value.Title)
 			.WithDetail(statusCode.Value.Detail)

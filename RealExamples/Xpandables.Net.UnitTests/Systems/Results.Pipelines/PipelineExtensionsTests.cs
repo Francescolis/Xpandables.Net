@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using System.Pipelines;
 using System.Requests;
 using System.Results;
@@ -59,7 +59,7 @@ public sealed class PipelineExtensionsTests
 
     private sealed class TestHandler : IPipelineRequestHandler<TestRequest>
     {
-        public Task<Result> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Result>(ResultWith.Success());
+        public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
+			Task.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
     }
 }

@@ -20,29 +20,29 @@ using System.Net;
 namespace System.Results;
 
 /// <summary>
-/// Provides extension methods for working with <see cref="Result"/> instances, enabling the creation and
+/// Provides extension methods for working with <see cref="IExecutionResult"/> instances, enabling the creation and
 /// configuration of  results for HTTP operations.
 /// </summary>
 /// <remarks>These extension methods simplify the process of building  results that represent successful
 /// or failed HTTP operations. They are intended to be used in scenarios where standardized result handling is required,
 /// such as in web APIs or service layers.</remarks>
-public static class ResultWith
+public static class ExecutionResult
 {
 	/// <summary>
-	/// Creates a successful <see cref="Result"/> instance representing an result that completed without
+	/// Creates a successful <see cref="IExecutionResult"/> instance representing an result that completed without
 	/// errors.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>An <see cref="Result"/> indicating a successful outcome with an HTTP status code of 200 (OK).</returns>
+	/// <returns>An <see cref="IExecutionResult"/> indicating a successful outcome with an HTTP status code of 200 (OK).</returns>
 	public static SuccessResult Success() => new() { StatusCode = HttpStatusCode.OK };
 
 	/// <summary>
-	/// Creates a successful <see cref="Result{TValue}"/> with the specified value and an HTTP status code of OK (200).
+	/// Creates a successful <see cref="IExecutionResult{TValue}"/> with the specified value and an HTTP status code of OK (200).
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the value to include in the  result.</typeparam>
 	/// <param name="value">The value to include in the successful  result.</param>
-	/// <returns>An <see cref="Result{TValue}"/> representing a successful  containing the specified
+	/// <returns>An <see cref="IExecutionResult{TValue}"/> representing a successful  containing the specified
 	/// value.</returns>
 	public static SuccessResult<TValue> Success<TValue>(TValue value) => new() { StatusCode = HttpStatusCode.OK, Value = value };
 
@@ -50,7 +50,7 @@ public static class ResultWith
 	/// Creates a result builder that represents a successful  with an HTTP 201 Created status code.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>An <see cref="Result"/> configured with the HTTP 201 Created status code.</returns>
+	/// <returns>An <see cref="IExecutionResult"/> configured with the HTTP 201 Created status code.</returns>
 	public static SuccessResult Created() => new() { StatusCode = HttpStatusCode.Created };
 
 	/// <summary>
@@ -58,7 +58,7 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value to include in the result.</typeparam>
-	/// <returns>An <see cref="Result{TValue}"/> representing a successful result with a 201 Created
+	/// <returns>An <see cref="IExecutionResult{TValue}"/> representing a successful result with a 201 Created
 	/// status code.</returns>
 	public static SuccessResult<TValue> Created<TValue>(TValue value) => new() { StatusCode = HttpStatusCode.Created, Value = value };
 
@@ -66,7 +66,7 @@ public static class ResultWith
 	/// Creates a result builder that represents a successful  with no content to return.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>An <see cref="Result"/> configured with an HTTP 204 No Content status, indicating
+	/// <returns>An <see cref="IExecutionResult"/> configured with an HTTP 204 No Content status, indicating
 	/// that the request was successful but there is no content in the response.</returns>
 	public static SuccessResult NoContent() => new() { StatusCode = HttpStatusCode.NoContent };
 
@@ -76,14 +76,14 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result associated with the . No content will be returned for this type.</typeparam>
-	/// <returns>An <see cref="Result{TValue}"/> representing a successful result with no content.</returns>
+	/// <returns>An <see cref="IExecutionResult{TValue}"/> representing a successful result with no content.</returns>
 	public static SuccessResult<TValue> NoContent<TValue>() => new() { StatusCode = HttpStatusCode.NoContent, Value = default };
 
 	/// <summary>
 	/// Creates a result that represents a successful  with an HTTP 202 Accepted status.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>An <see cref="Result"/> indicating that the request has been accepted for processing.</returns>
+	/// <returns>An <see cref="IExecutionResult"/> indicating that the request has been accepted for processing.</returns>
 	public static SuccessResult Accepted() => new() { StatusCode = HttpStatusCode.Accepted };
 
 	/// <summary>
@@ -91,7 +91,7 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the  result.</typeparam>
-	/// <returns>An <see cref="Result{TValue}"/> indicating that the request was accepted for processing, but no
+	/// <returns>An <see cref="IExecutionResult{TValue}"/> indicating that the request was accepted for processing, but no
 	/// result content is provided.</returns>
 	public static SuccessResult<TValue> Accepted<TValue>() => new() { StatusCode = HttpStatusCode.Accepted, Value = default };
 
@@ -99,7 +99,7 @@ public static class ResultWith
 	/// Creates a new builder for a failed result with a default HTTP 400 Bad Request status code.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>A <see cref="Result"/> initialized with an HTTP 400 Bad Request status code.</returns>
+	/// <returns>A <see cref="IExecutionResult"/> initialized with an HTTP 400 Bad Request status code.</returns>
 	public static FailureResult Failure(HttpStatusCode statusCode = HttpStatusCode.BadRequest) => new() { StatusCode = statusCode };
 
 	/// <summary>
@@ -107,7 +107,7 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
-	/// <returns>A <see cref="Result{TValue}"/> initialized with a Bad Request status code, allowing further
+	/// <returns>A <see cref="IExecutionResult{TValue}"/> initialized with a Bad Request status code, allowing further
 	/// configuration of the failure result.</returns>
 	public static FailureResult<TValue> Failure<TValue>(HttpStatusCode statusCode = HttpStatusCode.BadRequest) => new() { StatusCode = statusCode };
 
@@ -117,7 +117,7 @@ public static class ResultWith
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <param name="key">The error key that identifies the specific not found condition. Cannot be <see langword="null"/>.</param>
 	/// <param name="message">The error message describing the not found condition. Cannot be <see langword="null"/>.</param>
-	/// <returns>An <see cref="Result"/> instance containing the not found error information.</returns>
+	/// <returns>An <see cref="IExecutionResult"/> instance containing the not found error information.</returns>
 	public static FailureResult NotFound(string key, string message)
 	{
 		ArgumentNullException.ThrowIfNull(key);
@@ -134,7 +134,7 @@ public static class ResultWith
 	/// <typeparam name="TValue">The type of the result value associated with the  result.</typeparam>
 	/// <param name="key">The error key that identifies the type or source of the not found error. Cannot be null.</param>
 	/// <param name="message">The error message that describes the not found condition. Cannot be null.</param>
-	/// <returns>An <see cref="Result{TValue}"/> representing a not found result, containing the specified error
+	/// <returns>An <see cref="IExecutionResult{TValue}"/> representing a not found result, containing the specified error
 	/// key and message.</returns>
 	public static FailureResult<TValue> NotFound<TValue>(string key, string message)
 	{
@@ -166,7 +166,7 @@ public static class ResultWith
 	/// <typeparam name="TValue">The type of the result value associated with the  result.</typeparam>
 	/// <param name="key">A string that identifies the error. Cannot be null.</param>
 	/// <param name="message">A descriptive message explaining the nature of the conflict. Cannot be null.</param>
-	/// <returns>A <see cref="Result{TValue}"/> representing a conflict error containing the specified key and
+	/// <returns>A <see cref="IExecutionResult{TValue}"/> representing a conflict error containing the specified key and
 	/// message.</returns>
 	public static FailureResult<TValue> Conflict<TValue>(string key, string message)
 	{
@@ -182,7 +182,7 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <param name="exception">The exception that caused the internal server error. Cannot be null.</param>
-	/// <returns>A <see cref="Result"/> instance representing an internal server error, containing details from the
+	/// <returns>A <see cref="IExecutionResult"/> instance representing an internal server error, containing details from the
 	/// provided exception.</returns>
 	public static FailureResult InternalServerError(Exception exception)
 	{
@@ -210,7 +210,7 @@ public static class ResultWith
 	/// Creates a failure result indicating that the  was unauthorized.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>A <see cref="Result"/> representing an unauthorized failure result.</returns>
+	/// <returns>A <see cref="IExecutionResult"/> representing an unauthorized failure result.</returns>
 	public static FailureResult Unauthorized() => new() { StatusCode = HttpStatusCode.Unauthorized };
 
 	/// <summary>
@@ -218,14 +218,14 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
-	/// <returns>A <see cref="Result{TValue}"/> representing an unauthorized failure result.</returns>
+	/// <returns>A <see cref="IExecutionResult{TValue}"/> representing an unauthorized failure result.</returns>
 	public static FailureResult<TValue> Unauthorized<TValue>() => new() { StatusCode = HttpStatusCode.Unauthorized };
 
 	/// <summary>
 	/// Creates a failure result indicating that the  is forbidden.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>A <see cref="Result"/> representing a failure with HTTP status code 403
+	/// <returns>A <see cref="IExecutionResult"/> representing a failure with HTTP status code 403
 	/// (Forbidden).</returns>
 	public static FailureResult Forbidden() => new() { StatusCode = HttpStatusCode.Forbidden };
 
@@ -234,7 +234,7 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
-	/// <returns>A <see cref="Result{TValue}"/> representing a forbidden failure.</returns>
+	/// <returns>A <see cref="IExecutionResult{TValue}"/> representing a forbidden failure.</returns>
 	public static FailureResult<TValue> Forbidden<TValue>() => new() { StatusCode = HttpStatusCode.Forbidden };
 
 	/// <summary>
@@ -242,7 +242,7 @@ public static class ResultWith
 	/// corresponding to HTTP status code 422 (Unprocessable Entity).
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>A <see cref="Result"/> representing an unprocessable entity failure response.</returns>
+	/// <returns>A <see cref="IExecutionResult"/> representing an unprocessable entity failure response.</returns>
 	public static FailureResult UnprocessableEntity() => new() { StatusCode = (HttpStatusCode)422 };
 
 	/// <summary>
@@ -251,7 +251,7 @@ public static class ResultWith
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
-	/// <returns>A <see cref="Result{TValue}"/> representing a failure with status code 422
+	/// <returns>A <see cref="IExecutionResult{TValue}"/> representing a failure with status code 422
 	/// (Unprocessable Entity).</returns>
 	public static FailureResult<TValue> UnprocessableEntity<TValue>() => new() { StatusCode = (HttpStatusCode)422 };
 
@@ -259,7 +259,7 @@ public static class ResultWith
 	/// Creates a failure result indicating that the service is unavailable.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>A <see cref="Result"/> representing a service unavailable error, typically
+	/// <returns>A <see cref="IExecutionResult"/> representing a service unavailable error, typically
 	/// corresponding to HTTP status code 503.</returns>
 	public static FailureResult ServiceUnavailable() => new() { StatusCode = HttpStatusCode.ServiceUnavailable };
 
@@ -270,7 +270,7 @@ public static class ResultWith
 	/// underlying service is temporarily unavailable. The returned failure result uses the HTTP 503 Service
 	/// Unavailable status code.</remarks>
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
-	/// <returns>A <see cref="Result{TValue}"/> representing a failure due to service
+	/// <returns>A <see cref="IExecutionResult{TValue}"/> representing a failure due to service
 	/// unavailability.</returns>
 	public static FailureResult<TValue> ServiceUnavailable<TValue>() => new() { StatusCode = HttpStatusCode.ServiceUnavailable };
 

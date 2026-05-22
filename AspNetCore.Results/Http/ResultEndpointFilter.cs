@@ -24,7 +24,7 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides an endpoint filter that processes execution results for minimal API endpoints.
 /// </summary>
-/// <remarks>This filter handles responses of type <see cref="Result"/> by writing execution headers and
+/// <remarks>This filter handles responses of type <see cref="IExecutionResult"/> by writing execution headers and
 /// returning the underlying value. The filter is intended for use in minimal API pipelines to standardize
 /// result handling and response formatting.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
@@ -58,7 +58,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		{
 			object? objectResult = await next(context).ConfigureAwait(false);
 
-			if (objectResult is Result result)
+			if (objectResult is IExecutionResult result)
 			{
 				IResultHeaderWriter headerWriter = context.HttpContext.RequestServices
 					.GetRequiredService<IResultHeaderWriter>();
@@ -93,9 +93,9 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 					context.HttpContext.Request.Path,
 					success.StatusCode);
 
-				if (success.GetValue() is not null)
+				if (success.GetObjectValue() is not null)
 				{
-					objectResult = success.GetValue();
+					objectResult = success.GetObjectValue();
 				}
 				else
 				{

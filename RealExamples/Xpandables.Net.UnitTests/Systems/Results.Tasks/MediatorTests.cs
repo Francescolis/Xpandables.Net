@@ -18,7 +18,7 @@ public sealed class MediatorTests
 		var request = new TestRequest();
 
 		// Act
-		Result result = await mediator.SendAsync(request);
+		IExecutionResult result = await mediator.SendAsync(request);
 
 		// Assert
 		SuccessResult success = Assert.IsType<SuccessResult>(result);
@@ -47,7 +47,7 @@ public sealed class MediatorTests
 		var mediator = new Mediator(new ServiceCollection().BuildServiceProvider());
 
 		// Act
-		Func<Task<Result>> action = async () => await mediator.SendAsync<TestRequest>(null!);
+		Func<Task<IExecutionResult>> action = async () => await mediator.SendAsync<TestRequest>(null!);
 
 		// Assert
 		await Assert.ThrowsAsync<ArgumentNullException>(action);
@@ -64,7 +64,7 @@ public sealed class MediatorTests
 		cancellation.Cancel();
 
 		// Act
-		Func<Task<Result>> action = async () => await mediator.SendAsync(new TestRequest(), cancellation.Token);
+		Func<Task<IExecutionResult>> action = async () => await mediator.SendAsync(new TestRequest(), cancellation.Token);
 
 		// Assert
 		await Assert.ThrowsAsync<OperationCanceledException>(action);
@@ -79,7 +79,7 @@ public sealed class MediatorTests
 		var mediator = new Mediator(services.BuildServiceProvider());
 
 		// Act
-		Func<Task<Result>> action = async () => await mediator.SendAsync(new TestRequest());
+		Func<Task<IExecutionResult>> action = async () => await mediator.SendAsync(new TestRequest());
 
 		// Assert
 		await Assert.ThrowsAsync<ResultException>(action);
@@ -89,30 +89,30 @@ public sealed class MediatorTests
 
 	private sealed class SuccessHandler : IPipelineRequestHandler<TestRequest>
 	{
-		public Task<Result> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
-			Task.FromResult<Result>(ResultWith.Success());
+		public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
+			Task.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
 	}
 
 	private sealed class ThrowingHandler : IPipelineRequestHandler<TestRequest>
 	{
-		public Task<Result> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
+		public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
 			throw new InvalidOperationException("boom");
 	}
 
 	private sealed class CancellationAwareHandler : IPipelineRequestHandler<TestRequest>
 	{
-		public Task<Result> HandleAsync(TestRequest request, CancellationToken cancellationToken = default)
+		public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			return Task.FromResult<Result>(ResultWith.Success());
+			return Task.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
 		}
 	}
 
 	private sealed class ResultExceptionHandler : IPipelineRequestHandler<TestRequest>
 	{
-		public Task<Result> HandleAsync(TestRequest request, CancellationToken cancellationToken = default)
+		public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default)
 		{
-			throw new ResultException(ResultWith.Failure().WithError("key", "error"));
+			throw new ResultException(ExecutionResult.Failure().WithError("key", "error"));
 		}
 	}
 }

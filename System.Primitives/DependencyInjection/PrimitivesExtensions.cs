@@ -154,9 +154,13 @@ public static class PrimitivesExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		if (memoryAwareCache == null)
+		{
 			services.TryAddSingleton<ICacheTypeResolver, CacheTypeResolver>();
+		}
 		else
+		{
 			services.TryAddSingleton<ICacheTypeResolver>(_ => new CacheTypeResolver(memoryAwareCache));
+		}
 
 		return services;
 	}

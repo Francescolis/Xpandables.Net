@@ -41,7 +41,7 @@ public sealed class PipelineBeforeCommitDomainEventDecorator<TRequest>(
 	where TRequest : class, IRequest, IRequiresEventStorage
 {
 	/// <inheritdoc/>
-	public async Task<Result> HandleAsync(
+	public async Task<IExecutionResult> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken)
@@ -49,7 +49,7 @@ public sealed class PipelineBeforeCommitDomainEventDecorator<TRequest>(
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		Result result = await nextHandler(cancellationToken).ConfigureAwait(false);
+		IExecutionResult result = await nextHandler(cancellationToken).ConfigureAwait(false);
 
 		if (result is FailureResult)
 		{

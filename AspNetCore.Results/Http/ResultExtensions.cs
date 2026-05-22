@@ -27,7 +27,7 @@ using System.Results;
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Provides extension methods for the <see cref="Result"/> type to facilitate integration with ASP.NET Core model validation
+/// Provides extension methods for the <see cref="IExecutionResult"/> type to facilitate integration with ASP.NET Core model validation
 /// and related workflows.
 /// </summary>
 public static class ResultExtensions
@@ -41,13 +41,13 @@ public static class ResultExtensions
 	/// <param name="statusCode">The HTTP status code to associate with the result. The default is BadRequest (400).</param>
 	/// <returns>A result representing a failure, populated with validation errors from the model state and the
 	/// specified HTTP status code.</returns>
-	public static Result ToResult(
+	public static IExecutionResult ToResult(
 		this ModelStateDictionary modelState,
 		HttpStatusCode statusCode = HttpStatusCode.BadRequest)
 	{
 		ArgumentNullException.ThrowIfNull(modelState);
 
-		return ResultWith
+		return ExecutionResult
 			.Failure()
 			.WithStatusCode(statusCode)
 			.WithErrors(ElementCollection.With(
@@ -61,7 +61,7 @@ public static class ResultExtensions
 	}
 
 	/// <summary>
-	/// Converts a BadHttpRequestException to a <see cref="Result"/> representing a standardized HTTP bad request error
+	/// Converts a BadHttpRequestException to a <see cref="IExecutionResult"/> representing a standardized HTTP bad request error
 	/// response.
 	/// </summary>
 	/// <remarks>In development environments, the error detail will include the full exception message. In
@@ -111,7 +111,7 @@ public static class ResultExtensions
 				.Replace("\\", string.Empty, StringComparison.InvariantCulture)
 				.Replace("\"", string.Empty, StringComparison.InvariantCulture);
 
-			return ResultWith
+			return ExecutionResult
 				.Failure()
 				.WithTitle(statusCodeExtension.GetTitle(statusCode))
 				.WithDetail(statusCodeExtension.GetDetail(statusCode))
@@ -130,7 +130,7 @@ public static class ResultExtensions
 			bool isDevelopment,
 			IHttpStatusCodeExtension statusCodeExtension)
 		{
-			return ResultWith
+			return ExecutionResult
 				.Failure()
 				.WithTitle(statusCodeExtension.GetTitle(statusCode))
 				.WithDetail(statusCodeExtension.GetDetail(statusCode))
@@ -179,7 +179,7 @@ public static class ResultExtensions
 	/// code and content.
 	/// </summary>
 	/// <returns>An <see cref="ObjectResult"/> containing the operation result and its associated status code.</returns>
-	public static IActionResult ToActionResult(this Result result)
+	public static IActionResult ToActionResult(this IExecutionResult result)
 	{
 		ArgumentNullException.ThrowIfNull(result);
 		return new ObjectResult(result)

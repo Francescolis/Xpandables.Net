@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,7 +22,7 @@ namespace BankAccounts.Domain.Features.BlockAccount;
 
 public sealed class BlockAccountCommandHandler(IAggregateStore<Account> aggregateStore) : IRequestHandler<BlockAccountCommand>
 {
-	public async Task<Result> HandleAsync(BlockAccountCommand request, CancellationToken cancellationToken = default)
+	public async Task<IExecutionResult> HandleAsync(BlockAccountCommand request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
@@ -36,6 +36,6 @@ public sealed class BlockAccountCommandHandler(IAggregateStore<Account> aggregat
 			.SaveAsync(account, cancellationToken)
 			.ConfigureAwait(false);
 
-		return ResultWith.Success();
+		return ExecutionResult.Success();
 	}
 }

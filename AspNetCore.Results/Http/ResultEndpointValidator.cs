@@ -47,7 +47,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		List<ValidatorDescriptor> validators = GetAppropriateValidators(arguments, validatorProvider);
 
-		Result result = await ApplyValidationAsync(validators).ConfigureAwait(false);
+		IExecutionResult result = await ApplyValidationAsync(validators).ConfigureAwait(false);
 
 		if (result is FailureResult failureResult)
 		{
@@ -57,15 +57,15 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		return await nextDelegate(context).ConfigureAwait(false);
 	}
 
-	private static async Task<Result> ApplyValidationAsync(List<ValidatorDescriptor> validators)
+	private static async Task<IExecutionResult> ApplyValidationAsync(List<ValidatorDescriptor> validators)
 	{
-		FailureResult failureResult = ResultWith.Failure();
+		FailureResult failureResult = System.Results.ExecutionResult.Failure();
 
 		foreach (ValidatorDescriptor descriptor in validators)
 		{
 			try
 			{
-				Result validationResult = await descriptor.Validator
+				IExecutionResult validationResult = await descriptor.Validator
 					.ValidateAsync(descriptor.Argument)
 					.ConfigureAwait(false);
 

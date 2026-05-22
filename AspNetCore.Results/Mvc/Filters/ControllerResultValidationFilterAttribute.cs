@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -26,7 +26,7 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// </summary>
 /// <remarks>When applied to a controller or action, this attribute checks the model state before the action
 /// executes. If the model state is invalid, it sets the result to a <see cref="BadRequestObjectResult"/> containing an
-/// <see cref="Result"/> with validation errors, preventing the action from running. This ensures that clients
+/// <see cref="IExecutionResult"/> with validation errors, preventing the action from running. This ensures that clients
 /// receive consistent error responses for invalid input.</remarks>
 public sealed class ControllerResultValidationFilterAttribute : ActionFilterAttribute
 {

@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -23,7 +23,7 @@ namespace BankAccounts.Domain.Features.DepositAccount;
 public sealed class DepositAccountCommandHandler(IAggregateStore<Account> aggregateStore) :
 	IRequestHandler<DepositAccountCommand, DepositAccountResult>
 {
-	public async Task<Result<DepositAccountResult>> HandleAsync(DepositAccountCommand request, CancellationToken cancellationToken = default)
+	public async Task<IExecutionResult<DepositAccountResult>> HandleAsync(DepositAccountCommand request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
@@ -45,6 +45,6 @@ public sealed class DepositAccountCommandHandler(IAggregateStore<Account> aggreg
 			Description = request.Description
 		};
 
-		return ResultWith.Success(result);
+		return ExecutionResult.Success(result);
 	}
 }

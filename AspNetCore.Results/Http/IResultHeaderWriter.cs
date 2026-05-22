@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -32,5 +32,5 @@ public interface IResultHeaderWriter
     /// <param name="context">The HTTP context representing the current request and response. Cannot be null.</param>
     /// <param name="result">The result to be written to the response. Cannot be null.</param>
     /// <returns>A task that represents the asynchronous write operation.</returns>
-    Task WriteAsync(HttpContext context, Result result);
+    Task WriteAsync(HttpContext context, IExecutionResult result);
 }

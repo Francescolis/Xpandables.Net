@@ -22,7 +22,8 @@ namespace System;
 /// </summary>
 /// <remarks>Derived types typically encapsulate additional information about the result, such as error details or
 /// returned values. Use this type as a base for modeling the outcome of operations that may succeed or fail.</remarks>
-public abstract record Result;
+[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "<Pending>")]
+public interface IExecutionResult;
 
 /// <summary>
 /// Represents the result of an operation that produces a value of the specified type, indicating success or failure.
@@ -31,4 +32,5 @@ public abstract record Result;
 /// associated value when successful. This pattern enables callers to handle both success and failure cases in a
 /// type-safe manner without relying on exceptions for control flow.</remarks>
 /// <typeparam name="TValue">The type of the value returned by a successful operation.</typeparam>
-public abstract record Result<TValue> : Result;
+[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "<Pending>")]
+public interface IExecutionResult<TValue> : IExecutionResult;

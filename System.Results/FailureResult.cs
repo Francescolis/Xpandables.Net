@@ -26,14 +26,14 @@ namespace System.Results;
 /// <remarks>Use this type to capture and convey information about failed operations, including associated
 /// exceptions, error collections, and descriptive messages. The properties of this result provide structured data for
 /// diagnostics and user feedback. This type is not generic and always indicates a failure state.</remarks>
-public sealed record FailureResult : Result
+public record FailureResult : IExecutionResult
 {
 	/// <summary>
 	/// Represents the HTTP status code associated with the operation result.
 	/// </summary>
 	public HttpStatusCode StatusCode
 	{
-		get => field;
+		get;
 		init => field = value.Failure();
 	}
 
@@ -324,98 +324,7 @@ public static class FailureResultExtensions
 /// may be available via Title, Detail, and Exception. This type is typically returned from methods that follow a
 /// result-based error handling pattern.</remarks>
 /// <typeparam name="TValue">The type of the value associated with the result, if applicable.</typeparam>
-public sealed record FailureResult<TValue> : Result<TValue>
-{
-	/// <summary>
-	/// Represents the HTTP status code associated with the operation result.
-	/// </summary>
-	public HttpStatusCode StatusCode
-	{
-		get => field;
-		init => field = value.Failure();
-	}
-
-	/// <summary>
-	/// Represents a short, human-readable summary of the problem type.
-	/// </summary>
-	public string? Title { get; init; }
-
-	/// <summary>
-	/// Represents a detailed, human-readable explanation specific to this occurrence of the problem.
-	/// </summary>
-	public string? Detail { get; init; }
-
-	/// <summary>
-	/// Represents a collection of errors associated with the operation result.
-	/// </summary>
-	public ElementCollection Errors { get; init; } = [];
-
-	/// <summary>
-	/// Represents a collection of headers associated with the operation result.
-	/// The headers can include additional metadata relevant to the operation context.
-	/// </summary>
-	public ElementCollection Headers { get; init; } = [];
-
-	/// <summary>
-	/// Represents a collection of extensions associated with the operation result.
-	/// </summary>
-	public ElementCollection Extensions { get; init; } = [];
-
-	/// <summary>
-	/// Represents an exception associated with the operation result, if any.
-	/// </summary>
-	[JsonIgnore]
-	public Exception? Exception { get; init; }
-
-	/// <summary>
-	/// Converts a generic failure result to a non-generic <see cref="FailureResult"/> instance, preserving all error
-	/// details.
-	/// </summary>
-	/// <remarks>Use this operator to simplify handling of failure results when the value type is not needed.
-	/// All error information, including status code, title, details, errors, headers, extensions, and exception, is
-	/// retained in the conversion.</remarks>
-	/// <param name="failure">The generic failure result to convert. Cannot be <see langword="null"/>.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "<Pending>")]
-	public static implicit operator FailureResult(FailureResult<TValue> failure)
-	{
-		ArgumentNullException.ThrowIfNull(failure);
-
-		return new()
-		{
-			StatusCode = failure.StatusCode,
-			Title = failure.Title,
-			Detail = failure.Detail,
-			Errors = failure.Errors,
-			Headers = failure.Headers,
-			Extensions = failure.Extensions,
-			Exception = failure.Exception
-		};
-	}
-
-	/// <summary>
-	/// Converts a non-generic FailureResult instance to a FailureResult generic instance, preserving all failure
-	/// details.
-	/// </summary>
-	/// <remarks>This operator enables seamless conversion from a non-generic failure result to a generic
-	/// failure result, allowing code that expects FailureResult generic to handle failures without loss of information.
-	/// All properties from the original FailureResult are copied to the new instance.</remarks>
-	/// <param name="failure">The FailureResult instance to convert. Cannot be null.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "<Pending>")]
-	public static implicit operator FailureResult<TValue>(FailureResult failure)
-	{
-		ArgumentNullException.ThrowIfNull(failure);
-		return new()
-		{
-			StatusCode = failure.StatusCode,
-			Title = failure.Title,
-			Detail = failure.Detail,
-			Errors = failure.Errors,
-			Headers = failure.Headers,
-			Extensions = failure.Extensions,
-			Exception = failure.Exception
-		};
-	}
-}
+public record FailureResult<TValue> : FailureResult, IExecutionResult<TValue>;
 
 /// <summary>
 /// Provides extension methods for building and modifying <see cref="FailureResult{TValue}"/> instances in a fluent manner.

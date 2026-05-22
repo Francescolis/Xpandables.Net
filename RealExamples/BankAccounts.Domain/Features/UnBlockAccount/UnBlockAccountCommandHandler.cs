@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,7 +22,7 @@ namespace BankAccounts.Domain.Features.UnBlockAccount;
 
 public sealed class UnBlockAccountCommandHandler(IAggregateStore<Account> aggregateStore) : IRequestHandler<UnBlockAccountCommand>
 {
-	public async Task<Result> HandleAsync(UnBlockAccountCommand request, CancellationToken cancellationToken = default)
+	public async Task<IExecutionResult> HandleAsync(UnBlockAccountCommand request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
@@ -36,6 +36,6 @@ public sealed class UnBlockAccountCommandHandler(IAggregateStore<Account> aggreg
 			.SaveAsync(account, cancellationToken)
 			.ConfigureAwait(false);
 
-		return ResultWith.Success();
+		return ExecutionResult.Success();
 	}
 }

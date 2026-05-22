@@ -46,7 +46,7 @@ public interface IValidator
 	/// <param name="instance">The object to validate. Cannot be null.</param>
 	/// <returns>A read-only collection of <see cref="ValidationResult"/> objects that describe any validation errors. The
 	/// collection is empty if the instance is valid.</returns>
-	Result Validate(object instance);
+	IExecutionResult Validate(object instance);
 
 	/// <summary>
 	/// Asynchronously validates the specified object instance and returns a collection of validation results.
@@ -58,10 +58,10 @@ public interface IValidator
 	/// <returns>A value task that represents the asynchronous validation operation. The result contains a read-only collection
 	/// of <see cref="ValidationResult"/> objects describing any validation errors. The collection is empty if the
 	/// object is valid.</returns>
-	ValueTask<Result> ValidateAsync(object instance)
+	ValueTask<IExecutionResult> ValidateAsync(object instance)
 	{
-		Result result = Validate(instance);
-		return new ValueTask<Result>(result);
+		IExecutionResult result = Validate(instance);
+		return new ValueTask<IExecutionResult>(result);
 	}
 }
 
@@ -82,10 +82,10 @@ public interface IValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	/// <param name="instance">The object to validate. Cannot be null.</param>
 	/// <returns>A read-only collection of <see cref="ValidationResult"/> objects that describe any validation errors. The
 	/// collection is empty if the instance is valid.</returns>
-	Result Validate(TArgument instance);
+	IExecutionResult Validate(TArgument instance);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	Result IValidator.Validate(object instance) =>
+	IExecutionResult IValidator.Validate(object instance) =>
 		Validate((TArgument)instance);
 
 	/// <summary>
@@ -95,9 +95,9 @@ public interface IValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	/// <returns>A task that represents the asynchronous validation operation. The task result contains a read-only collection of
 	/// <see cref="ValidationResult"/> objects describing any validation errors. The collection is empty if the argument
 	/// is valid.</returns>
-	ValueTask<Result> ValidateAsync(TArgument instance);
+	ValueTask<IExecutionResult> ValidateAsync(TArgument instance);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	ValueTask<Result> IValidator.ValidateAsync(object instance) =>
+	ValueTask<IExecutionResult> IValidator.ValidateAsync(object instance) =>
 		ValidateAsync((TArgument)instance);
 }

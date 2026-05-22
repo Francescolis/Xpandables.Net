@@ -23,7 +23,7 @@ namespace BankAccounts.Domain.Features.OperationAccount;
 public sealed class AccountOperationQueryHandler(IDomainStore eventStore) :
 	IRequestStreamPagedHandler<AccountOperationQuery, AccountOperationResult>
 {
-	public async Task<Result<IAsyncPagedEnumerable<AccountOperationResult>>> HandleAsync(
+	public async Task<IExecutionResult<IAsyncPagedEnumerable<AccountOperationResult>>> HandleAsync(
 		AccountOperationQuery request,
 		CancellationToken cancellationToken = default)
 	{
@@ -62,6 +62,6 @@ public sealed class AccountOperationQueryHandler(IDomainStore eventStore) :
 					_ => throw new InvalidOperationException("Unexpected event type.")
 				}).ToAsyncPagedEnumerable();
 
-		return ResultWith.Success(operations);
+		return ExecutionResult.Success(operations);
 	}
 }

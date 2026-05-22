@@ -63,7 +63,7 @@ public static class StringResultExtensions
 			return CreateDefaultFailure(message);
 		}
 
-		return ResultWith
+		return ExecutionResult
 			.Failure(statusCode)
 			.WithTitle(title)
 			.WithDetail(detail)
@@ -119,7 +119,7 @@ public static class StringResultExtensions
 	}
 
 	private static FailureResult CreateDefaultFailure(string message) =>
-		ResultWith
+		ExecutionResult
 			.Failure()
 			.WithTitle(message)
 			.WithDetail(HttpStatusCode.BadRequest.Detail);

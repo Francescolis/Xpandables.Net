@@ -27,11 +27,11 @@ namespace System.Rests;
 public static class RestResponseExtensions
 {
 	/// <summary>
-	/// Converts a non-generic <see cref="RestResponse"/> to a <see cref="Result"/>.
+	/// Converts a non-generic <see cref="RestResponse"/> to a <see cref="IExecutionResult"/>.
 	/// </summary>
 	/// <param name="response">The response to convert.</param>
 	/// <returns>A success or failure result based on the response status code.</returns>
-	public static Result ToResult(this RestResponse response)
+	public static IExecutionResult ToResult(this RestResponse response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
 		return response.StatusCode.IsSuccess
@@ -40,12 +40,12 @@ public static class RestResponseExtensions
 	}
 
 	/// <summary>
-	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="Result{T}"/>.
+	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="IExecutionResult{T}"/>.
 	/// </summary>
 	/// <typeparam name="T">The resulting value type.</typeparam>
 	/// <param name="response">The response to convert.</param>
 	/// <returns>A success or failure result based on the response status code.</returns>
-	public static Result<T> ToResult<T>(this RestResponse<T> response)
+	public static IExecutionResult<T> ToResult<T>(this RestResponse<T> response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
 		return response.StatusCode.IsSuccess
@@ -55,7 +55,7 @@ public static class RestResponseExtensions
 
 	private static SuccessResult CreateSuccessResult(HttpStatusCode statusCode, ElementCollection headers)
 	{
-		SuccessResult success = ResultWith
+		SuccessResult success = ExecutionResult
 			.Success()
 			.WithTitle(statusCode.Title)
 			.WithDetail(statusCode.Detail)
@@ -74,7 +74,7 @@ public static class RestResponseExtensions
 		ElementCollection headers,
 		Exception? exception)
 	{
-		FailureResult failure = ResultWith
+		FailureResult failure = ExecutionResult
 			.Failure(statusCode)
 			.WithTitle(reasonPhrase ?? statusCode.Title)
 			.WithDetail(statusCode.Detail)

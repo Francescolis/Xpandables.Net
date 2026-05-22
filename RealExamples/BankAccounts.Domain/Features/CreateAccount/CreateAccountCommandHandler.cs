@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -23,7 +23,7 @@ namespace BankAccounts.Domain.Features.CreateAccount;
 
 public sealed class CreateAccountCommandHandler(IAggregateStore<Account> aggregateStore) : IRequestHandler<CreateAccountCommand>
 {
-	public async Task<Result> HandleAsync(CreateAccountCommand request, CancellationToken cancellationToken = default)
+	public async Task<IExecutionResult> HandleAsync(CreateAccountCommand request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
@@ -42,7 +42,7 @@ public sealed class CreateAccountCommandHandler(IAggregateStore<Account> aggrega
 			.SaveAsync(bankAccount, cancellationToken)
 			.ConfigureAwait(false);
 
-		return ResultWith
+		return ExecutionResult
 			.Success()
 			.WithHeader("AccountId", accountId.ToString())
 			.WithHeader("AccountNumber", accountNumber);

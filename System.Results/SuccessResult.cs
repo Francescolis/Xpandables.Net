@@ -27,14 +27,14 @@ namespace System.Results;
 /// <remarks>Use this type to signal that an operation completed successfully when no additional data needs to be
 /// returned. This is typically used in scenarios where only the success or failure state is relevant, and no result
 /// value is required.</remarks>
-public sealed record SuccessResult : Result
+public record SuccessResult : IExecutionResult
 {
 	/// <summary>
 	/// Represents the HTTP status code associated with the operation result.
 	/// </summary>
 	public required HttpStatusCode StatusCode
 	{
-		get => field;
+		get;
 		init => field = value.Success();
 	}
 
@@ -72,7 +72,7 @@ public sealed record SuccessResult : Result
 	/// </summary>
 	/// <returns>The value associated with the instance, or null if no value is set.</returns>
 	[SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "<Pending>")]
-	public object? GetValue() => Value;
+	public object? GetObjectValue() => Value;
 
 	/// <summary>
 	/// Converts the current result to a SuccessResult with the specified value.
@@ -80,7 +80,7 @@ public sealed record SuccessResult : Result
 	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
 	/// <param name="value">The value to include in the result.</param>
 	/// <returns>A SuccessResult containing the specified value and copied properties from the current instance.</returns>
-	public SuccessResult<TValue> ToResult<TValue>(TValue value)
+	public SuccessResult<TValue> ToResult<TValue>(TValue? value = default)
 	{
 		return new SuccessResult<TValue>
 		{
@@ -247,104 +247,16 @@ public static class SuccessResultExtensions
 /// value. The <see cref="Value"/> property holds the value associated with the success. This type is typically returned
 /// from methods that follow a result pattern, distinguishing between success and failure cases.</remarks>
 /// <typeparam name="TValue">The type of the value contained in the result.</typeparam>
-public sealed record SuccessResult<TValue> : Result<TValue>
+public record SuccessResult<TValue> : SuccessResult, IExecutionResult<TValue>
 {
-	/// <summary>
-	/// Represents the HTTP status code associated with the operation result.
-	/// </summary>
-	public required HttpStatusCode StatusCode
-	{
-		get => field;
-		init => field = value.Success();
-	}
-
-	/// <summary>
-	/// Represents a short, human-readable summary of the problem type.
-	/// </summary>
-	public string? Title { get; init; }
-
-	/// <summary>
-	/// Represents a detailed, human-readable explanation specific to this occurrence of the problem.
-	/// </summary>
-	public string? Detail { get; init; }
-
-	/// <summary>
-	/// Represents a URI reference that identifies a resource relevant to the operation result.
-	/// </summary>
-	public Uri? Location { get; init; }
-
-	/// <summary>
-	/// Represents a collection of headers associated with the operation result.
-	/// The headers can include additional metadata relevant to the operation context.
-	/// </summary>
-	public ElementCollection Headers { get; init; } = [];
-
-	/// <summary>
-	/// Represents a collection of extensions associated with the operation result.
-	/// </summary>
-	public ElementCollection Extensions { get; init; } = [];
-
 	/// <summary>
 	/// Gets or sets the value of the result.
 	/// </summary>
 	[MaybeNull, AllowNull]
-	public required TValue Value { get; init; }
-
-	/// <summary>
-	/// Converts a generic <see cref="SuccessResult{TValue}"/> instance to a non-generic <see cref="SuccessResult"/>
-	/// instance, preserving response metadata and value.
-	/// </summary>
-	/// <remarks>This operator allows seamless conversion when only the response metadata and value are needed
-	/// without the generic type parameter. The <see cref="Value"/> property is preserved as an object.</remarks>
-	/// <param name="success">The generic success result to convert. Cannot be null.</param>
-	[SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "<Pending>")]
-	public static implicit operator SuccessResult(SuccessResult<TValue> success)
+	public new required TValue Value
 	{
-		ArgumentNullException.ThrowIfNull(success);
-		return new()
-		{
-			Headers = success.Headers,
-			StatusCode = success.StatusCode,
-			Location = success.Location,
-			Detail = success.Detail,
-			Extensions = success.Extensions,
-			Title = success.Title,
-			Value = success.Value
-		};
-	}
-
-	/// <summary>
-	/// Converts a non-generic SuccessResult instance to a generic <see cref="SuccessResult{TValue}"/> instance, copying all relevant
-	/// properties.
-	/// </summary>
-	/// <remarks>Use this operator to convert a non-generic success result to a generic one when a strongly typed
-	/// value is required. The Value property is cast to the specified generic type parameter.</remarks>
-	/// <param name="success">The SuccessResult instance to convert. Cannot be null.</param>
-	[SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "<Pending>")]
-	public static implicit operator SuccessResult<TValue>(SuccessResult success)
-	{
-		ArgumentNullException.ThrowIfNull(success);
-
-		TValue? value = default;
-		try
-		{
-			value = (TValue?)success.Value;
-		}
-		catch (InvalidCastException)
-		{
-			// Incompatible types, use default
-		}
-
-		return new()
-		{
-			Headers = success.Headers,
-			StatusCode = success.StatusCode,
-			Location = success.Location,
-			Detail = success.Detail,
-			Extensions = success.Extensions,
-			Title = success.Title,
-			Value = value
-		};
+		get => base.Value is TValue value ? value : default!;
+		init => base.Value = value;
 	}
 }
 

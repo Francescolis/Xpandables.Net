@@ -32,7 +32,7 @@ public sealed class PipelinePostHandlerDecorator<TRequest>(
 	where TRequest : class, IRequest
 {
 	///<inheritdoc/>
-	public async Task<Result> HandleAsync(
+	public async Task<IExecutionResult> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken)
@@ -40,7 +40,7 @@ public sealed class PipelinePostHandlerDecorator<TRequest>(
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		Result response = await nextHandler(cancellationToken).ConfigureAwait(false);
+		IExecutionResult response = await nextHandler(cancellationToken).ConfigureAwait(false);
 
 		foreach (IRequestPostHandler<TRequest> postHandler in postHandlers)
 		{

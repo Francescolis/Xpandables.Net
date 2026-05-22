@@ -30,7 +30,7 @@ namespace Xpandables.Net.Benchmarking;
 /// <remarks>
 /// <para><strong>Result benchmarks</strong> compare the cost of building success/failure
 /// results with and without generic value types, measuring builder overhead and
-/// <see cref="Result{TValue}"/> typed-value access vs. the base <c>InternalValue</c> path.</para>
+/// <see cref="IExecutionResult{TValue}"/> typed-value access vs. the base <c>InternalValue</c> path.</para>
 /// <para><strong>Optional benchmarks</strong> compare Map/Bind chains on <see cref="Optional{T}"/>
 /// (a readonly record struct) to verify zero-allocation behavior for value-type payloads.</para>
 /// </remarks>
@@ -45,9 +45,9 @@ public class ResultOptionalBenchmark
 	/// Baseline: create a non-generic <see cref="SuccessResult"/>.
 	/// </summary>
 	[Benchmark(Baseline = true, Description = "Result.Success() — non-generic")]
-	public Result CreateSuccessResult()
+	public IExecutionResult CreateSuccessResult()
 	{
-		return ResultWith.Success();
+		return ExecutionResult.Success();
 	}
 
 	/// <summary>
@@ -55,9 +55,9 @@ public class ResultOptionalBenchmark
 	/// Measures the typed-value storage path that avoids boxing.
 	/// </summary>
 	[Benchmark(Description = "Result.Success<int>(42) — value-type")]
-	public Result<int> CreateSuccessResultInt()
+	public IExecutionResult<int> CreateSuccessResultInt()
 	{
-		return ResultWith.Success(42);
+		return ExecutionResult.Success(42);
 	}
 
 	/// <summary>
@@ -65,9 +65,9 @@ public class ResultOptionalBenchmark
 	/// Reference-type baseline for comparison with value types.
 	/// </summary>
 	[Benchmark(Description = "Result.Success<string>(\"hello\") — ref-type")]
-	public Result<string> CreateSuccessResultString()
+	public IExecutionResult<string> CreateSuccessResultString()
 	{
-		return ResultWith.Success("hello");
+		return ExecutionResult.Success("hello");
 	}
 
 	/// <summary>
@@ -75,22 +75,22 @@ public class ResultOptionalBenchmark
 	/// Measures builder-chain overhead.
 	/// </summary>
 	[Benchmark(Description = "Result.Failure() — with details")]
-	public Result CreateFailureResultWithDetails()
+	public IExecutionResult CreateFailureResultWithDetails()
 	{
-		return ResultWith.Failure()
+		return ExecutionResult.Failure()
 			.WithStatusCode(HttpStatusCode.BadRequest)
 			.WithTitle("Validation failed")
 			.WithDetail("Name is required.");
 	}
 
 	/// <summary>
-	/// Access <see cref="Result{TValue}.Value"/> on a pre-built result.
+	/// Access <see cref="IExecutionResult{TValue}.Value"/> on a pre-built result.
 	/// Ensures the typed path does not box.
 	/// </summary>
 	[Benchmark(Description = "Result<int>.Value access")]
 	public int AccessResultValue()
 	{
-		SuccessResult<int> result = ResultWith.Success(42);
+		SuccessResult<int> result = ExecutionResult.Success(42);
 		return result.Value;
 	}
 

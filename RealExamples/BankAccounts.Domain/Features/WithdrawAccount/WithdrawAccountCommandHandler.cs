@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -23,7 +23,7 @@ namespace BankAccounts.Domain.Features.WithdrawAccount;
 public sealed class WithdrawAccountCommandHandler(IAggregateStore<Account> aggregateStore) :
 	IRequestHandler<WithdrawAccountCommand, WithdrawAccountResult>
 {
-	public async Task<Result<WithdrawAccountResult>> HandleAsync(
+	public async Task<IExecutionResult<WithdrawAccountResult>> HandleAsync(
 		WithdrawAccountCommand request,
 		CancellationToken cancellationToken = default)
 	{
@@ -47,6 +47,6 @@ public sealed class WithdrawAccountCommandHandler(IAggregateStore<Account> aggre
 			Description = request.Description
 		};
 
-		return ResultWith.Success(result);
+		return ExecutionResult.Success(result);
 	}
 }

@@ -52,12 +52,12 @@ public abstract class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedM
 	protected Validator(IServiceProvider serviceProvider) => ServiceProvider = serviceProvider;
 
 	/// <inheritdoc/>
-	public abstract Result Validate(TArgument instance);
+	public abstract IExecutionResult Validate(TArgument instance);
 
 	/// <inheritdoc/>
-	public virtual ValueTask<Result> ValidateAsync(TArgument instance)
+	public virtual ValueTask<IExecutionResult> ValidateAsync(TArgument instance)
 	{
-		Result result = Validate(instance);
-		return new ValueTask<Result>(result);
+		IExecutionResult result = Validate(instance);
+		return new ValueTask<IExecutionResult>(result);
 	}
 }

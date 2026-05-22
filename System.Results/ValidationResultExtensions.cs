@@ -46,7 +46,7 @@ public static class ValidationResultExtensions
 			throw new ArgumentOutOfRangeException(nameof(validations), "Validations cannot be empty.");
 
 		var elements = validations.ToElementCollection();
-		return ResultWith
+		return ExecutionResult
 			.Failure()
 			.WithTitle("one or more validation errors occurred.")
 			.WithDetail(HttpStatusCode.BadRequest.Detail)
@@ -70,7 +70,7 @@ public static class ValidationResultExtensions
 		HttpStatusCode statusCode = exception.GetHttpStatusCode();
 		var elements = exception.ValidationResult.ToElementCollection();
 
-		return ResultWith
+		return ExecutionResult
 			.Failure(statusCode)
 			.WithTitle("one or more validation errors occurred.")
 			.WithDetail(statusCode.Detail)

@@ -32,7 +32,7 @@ public sealed class PipelinePreHandlerDecorator<TRequest>(
 	where TRequest : class, IRequest
 {
 	///<inheritdoc/>
-	public async Task<Result> HandleAsync(
+	public async Task<IExecutionResult> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken)
@@ -42,7 +42,7 @@ public sealed class PipelinePreHandlerDecorator<TRequest>(
 
 		foreach (IRequestPreHandler<TRequest> preHandler in preHandlers)
 		{
-			Result result = await preHandler
+			IExecutionResult result = await preHandler
 				.HandleAsync(context, cancellationToken)
 				.ConfigureAwait(false);
 

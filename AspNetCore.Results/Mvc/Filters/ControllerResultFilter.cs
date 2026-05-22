@@ -40,7 +40,7 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 
 		if (context.Result is ObjectResult objectResult)
 		{
-			if (objectResult.Value is Result result)
+			if (objectResult.Value is IExecutionResult result)
 			{
 				headerWriter ??= context.HttpContext.RequestServices
 				.GetRequiredService<IResultHeaderWriter>();
@@ -49,10 +49,12 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 					.WriteAsync(context.HttpContext, result)
 					.ConfigureAwait(false);
 
-				var info = ResultInfo.FromResult(result);
-				if (info.Value is not null)
+				if (result is SuccessResult info)
 				{
-					objectResult.Value = info.Value;
+					if (info.Value is not null)
+					{
+						objectResult.Value = info.Value;
+					}
 				}
 			}
 		}
