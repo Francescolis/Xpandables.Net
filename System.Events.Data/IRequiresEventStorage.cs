@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace System.Events.Domain;
+namespace System.Data;
 
 /// <summary>
 /// Defines a marker interface to indicate that the request requires 

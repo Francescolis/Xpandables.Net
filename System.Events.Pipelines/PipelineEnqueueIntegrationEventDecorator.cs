@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Events.Domain;
+using System.Data;
 using System.Events.Integration;
 using System.Requests;
 using System.Results;

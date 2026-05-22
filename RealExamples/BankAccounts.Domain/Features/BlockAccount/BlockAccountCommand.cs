@@ -15,7 +15,7 @@
  *
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
-using System.Events.Domain;
+using System.Data;
 using System.Requests;
 
 namespace BankAccounts.Domain.Features.BlockAccount;
