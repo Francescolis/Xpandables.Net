@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace System.Events.Data.Scripts;
+namespace System.Data.Scripts;
 
 /// <summary>
 /// SQLite event table scripts.

@@ -17,9 +17,10 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Events;
 using System.Events.Integration;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Provides an ADO.NET implementation of an outbox pattern for managing integration events.

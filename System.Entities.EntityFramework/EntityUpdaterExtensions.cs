@@ -17,7 +17,7 @@
 
 using Microsoft.EntityFrameworkCore.Query;
 
-namespace System.Entities.EntityFramework;
+namespace System.Entities;
 
 /// <summary>
 /// Provides extension methods for the EntityUpdater type to facilitate dynamic property update operations.

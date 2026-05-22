@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,8 +16,9 @@
 ********************************************************************************/
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Events;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Factory that returns the appropriate converter for a given entity event type.

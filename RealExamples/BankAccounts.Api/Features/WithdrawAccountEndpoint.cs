@@ -15,12 +15,10 @@
  *
 ********************************************************************************/
 
-using System.ComponentModel.DataAnnotations;
-using System.Results.Tasks;
-
 using BankAccounts.Domain.Features.WithdrawAccount;
-
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
+using System.Results;
 
 namespace BankAccounts.Api.Features;
 

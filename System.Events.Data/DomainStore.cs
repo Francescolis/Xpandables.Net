@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,12 +14,12 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Events;
 using System.Events.Domain;
 using System.Runtime.CompilerServices;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Provides an ADO.NET implementation of a domain store that persists domain events and snapshots.

@@ -18,7 +18,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Events;
-using System.Events.Data;
 using System.Events.Domain;
 using System.Events.Integration;
 using System.Reflection;

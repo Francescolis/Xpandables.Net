@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,8 +15,8 @@
  *
 ********************************************************************************/
 using System.Events.Domain;
+using System.Requests;
 using System.Results;
-using System.Requests.AsyncPaged;
 
 namespace BankAccounts.Domain.Features.OperationAccount;
 

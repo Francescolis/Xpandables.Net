@@ -1,4 +1,4 @@
-
+﻿
 /*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
@@ -18,7 +18,7 @@
 
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
-namespace System.Entities.EntityFramework.Converters;
+namespace System.Entities.Converters;
 
 /// <summary>
 /// Converts a <see cref="ReadOnlyMemory{T}"/> of byte to a byte array and vice versa.

@@ -36,6 +36,6 @@ public static class IPipelineExtensions
 	/// </para>
 	/// </remarks>
 	/// <returns>The IServiceCollection instance with the PipelineDataUnitOfWorkDecorator registered.</returns>
-	public static IServiceCollection AddXPipelineRequireDataUnitOfWorkDecorator(this IServiceCollection services) =>
+	public static IServiceCollection AddXPipelineDataUnitOfWorkDecorator(this IServiceCollection services) =>
 		services.AddXPipelineDecorator(typeof(PipelineDataUnitOfWorkDecorator<>));
 }

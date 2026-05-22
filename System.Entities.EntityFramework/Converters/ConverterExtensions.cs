@@ -1,4 +1,4 @@
-
+﻿
 /*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
@@ -19,7 +19,7 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace System.Entities.EntityFramework.Converters;
+namespace System.Entities.Converters;
 
 /// <summary>
 /// Provides extension methods for configuring property conversions.

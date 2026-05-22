@@ -16,7 +16,7 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Represents a snapshot of an event data.

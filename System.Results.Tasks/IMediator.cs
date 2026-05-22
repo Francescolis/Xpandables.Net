@@ -17,7 +17,7 @@
 
 using System.Requests;
 
-namespace System.Results.Tasks;
+namespace System.Results;
 
 /// <summary>
 /// Defines a contract for sending requests to handlers and receiving execution results asynchronously.

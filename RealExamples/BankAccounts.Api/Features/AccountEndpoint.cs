@@ -14,15 +14,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using BankAccounts.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
 using System.Entities;
 using System.Requests;
-using System.Requests.AsyncPaged;
 using System.Results;
-using System.Results.Tasks;
-
-using BankAccounts.Infrastructure;
-
-using Microsoft.AspNetCore.Mvc;
 
 namespace BankAccounts.Api.Features;
 

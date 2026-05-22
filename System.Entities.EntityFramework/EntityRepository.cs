@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -21,7 +21,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Query;
 
-namespace System.Entities.EntityFramework;
+namespace System.Entities;
 
 /// <summary>
 /// Entity Framework Core implementation of the IEntityRepository interface.
@@ -424,7 +424,7 @@ public class EntityRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMem
     /// <returns>The dot-separated navigation path string.</returns>
     private static string GetNavigationPath(LambdaExpression expression)
     {
-        var path = new System.Text.StringBuilder();
+        var path = new Text.StringBuilder();
 		Expression current = expression.Body;
 
         // Handle Convert expressions (for value types or interfaces)

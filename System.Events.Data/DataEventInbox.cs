@@ -16,8 +16,9 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Events;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Represents an event in the inbox used for tracking the processing state, attempts, and error information of an

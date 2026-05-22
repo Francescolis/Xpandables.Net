@@ -1,4 +1,4 @@
-
+﻿
 /*******************************************************************************
  * Copyright (C) 2024 Kamersoft
  *
@@ -15,12 +15,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
-
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using System.Diagnostics.CodeAnalysis;
 
-namespace System.Entities.EntityFramework;
+namespace System.Entities;
 
 /// <summary>
 /// Represents a custom database context that extends <see cref="DbContext"/> to manage entity tracking and state
@@ -32,68 +31,68 @@ namespace System.Entities.EntityFramework;
 /// needed during entity lifecycle events.</remarks>
 public class DataContext : DbContext
 {
-    /// <summary>
-    /// Initializes a new instance of the <see cref="DataContext"/> class with default options.
-    /// </summary>
-    /// <remarks>This constructor is useful for scenarios where no specific <see cref="DbContextOptions"/> are
-    /// provided. It initializes the context with default settings, which may be suitable for simple use cases or
-    /// testing. The <see cref="DbContext.OnConfiguring(DbContextOptionsBuilder)"/> method will be called to configure 
-    /// the database (and other options) to be used for this context.</remarks>
-    [RequiresDynamicCode("The context requires dynamic code generation.")]
-    [RequiresUnreferencedCode("The context may be trimmed.")]
-    protected DataContext() : this(new DbContextOptions<DataContext>())
-    {
-        // Default constructor initializes the context with default options.
-        // This is useful for scenarios where no specific options are provided.
-    }
+	/// <summary>
+	/// Initializes a new instance of the <see cref="DataContext"/> class with default options.
+	/// </summary>
+	/// <remarks>This constructor is useful for scenarios where no specific <see cref="DbContextOptions"/> are
+	/// provided. It initializes the context with default settings, which may be suitable for simple use cases or
+	/// testing. The <see cref="DbContext.OnConfiguring(DbContextOptionsBuilder)"/> method will be called to configure 
+	/// the database (and other options) to be used for this context.</remarks>
+	[RequiresDynamicCode("The context requires dynamic code generation.")]
+	[RequiresUnreferencedCode("The context may be trimmed.")]
+	protected DataContext() : this(new DbContextOptions<DataContext>())
+	{
+		// Default constructor initializes the context with default options.
+		// This is useful for scenarios where no specific options are provided.
+	}
 
-    /// <summary>  
-    /// Initializes a new instance of the <see cref="DataContext"/> class 
-    /// using the specified options.  
-    /// </summary>  
-    /// <param name="options">The options to be used by a 
-    /// <see cref="DbContext"/>.</param>  
-    [RequiresDynamicCode("The context requires dynamic code generation.")]
-    [RequiresUnreferencedCode("The context may be trimmed.")]
-    protected DataContext(DbContextOptions options) : base(options)
-    {
-        ChangeTracker.Tracked += OnEntityTracked;
-        ChangeTracker.StateChanged += OnEntityStateChanged;
-    }
+	/// <summary>  
+	/// Initializes a new instance of the <see cref="DataContext"/> class 
+	/// using the specified options.  
+	/// </summary>  
+	/// <param name="options">The options to be used by a 
+	/// <see cref="DbContext"/>.</param>  
+	[RequiresDynamicCode("The context requires dynamic code generation.")]
+	[RequiresUnreferencedCode("The context may be trimmed.")]
+	protected DataContext(DbContextOptions options) : base(options)
+	{
+		ChangeTracker.Tracked += OnEntityTracked;
+		ChangeTracker.StateChanged += OnEntityStateChanged;
+	}
 
-    private static void OnEntityTracked(object? s, EntityTrackedEventArgs e)
-    {
-        if (e is { FromQuery: false, Entry: { State: EntityState.Added, Entity: IEntity addedEntity } })
-        {
-            addedEntity.CreatedOn = DateTime.UtcNow;
-        }
-    }
+	private static void OnEntityTracked(object? s, EntityTrackedEventArgs e)
+	{
+		if (e is { FromQuery: false, Entry: { State: EntityState.Added, Entity: IEntity addedEntity } })
+		{
+			addedEntity.CreatedOn = DateTime.UtcNow;
+		}
+	}
 
-    private static void OnEntityStateChanged(object? s, EntityStateChangedEventArgs e)
-    {
-        if (e is { NewState: EntityState.Modified, Entry.Entity: IEntity entity })
-        {
-            entity.UpdatedOn = DateTime.UtcNow;
-        }
+	private static void OnEntityStateChanged(object? s, EntityStateChangedEventArgs e)
+	{
+		if (e is { NewState: EntityState.Modified, Entry.Entity: IEntity entity })
+		{
+			entity.UpdatedOn = DateTime.UtcNow;
+		}
 
-        if (e is { NewState: EntityState.Deleted, Entry.Entity: IEntity deletedEntity })
-        {
-            deletedEntity.DeletedOn = DateTime.UtcNow;
-            deletedEntity.Status = EntityStatus.DELETED;
-        }
-    }
+		if (e is { NewState: EntityState.Deleted, Entry.Entity: IEntity deletedEntity })
+		{
+			deletedEntity.DeletedOn = DateTime.UtcNow;
+			deletedEntity.Status = EntityStatus.DELETED;
+		}
+	}
 
-    /// <summary>
-    /// Releases the resources used by the current instance of <see cref="DataContext"/>
-    /// and unsubscribes from the tracked and state changed events to prevent memory leaks.
-    /// </summary>
-    public override void Dispose()
-    {
-        ChangeTracker.Tracked -= OnEntityTracked;
-        ChangeTracker.StateChanged -= OnEntityStateChanged;
+	/// <summary>
+	/// Releases the resources used by the current instance of <see cref="DataContext"/>
+	/// and unsubscribes from the tracked and state changed events to prevent memory leaks.
+	/// </summary>
+	public override void Dispose()
+	{
+		ChangeTracker.Tracked -= OnEntityTracked;
+		ChangeTracker.StateChanged -= OnEntityStateChanged;
 
-        base.Dispose();
+		base.Dispose();
 
-        GC.SuppressFinalize(this);
-    }
+		GC.SuppressFinalize(this);
+	}
 }

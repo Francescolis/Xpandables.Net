@@ -20,7 +20,7 @@ using System.Events.Integration;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Converts between <see cref="IIntegrationEvent"/> and <see cref="DataEventOutbox"/>.

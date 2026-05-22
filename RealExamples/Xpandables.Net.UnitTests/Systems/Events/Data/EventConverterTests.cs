@@ -14,17 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using FluentAssertions;
 using System.Cache;
-using System.Events.Data;
+using System.Data;
 using System.Events.Domain;
 using System.Events.Integration;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
-
-using FluentAssertions;
-
-using Xpandables.Net.UnitTests.Systems.Events;
 
 namespace Xpandables.Net.UnitTests.Systems.Events.Data;
 
@@ -204,7 +201,7 @@ internal sealed class TestCacheTypeResolver : ICacheTypeResolver
 }
 
 /// <summary>
-/// Minimal <see cref="IJsonSerializerContext"/> backed by a <see cref="JsonSerializerOptions"/>.
+/// Minimal <see cref="IEventConverterContext"/> backed by a <see cref="JsonSerializerOptions"/>.
 /// </summary>
 internal sealed class TestEventConverterContext(JsonSerializerOptions options) : IJsonSerializerContext
 {

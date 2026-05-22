@@ -4,7 +4,7 @@
 		<Title>Xpandables.Entities.EntityFramework</Title>
 		<Description>IRepository EntityFramework implementation.</Description>
 		<AssemblyName>Xpandables.Entities.EntityFramework</AssemblyName>
-		<RootNamespace>System.Entities.EntityFramework</RootNamespace>
+		<RootNamespace>System.Entities</RootNamespace>
 		<PackageId>Xpandables.Entities.EntityFramework</PackageId>
 		<PackageTags>IRepository, IUnitOfWork</PackageTags>
 	</PropertyGroup>

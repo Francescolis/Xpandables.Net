@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace System.Events.Data.Scripts;
+namespace System.Data.Scripts;
 
 /// <summary>
 /// SQL Server event table scripts based on AddEventContext migration.

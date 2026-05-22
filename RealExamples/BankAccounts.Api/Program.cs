@@ -22,7 +22,7 @@ builder.Services
 	.AddXPipelineBeforeCommitDomainEventDecorator()
 	.AddXPipelineAfterCommitDomainEventDecorator()
 	.AddXPipelineEnqueueIntegrationEventDecorator()
-	.AddXPipelineRequireDataUnitOfWorkDecorator()
+	.AddXPipelineDataUnitOfWorkDecorator()
 	.AddXServices(builder.Configuration, [typeof(Account).Assembly, typeof(AccountDataContext).Assembly])
 	.AddXRequestHandlers()
 	.AddXValidators([typeof(Account).Assembly])

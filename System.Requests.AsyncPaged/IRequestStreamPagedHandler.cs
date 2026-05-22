@@ -17,7 +17,7 @@
 
 using System.ComponentModel;
 
-namespace System.Requests.AsyncPaged;
+namespace System.Requests;
 
 /// <summary>
 /// Defines a handler for processing stream requests asynchronously, producing a paged stream of responses.

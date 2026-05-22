@@ -17,7 +17,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Events.Integration;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Converts between <see cref="IIntegrationEvent"/> and <see cref="DataEventInbox"/>.

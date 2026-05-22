@@ -16,8 +16,9 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Events;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Represents an event that is stored in the outbox for reliable processing and eventual dispatch to external systems.

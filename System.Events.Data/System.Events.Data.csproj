@@ -4,7 +4,7 @@
 		<Title>Xpandables.Events.Data</Title>
 		<Description>Events ADO.NET implementation.</Description>
 		<AssemblyName>Xpandables.Events.Data</AssemblyName>
-		<RootNamespace>System.Events.Data</RootNamespace>
+		<RootNamespace>System.Data</RootNamespace>
 		<PackageId>Xpandables.Events.Data</PackageId>
 		<PackageTags>EventStore, OutboxStore, InboxStore, ADO.NET</PackageTags>
 	</PropertyGroup>

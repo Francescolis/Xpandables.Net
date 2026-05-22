@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,8 +16,9 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Events;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Represents a domain event associated with an entity, providing event metadata and data payload for event-driven
@@ -30,62 +31,62 @@ namespace System.Events.Data;
 /// data.</remarks>
 public abstract class DataEvent : IDataEvent
 {
-    /// <summary>
-    /// Initializes a new instance of <see cref="DataEvent" />.
-    /// </summary>
-    protected DataEvent() { }
+	/// <summary>
+	/// Initializes a new instance of <see cref="DataEvent" />.
+	/// </summary>
+	protected DataEvent() { }
 
-    /// <inheritdoc />
-    [Column("Status")]
-    [StringLength(50)]
-    [EntityStatusValidation(allowCustomStatuses: true)]
-    public string Status { get; set; } = EventStatus.ACTIVE.Value;
+	/// <inheritdoc />
+	[Column("Status")]
+	[StringLength(50)]
+	[EntityStatusValidation(allowCustomStatuses: true)]
+	public string Status { get; set; } = EventStatus.ACTIVE.Value;
 
-    /// <inheritdoc/>
-    [Column("CausationId")]
-    [StringLength(100)]
-    public string? CausationId { get; init; }
+	/// <inheritdoc/>
+	[Column("CausationId")]
+	[StringLength(100)]
+	public string? CausationId { get; init; }
 
-    /// <inheritdoc/>
-    [Column("CorrelationId")]
-    [StringLength(100)]
-    public string? CorrelationId { get; init; }
+	/// <inheritdoc/>
+	[Column("CorrelationId")]
+	[StringLength(100)]
+	public string? CorrelationId { get; init; }
 
-    /// <inheritdoc />
-    [Column("CreatedOn")]
-    public DateTime CreatedOn { get; set; } = DateTime.UtcNow;
+	/// <inheritdoc />
+	[Column("CreatedOn")]
+	public DateTime CreatedOn { get; set; } = DateTime.UtcNow;
 
-    /// <inheritdoc />
-    [Column("UpdatedOn")]
-    public DateTime? UpdatedOn { get; set; }
+	/// <inheritdoc />
+	[Column("UpdatedOn")]
+	public DateTime? UpdatedOn { get; set; }
 
-    /// <inheritdoc />
-    [Column("DeletedOn")]
-    public DateTime? DeletedOn { get; set; }
+	/// <inheritdoc />
+	[Column("DeletedOn")]
+	public DateTime? DeletedOn { get; set; }
 
-    /// <inheritdoc/>
-    [NotMapped]
-    public bool IsDeleted => Status == EventStatus.DELETED.Value;
+	/// <inheritdoc/>
+	[NotMapped]
+	public bool IsDeleted => Status == EventStatus.DELETED.Value;
 
-    /// <inheritdoc />
-    [Key]
-    [Column("KeyId")]
-    public required Guid KeyId { get; init; }
+	/// <inheritdoc />
+	[Key]
+	[Column("KeyId")]
+	public required Guid KeyId { get; init; }
 
-    /// <inheritdoc />
-    public void SetStatus(string status)
-    {
-        Status = status;
-        DeletedOn = status == EventStatus.DELETED.Value
-            ? DateTime.UtcNow
-            : null;
-    }
-    /// <inheritdoc />
-    [Column("EventName")]
-    [StringLength(500)]
-    public required string EventName { get; init; }
+	/// <inheritdoc />
+	public void SetStatus(string status)
+	{
+		Status = status;
+		DeletedOn = status == EventStatus.DELETED.Value
+			? DateTime.UtcNow
+			: null;
+	}
+	/// <inheritdoc />
+	[Column("EventName")]
+	[StringLength(500)]
+	public required string EventName { get; init; }
 
-    /// <inheritdoc />
-    [Column("Sequence"), DatabaseGenerated(DatabaseGeneratedOption.Identity)]
-    public long Sequence { get; init; }
+	/// <inheritdoc />
+	[Column("Sequence"), DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+	public long Sequence { get; init; }
 }

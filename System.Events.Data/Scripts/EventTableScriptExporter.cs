@@ -16,7 +16,7 @@
 ********************************************************************************/
 using System.Text;
 
-namespace System.Events.Data.Scripts;
+namespace System.Data.Scripts;
 
 /// <summary>
 /// Exports event table scripts to disk.

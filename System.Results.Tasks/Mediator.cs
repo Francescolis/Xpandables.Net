@@ -18,7 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Pipelines;
 using System.Requests;
 
-namespace System.Results.Tasks;
+namespace System.Results;
 
 /// <summary>
 /// Provides a sealed implementation of the IMediator interface that dispatches requests to their corresponding pipeline

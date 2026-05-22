@@ -14,12 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.ComponentModel.DataAnnotations;
-using System.Results.Tasks;
-
 using BankAccounts.Domain.Features.BlockAccount;
-
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
+using System.Results;
 
 namespace BankAccounts.Api.Features;
 

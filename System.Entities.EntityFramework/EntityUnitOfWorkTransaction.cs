@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,10 +15,9 @@
  *
 ********************************************************************************/
 using System.Data.Common;
-
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace System.Entities.EntityFramework;
+namespace System.Entities;
 
 /// <summary>
 /// Provides an implementation of the unit of work transaction pattern using an Entity Framework database transaction.

@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -15,10 +15,11 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
+using System.Events;
 using System.Events.Domain;
 using System.Events.Integration;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Defines a factory for retrieving event converters based on event type.

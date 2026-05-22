@@ -14,11 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.EntityFrameworkCore.Query;
 using System.Linq.Expressions;
 
-using Microsoft.EntityFrameworkCore.Query;
-
-namespace System.Entities.EntityFramework;
+namespace System.Entities;
 
 /// <summary>
 /// EF Core implementation of <see cref="IPropertyUpdateApplicator{TSource, TBuilder}"/>.

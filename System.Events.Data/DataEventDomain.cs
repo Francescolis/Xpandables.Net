@@ -17,7 +17,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace System.Events.Data;
+namespace System.Data;
 
 /// <summary>
 /// Represents a class for event data in a domain context.

@@ -4,7 +4,7 @@
     <Title>Xpandables.Requests.AsyncPaged</Title>
     <Description>Paged Requests definition.</Description>
     <AssemblyName>Xpandables.Requests.AsyncPaged</AssemblyName>
-    <RootNamespace>System.Requests.AsyncPaged</RootNamespace>
+    <RootNamespace>System.Requests</RootNamespace>
     <PackageId>Xpandables.Requests.AsyncPaged</PackageId>
     <PackageTags>IStreamPagedRequest, IStreamPagedRequestHandler</PackageTags>
   </PropertyGroup>
