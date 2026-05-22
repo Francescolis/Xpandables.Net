@@ -16,11 +16,11 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Events.Domain;
-using System.Results.Requests;
+using System.Requests;
 
 namespace BankAccounts.Domain.Features.BlockAccount;
 
-public sealed record BlockAccountCommand : IRequest, IRequiresValidation, IEventRequiresStorage
+public sealed record BlockAccountCommand : IRequest, IRequiresValidation, IRequiresEventStorage
 {
 	[Required]
 	public required Guid AccountId { get; init; }

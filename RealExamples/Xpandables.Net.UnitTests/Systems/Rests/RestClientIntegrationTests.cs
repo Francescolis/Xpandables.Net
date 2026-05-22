@@ -15,19 +15,18 @@
  *
 ********************************************************************************/
 
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Rests.Abstractions;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-using FluentAssertions;
-
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Xpandables.Net.UnitTests.Systems.Rests;
 
 #pragma warning disable CS1591 // Missing XML comment for publicly visible type or member
+[Collection("RestSettingsSerializer")]
 public sealed class RestClientIntegrationTests
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 {
@@ -36,10 +35,13 @@ public sealed class RestClientIntegrationTests
 	public async Task SendAsync_WithValidRequest_ComposesRequestAndParsesResponse()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		ServiceCollection services = new();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions(JsonSerializerDefaults.Web)
+			{
+				TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+			}));
 		services.AddXRestAttributeProvider();
 		services.AddXRestRequestComposers();
 		services.AddXRestResponseComposers();
@@ -68,23 +70,6 @@ public sealed class RestClientIntegrationTests
 		typedResponse.Result!.Should().BeEquivalentTo(new WidgetDto("42", "Integration widget"));
 	}
 
-	private static IDisposable UseDefaultSerializerOptions()
-	{
-		JsonSerializerOptions previous = RestSettings.SerializerOptions;
-		RestSettings.SerializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-		{
-			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-		};
-
-		return new DelegateDisposable(() => RestSettings.SerializerOptions = previous);
-	}
-
-	private sealed class DelegateDisposable(Action dispose) : IDisposable
-	{
-		private readonly Action _dispose = dispose;
-		public void Dispose() => _dispose();
-	}
-
 	private sealed record GetWidgetRequest(string WidgetId)
 		: IRestRequestResult<WidgetDto>, IRestPathString, IRestAttributeBuilder
 	{
@@ -101,7 +86,7 @@ public sealed class RestClientIntegrationTests
 
 	private sealed record WidgetDto(string Id, string Name);
 
-	private sealed class StubHandler : HttpMessageHandler
+	private sealed class StubHandler(IJsonSerializerContext jsonSerializerContext) : HttpMessageHandler
 	{
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
@@ -110,7 +95,7 @@ public sealed class RestClientIntegrationTests
 			request.RequestUri!.AbsoluteUri.Should().Contain("/widgets/42");
 
 			WidgetDto dto = new("42", "Integration widget");
-			string json = JsonSerializer.Serialize(dto, RestSettings.SerializerOptions);
+			string json = JsonSerializer.Serialize(dto, jsonSerializerContext.SerializerOptions);
 
 			HttpResponseMessage response = new(HttpStatusCode.OK)
 			{

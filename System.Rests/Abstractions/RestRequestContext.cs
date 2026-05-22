@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
-
 namespace System.Rests.Abstractions;
 
 /// <summary>
@@ -40,12 +38,6 @@ public sealed class RestRequestContext
 	/// Represents an HTTP request message. It is a required property that must be initialized.
 	/// </summary>
 	public required HttpRequestMessage Message { get; set; }
-
-	/// <summary>
-	/// Specifies the options for JSON serialization. 
-	/// It is a required property that must be initialized.
-	/// </summary>
-	public required JsonSerializerOptions SerializerOptions { get; init; }
 
 	/// <summary>
 	/// Gets or sets a value indicating whether the operation has been aborted.

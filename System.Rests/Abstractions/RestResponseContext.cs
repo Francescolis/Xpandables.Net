@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
-
 namespace System.Rests.Abstractions;
 
 /// <summary>
@@ -23,26 +21,21 @@ namespace System.Rests.Abstractions;
 /// </summary>
 public class RestResponseContext
 {
-    /// <summary>
-    /// Represents a required REST request object. It is initialized at the time of object creation.
-    /// </summary>
-    public required IRestRequest Request { get; init; }
+	/// <summary>
+	/// Represents a required REST request object. It is initialized at the time of object creation.
+	/// </summary>
+	public required IRestRequest Request { get; init; }
 
-    /// <summary>
-    /// Represents an HTTP response message. It is a required property that must be initialized.
-    /// </summary>
-    public required HttpResponseMessage Message { get; init; }
+	/// <summary>
+	/// Represents an HTTP response message. It is a required property that must be initialized.
+	/// </summary>
+	public required HttpResponseMessage Message { get; init; }
 
-    /// <summary>
-    /// Specifies the options for JSON serialization. It is a required property that must be initialized.
-    /// </summary>
-    public required JsonSerializerOptions SerializerOptions { get; init; }
-
-    /// <summary>
-    /// Gets a value indicating whether the operation was aborted before completion.
-    /// </summary>
-    /// <remarks>Use this property to determine if the operation did not complete as intended due to an abort
-    /// request. This can be useful for handling cleanup or alternative logic when an operation is
-    /// interrupted.</remarks>
-    public required bool IsAborted { get; init; }
+	/// <summary>
+	/// Gets a value indicating whether the operation was aborted before completion.
+	/// </summary>
+	/// <remarks>Use this property to determine if the operation did not complete as intended due to an abort
+	/// request. This can be useful for handling cleanup or alternative logic when an operation is
+	/// interrupted.</remarks>
+	public required bool IsAborted { get; init; }
 }

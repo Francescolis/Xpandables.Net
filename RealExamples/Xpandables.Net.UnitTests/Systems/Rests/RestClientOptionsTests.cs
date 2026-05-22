@@ -93,10 +93,13 @@ public sealed class RestClientOptionsTests
 	public async Task RestClient_WhenRequestTimesOut_ReturnsTimeoutResponse()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		ServiceCollection services = new();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions(JsonSerializerDefaults.Web)
+			{
+				TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+			}));
 		services.AddXRestAttributeProvider();
 		services.AddXRestRequestComposers();
 		services.AddXRestResponseComposers();
@@ -126,10 +129,13 @@ public sealed class RestClientOptionsTests
 	public async Task RestClient_WhenCancellationRequested_ReturnsCancelledState()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		ServiceCollection services = new();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions(JsonSerializerDefaults.Web)
+			{
+				TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+			}));
 		services.AddXRestAttributeProvider();
 		services.AddXRestRequestComposers();
 		services.AddXRestResponseComposers();
@@ -158,10 +164,13 @@ public sealed class RestClientOptionsTests
 	public async Task RestClient_WhenHttpExceptionOccurs_ReturnsErrorResponse()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		ServiceCollection services = new();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions(JsonSerializerDefaults.Web)
+			{
+				TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+			}));
 		services.AddXRestAttributeProvider();
 		services.AddXRestRequestComposers();
 		services.AddXRestResponseComposers();
@@ -229,25 +238,9 @@ public sealed class RestClientOptionsTests
 
 	#region Helper Methods
 
-	private static IDisposable UseDefaultSerializerOptions()
-	{
-		JsonSerializerOptions previous = RestSettings.SerializerOptions;
-		RestSettings.SerializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-		{
-			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-		};
-
-		return new DelegateDisposable(() => RestSettings.SerializerOptions = previous);
-	}
-
 	#endregion
 
 	#region Test Helpers
-
-	private sealed class DelegateDisposable(Action dispose) : IDisposable
-	{
-		public void Dispose() => dispose();
-	}
 
 	private sealed record SimpleRequest : IRestAttributeBuilder, IRestQueryString
 	{

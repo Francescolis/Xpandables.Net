@@ -16,11 +16,11 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Events.Domain;
-using System.Results.Requests;
+using System.Requests;
 
 namespace BankAccounts.Domain.Features.WithdrawAccount;
 
-public sealed record WithdrawAccountCommand : IRequest<WithdrawAccountResult>, IRequiresValidation, IEventRequiresStorage
+public sealed record WithdrawAccountCommand : IRequest<WithdrawAccountResult>, IRequiresValidation, IRequiresEventStorage
 {
 	public required Guid AccountId { get; init; }
 	[Required]

@@ -39,8 +39,6 @@ public sealed class RestInterceptorTests
 	public async Task RequestInterceptor_IsInvoked_DuringBuildRequest()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		var interceptor = new TestRequestInterceptor(abort: false);
 		var fakeComposer = new FakeRequestComposer();
@@ -64,8 +62,6 @@ public sealed class RestInterceptorTests
 	public async Task RequestInterceptor_WhenAborted_SkipsComposers()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		var interceptor = new TestRequestInterceptor(abort: true);
 		var fakeComposer = new FakeRequestComposer();
@@ -90,8 +86,6 @@ public sealed class RestInterceptorTests
 	public async Task RequestInterceptors_ExecuteInOrder()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		List<int> executionOrder = [];
 		var interceptor1 = new OrderedRequestInterceptor(1, executionOrder, order: 10);
@@ -121,8 +115,6 @@ public sealed class RestInterceptorTests
 	public async Task ResponseInterceptor_IsInvoked_DuringBuildResponse()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		var interceptor = new TestResponseInterceptor();
 		var fakeComposer = new FakeResponseComposer();
@@ -146,8 +138,6 @@ public sealed class RestInterceptorTests
 	public async Task ResponseInterceptors_ExecuteInOrder()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		List<int> executionOrder = [];
 		var interceptor1 = new OrderedResponseInterceptor(1, executionOrder, order: 20);
@@ -173,8 +163,6 @@ public sealed class RestInterceptorTests
 	public async Task ResponseInterceptor_CanModifyResponse()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		RestResponse modifiedResponse = new()
 		{
@@ -202,17 +190,6 @@ public sealed class RestInterceptorTests
 
 	#region Helper Methods
 
-	private static IDisposable UseDefaultSerializerOptions()
-	{
-		JsonSerializerOptions previous = RestSettings.SerializerOptions;
-		RestSettings.SerializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-		{
-			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-		};
-
-		return new DelegateDisposable(() => RestSettings.SerializerOptions = previous);
-	}
-
 	private static RestRequestContext CreateRequestContext()
 	{
 		return new RestRequestContext
@@ -220,7 +197,6 @@ public sealed class RestInterceptorTests
 			Attribute = new RestGetAttribute("/test"),
 			Request = new SimpleRequest("test"),
 			Message = new HttpRequestMessage(HttpMethod.Get, "/test"),
-			SerializerOptions = RestSettings.SerializerOptions,
 			IsAborted = false
 		};
 	}
@@ -234,7 +210,6 @@ public sealed class RestInterceptorTests
 			{
 				Content = new StringContent("{}", Encoding.UTF8, "application/json")
 			},
-			SerializerOptions = RestSettings.SerializerOptions,
 			IsAborted = false
 		};
 	}
@@ -242,11 +217,6 @@ public sealed class RestInterceptorTests
 	#endregion
 
 	#region Test Helpers
-
-	private sealed class DelegateDisposable(Action dispose) : IDisposable
-	{
-		public void Dispose() => dispose();
-	}
 
 	private sealed record SimpleRequest(string Data) : IRestRequest, IRestAttributeBuilder
 	{

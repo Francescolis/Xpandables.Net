@@ -24,7 +24,7 @@ namespace System.Rests.ResponseBuilders;
 /// <summary>
 /// Composes a result RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
-public sealed class RestResponseResultComposer : IRestResponseComposer
+public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerializerContext) : IRestResponseComposer
 {
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
@@ -44,7 +44,6 @@ public sealed class RestResponseResultComposer : IRestResponseComposer
 		ArgumentNullException.ThrowIfNull(context);
 
 		HttpResponseMessage response = context.Message;
-		JsonSerializerOptions options = context.SerializerOptions;
 
 		if (!CanCompose(context))
 		{
@@ -70,10 +69,7 @@ public sealed class RestResponseResultComposer : IRestResponseComposer
 
 		Type type = ((IRestRequestResult)context.Request).ResultType;
 
-		JsonTypeInfo? jsonTypeInfo = (JsonTypeInfo?)options.GetTypeInfo(type)
-			?? throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: The JsonTypeInfo for type {type.Name} could not be found.");
-
+		JsonTypeInfo jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(type);
 		try
 		{
 			object? typedResult = JsonSerializer.Deserialize(stringContent, jsonTypeInfo);

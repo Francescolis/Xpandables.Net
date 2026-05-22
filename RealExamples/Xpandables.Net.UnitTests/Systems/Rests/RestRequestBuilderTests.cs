@@ -15,14 +15,12 @@
  *
 ********************************************************************************/
 
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using System.Rests;
 using System.Rests.Abstractions;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-
-using FluentAssertions;
-
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Xpandables.Net.UnitTests.Systems.Rests;
 
@@ -31,13 +29,17 @@ namespace Xpandables.Net.UnitTests.Systems.Rests;
 public sealed class RestRequestBuilderTests
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 {
+	private static readonly IJsonSerializerContext s_jsonSerializerContext = new DefaultJsonSerializerContext(
+		new JsonSerializerOptions(JsonSerializerDefaults.Web)
+		{
+			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+		});
+
 	[Fact]
 #pragma warning disable CS1591 // Missing XML comment for publicly visible type or member
 	public async Task BuildRequestAsync_WithContext_ExecutesComposers()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		var fakeComposer = new FakeRequestComposer();
 
@@ -57,7 +59,6 @@ public sealed class RestRequestBuilderTests
 			Attribute = attribute,
 			Request = request,
 			Message = httpMessage,
-			SerializerOptions = RestSettings.SerializerOptions,
 			IsAborted = false
 		};
 
@@ -76,12 +77,11 @@ public sealed class RestRequestBuilderTests
 	public async Task BuildRequestAsync_WhenInterceptorAborts_ReturnsEmptyRequest()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange
 		var interceptor = new AbortingRequestInterceptor();
 
 		IServiceProvider services = new ServiceCollection()
+			.AddSingleton(s_jsonSerializerContext)
 			.AddXRestRequestComposers()
 			.AddSingleton<IRestRequestInterceptor>(interceptor)
 			.BuildServiceProvider();
@@ -104,7 +104,6 @@ public sealed class RestRequestBuilderTests
 			Attribute = attribute,
 			Request = request,
 			Message = httpMessage,
-			SerializerOptions = RestSettings.SerializerOptions,
 			IsAborted = false
 		};
 
@@ -121,8 +120,6 @@ public sealed class RestRequestBuilderTests
 	public async Task BuildRequestAsync_NoComposerFound_Throws()
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member
 	{
-		using IDisposable serializerScope = UseDefaultSerializerOptions();
-
 		// Arrange - no composers registered
 		IServiceProvider services = new ServiceCollection()
 			.BuildServiceProvider();
@@ -143,7 +140,6 @@ public sealed class RestRequestBuilderTests
 			Attribute = attribute,
 			Request = request,
 			Message = httpMessage,
-			SerializerOptions = RestSettings.SerializerOptions,
 			IsAborted = false
 		};
 
@@ -154,23 +150,6 @@ public sealed class RestRequestBuilderTests
 		await act.Should()
 			.ThrowAsync<InvalidOperationException>()
 			.WithMessage("*No request builder found*");
-	}
-
-	private static IDisposable UseDefaultSerializerOptions()
-	{
-		JsonSerializerOptions previous = RestSettings.SerializerOptions;
-		RestSettings.SerializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-		{
-			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-		};
-
-		return new DelegateDisposable(() => RestSettings.SerializerOptions = previous);
-	}
-
-	private sealed class DelegateDisposable(Action dispose) : IDisposable
-	{
-		private readonly Action _dispose = dispose;
-		public void Dispose() => _dispose();
 	}
 
 	private sealed record SimpleRequest : IRestRequest, IRestAttributeBuilder

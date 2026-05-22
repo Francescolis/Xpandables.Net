@@ -16,11 +16,11 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Events.Domain;
-using System.Results.Requests;
+using System.Requests;
 
 namespace BankAccounts.Domain.Features.DepositAccount;
 
-public sealed record DepositAccountCommand : IRequest<DepositAccountResult>, IRequiresValidation, IEventRequiresStorage
+public sealed record DepositAccountCommand : IRequest<DepositAccountResult>, IRequiresValidation, IRequiresEventStorage
 {
 	public required Guid AccountId { get; init; }
 

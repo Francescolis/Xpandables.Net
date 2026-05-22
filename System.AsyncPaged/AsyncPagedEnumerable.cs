@@ -1,4 +1,4 @@
-/*******************************************************************************
+ï»¿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -33,13 +33,10 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	private List<T>? _materializedItems;
 	private readonly SemaphoreSlim _materializationLock = new(1, 1);
 
-	// Lazy pagination — SemaphoreSlim double-check pattern
+	// Lazy pagination ï¿½ SemaphoreSlim double-check pattern
 	private readonly SemaphoreSlim _paginationLock = new(1, 1);
 	private Task<Pagination>? _paginationTask;
-	private Pagination _pagination; // backing store
-
-	/// <inheritdoc/>
-	public Pagination Pagination => _paginationTask is { IsCompletedSuccessfully: true } ? _pagination : Pagination.Empty;
+	private Pagination _pagination;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="AsyncPagedEnumerable{T}"/> class with an async enumerable source.
@@ -50,9 +47,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// </remarks>
 	/// <param name="source">The asynchronous enumerable representing the data source. Cannot be <see langword="null"/>.</param>
 	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
-	/// If null, pagination will be inferred from the source that gets materialized.</param>
+	/// If null, pagination defaults to <see cref="Pagination.Empty"/>.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> or <paramref name="paginationFactory"/> is null.</exception>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	internal AsyncPagedEnumerable(
 		IAsyncEnumerable<T> source,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
@@ -61,7 +58,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		ArgumentNullException.ThrowIfNull(source);
 
 		_source = source;
-		_paginationFactory = paginationFactory ?? AsyncEnumerablePaginationFactory(source);
+		_paginationFactory = paginationFactory ?? (_ => ValueTask.FromResult(Pagination.Empty));
 		_pagination = Pagination.Empty;
 		_strategy = strategy;
 		_cursorOptions = null;
@@ -123,7 +120,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <inheritdoc/>
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
-		Pagination initial = Pagination;
+		Pagination initial = _pagination;
 
 		IAsyncEnumerator<T> enumerator = (_source, _queryable) switch
 		{
@@ -262,9 +259,6 @@ internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>,
 	}
 
 	/// <inheritdoc/>
-	public Pagination Pagination => _pagination;
-
-	/// <inheritdoc/>
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
 		new Enumerator(this, cancellationToken);
 
@@ -273,6 +267,12 @@ internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>,
 	{
 		if (_initialized)
 		{
+			if (_inner is null)
+			{
+				return _pagination;
+			}
+
+			_pagination = await _inner.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
 			return _pagination;
 		}
 
@@ -282,15 +282,21 @@ internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>,
 			if (!_initialized)
 			{
 				_inner = await _factory(cancellationToken).ConfigureAwait(false);
-				_pagination = _inner.Pagination;
 				_initialized = true;
 			}
-			return _pagination;
 		}
 		finally
 		{
 			_initializationLock.Release();
 		}
+
+		if (_inner is null)
+		{
+			return _pagination;
+		}
+
+		_pagination = await _inner.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
+		return _pagination;
 	}
 
 	/// <inheritdoc/>
@@ -347,7 +353,6 @@ internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>,
 					if (!_parent._initialized)
 					{
 						_parent._inner = await _parent._factory(_token).ConfigureAwait(false);
-						_parent._pagination = _parent._inner.Pagination;
 						_parent._initialized = true;
 					}
 				}
@@ -358,7 +363,9 @@ internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>,
 			}
 
 			_inner ??= _parent._inner!.GetAsyncEnumerator(_token);
-			return await _inner.MoveNextAsync().ConfigureAwait(false);
+			bool moved = await _inner.MoveNextAsync().ConfigureAwait(false);
+			_parent._pagination = _inner.Pagination;
+			return moved;
 		}
 
 		public async ValueTask DisposeAsync()

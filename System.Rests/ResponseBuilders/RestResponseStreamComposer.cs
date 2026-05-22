@@ -15,11 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
-using System.Net.Http.Json;
-using System.Reflection;
 using System.Rests.Abstractions;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -28,9 +24,12 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 /// <remarks>
 /// This implementation returns an <see cref="IAsyncEnumerable{T}"/>.
-/// For AOT compatibility, the request should implement <see cref="IRestStreamDeserializer"/>.
+/// For AOT compatibility, register stream deserializers via <c>AddXRestStreamDeserializers</c>
+/// or implement <see cref="IRestStreamDeserializer{TResult}"/> on request types.
 /// </remarks>
-public sealed class RestResponseStreamComposer : IRestResponseComposer
+public sealed class RestResponseStreamComposer(
+	IJsonSerializerContext jsonSerializerContext,
+	IRestStreamDeserializerProvider? deserializerProvider = null) : IRestResponseComposer
 {
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
@@ -49,7 +48,6 @@ public sealed class RestResponseStreamComposer : IRestResponseComposer
 		ArgumentNullException.ThrowIfNull(context);
 
 		HttpResponseMessage response = context.Message;
-		JsonSerializerOptions options = context.SerializerOptions;
 
 		if (!CanCompose(context))
 		{
@@ -60,27 +58,10 @@ public sealed class RestResponseStreamComposer : IRestResponseComposer
 
 		await Task.Yield();
 
-		object? asyncResult;
-
-		// Use AOT-compatible deserializer if available
-		if (context.Request is IRestStreamDeserializer deserializer)
-		{
-			asyncResult = deserializer.DeserializeAsAsyncEnumerable(
-				response.Content,
-				options,
-				cancellationToken);
-		}
-		else
-		{
-			// Fallback for non-AOT scenarios using JsonTypeInfo
-			Type type = ((IRestRequestStream)context.Request).ResultType;
-			JsonTypeInfo? typeInfo = options.TypeInfoResolver?.GetTypeInfo(type, options)
-				?? throw new InvalidOperationException(
-					$"{nameof(ComposeAsync)}: The JsonTypeInfo for type {type.Name} could not be resolved. " +
-					$"For AOT compatibility, implement {nameof(IRestStreamDeserializer)} on your request type.");
-
-			asyncResult = ReadFromJsonAsAsyncEnumerableInternal(response.Content, typeInfo, cancellationToken);
-		}
+		object? asyncResult = context.Request is IRestStreamDeserializer requestDeserializer
+			? requestDeserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken)
+			: ResolveDeserializer(context)
+				.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
 		return new RestResponse
 		{
@@ -92,23 +73,14 @@ public sealed class RestResponseStreamComposer : IRestResponseComposer
 		};
 	}
 
-#pragma warning disable IL2026 // Suppress trimming warning for fallback scenario
-#pragma warning disable IL3050 // Suppress AOT warning for fallback scenario
-	private static object? ReadFromJsonAsAsyncEnumerableInternal(
-		HttpContent content,
-		JsonTypeInfo jsonTypeInfo,
-		CancellationToken cancellationToken)
+	private IRestStreamDeserializer ResolveDeserializer(RestResponseContext context)
 	{
-		MethodInfo method = typeof(HttpContentJsonExtensions)
-			.GetMethod(nameof(HttpContentJsonExtensions.ReadFromJsonAsAsyncEnumerable),
-			[typeof(HttpContent), typeof(JsonSerializerOptions), typeof(CancellationToken)])
-			?? throw new InvalidOperationException(
-				$"Could not find method {nameof(HttpContentJsonExtensions.ReadFromJsonAsAsyncEnumerable)}. " +
-				$"For AOT compatibility, implement {nameof(IRestStreamDeserializer)} on your request type.");
+		Type resultType = ((IRestRequestStream)context.Request).ResultType;
 
-		MethodInfo genericMethod = method.MakeGenericMethod(jsonTypeInfo.Type);
-		return genericMethod.Invoke(null, [content, jsonTypeInfo.Options, cancellationToken]);
+		IRestStreamDeserializer? deserializer = deserializerProvider?.TryGetDeserializer(resultType);
+		return deserializer
+			?? throw new InvalidOperationException(
+				$"{nameof(ComposeAsync)}: No stream deserializer registered for result type '{resultType.Name}'. " +
+				$"Implement {nameof(IRestStreamDeserializer<object>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
 	}
-#pragma warning restore IL3050
-#pragma warning restore IL2026
 }
