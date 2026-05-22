@@ -32,16 +32,14 @@ namespace Xpandables.Net.UnitTests.Collections;
 /// alongside <see cref="IRestClient"/> with a fake <see cref="HttpMessageHandler"/>.
 /// These tests simulate cursor-based pagination over HTTP responses.
 /// </summary>
-public sealed class CursorOptionsHttpIntegrationTests : IDisposable
+[Collection("RestSettingsSerializer")]
+public sealed class CursorOptionsHttpIntegrationTests
 {
-	private readonly IDisposable _serializerScope;
-
-	public CursorOptionsHttpIntegrationTests()
-	{
-		_serializerScope = UseDefaultSerializerOptions();
-	}
-
-	public void Dispose() => _serializerScope.Dispose();
+	private static readonly IJsonSerializerContext s_jsonSerializerContext = new DefaultJsonSerializerContext(
+		new JsonSerializerOptions(JsonSerializerDefaults.Web)
+		{
+			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+		});
 
 	[Fact]
 	public async Task SendAsync_WithCursorInQueryString_ReturnsPaginatedResponse()
@@ -81,7 +79,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		var allItems = new List<ProductDto>();
 		string? cursor = null;
 
-		// Act — paginate through all pages
+		// Act ï¿½ paginate through all pages
 		do
 		{
 			var request = new GetProductsRequest(PageSize: 3, Cursor: cursor);
@@ -118,11 +116,11 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		firstTyped.IsSuccess.Should().BeTrue();
 		string? nextCursorToken = firstTyped.Result!.NextCursor;
 
-		// Act — parse cursor from response and format it back
+		// Act ï¿½ parse cursor from response and format it back
 		object? parsedCursor = cursorOptions.ParseToken(nextCursorToken);
 		string? reformatted = cursorOptions.FormatToken(parsedCursor);
 
-		// Assert — roundtrip produces the same token
+		// Assert ï¿½ roundtrip produces the same token
 		reformatted.Should().Be(nextCursorToken);
 		parsedCursor.Should().Be(2); // last Id on page 1 is 2
 	}
@@ -179,7 +177,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 	[Fact]
 	public async Task SendAsync_WithCustomFormatterAndParser_CursorWorksAcrossPages()
 	{
-		// Arrange — base64-encoded cursor
+		// Arrange ï¿½ base64-encoded cursor
 		var cursorOptions = CursorOptions.Create<ProductDto, int>(
 			x => x.Id,
 			formatter: v => Convert.ToBase64String(Encoding.UTF8.GetBytes(v.ToString()!)),
@@ -189,7 +187,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		(IServiceProvider? provider, IRestClient? client) = BuildRestClient(handler);
 		using var scope = provider as IDisposable;
 
-		// Act — first page
+		// Act ï¿½ first page
 		var request = new GetProductsRequest(PageSize: 3, Cursor: null);
 		RestResponse response = await client.SendAsync(request);
 		var typed = response.ToRestResponse<PagedResult<ProductDto>>();
@@ -202,7 +200,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		object? parsedId = cursorOptions.ParseToken(nextCursor);
 		parsedId.Should().Be(3);
 
-		// Act — second page
+		// Act ï¿½ second page
 		var request2 = new GetProductsRequest(PageSize: 3, Cursor: nextCursor);
 		RestResponse response2 = await client.SendAsync(request2);
 		var typed2 = response2.ToRestResponse<PagedResult<ProductDto>>();
@@ -252,7 +250,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		var request = new GetProductsRequest(PageSize: 10, Cursor: null);
 		RestResponse response = await client.SendAsync(request);
 
-		// Assert — API failure doesn't break cursor options
+		// Assert ï¿½ API failure doesn't break cursor options
 		response.IsFailure.Should().BeTrue();
 		response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
 
@@ -268,6 +266,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		HttpMessageHandler handler)
 	{
 		ServiceCollection services = new();
+		services.AddSingleton(s_jsonSerializerContext);
 		services.AddXRestAttributeProvider();
 		services.AddXRestRequestComposers();
 		services.AddXRestResponseComposers();
@@ -285,21 +284,6 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 		ServiceProvider provider = services.BuildServiceProvider();
 		IRestClient client = provider.GetRequiredService<IRestClient>();
 		return (provider, client);
-	}
-
-	private static IDisposable UseDefaultSerializerOptions()
-	{
-		JsonSerializerOptions previous = RestSettings.SerializerOptions;
-		RestSettings.SerializerOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-		{
-			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-		};
-		return new SerializerScope(previous);
-	}
-
-	private sealed class SerializerScope(JsonSerializerOptions previous) : IDisposable
-	{
-		public void Dispose() => RestSettings.SerializerOptions = previous;
 	}
 
 	// --------------------------------------------------
@@ -387,7 +371,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 			}
 
 			var result = new PagedResult<ProductDto>(items, nextCursor);
-			string json = JsonSerializer.Serialize(result, RestSettings.SerializerOptions);
+			string json = JsonSerializer.Serialize(result, s_jsonSerializerContext.SerializerOptions);
 
 			var response = new HttpResponseMessage(HttpStatusCode.OK)
 			{
@@ -422,7 +406,7 @@ public sealed class CursorOptionsHttpIntegrationTests : IDisposable
 
 			string? nextCursor = hasMore ? lastId!.Value.ToString() : null;
 			var result = new PagedResult<OrderDto>(items, nextCursor);
-			string json = JsonSerializer.Serialize(result, RestSettings.SerializerOptions);
+			string json = JsonSerializer.Serialize(result, s_jsonSerializerContext.SerializerOptions);
 
 			var response = new HttpResponseMessage(HttpStatusCode.OK)
 			{

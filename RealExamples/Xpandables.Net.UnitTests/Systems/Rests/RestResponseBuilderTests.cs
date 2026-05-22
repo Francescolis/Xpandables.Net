@@ -167,7 +167,6 @@ public sealed class RestResponseBuilderTests
 			{
 				Content = new StringContent(string.Empty)
 			},
-			SerializerOptions = RestSettings.SerializerOptions,
 			IsAborted = isAborted
 		};
 

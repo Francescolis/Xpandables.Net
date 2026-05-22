@@ -28,7 +28,7 @@ namespace System.Rests.RequestBuilders;
 /// Composes the request content for a REST API call based on the provided context. It serializes string content and adds
 /// it to the request message.
 /// </summary>
-public sealed class RestStringComposer : IRestRequestComposer
+public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
 	/// <inheritdoc/>
 	public bool CanCompose(RestRequestContext context)
@@ -60,15 +60,13 @@ public sealed class RestStringComposer : IRestRequestComposer
 		if (requestType == contentType)
 		{
 			// the anonymous type is the request type, so we can serialize it directly
-			JsonTypeInfo? jsonTypeInfo = (JsonTypeInfo?)context.SerializerOptions.GetTypeInfo(requestType)
-				?? throw new InvalidOperationException(
-					$"JsonTypeInfo for type '{requestType}' is not registered in the JsonSerializerOptions.");
+			JsonTypeInfo? jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(requestType);
 			serializedContent = JsonSerializer.Serialize(contentObject, jsonTypeInfo);
 		}
 		else
 		{
 			// the anonymous type is not the request type, we serialize it as an object
-			serializedContent = JsonSerializer.Serialize(contentObject, context.SerializerOptions);
+			serializedContent = JsonSerializer.Serialize(contentObject, jsonSerializerContext.SerializerOptions);
 		}
 
 		StringContent content = new(

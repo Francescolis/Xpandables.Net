@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Collections;
 using System.Rests.Abstractions;
-using System.Text.Json;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -29,6 +28,7 @@ namespace System.Rests.ResponseBuilders;
 /// or implement <see cref="IRestStreamPagedDeserializer{TResult}"/> on request types.
 /// </remarks>
 public sealed class RestResponseStreamPagedComposer(
+	IJsonSerializerContext jsonSerializerContext,
 	IRestStreamPagedDeserializerProvider? deserializerProvider = null) : IRestResponseComposer
 {
 	/// <inheritdoc/>
@@ -48,7 +48,6 @@ public sealed class RestResponseStreamPagedComposer(
 		ArgumentNullException.ThrowIfNull(context);
 
 		HttpResponseMessage response = context.Message;
-		JsonSerializerOptions options = context.SerializerOptions;
 
 		if (!CanCompose(context))
 		{
@@ -60,9 +59,9 @@ public sealed class RestResponseStreamPagedComposer(
 		await Task.Yield();
 
 		object? asyncPagedResult = context.Request is IRestStreamPagedDeserializer requestDeserializer
-			? requestDeserializer.DeserializeAsAsyncPagedEnumerable(response.Content, options, cancellationToken)
+			? requestDeserializer.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken)
 			: ResolveDeserializer(context)
-				.DeserializeAsAsyncPagedEnumerable(response.Content, options, cancellationToken);
+				.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
 		return new RestResponse
 		{

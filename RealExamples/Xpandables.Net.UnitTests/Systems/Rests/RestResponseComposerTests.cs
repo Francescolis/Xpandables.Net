@@ -51,7 +51,12 @@ public sealed class RestResponseComposerTests
 			};
 
 			RestResponseContext context = CreateContext(new TypedRequest<WidgetDto>(), message);
-			RestResponseResultComposer composer = new();
+			IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+				new JsonSerializerOptions(JsonSerializerDefaults.Web)
+				{
+					TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+				});
+			RestResponseResultComposer composer = new(jsonSerializerContext);
 
 			RestResponse response = await composer.ComposeAsync(context);
 
@@ -188,7 +193,12 @@ public sealed class RestResponseComposerTests
 			};
 
 			RestResponseContext context = CreateContext(new StreamRequest<WidgetDto>(), message);
-			RestResponseStreamComposer composer = new();
+			IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+				new JsonSerializerOptions(JsonSerializerDefaults.Web)
+				{
+					TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+				});
+			RestResponseStreamComposer composer = new(jsonSerializerContext);
 
 			RestResponse response = await composer.ComposeAsync(context);
 
@@ -227,14 +237,19 @@ public sealed class RestResponseComposerTests
 """;
 
 			using HttpResponseMessage message = new(HttpStatusCode.OK)
-			{
-				Content = new StringContent(json, Encoding.UTF8, RestSettings.ContentType.Json)
-			};
+				{
+					Content = new StringContent(json, Encoding.UTF8, RestSettings.ContentType.Json)
+				};
 
-			RestResponseContext context = CreateContext(new StreamPagedRequest<WidgetDto>(), message);
-			RestResponseStreamPagedComposer composer = new();
+				RestResponseContext context = CreateContext(new StreamPagedRequest<WidgetDto>(), message);
+				IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+					new JsonSerializerOptions(JsonSerializerDefaults.Web)
+					{
+						TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+					});
+				RestResponseStreamPagedComposer composer = new(jsonSerializerContext);
 
-			RestResponse response = await composer.ComposeAsync(context);
+				RestResponse response = await composer.ComposeAsync(context);
 
 			response.Result.Should().NotBeNull();
 			response.Result.Should().BeAssignableTo<IAsyncPagedEnumerable<WidgetDto>>();
@@ -273,7 +288,12 @@ public sealed class RestResponseComposerTests
 
 			var request = new StreamPagedDeserializerRequest<WidgetDto>();
 			RestResponseContext context = CreateContext(request, message);
-			RestResponseStreamPagedComposer composer = new();
+			IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+				new JsonSerializerOptions(JsonSerializerDefaults.Web)
+				{
+					TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+				});
+			RestResponseStreamPagedComposer composer = new(jsonSerializerContext);
 
 			RestResponse response = await composer.ComposeAsync(context);
 
@@ -293,7 +313,12 @@ public sealed class RestResponseComposerTests
 			};
 
 			RestResponseContext context = CreateContext(new StreamRequest<WidgetDto>(), message);
-			RestResponseStreamPagedComposer composer = new();
+			IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+				new JsonSerializerOptions(JsonSerializerDefaults.Web)
+				{
+					TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+				});
+			RestResponseStreamPagedComposer composer = new(jsonSerializerContext);
 
 			composer.CanCompose(context).Should().BeFalse();
 		}
@@ -309,7 +334,12 @@ public sealed class RestResponseComposerTests
 			};
 
 			RestResponseContext context = CreateContext(new StreamPagedRequest<WidgetDto>(), message);
-			RestResponseStreamPagedComposer composer = new();
+			IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+				new JsonSerializerOptions(JsonSerializerDefaults.Web)
+				{
+					TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+				});
+			RestResponseStreamPagedComposer composer = new(jsonSerializerContext);
 
 			composer.CanCompose(context).Should().BeFalse();
 		}
@@ -325,7 +355,12 @@ public sealed class RestResponseComposerTests
 			};
 
 			RestResponseContext context = CreateContext(new StreamPagedRequest<WidgetDto>(), message);
-			RestResponseStreamPagedComposer composer = new();
+			IJsonSerializerContext jsonSerializerContext = new DefaultJsonSerializerContext(
+				new JsonSerializerOptions(JsonSerializerDefaults.Web)
+				{
+					TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+				});
+			RestResponseStreamPagedComposer composer = new(jsonSerializerContext);
 
 			composer.CanCompose(context).Should().BeTrue();
 		}
@@ -335,7 +370,6 @@ public sealed class RestResponseComposerTests
 	{
 		Request = request,
 		Message = message,
-		SerializerOptions = options ?? CreateSerializerOptions(),
 		IsAborted = false
 	};
 

@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
 
 namespace System.Rests.Abstractions;
 
@@ -25,36 +24,6 @@ namespace System.Rests.Abstractions;
 /// </summary>
 public static class RestSettings
 {
-	private static volatile JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web)
-	{
-		PropertyNameCaseInsensitive = true,
-		PropertyNamingPolicy = null,
-		WriteIndented = true
-	};
-
-	private static readonly Lock s_lock = new();
-
-	/// <summary>
-	/// Gets or sets the default options used for JSON serialization and deserialization operations.
-	/// </summary>
-	/// <remarks>
-	/// Changing this property affects how all subsequent JSON serialization and deserialization is
-	/// performed using these options. The property must be set to a non-null value.
-	/// This property is thread-safe for both reading and writing.
-	/// </remarks>
-	public static JsonSerializerOptions SerializerOptions
-	{
-		get => _serializerOptions;
-		set
-		{
-			ArgumentNullException.ThrowIfNull(value);
-			lock (s_lock)
-			{
-				_serializerOptions = value;
-			}
-		}
-	}
-
 	/// <summary>
 	/// Represents the HTTP methods.
 	/// </summary>

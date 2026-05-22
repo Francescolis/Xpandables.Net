@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Collections;
 using System.Rests.Abstractions;
-using System.Text.Json;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -43,7 +42,6 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 		ArgumentNullException.ThrowIfNull(context);
 
 		HttpResponseMessage response = context.Message;
-		JsonSerializerOptions options = context.SerializerOptions;
 
 		if (!CanCompose(context))
 		{

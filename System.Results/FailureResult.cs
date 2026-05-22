@@ -241,7 +241,7 @@ public static class FailureResultExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 
 		ElementCollection newHeaders = @this.Headers;
-		headers.AddRange(headers);
+		newHeaders.AddRange(headers);
 		return @this with { Headers = newHeaders };
 	}
 
@@ -275,7 +275,7 @@ public static class FailureResultExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 
 		ElementCollection newErrors = @this.Errors;
-		errors.AddRange(errors);
+		newErrors.AddRange(errors);
 		return @this with { Errors = newErrors };
 	}
 
@@ -310,8 +310,8 @@ public static class FailureResultExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 
 		ElementCollection newExtensions = @this.Extensions;
-		extensions.AddRange(extensions);
-		return @this with { Headers = newExtensions };
+		newExtensions.AddRange(extensions);
+		return @this with { Extensions = newExtensions };
 	}
 }
 
@@ -518,7 +518,7 @@ public static class FailureResultOfValueExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 
 		ElementCollection newHeaders = @this.Headers;
-		headers.AddRange(headers);
+		newHeaders.AddRange(headers);
 		return @this with { Headers = newHeaders };
 	}
 
@@ -555,7 +555,7 @@ public static class FailureResultOfValueExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 
 		ElementCollection newErrors = @this.Errors;
-		errors.AddRange(errors);
+		newErrors.AddRange(errors);
 		return @this with { Errors = newErrors };
 	}
 
@@ -592,8 +592,8 @@ public static class FailureResultOfValueExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 
 		ElementCollection newExtensions = @this.Extensions;
-		extensions.AddRange(extensions);
-		return @this with { Headers = newExtensions };
+		newExtensions.AddRange(extensions);
+		return @this with { Extensions = newExtensions };
 	}
 
 }

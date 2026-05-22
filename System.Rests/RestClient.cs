@@ -14,13 +14,12 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections;
-using System.Net;
-using System.Rests.Abstractions;
-
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using System.Collections;
+using System.Net;
+using System.Rests.Abstractions;
 
 namespace System.Rests;
 
@@ -72,7 +71,6 @@ public partial class RestClient(
 				Attribute = attribute,
 				Message = new(),
 				Request = request,
-				SerializerOptions = RestSettings.SerializerOptions,
 				IsAborted = false
 			};
 
@@ -110,7 +108,6 @@ public partial class RestClient(
 				{
 					Message = response,
 					Request = request,
-					SerializerOptions = RestSettings.SerializerOptions,
 					IsAborted = requestContext.IsAborted
 				};
 

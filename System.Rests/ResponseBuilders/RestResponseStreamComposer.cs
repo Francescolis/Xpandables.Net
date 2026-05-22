@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Collections;
 using System.Rests.Abstractions;
-using System.Text.Json;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -29,6 +28,7 @@ namespace System.Rests.ResponseBuilders;
 /// or implement <see cref="IRestStreamDeserializer{TResult}"/> on request types.
 /// </remarks>
 public sealed class RestResponseStreamComposer(
+	IJsonSerializerContext jsonSerializerContext,
 	IRestStreamDeserializerProvider? deserializerProvider = null) : IRestResponseComposer
 {
 	/// <inheritdoc/>
@@ -48,7 +48,6 @@ public sealed class RestResponseStreamComposer(
 		ArgumentNullException.ThrowIfNull(context);
 
 		HttpResponseMessage response = context.Message;
-		JsonSerializerOptions options = context.SerializerOptions;
 
 		if (!CanCompose(context))
 		{
@@ -60,9 +59,9 @@ public sealed class RestResponseStreamComposer(
 		await Task.Yield();
 
 		object? asyncResult = context.Request is IRestStreamDeserializer requestDeserializer
-			? requestDeserializer.DeserializeAsAsyncEnumerable(response.Content, options, cancellationToken)
+			? requestDeserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken)
 			: ResolveDeserializer(context)
-				.DeserializeAsAsyncEnumerable(response.Content, options, cancellationToken);
+				.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
 		return new RestResponse
 		{
