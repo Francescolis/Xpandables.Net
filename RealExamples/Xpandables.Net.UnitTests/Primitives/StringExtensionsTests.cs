@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections;
 using System.Globalization;
 using System.Net;
 
@@ -210,6 +211,84 @@ public sealed class StringExtensionsTests
     }
 
     #endregion
+
+        #region ToErrors Tests
+
+        [Fact]
+        public void WhenExtractingErrorsFromProblemDetailsMessageThenShouldReturnElementCollection()
+        {
+                // Arrange
+                string message = """
+                        {
+                            "status": 409,
+                            "title": "Conflict",
+                            "detail": "Validation failed",
+                            "errors": {
+                                "Phone": [ "already exists" ],
+                                "Status": [ "PENDING" ]
+                            }
+                        }
+                        """;
+
+                // Act
+                ElementCollection errors = message.ToErrors();
+
+                // Assert
+                errors.Count.Should().Be(2);
+                errors["Phone"]!.Value.Values.Should().ContainSingle().Which.Should().Be("already exists");
+                errors["Status"]!.Value.Values.Should().ContainSingle().Which.Should().Be("PENDING");
+        }
+
+        [Fact]
+        public void WhenExtractingErrorsFromPrefixedProblemDetailsMessageThenShouldReturnElementCollection()
+        {
+                // Arrange
+                string message = """
+                        Response status code does not indicate success: 422 (Unprocessable Entity). {
+                            "status": 422,
+                            "title": "Validation Error",
+                            "detail": "Invalid payload",
+                            "errors": {
+                                "Email": [ "Invalid format" ]
+                            }
+                        }
+                        """;
+
+                // Act
+                ElementCollection errors = message.ToErrors();
+
+                // Assert
+                errors.Count.Should().Be(1);
+                errors["Email"]!.Value.Values.Should().ContainSingle().Which.Should().Be("Invalid format");
+        }
+
+        [Fact]
+        public void WhenExtractingErrorsFromPlainTextMessageThenShouldReturnEmptyElementCollection()
+        {
+                // Arrange
+                const string message = "Simple error";
+
+                // Act
+                ElementCollection errors = message.ToErrors();
+
+                // Assert
+                errors.IsEmpty.Should().BeTrue();
+        }
+
+        [Fact]
+        public void WhenExtractingErrorsFromNullMessageThenShouldThrowArgumentNullException()
+        {
+                // Arrange
+                string? message = null;
+
+                // Act
+                Action act = () => _ = message!.ToErrors();
+
+                // Assert
+                act.Should().Throw<ArgumentNullException>();
+        }
+
+        #endregion
 
     #region SplitTypeName Tests
 

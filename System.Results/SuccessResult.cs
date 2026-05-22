@@ -73,6 +73,26 @@ public sealed record SuccessResult : Result
 	/// <returns>The value associated with the instance, or null if no value is set.</returns>
 	[SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "<Pending>")]
 	public object? GetValue() => Value;
+
+	/// <summary>
+	/// Converts the current result to a SuccessResult with the specified value.
+	/// </summary>
+	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
+	/// <param name="value">The value to include in the result.</param>
+	/// <returns>A SuccessResult containing the specified value and copied properties from the current instance.</returns>
+	public SuccessResult<TValue> ToResult<TValue>(TValue value)
+	{
+		return new SuccessResult<TValue>
+		{
+			StatusCode = StatusCode,
+			Title = Title,
+			Detail = Detail,
+			Location = Location,
+			Headers = Headers,
+			Extensions = Extensions,
+			Value = value
+		};
+	}
 }
 
 /// <summary>
@@ -130,6 +150,20 @@ public static class SuccessResultExtensions
 		ArgumentNullException.ThrowIfNull(location);
 
 		return @this with { Location = location };
+	}
+
+	/// <summary>
+	/// Returns a new SuccessResult with the specified value.
+	/// </summary>
+	/// <param name="this">The SuccessResult instance.</param>
+	/// <param name="value">The value to set.</param>
+	/// <returns>A new SuccessResult with the specified value.</returns>
+	public static SuccessResult WithValue(this SuccessResult @this, object value)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(value);
+
+		return @this with { Value = value };
 	}
 
 	/// <summary>
@@ -328,9 +362,9 @@ public static class SuccessResultOfTValueExtensions
 	/// </summary>
 	/// <typeparam name="TValue">The type of the value contained in the success result.</typeparam>
 	/// <param name="this">The  SuccessResult{TValue} instance to update. Cannot be null.</param>
-	/// <param name="value">The title to assign to the result. Cannot be null.</param>
-	/// <returns>A new  SuccessResult{TValue} instance with the Title property set to the specified value.</returns>
-	public static SuccessResult<TValue> WithTitle<TValue>(this SuccessResult<TValue> @this, TValue value)
+	/// <param name="value">The value to assign to the result. Cannot be null.</param>
+	/// <returns>A new  SuccessResult{TValue} instance with the Value property set to the specified value.</returns>
+	public static SuccessResult<TValue> WithValue<TValue>(this SuccessResult<TValue> @this, TValue value)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
 		ArgumentNullException.ThrowIfNull(value);

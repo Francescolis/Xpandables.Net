@@ -109,6 +109,9 @@
   <Project Path="System.Requests/System.Requests.csproj" Id="f09bdf6c-048f-46e0-93d3-160eadd7ce65">
     <Platform Project="x64" />
   </Project>
+  <Project Path="System.Rests.Results/System.Rests.Results.csproj" Id="afecca8a-f4bd-4a8f-a366-81587f45eb7e">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="System.Rests/System.Rests.csproj" Id="d019ebbd-3d81-41be-99e1-2b9e5571e764">
     <Platform Project="x64" />
   </Project>

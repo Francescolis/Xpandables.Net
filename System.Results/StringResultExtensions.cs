@@ -26,6 +26,25 @@ namespace System.Results;
 public static class StringResultExtensions
 {
 	/// <summary>
+	/// Extracts the <c>errors</c> section from a problem-details JSON payload embedded in a message.
+	/// </summary>
+	/// <param name="message">The message that may contain a problem-details JSON payload.</param>
+	/// <returns>The extracted <see cref="ElementCollection"/> or <see cref="ElementCollection.Empty"/> when unavailable.</returns>
+	public static ElementCollection ToErrors(this string message)
+	{
+		ArgumentNullException.ThrowIfNull(message);
+
+		return TryParseProblemDetails(
+			message,
+			out _,
+			out _,
+			out _,
+			out ElementCollection errors)
+			? errors
+			: ElementCollection.Empty;
+	}
+
+	/// <summary>
 	/// Creates a <see cref="FailureResult"/> from a plain message or an embedded problem-details JSON payload.
 	/// </summary>
 	/// <param name="message">The message to convert into a failure result.</param>
@@ -34,12 +53,38 @@ public static class StringResultExtensions
 	{
 		ArgumentNullException.ThrowIfNull(message);
 
+		if (!TryParseProblemDetails(
+			message,
+			out HttpStatusCode statusCode,
+			out string title,
+			out string detail,
+			out ElementCollection errors))
+		{
+			return CreateDefaultFailure(message);
+		}
+
+		return ResultWith
+			.Failure(statusCode)
+			.WithTitle(title)
+			.WithDetail(detail)
+			.WithErrors(errors);
+	}
+
+	private static bool TryParseProblemDetails(
+		string message,
+		out HttpStatusCode statusCode,
+		out string title,
+		out string detail,
+		out ElementCollection errors)
+	{
+		statusCode = HttpStatusCode.BadRequest;
+		title = string.Empty;
+		detail = string.Empty;
+		errors = ElementCollection.Empty;
+
 		if (!TryGetJsonPayload(message, out string jsonPayload))
 		{
-			return ResultWith
-				.Failure()
-				.WithTitle(message)
-				.WithDetail(HttpStatusCode.BadRequest.Detail);
+			return false;
 		}
 
 #pragma warning disable CA1031 // Do not catch general exception types
@@ -49,31 +94,26 @@ public static class StringResultExtensions
 			JsonElement root = document.RootElement;
 			if (root.ValueKind != JsonValueKind.Object)
 			{
-				return CreateDefaultFailure(message);
+				return false;
 			}
 
-			HttpStatusCode statusCode = TryGetStatusCode(root, out HttpStatusCode parsedStatusCode)
+			statusCode = TryGetStatusCode(root, out HttpStatusCode parsedStatusCode)
 				? parsedStatusCode
 				: TryExtractStatusCodeFromPrefix(message, out HttpStatusCode prefixStatusCode)
 					? prefixStatusCode
 					: HttpStatusCode.BadRequest;
-			string title = TryGetStringPropertyIgnoreCase(root, "title", out string? parsedTitle) && !string.IsNullOrWhiteSpace(parsedTitle)
+			title = TryGetStringPropertyIgnoreCase(root, "title", out string? parsedTitle) && !string.IsNullOrWhiteSpace(parsedTitle)
 				? parsedTitle
 				: statusCode.Title;
-			string detail = TryGetStringPropertyIgnoreCase(root, "detail", out string? parsedDetail) && !string.IsNullOrWhiteSpace(parsedDetail)
+			detail = TryGetStringPropertyIgnoreCase(root, "detail", out string? parsedDetail) && !string.IsNullOrWhiteSpace(parsedDetail)
 				? parsedDetail
 				: statusCode.Detail;
-			ElementCollection errors = GetErrors(root);
-
-			return ResultWith
-				.Failure(statusCode)
-				.WithTitle(title)
-				.WithDetail(detail)
-				.WithErrors(errors);
+			errors = GetErrors(root);
+			return true;
 		}
 		catch
 		{
-			return CreateDefaultFailure(message);
+			return false;
 		}
 #pragma warning restore CA1031 // Do not catch general exception types
 	}

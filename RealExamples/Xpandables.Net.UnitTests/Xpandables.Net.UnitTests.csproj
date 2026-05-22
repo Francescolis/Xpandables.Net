@@ -60,6 +60,7 @@
     <ProjectReference Include="..\..\System.Results.Tasks\System.Results.Tasks.csproj" />
     <ProjectReference Include="..\..\System.Primitives\System.Primitives.csproj" />
     <ProjectReference Include="..\..\System.Rests\System.Rests.csproj" />
+    <ProjectReference Include="..\..\System.Rests.Results\System.Rests.Results.csproj" />
     <ProjectReference Include="..\..\System.Events\System.Events.csproj" />
     <ProjectReference Include="..\..\System.Events.Data\System.Events.Data.csproj" />
     <ProjectReference Include="..\..\System.Validation\System.Validation.csproj" />
