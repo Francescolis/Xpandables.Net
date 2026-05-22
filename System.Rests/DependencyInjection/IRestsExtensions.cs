@@ -14,15 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
+using Polly;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Rests;
 using System.Rests.Abstractions;
 using System.Rests.RequestBuilders;
 using System.Rests.ResponseBuilders;
-
-using Microsoft.Extensions.Http.Resilience;
-
-using Polly;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace Microsoft.Extensions.DependencyInjection;
@@ -37,6 +37,72 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class IRestsExtensions
 {
 	/// <summary>
+	/// Registers stream and paged-stream deserializer services by scanning request result types from assemblies.
+	/// </summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> to extend.</param>
+	/// <param name="assemblies">Assemblies to scan for <see cref="IRestRequestStream"/> and <see cref="IRestRequestStreamPaged"/> implementations.</param>
+	/// <returns>The updated service collection.</returns>
+	[RequiresDynamicCode("Dynamic code generation is required for closed generic resolver registrations.")]
+	[RequiresUnreferencedCode("Calls MakeGenericType for resolver registrations.")]
+	public static IServiceCollection AddXRestStreamDeserializers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
+		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
+
+		services.TryAddSingleton<IRestStreamDeserializerFactory, RestStreamDeserializerFactory>();
+		services.TryAddSingleton<IRestStreamPagedDeserializerFactory, RestStreamPagedDeserializerFactory>();
+		services.TryAddSingleton<IRestStreamDeserializerProvider, RestStreamDeserializerProvider>();
+		services.TryAddSingleton<IRestStreamPagedDeserializerProvider, RestStreamPagedDeserializerProvider>();
+
+		services.TryAddTransient(typeof(IRestStreamDeserializer<>), typeof(DefaultRestStreamDeserializer<>));
+		services.TryAddTransient(typeof(IRestStreamPagedDeserializer<>), typeof(DefaultRestStreamPagedDeserializer<>));
+
+		var streamResultTypes = assembliesArray
+			.SelectMany(assembly => assembly.GetTypes())
+			.SelectMany(type => type.GetInterfaces())
+			.Where(@interface => @interface.IsGenericType
+				&& @interface.GetGenericTypeDefinition() == typeof(IRestRequestStream<>))
+			.Select(@interface => @interface.GetGenericArguments()[0])
+			.Distinct()
+			.ToList();
+
+		foreach (Type type in streamResultTypes)
+		{
+			Type resolverType = typeof(RestStreamDeserializerResolver<>).MakeGenericType(type);
+			services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IRestStreamDeserializerResolver), resolverType));
+		}
+
+		var streamPagedResultTypes = assembliesArray
+			.SelectMany(assembly => assembly.GetTypes())
+			.SelectMany(type => type.GetInterfaces())
+			.Where(@interface => @interface.IsGenericType
+				&& @interface.GetGenericTypeDefinition() == typeof(IRestRequestStreamPaged<>))
+			.Select(@interface => @interface.GetGenericArguments()[0])
+			.Distinct()
+			.ToList();
+
+		foreach (Type type in streamPagedResultTypes)
+		{
+			Type resolverType = typeof(RestStreamPagedDeserializerResolver<>).MakeGenericType(type);
+			services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IRestStreamPagedDeserializerResolver), resolverType));
+		}
+
+		return services;
+	}
+
+	/// <summary>
+	/// Registers stream and paged-stream deserializer services for the calling assembly.
+	/// </summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> to extend.</param>
+	/// <returns>The updated service collection.</returns>
+	[RequiresDynamicCode("Dynamic code generation is required for closed generic resolver registrations.")]
+	[RequiresUnreferencedCode("Calls MakeGenericType for resolver registrations.")]
+	public static IServiceCollection AddXRestStreamDeserializers(this IServiceCollection services) =>
+		services.AddXRestStreamDeserializers([Assembly.GetCallingAssembly()]);
+
+	/// <summary>
 	/// Configures resilience policies (retry, circuit breaker, timeout) on the given <see cref="IHttpClientBuilder"/>.
 	/// </summary>
 	private static IHttpClientBuilder ConfigureResilience(IHttpClientBuilder builder)
@@ -44,7 +110,7 @@ public static class IRestsExtensions
 		builder.AddResilienceHandler("RestClientResilience", (resilienceBuilder, context) =>
 		{
 			RestClientOptions options = context.ServiceProvider
-				.GetService<Microsoft.Extensions.Options.IOptions<RestClientOptions>>()?.Value
+				.GetService<Options.IOptions<RestClientOptions>>()?.Value
 				?? new RestClientOptions();
 
 			// Add retry policy if configured

@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 
+using FluentAssertions;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -23,8 +24,6 @@ using System.Rests.ResponseBuilders;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
-
-using FluentAssertions;
 
 namespace Xpandables.Net.UnitTests.Systems.Rests;
 
@@ -241,7 +240,7 @@ public sealed class RestResponseComposerTests
 			response.Result.Should().BeAssignableTo<IAsyncPagedEnumerable<WidgetDto>>();
 			var paged = (IAsyncPagedEnumerable<WidgetDto>)response.Result!;
 
-			List<WidgetDto> items = await ToListAsync((IAsyncEnumerable<WidgetDto>)paged);
+			List<WidgetDto> items = await paged.ToListAsync();
 			items.Should().HaveCount(2);
 			Pagination pagination = await paged.GetPaginationAsync();
 			pagination.CurrentPage.Should().BeGreaterThanOrEqualTo(0);
@@ -371,38 +370,33 @@ public sealed class RestResponseComposerTests
 		public Type ResultType => typeof(T);
 	}
 
-	private sealed record StreamRequest<T> : IRestRequestStream<T>
+	private sealed record StreamRequest<T> : IRestRequestStream<T>, IRestStreamDeserializer<T>
 		where T : notnull
 	{
 		public Type ResultType => typeof(T);
 	}
 
-	private sealed record StreamPagedRequest<T> : IRestRequestStreamPaged<T>
+	private sealed record StreamPagedRequest<T> : IRestRequestStreamPaged<T>, IRestStreamPagedDeserializer<T>
 		where T : notnull
 	{
 		public Type ResultType => typeof(T);
 	}
 
-	private sealed record StreamPagedDeserializerRequest<T> : IRestRequestStreamPaged<T>, IRestStreamPagedDeserializer
+	private sealed record StreamPagedDeserializerRequest<T> : IRestRequestStreamPaged<T>, IRestStreamPagedDeserializer<T>
 		where T : notnull
 	{
 		public Type ResultType => typeof(T);
 		public bool DeserializerWasInvoked { get; private set; }
 
-#pragma warning disable IL2026
-#pragma warning disable IL3050
-		public object DeserializeAsAsyncPagedEnumerable(
+		public IAsyncPagedEnumerable<T?> DeserializeAsAsyncPagedEnumerable(
 			HttpContent content,
-			JsonSerializerOptions options,
-			CancellationToken cancellationToken)
+			JsonTypeInfo<T> jsonTypeInfo,
+			CancellationToken cancellationToken = default)
 		{
 			DeserializerWasInvoked = true;
-			JsonTypeInfo<T> typeInfo = (JsonTypeInfo<T>)options.GetTypeInfo(typeof(T));
-			return content.ReadFromJsonAsAsyncPagedEnumerable<T>(
-				typeInfo, PaginationStrategy.None, cancellationToken);
+			return content.ReadFromJsonAsAsyncPagedEnumerable(
+				jsonTypeInfo, PaginationStrategy.None, cancellationToken);
 		}
-#pragma warning restore IL3050
-#pragma warning restore IL2026
 	}
 
 	private sealed record BasicRequest : IRestRequest;

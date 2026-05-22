@@ -15,11 +15,8 @@
  *
 ********************************************************************************/
 using System.Collections;
-using System.Net.Http.Json;
-using System.Reflection;
 using System.Rests.Abstractions;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -28,9 +25,11 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 /// <remarks>
 /// This implementation returns an <see cref="IAsyncPagedEnumerable{T}"/>.
-/// For AOT compatibility, the request should implement <see cref="IRestStreamPagedDeserializer"/>.
+/// For AOT compatibility, register paged stream deserializers via <c>AddXRestStreamDeserializers</c>
+/// or implement <see cref="IRestStreamPagedDeserializer{TResult}"/> on request types.
 /// </remarks>
-public sealed class RestResponseStreamPagedComposer : IRestResponseComposer
+public sealed class RestResponseStreamPagedComposer(
+	IRestStreamPagedDeserializerProvider? deserializerProvider = null) : IRestResponseComposer
 {
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
@@ -60,28 +59,10 @@ public sealed class RestResponseStreamPagedComposer : IRestResponseComposer
 
 		await Task.Yield();
 
-		object? asyncPagedResult;
-
-		// Use AOT-compatible deserializer if available
-		if (context.Request is IRestStreamPagedDeserializer deserializer)
-		{
-			asyncPagedResult = deserializer.DeserializeAsAsyncPagedEnumerable(
-				response.Content,
-				options,
-				cancellationToken);
-		}
-		else
-		{
-			// Fallback for non-AOT scenarios using JsonTypeInfo
-			Type type = ((IRestRequestStreamPaged)context.Request).ResultType;
-			JsonTypeInfo? typeInfo = options.TypeInfoResolver?.GetTypeInfo(type, options)
-				?? throw new InvalidOperationException(
-					$"{nameof(ComposeAsync)}: The JsonTypeInfo for type {type.Name} could not be resolved. " +
-					$"For AOT compatibility, implement {nameof(IRestStreamPagedDeserializer)} on your request type" +
-					$"or provide JsonContext for the type setting the {RestSettings.SerializerOptions} property.");
-
-			asyncPagedResult = ReadFromJsonAsyncPagedEnumerableInternal(response.Content, typeInfo, cancellationToken);
-		}
+		object? asyncPagedResult = context.Request is IRestStreamPagedDeserializer requestDeserializer
+			? requestDeserializer.DeserializeAsAsyncPagedEnumerable(response.Content, options, cancellationToken)
+			: ResolveDeserializer(context)
+				.DeserializeAsAsyncPagedEnumerable(response.Content, options, cancellationToken);
 
 		return new RestResponse
 		{
@@ -93,23 +74,14 @@ public sealed class RestResponseStreamPagedComposer : IRestResponseComposer
 		};
 	}
 
-#pragma warning disable IL2026 // Suppress trimming warning for fallback scenario
-#pragma warning disable IL3050 // Suppress AOT warning for fallback scenario
-	private static object? ReadFromJsonAsyncPagedEnumerableInternal(
-		HttpContent content,
-		JsonTypeInfo jsonTypeInfo,
-		CancellationToken cancellationToken)
+	private IRestStreamPagedDeserializer ResolveDeserializer(RestResponseContext context)
 	{
-		MethodInfo method = typeof(HttpContentExtensions)
-			.GetMethod(nameof(HttpContentExtensions.ReadFromJsonAsAsyncPagedEnumerable),
-			[typeof(HttpContent), typeof(JsonSerializerOptions), typeof(PaginationStrategy), typeof(CancellationToken)])
-			?? throw new InvalidOperationException(
-				$"Could not find method {nameof(HttpContentExtensions.ReadFromJsonAsAsyncPagedEnumerable)}. " +
-				$"For AOT compatibility, implement {nameof(IRestStreamPagedDeserializer)} on your request type.");
+		Type resultType = ((IRestRequestStreamPaged)context.Request).ResultType;
 
-		MethodInfo genericMethod = method.MakeGenericMethod(jsonTypeInfo.Type);
-		return genericMethod.Invoke(null, [content, jsonTypeInfo.Options, PaginationStrategy.None, cancellationToken]);
+		IRestStreamPagedDeserializer? deserializer = deserializerProvider?.TryGetDeserializer(resultType);
+		return deserializer
+			?? throw new InvalidOperationException(
+				$"{nameof(ComposeAsync)}: No paged stream deserializer registered for result type '{resultType.Name}'. " +
+				$"Implement {nameof(IRestStreamPagedDeserializer<object>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
 	}
-#pragma warning restore IL3050
-#pragma warning restore IL2026
 }

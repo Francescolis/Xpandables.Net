@@ -290,6 +290,17 @@ public sealed record SuccessResult<TValue> : Result<TValue>
 	public static implicit operator SuccessResult<TValue>(SuccessResult success)
 	{
 		ArgumentNullException.ThrowIfNull(success);
+
+		TValue? value = default;
+		try
+		{
+			value = (TValue?)success.Value;
+		}
+		catch (InvalidCastException)
+		{
+			// Incompatible types, use default
+		}
+
 		return new()
 		{
 			Headers = success.Headers,
@@ -298,7 +309,7 @@ public sealed record SuccessResult<TValue> : Result<TValue>
 			Detail = success.Detail,
 			Extensions = success.Extensions,
 			Title = success.Title,
-			Value = (TValue?)success.Value
+			Value = value
 		};
 	}
 }

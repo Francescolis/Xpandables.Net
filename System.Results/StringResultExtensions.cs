@@ -54,7 +54,9 @@ public static class StringResultExtensions
 
 			HttpStatusCode statusCode = TryGetStatusCode(root, out HttpStatusCode parsedStatusCode)
 				? parsedStatusCode
-				: HttpStatusCode.BadRequest;
+				: TryExtractStatusCodeFromPrefix(message, out HttpStatusCode prefixStatusCode)
+					? prefixStatusCode
+					: HttpStatusCode.BadRequest;
 			string title = TryGetStringPropertyIgnoreCase(root, "title", out string? parsedTitle) && !string.IsNullOrWhiteSpace(parsedTitle)
 				? parsedTitle
 				: statusCode.Title;
@@ -294,6 +296,35 @@ public static class StringResultExtensions
 		}
 
 		value = default;
+		return false;
+	}
+
+	private static bool TryExtractStatusCodeFromPrefix(string message, out HttpStatusCode statusCode)
+	{
+		statusCode = HttpStatusCode.BadRequest;
+
+		// Pattern: "Response status code does not indicate success: 409 (Conflict)."
+		ReadOnlySpan<char> span = message.AsSpan();
+		int colonIndex = span.IndexOf(':');
+		if (colonIndex < 0)
+		{
+			return false;
+		}
+
+		ReadOnlySpan<char> afterColon = span[(colonIndex + 1)..].TrimStart();
+		int spaceIndex = afterColon.IndexOf(' ');
+		if (spaceIndex < 0)
+		{
+			return false;
+		}
+
+		ReadOnlySpan<char> statusCodeSpan = afterColon[..spaceIndex];
+		if (int.TryParse(statusCodeSpan, out int statusValue) && Enum.IsDefined(typeof(HttpStatusCode), statusValue))
+		{
+			statusCode = (HttpStatusCode)statusValue;
+			return true;
+		}
+
 		return false;
 	}
 }
