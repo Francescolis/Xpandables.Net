@@ -264,6 +264,21 @@ public static class FailureResultExtensions
 	}
 
 	/// <summary>
+	/// Adds an error to the failure result.
+	/// </summary>
+	/// <param name="this">The failure result to add the error to.</param>
+	/// <param name="error">The error to add.</param>
+	/// <returns>A new failure result with the added error.</returns>
+	public static FailureResult WithError(this FailureResult @this, ElementEntry error)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+
+		ElementCollection errors = @this.Errors;
+		errors.Add(error);
+		return @this with { Errors = errors };
+	}
+
+	/// <summary>
 	/// Adds the specified collection of errors to the current failure result and returns a new instance with the combined
 	/// errors.
 	/// </summary>
@@ -448,6 +463,21 @@ public static class FailureResultOfValueExtensions
 
 		ElementCollection errors = @this.Errors;
 		errors.Add(key, error);
+		return @this with { Errors = errors };
+	}
+
+	/// <summary>
+	/// Adds an error to the failure result.
+	/// </summary>
+	/// <param name="this">The failure result to add the error to.</param>
+	/// <param name="error">The error to add.</param>
+	/// <returns>A new failure result with the added error.</returns>
+	public static FailureResult<TValue> WithError<TValue>(this FailureResult<TValue> @this, ElementEntry error)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+
+		ElementCollection errors = @this.Errors;
+		errors.Add(error);
 		return @this with { Errors = errors };
 	}
 

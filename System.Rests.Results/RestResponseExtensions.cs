@@ -99,7 +99,16 @@ public static class RestResponseExtensions
 
 		if (!errors.IsEmpty)
 		{
-			failure = failure.WithErrors(errors);
+			foreach (ElementEntry error in errors)
+			{
+				if (failure.Errors.TryGetValue(error.Key, out _))
+				{
+					continue;
+				}
+
+				failure = failure.WithError(error);
+
+			}
 		}
 
 		return failure;
