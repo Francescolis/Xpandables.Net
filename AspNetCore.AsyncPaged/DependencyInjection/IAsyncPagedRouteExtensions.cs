@@ -39,4 +39,13 @@ public static class IAsyncPagedRouteExtensions
 	public static TBuilder WithXAsyncPagedFilterSupport<TBuilder, TResult>(this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
 		builder.AddEndpointFilter<TBuilder, AsyncPagedEndpointFilter<TResult>>();
+
+	/// <summary>
+	/// Adds asynchronous paged result support with Pagination headers to the route handler.
+	/// </summary>
+	/// <typeparam name="TResult">The type of items in the paged result.</typeparam>
+	/// <param name="builder">The route handler builder to configure.</param>
+	/// <returns>The configured route handler builder for method chaining.</returns>
+	public static RouteHandlerBuilder WithXAsyncPagedSupport<TResult>(this RouteHandlerBuilder builder) =>
+		builder.AddEndpointFilter<AsyncPagedEndpointFilter<TResult>>();
 }

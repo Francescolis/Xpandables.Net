@@ -97,7 +97,7 @@ public sealed class PipelineAuthorizationDecorator<TRequest>(
 			return Task.FromResult(unauthorized);
 		}
 
-		string[] requiredRoles = context.Request.RequiredRoles.ToArray();
+		string[] requiredRoles = [.. context.Request.RequiredRoles];
 
 		if (requiredRoles is { Length: > 0 }
 			&& !Array.Exists(requiredRoles, principal.IsInRole))

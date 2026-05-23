@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -52,8 +52,8 @@ public sealed record class ExportOptions
     {
         if (Assembly.GetEntryAssembly() is Assembly assembly)
         {
-            string path = string.IsNullOrWhiteSpace(assembly.Location) ? System.AppContext.BaseDirectory : assembly.Location;
-            if (System.IO.Path
+            string path = string.IsNullOrWhiteSpace(assembly.Location) ? AppContext.BaseDirectory : assembly.Location;
+            if (IO.Path
                 .GetDirectoryName(path) is string directoryName)
             {
                 return directoryName;

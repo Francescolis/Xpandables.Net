@@ -59,7 +59,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 	private static async Task<IExecutionResult> ApplyValidationAsync(List<ValidatorDescriptor> validators)
 	{
-		FailureResult failureResult = System.Results.ExecutionResult.Failure();
+		FailureResult failureResult = ExecutionResult.Failure();
 
 		foreach (ValidatorDescriptor descriptor in validators)
 		{
@@ -94,7 +94,9 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			}
 		}
 
-		return failureResult;
+		return !failureResult.Errors.IsEmpty
+			? failureResult
+			: ExecutionResult.Success();
 	}
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)

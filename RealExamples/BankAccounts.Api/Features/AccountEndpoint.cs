@@ -16,6 +16,7 @@
 ********************************************************************************/
 using BankAccounts.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel;
 using System.Entities;
 using System.Requests;
 using System.Results;
@@ -26,7 +27,7 @@ public sealed record AccountQuery : IRequestStreamPaged<AccountResult>
 {
 	[FromQuery]
 	public Guid? AccountId { get; init; }
-	[FromQuery]
+	[FromQuery, DefaultValue(10)]
 	public int Count { get; init; } = 10;
 }
 
@@ -47,6 +48,8 @@ public sealed class AccountEndpoint : MinimalEndpointRoute
 			async ([AsParameters] AccountQuery query, IMediator mediator) =>
 				await mediator.SendAsync(query).ConfigureAwait(false))
 				.AllowAnonymous()
+				.WithXAsyncPagedSupport<AccountResult>()
+				.WithXResultSupport()
 				.WithTags("BankAccounts")
 				.WithName("GetBankAccount")
 				.WithSummary("Gets a bank account or accounts.")
@@ -77,6 +80,6 @@ public sealed class AccountQueryHandler(AccountDataContext context) : IRequestSt
 			})
 			.ToAsyncPagedEnumerable();
 
-		return System.Results.ExecutionResult.Success(accounts);
+		return ExecutionResult.Success(accounts);
 	}
 }

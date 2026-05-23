@@ -39,7 +39,7 @@ public sealed class DefaultValidator<[DynamicallyAccessedMembers(DynamicallyAcce
 		return validationResults.Count switch
 		{
 			> 0 => validationResults.ToResult(),
-			_ => Results.ExecutionResult.Success()
+			_ => ExecutionResult.Success()
 		};
 	}
 }

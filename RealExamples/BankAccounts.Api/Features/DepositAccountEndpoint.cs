@@ -58,6 +58,7 @@ public sealed class DepositAccountEndpoint : MinimalEndpointRoute
 			})
 			.ConfigureAwait(false))
 			.AllowAnonymous()
+			.WithXResultSupport()
 			.WithTags("BankAccounts")
 			.WithName("DepositBankAccount")
 			.WithSummary("Deposits money into a bank account.")

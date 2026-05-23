@@ -40,6 +40,7 @@ public sealed class UnBlockAccountEndpoint : MinimalEndpointRoute
 			})
 			.ConfigureAwait(false))
 			.AllowAnonymous()
+			.WithXResultSupport()
 			.WithTags("BankAccounts")
 			.WithName("UnBlockBankAccount")
 			.WithSummary("UnBlock bank account.")

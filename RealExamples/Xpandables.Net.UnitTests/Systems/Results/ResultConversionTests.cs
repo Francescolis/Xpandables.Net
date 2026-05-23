@@ -10,7 +10,7 @@ public sealed class ResultConversionTests
 	public void NaturalUpcast_FromGenericToBase_PreservesRuntimeType()
 	{
 		// Arrange
-		SuccessResult<int> typedResult = System.Results.ExecutionResult.Success(42);
+		SuccessResult<int> typedResult = ExecutionResult.Success(42);
 
 		// Act — natural reference upcast via inheritance
 		IExecutionResult result = typedResult;
@@ -40,7 +40,7 @@ public sealed class ResultConversionTests
 	public void Cast_FromNonGenericSuccessToGeneric_IncompatibleValueUsesDefault()
 	{
 		// Arrange
-		SuccessResult source = System.Results.ExecutionResult.Success(123);
+		SuccessResult source = ExecutionResult.Success(123);
 
 		// Act
 		SuccessResult<string> typed = source.ToResult<string>();
@@ -54,7 +54,7 @@ public sealed class ResultConversionTests
 	public void Cast_FromGenericToNonGeneric_PreservesMetadataAndValue()
 	{
 		// Arrange
-		SuccessResult<int> original = System.Results.ExecutionResult.Success(42);
+		SuccessResult<int> original = ExecutionResult.Success(42);
 
 		// Act
 		SuccessResult converted = original;

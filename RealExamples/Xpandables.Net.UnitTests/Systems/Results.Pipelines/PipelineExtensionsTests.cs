@@ -60,6 +60,6 @@ public sealed class PipelineExtensionsTests
     private sealed class TestHandler : IPipelineRequestHandler<TestRequest>
     {
         public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
-			Task.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
+			Task.FromResult<IExecutionResult>(ExecutionResult.Success());
     }
 }

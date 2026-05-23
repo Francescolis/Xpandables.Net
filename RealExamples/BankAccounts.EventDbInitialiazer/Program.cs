@@ -1,7 +1,7 @@
-﻿using System.Data.Scripts;
-using Microsoft.Data.SqlClient;
+﻿using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using System.Data.Scripts;
 
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
@@ -15,7 +15,7 @@ using var connection = new SqlConnection(connectionString);
 await connection.OpenAsync().ConfigureAwait(false);
 
 IEventTableScriptProvider scripts = EventTableScriptProviders.SqlServer;
-string sql = scripts.GetCreateAllTablesScript("dbo");
+string sql = scripts.GetCreateAllTablesScript();
 
 #pragma warning disable CA2100 // Review SQL queries for security vulnerabilities
 using var command = new SqlCommand(sql, connection);

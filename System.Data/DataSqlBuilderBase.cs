@@ -1879,7 +1879,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 				if (unwrapped is ConstantExpression constant && constant.Value != null)
 				{
-					return (StringComparison)(int)Convert.ChangeType(constant.Value, typeof(int), Globalization.CultureInfo.InvariantCulture);
+					return (StringComparison)(int)Convert.ChangeType(constant.Value, typeof(int), CultureInfo.InvariantCulture);
 				}
 			}
 		}

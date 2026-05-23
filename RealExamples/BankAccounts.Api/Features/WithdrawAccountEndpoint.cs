@@ -56,6 +56,7 @@ public sealed class WithdrawAccountEndpoint : MinimalEndpointRoute
 				})
 			.ConfigureAwait(false))
 			.AllowAnonymous()
+			.WithXResultSupport()
 			.WithTags("BankAccounts")
 			.WithName("WithdrawBankAccount")
 			.WithSummary("Withdraws money from a bank account.")

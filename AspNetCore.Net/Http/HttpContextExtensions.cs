@@ -154,6 +154,6 @@ public static class HttpContextExtensions
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		string? contentType = context.GetContentType();
-		return Microsoft.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType).Encoding ?? Encoding.UTF8;
+		return Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType).Encoding ?? Encoding.UTF8;
 	}
 }

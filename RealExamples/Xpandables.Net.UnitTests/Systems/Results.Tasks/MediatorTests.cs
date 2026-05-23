@@ -90,7 +90,7 @@ public sealed class MediatorTests
 	private sealed class SuccessHandler : IPipelineRequestHandler<TestRequest>
 	{
 		public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default) =>
-			Task.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
+			Task.FromResult<IExecutionResult>(ExecutionResult.Success());
 	}
 
 	private sealed class ThrowingHandler : IPipelineRequestHandler<TestRequest>
@@ -104,7 +104,7 @@ public sealed class MediatorTests
 		public Task<IExecutionResult> HandleAsync(TestRequest request, CancellationToken cancellationToken = default)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			return Task.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
+			return Task.FromResult<IExecutionResult>(ExecutionResult.Success());
 		}
 	}
 

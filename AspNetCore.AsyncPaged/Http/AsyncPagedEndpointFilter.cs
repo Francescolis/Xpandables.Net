@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -46,8 +47,12 @@ public sealed class AsyncPagedEndpointFilter<TResult> : IEndpointFilter
 			_ => null
 		};
 
-		return paged is null
-			? result
-			: new AsyncPagedResult<TResult>(paged);
+		if (paged is null)
+		{
+			return result;
+		}
+
+		IJsonSerializerContext jsonSerializerContext = context.HttpContext.RequestServices.GetRequiredService<IJsonSerializerContext>();
+		return new AsyncPagedResult<TResult>(paged, jsonSerializerContext);
 	}
 }

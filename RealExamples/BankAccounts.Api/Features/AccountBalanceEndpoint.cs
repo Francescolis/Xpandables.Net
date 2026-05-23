@@ -48,6 +48,7 @@ public sealed class AccountBalanceEndpoint : MinimalEndpointRoute
 			async (Guid accountId, IMediator mediator) =>
 				await mediator.SendAsync(new AccountBalanceQuery { AccountId = accountId }).ConfigureAwait(false))
 				.AllowAnonymous()
+				.WithXResultSupport()
 				.WithTags("BankAccounts")
 				.WithName("GetBankAccountBalance")
 				.WithSummary("Gets the balance of a bank account.")

@@ -29,6 +29,7 @@ public sealed class CreateBankAccountEndpoint : MinimalEndpointRoute
 		app.MapPost("/bank-accounts", async (CreateAccountCommand command, IMediator mediator) =>
 			await mediator.SendAsync(command).ConfigureAwait(false))
 			.AllowAnonymous()
+			.WithXResultSupport()
 			.WithTags("BankAccounts")
 			.WithName("CreateBankAccount")
 			.WithSummary("Creates a new bank account.")

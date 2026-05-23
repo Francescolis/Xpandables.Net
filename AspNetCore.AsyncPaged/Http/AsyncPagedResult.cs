@@ -33,19 +33,14 @@ namespace Microsoft.AspNetCore.Http;
 /// sequence of results with optional JSON serialization settings.
 /// </remarks>
 /// <param name="results">An asynchronous paged enumerable that supplies the sequence of result items. Cannot be null.</param>
-/// <param name="serializerOptions">Optional JSON serialization options to customize how result items are serialized or deserialized. If null,
-/// default serialization settings are used.</param>
-/// <param name="jsonTypeInfo">Optional type metadata for JSON serialization of result items. If specified, this overrides type information
-/// inferred from the result type.</param>
+/// <param name="jsonSerializerContext">The JSON serializer context that provides type metadata for serializing the result items. Cannot be null.</param>
 /// <exception cref="ArgumentNullException">Thrown if the results parameter is null.</exception>
 public sealed class AsyncPagedResult<TResult>(
 	IAsyncPagedEnumerable<TResult> results,
-	JsonSerializerOptions? serializerOptions = null,
-	JsonTypeInfo<TResult>? jsonTypeInfo = null) : IResult
+	IJsonSerializerContext jsonSerializerContext) : IResult
 {
 	private readonly IAsyncPagedEnumerable<TResult> _results = results ?? throw new ArgumentNullException(nameof(results));
-	private volatile JsonTypeInfo<TResult>? _jsonTypeInfo = jsonTypeInfo;
-	private readonly JsonSerializerOptions? _serializerOptions = serializerOptions;
+	private readonly IJsonSerializerContext _jsonSerializerContext = jsonSerializerContext ?? throw new ArgumentNullException(nameof(jsonSerializerContext));
 
 	/// <inheritdoc/>
 	public async Task ExecuteAsync(HttpContext httpContext)
@@ -56,22 +51,10 @@ public sealed class AsyncPagedResult<TResult>(
 		CancellationToken cancellationToken = httpContext.RequestAborted;
 		PipeWriter pipeWriter = httpContext.Response.BodyWriter;
 
-		JsonSerializerOptions options = _serializerOptions ?? httpContext.GetJsonSerializerOptions();
-		JsonTypeInfo<TResult>? typeInfo = _jsonTypeInfo ?? ResolveJsonTypeInfo(options);
-
-		typeInfo ??= ResolveJsonTypeInfo(options)
-			?? throw new InvalidOperationException(
-				$"No JsonTypeInfo<{typeof(TResult).Name}> was found. Register source-generated metadata or pass JsonTypeInfo explicitly.");
+		JsonTypeInfo<TResult> typeInfo = _jsonSerializerContext.ResolveJsonTypeInfo<TResult>();
 
 		await JsonSerializer
 			.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
 			.ConfigureAwait(false);
-	}
-
-	private JsonTypeInfo<TResult>? ResolveJsonTypeInfo(JsonSerializerOptions options)
-	{
-		var resolved = (JsonTypeInfo<TResult>?)options.GetTypeInfo(typeof(TResult));
-		_jsonTypeInfo = resolved;
-		return resolved;
 	}
 }

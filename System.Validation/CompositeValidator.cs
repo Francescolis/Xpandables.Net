@@ -47,7 +47,7 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	/// <inheritdoc/>
 	public override IExecutionResult Validate(TArgument instance)
 	{
-		FailureResult failureResult = Results.ExecutionResult.Failure();
+		FailureResult failureResult = ExecutionResult.Failure();
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
 			IExecutionResult result = validator.Validate(instance);
@@ -68,11 +68,10 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 			return await ValidateParallelAsync(instance).ConfigureAwait(false);
 		}
 
-		FailureResult failureResult = Results.ExecutionResult.Failure();
-		int count = 0;
+		FailureResult failureResult = ExecutionResult.Failure();
+
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
-			count++;
 			IExecutionResult result = await validator
 				.ValidateAsync(instance)
 				.ConfigureAwait(false);
@@ -83,11 +82,9 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 			}
 		}
 
-		return count switch
-		{
-			0 => Results.ExecutionResult.Success(),
-			_ => failureResult
-		};
+		return failureResult.Errors.IsEmpty
+			? ExecutionResult.Success()
+			: failureResult;
 	}
 
 	private async ValueTask<IExecutionResult> ValidateParallelAsync(TArgument instance)
@@ -101,10 +98,10 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		var failureResults = allResults.OfType<FailureResult>().ToList();
 		if (failureResults.Count == 0)
 		{
-			return Results.ExecutionResult.Success();
+			return ExecutionResult.Success();
 		}
 
-		FailureResult failure = Results.ExecutionResult.Failure();
+		FailureResult failure = ExecutionResult.Failure();
 		foreach (FailureResult? failureResult in failureResults)
 		{
 			failure = failure.Merge(failureResult);

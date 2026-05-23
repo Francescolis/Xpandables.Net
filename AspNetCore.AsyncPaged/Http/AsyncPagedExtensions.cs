@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,9 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
-
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
@@ -28,27 +25,14 @@ namespace Microsoft.AspNetCore.Http;
 /// customization of serialization behavior through optional parameters.</remarks>
 public static class AsyncPagedExtensions
 {
-    extension<TResult>(IAsyncPagedEnumerable<TResult> enumerable)
-    {
-        /// <summary>
-        /// Converts the current enumerable sequence to an asynchronous paged result.
-        /// </summary>
-        /// <returns>An <see cref="IResult"/> instance that represents the asynchronous paged result of the sequence.</returns>
-        public IResult ToResult() => new AsyncPagedResult<TResult>(enumerable);
-
-        /// <summary>
-        /// Converts the current paged enumerable to an HTTP result using the specified JSON serialization options.
-        /// </summary>
-        /// <param name="options">The <see cref="JsonSerializerOptions"/> to use when serializing the result to JSON. Cannot be null.</param>
-        /// <returns>An <see cref="IResult"/> that represents the paged data serialized as JSON using the provided options.</returns>
-        public IResult ToResult(JsonSerializerOptions options) => new AsyncPagedResult<TResult>(enumerable, options);
-
-        /// <summary>
-        /// Creates an asynchronous paged result that serializes items using the specified JSON type information.
-        /// </summary>
-        /// <param name="jsonTypeInfo">The metadata used to control JSON serialization for the result items. Cannot be null.</param>
-        /// <returns>An <see cref="IResult"/> that represents the asynchronous paged result, serialized according to the provided
-        /// JSON type information.</returns>
-        public IResult ToResult(JsonTypeInfo<TResult> jsonTypeInfo) => new AsyncPagedResult<TResult>(enumerable, null, jsonTypeInfo);
-    }
+	/// <summary>
+	/// Converts the current enumerable sequence to an asynchronous paged result.
+	/// </summary>
+	/// <param name="enumerable">The asynchronous paged enumerable sequence to convert.</param>
+	/// <param name="jsonSerializerContext">The JSON serializer context to use for serialization. This parameter is optional and can be null.</param>
+	/// <returns>An <see cref="IResult"/> instance that represents the asynchronous paged result of the sequence.</returns>
+	public static IResult ToResult<TResult>(
+		this IAsyncPagedEnumerable<TResult> enumerable,
+		IJsonSerializerContext jsonSerializerContext) =>
+		new AsyncPagedResult<TResult>(enumerable, jsonSerializerContext);
 }

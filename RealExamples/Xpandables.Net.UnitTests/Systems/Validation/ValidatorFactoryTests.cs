@@ -69,10 +69,10 @@ public sealed class ValidatorFactoryTests
 	private sealed class TestValidator : IValidator<TestValidatable>
 	{
 		public int Order { get; } = 0;
-		public IExecutionResult Validate(TestValidatable instance) => System.Results.ExecutionResult.Success();
+		public IExecutionResult Validate(TestValidatable instance) => ExecutionResult.Success();
 
 		public ValueTask<IExecutionResult> ValidateAsync(TestValidatable instance) =>
-			ValueTask.FromResult<IExecutionResult>(System.Results.ExecutionResult.Success());
+			ValueTask.FromResult<IExecutionResult>(ExecutionResult.Success());
 
 		ValueTask<IExecutionResult> IValidator<TestValidatable>.ValidateAsync(TestValidatable instance) =>
 			ValidateAsync(instance);

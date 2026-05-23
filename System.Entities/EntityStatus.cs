@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -260,12 +260,12 @@ public sealed class EntityStatusValidationAttribute : ValidationAttribute
     {
         if (AllowCustomStatuses)
         {
-            return string.Format(System.Globalization.CultureInfo.CurrentCulture,
+            return string.Format(Globalization.CultureInfo.CurrentCulture,
                 ErrorMessageString, name);
         }
 
 		string validStatuses = string.Join(", ", EntityStatus.AllStatuses);
-        return string.Format(System.Globalization.CultureInfo.CurrentCulture,
+        return string.Format(Globalization.CultureInfo.CurrentCulture,
             ErrorMessageString, validStatuses);
     }
 }

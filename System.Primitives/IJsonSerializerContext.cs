@@ -38,3 +38,22 @@ public interface IJsonSerializerContext
 	/// <exception cref="InvalidOperationException">Thrown if the type cannot be resolved to JSON serialization metadata.</exception>
 	JsonTypeInfo ResolveJsonTypeInfo(Type type);
 }
+
+/// <summary>
+/// Provides extension methods for <see cref="IJsonSerializerContext"/>.
+/// </summary>
+public static class IJsonSerializerContextExtensions
+{
+	/// <summary>
+	/// Resolves metadata for the specified generic type to support JSON serialization and deserialization.
+	/// </summary>
+	/// <typeparam name="T">The type for which to resolve JSON serialization metadata.</typeparam>
+	/// <param name="context">The JSON serializer context used to resolve the type metadata. Cannot be null.</param>
+	/// <returns>A <see cref="JsonTypeInfo"/> instance containing metadata for the specified type.</returns>
+	/// <exception cref="InvalidOperationException">Thrown if the type cannot be resolved to JSON serialization metadata.</exception>
+	public static JsonTypeInfo<T> ResolveJsonTypeInfo<T>(this IJsonSerializerContext context)
+	{
+		ArgumentNullException.ThrowIfNull(context);
+		return (JsonTypeInfo<T>)context.ResolveJsonTypeInfo(typeof(T));
+	}
+}

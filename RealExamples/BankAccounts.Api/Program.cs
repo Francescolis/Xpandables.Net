@@ -31,9 +31,10 @@ builder.Services
 	.AddXResultMiddleware()
 	.AddXEventContextMiddleware()
 	.AddXResultProblemDetails()
-	.AddXMinimalSupport(options =>
-		options.ConfigureEndpoint = builder =>
-			builder.WithXResultSupport());
+	.AddXMinimalSupport();
+//options =>
+//		options.ConfigureEndpoint = builder =>
+//			builder.WithXResultSupport());
 
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
 {

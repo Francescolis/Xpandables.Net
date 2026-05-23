@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,6 +16,7 @@
 ********************************************************************************/
 
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Events.Domain;
 
 namespace System.Events.Aggregates;
@@ -47,6 +48,7 @@ public interface IAggregateStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation. The default value is <see
 	/// cref="CancellationToken.None"/>.</param>
 	/// <returns>A task that represents the asynchronous load operation. The task result contains the loaded aggregate.</returns>
+	/// <exception cref="ValidationException">Thrown when the aggregate is not found.</exception>
 	Task<IAggregate> LoadAsync(Guid streamId, CancellationToken cancellationToken = default);
 }
 
@@ -90,6 +92,7 @@ public interface IAggregateStore<TAggregate> : IAggregateStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation. The default value is None.</param>
 	/// <returns>A task that represents the asynchronous load operation. The task result contains the loaded aggregate of type
 	/// TAggregate.</returns>
+	/// <exception cref="ValidationException">Thrown when the aggregate is not found.</exception>
 	new Task<TAggregate> LoadAsync(Guid streamId, CancellationToken cancellationToken = default);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
