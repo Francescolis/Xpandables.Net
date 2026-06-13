@@ -32,19 +32,21 @@ public static class ExecutionResult
 	/// Creates a successful <see cref="IExecutionResult"/> instance representing an result that completed without
 	/// errors.
 	/// </summary>
+	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
-	/// <returns>An <see cref="IExecutionResult"/> indicating a successful outcome with an HTTP status code of 200 (OK).</returns>
-	public static SuccessResult Success() => new() { StatusCode = HttpStatusCode.OK };
+	/// <returns>An <see cref="IExecutionResult"/> indicating a successful outcome with the specified HTTP status code.</returns>
+	public static SuccessResult Success(HttpStatusCode statusCode = HttpStatusCode.OK) => new() { StatusCode = statusCode };
 
 	/// <summary>
 	/// Creates a successful <see cref="IExecutionResult{TValue}"/> with the specified value and an HTTP status code of OK (200).
 	/// </summary>
+	/// <param name="value">The value to include in the successful result.</param>
+	/// <param name="statusCode">The HTTP status code to associate with the successful result. Defaults to OK (200) if not specified.</param>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <typeparam name="TValue">The type of the value to include in the  result.</typeparam>
-	/// <param name="value">The value to include in the successful  result.</param>
 	/// <returns>An <see cref="IExecutionResult{TValue}"/> representing a successful  containing the specified
 	/// value.</returns>
-	public static SuccessResult<TValue> Success<TValue>(TValue value) => new() { StatusCode = HttpStatusCode.OK, Value = value };
+	public static SuccessResult<TValue> Success<TValue>(TValue value, HttpStatusCode statusCode = HttpStatusCode.OK) => new() { StatusCode = statusCode, Value = value };
 
 	/// <summary>
 	/// Creates a result builder that represents a successful  with an HTTP 201 Created status code.

@@ -38,8 +38,8 @@ public static class HttpStatusCodeExtensions
 		/// <summary>
 		/// Determines whether the specified HTTP status code represents a successful response.
 		/// </summary>
-		/// <returns><see langword="true"/>if the status code is in the range 200-299; otherwise, <see langword="false"/>.</returns>
-		public bool IsSuccess => (int)statusCode is >= 200 and <= 299;
+		/// <returns><see langword="true"/>if the status code is in the range 100-299; otherwise, <see langword="false"/>.</returns>
+		public bool IsSuccess => (int)statusCode is >= 100 and <= 299;
 
 		/// <summary>
 		/// Determines whether the current status code represents a failure condition.
