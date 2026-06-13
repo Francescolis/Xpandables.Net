@@ -41,7 +41,7 @@ public sealed class PipelineEnqueueIntegrationEventDecorator<TRequest>(
 	private readonly IOutboxStore _outbox = outbox;
 
 	/// <inheritdoc/>    
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -49,9 +49,9 @@ public sealed class PipelineEnqueueIntegrationEventDecorator<TRequest>(
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		IExecutionResult result = await nextHandler(cancellationToken).ConfigureAwait(false);
+		Result result = await nextHandler(cancellationToken).ConfigureAwait(false);
 
-		if (result is SuccessResult)
+		if (result.IsSuccess)
 		{
 			foreach (IIntegrationEvent @event in _pending.Drain())
 			{

@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 namespace System.Requests;
 
 /// <summary>
@@ -31,8 +33,8 @@ public interface IRequestExceptionHandler<TRequest>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
 	/// The default value is <see cref="CancellationToken.None"/>.</param>
 	/// <returns>A task representing the asynchronous operation. The task result contains the execution result of type
-	/// <see cref="IExecutionResult"/>.</returns>
-	Task<IExecutionResult> HandleAsync(
+	/// <see cref="Result"/>.</returns>
+	Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		Exception exception,
 		CancellationToken cancellationToken = default);

@@ -14,13 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections;
+using System.Net;
+using System.Results;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
-using System.Collections;
-using System.Net;
-using System.Results;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -33,7 +34,7 @@ namespace Microsoft.AspNetCore.Http;
 public sealed class ResultHeaderWriter : IResultHeaderWriter
 {
 	/// <inheritdoc/>
-	public async Task WriteAsync(HttpContext context, IExecutionResult result)
+	public async Task WriteAsync(HttpContext context, Result result)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(result);
@@ -91,14 +92,12 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		}
 	}
 
-	private static (HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) ExtractInfo(IExecutionResult result)
+	private static (HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) ExtractInfo(Result result)
 	{
-		return result switch
+		return result.IsSuccess switch
 		{
-			SuccessResult success => (success.StatusCode, success.Headers, success.Location),
-			FailureResult failure => (failure.StatusCode, failure.Headers, default),
-			_ => throw new InvalidOperationException(
-				$"Unsupported result type: {result.GetType().FullName}")
+			true => (result.StatusCode, result.Headers, result.Location),
+			false => (result.StatusCode, result.Headers, default),
 		};
 	}
 }

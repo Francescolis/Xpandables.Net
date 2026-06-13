@@ -14,28 +14,57 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.ComponentModel.DataAnnotations;
 using System.Events.Aggregates;
-using System.Results;
 using System.Requests;
+using System.Results;
 
 namespace BankAccounts.Domain.Features.BlockAccount;
 
 public sealed class BlockAccountCommandHandler(IAggregateStore<Account> aggregateStore) : IRequestHandler<BlockAccountCommand>
 {
-	public async Task<IExecutionResult> HandleAsync(BlockAccountCommand request, CancellationToken cancellationToken = default)
+	public async Task<Result> HandleAsync(BlockAccountCommand request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		Account account = await aggregateStore
-			.LoadAsync(request.AccountId, cancellationToken)
-			.ConfigureAwait(false);
+		try
+		{
+			Account account = await aggregateStore
+				.LoadAsync(request.AccountId, cancellationToken)
+				.ConfigureAwait(false);
 
-		account.CurrentState.Block(request.Reason);
+			if (account == null)
+			{
+				return Result.NotFound("AccountId", $"Account {request.AccountId} not found");
+			}
 
-		await aggregateStore
-			.SaveAsync(account, cancellationToken)
-			.ConfigureAwait(false);
+			account.CurrentState.Block(request.Reason);
 
-		return ExecutionResult.Success();
+			await aggregateStore
+				.SaveAsync(account, cancellationToken)
+				.ConfigureAwait(false);
+
+			return Result.Success();
+		}
+		catch (UnauthorizedAccessException ex)
+		{
+			return Result.Conflict("AccountState", $"Cannot perform operation on account in current state: {ex.Message}");
+		}
+		catch (ValidationException ex)
+		{
+			var result = Result.Failure();
+			if (ex.ValidationResult?.MemberNames != null && ex.ValidationResult.MemberNames.Any())
+			{
+				foreach (var member in ex.ValidationResult.MemberNames)
+				{
+					result = result.WithError(member, ex.ValidationResult.ErrorMessage ?? "Validation failed");
+				}
+			}
+			else
+			{
+				result = result.WithError("Validation", ex.Message);
+			}
+			return result;
+		}
 	}
 }

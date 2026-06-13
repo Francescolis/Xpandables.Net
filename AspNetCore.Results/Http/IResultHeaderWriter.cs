@@ -26,11 +26,11 @@ namespace Microsoft.AspNetCore.Http;
 /// headers according to the outcome of an operation.</remarks>
 public interface IResultHeaderWriter
 {
-    /// <summary>
-    /// Asynchronously writes the specified result to the HTTP response for the given context.
-    /// </summary>
-    /// <param name="context">The HTTP context representing the current request and response. Cannot be null.</param>
-    /// <param name="result">The result to be written to the response. Cannot be null.</param>
-    /// <returns>A task that represents the asynchronous write operation.</returns>
-    Task WriteAsync(HttpContext context, IExecutionResult result);
+	/// <summary>
+	/// Asynchronously writes the specified result to the HTTP response for the given context.
+	/// </summary>
+	/// <param name="context">The HTTP context representing the current request and response. Cannot be null.</param>
+	/// <param name="result">The result to be written to the response. Cannot be null.</param>
+	/// <returns>A task that represents the asynchronous write operation.</returns>
+	Task WriteAsync(HttpContext context, Result result);
 }

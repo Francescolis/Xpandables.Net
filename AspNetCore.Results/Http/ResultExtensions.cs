@@ -14,20 +14,21 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Results;
 
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Provides extension methods for the <see cref="IExecutionResult"/> type to facilitate integration with ASP.NET Core model validation
+/// Provides extension methods for the <see cref="Result"/> type to facilitate integration with ASP.NET Core model validation
 /// and related workflows.
 /// </summary>
 public static class ResultExtensions
@@ -41,13 +42,13 @@ public static class ResultExtensions
 	/// <param name="statusCode">The HTTP status code to associate with the result. The default is BadRequest (400).</param>
 	/// <returns>A result representing a failure, populated with validation errors from the model state and the
 	/// specified HTTP status code.</returns>
-	public static IExecutionResult ToResult(
+	public static Result ToResult(
 		this ModelStateDictionary modelState,
 		HttpStatusCode statusCode = HttpStatusCode.BadRequest)
 	{
 		ArgumentNullException.ThrowIfNull(modelState);
 
-		return ExecutionResult
+		return Result
 			.Failure()
 			.WithStatusCode(statusCode)
 			.WithErrors(ElementCollection.With(
@@ -61,7 +62,7 @@ public static class ResultExtensions
 	}
 
 	/// <summary>
-	/// Converts a BadHttpRequestException to a <see cref="IExecutionResult"/> representing a standardized HTTP bad request error
+	/// Converts a BadHttpRequestException to a <see cref="Result"/> representing a standardized HTTP bad request error
 	/// response.
 	/// </summary>
 	/// <remarks>In development environments, the error detail will include the full exception message. In
@@ -73,7 +74,7 @@ public static class ResultExtensions
 	/// <param name="context">The current HTTP context used to resolve services. Cannot be null.</param>
 	/// <returns>A result containing details about the bad HTTP request, including status code, error title, and error
 	/// details.</returns>
-	public static FailureResult ToResult(this BadHttpRequestException exception, HttpContext context)
+	public static Result ToResult(this BadHttpRequestException exception, HttpContext context)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 		ArgumentNullException.ThrowIfNull(context);
@@ -111,7 +112,7 @@ public static class ResultExtensions
 				.Replace("\\", string.Empty, StringComparison.InvariantCulture)
 				.Replace("\"", string.Empty, StringComparison.InvariantCulture);
 
-			return ExecutionResult
+			return Result
 				.Failure()
 				.WithTitle(statusCodeExtension.GetTitle(statusCode))
 				.WithDetail(statusCodeExtension.GetDetail(statusCode))
@@ -124,13 +125,13 @@ public static class ResultExtensions
 			return CreateFallbackResult(exception, statusCode, isDevelopment, statusCodeExtension);
 		}
 
-		static FailureResult CreateFallbackResult(
+		static Result CreateFallbackResult(
 			BadHttpRequestException exception,
 			HttpStatusCode statusCode,
 			bool isDevelopment,
 			IHttpStatusCodeExtension statusCodeExtension)
 		{
-			return ExecutionResult
+			return Result
 				.Failure()
 				.WithTitle(statusCodeExtension.GetTitle(statusCode))
 				.WithDetail(statusCodeExtension.GetDetail(statusCode))
@@ -148,7 +149,7 @@ public static class ResultExtensions
 	/// validation workflows, such as displaying validation messages in views or APIs.</remarks>
 	/// <returns>A ModelStateDictionary containing all errors from the operation result. Each error is added under its
 	/// associated key. The dictionary will be empty if there are no errors.</returns>
-	public static ModelStateDictionary ToModelStateDictionary(this FailureResult result, bool isDevelopment = false)
+	public static ModelStateDictionary ToModelStateDictionary(this Result result, bool isDevelopment = false)
 	{
 		ArgumentNullException.ThrowIfNull(result);
 		ModelStateDictionary modelStateDictionary = new();
@@ -179,15 +180,15 @@ public static class ResultExtensions
 	/// code and content.
 	/// </summary>
 	/// <returns>An <see cref="ObjectResult"/> containing the operation result and its associated status code.</returns>
-	public static IActionResult ToActionResult(this IExecutionResult result)
+	public static IActionResult ToActionResult(this Result result)
 	{
 		ArgumentNullException.ThrowIfNull(result);
 		return new ObjectResult(result)
 		{
 			StatusCode = result switch
 			{
-				FailureResult failureResult => (int)failureResult.StatusCode,
-				_ => (int)((SuccessResult)result).StatusCode,
+				Result failureResult => (int)failureResult.StatusCode,
+				_ => (int)result.StatusCode,
 			}
 		};
 	}
@@ -204,7 +205,7 @@ public static class ResultExtensions
 	/// <returns>A ProblemDetails object containing details about the operation result, including status, title, detail, and
 	/// request instance information. Returns a ValidationProblemDetails object if the status code indicates a
 	/// validation problem.</returns>
-	public static ProblemDetails ToProblemDetails(this FailureResult result, HttpContext context)
+	public static ProblemDetails ToProblemDetails(this Result result, HttpContext context)
 	{
 		ArgumentNullException.ThrowIfNull(result);
 		ArgumentNullException.ThrowIfNull(context);

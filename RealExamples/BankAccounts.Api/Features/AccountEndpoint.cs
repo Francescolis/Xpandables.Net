@@ -63,7 +63,7 @@ public sealed class AccountEndpoint : MinimalEndpointRoute
 
 public sealed class AccountQueryHandler(AccountDataContext context) : IRequestStreamPagedHandler<AccountQuery, AccountResult>
 {
-	public async Task<IExecutionResult<IAsyncPagedEnumerable<AccountResult>>> HandleAsync(
+	public async Task<System.Result<IAsyncPagedEnumerable<AccountResult>>> HandleAsync(
 		AccountQuery request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
@@ -80,6 +80,6 @@ public sealed class AccountQueryHandler(AccountDataContext context) : IRequestSt
 			})
 			.ToAsyncPagedEnumerable();
 
-		return ExecutionResult.Success(accounts);
+		return Result.Success(accounts);
 	}
 }

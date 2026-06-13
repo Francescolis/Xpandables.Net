@@ -31,7 +31,7 @@ public sealed class PipelineEntityUnitOfWorkDecorator<TRequest>(IEntityUnitOfWor
 	where TRequest : class, IRequest, IRequiresEntityUnitOfWork
 {
 	/// <inheritdoc/>
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -52,9 +52,9 @@ public sealed class PipelineEntityUnitOfWorkDecorator<TRequest>(IEntityUnitOfWor
 		{
 			try
 			{
-				IExecutionResult response = await nextHandler(cancellationToken).ConfigureAwait(false);
+				Result response = await nextHandler(cancellationToken).ConfigureAwait(false);
 
-				if (response is SuccessResult)
+				if (response.IsSuccess)
 				{
 					await transaction
 						.CommitTransactionAsync(cancellationToken)

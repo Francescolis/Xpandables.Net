@@ -39,14 +39,14 @@ public static class ValidationResultExtensions
 	/// <returns>A Result object that encapsulates the bad request status, including a title, detail message, and any associated
 	/// validation errors.</returns>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0011:Add braces", Justification = "<Pending>")]
-	public static FailureResult ToResult(this IEnumerable<ValidationResult> validations)
+	public static Result ToResult(this IEnumerable<ValidationResult> validations)
 	{
 		ArgumentNullException.ThrowIfNull(validations);
 		if (!validations.Any())
 			throw new ArgumentOutOfRangeException(nameof(validations), "Validations cannot be empty.");
 
 		var elements = validations.ToElementCollection();
-		return ExecutionResult
+		return Result
 			.Failure()
 			.WithTitle("one or more validation errors occurred.")
 			.WithDetail(HttpStatusCode.BadRequest.Detail)
@@ -62,7 +62,7 @@ public static class ValidationResultExtensions
 	/// <param name="exception">The ValidationException to convert. Cannot be null and must contain validation errors.</param>
 	/// <returns>A Result object representing the failure state, including the HTTP status code, a title indicating validation
 	/// errors, and a collection of validation error details.</returns>
-	public static FailureResult ToResult(this ValidationException exception)
+	public static Result ToResult(this ValidationException exception)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 		ArgumentOutOfRangeException.ThrowIfEqual(exception.ValidationResult, ValidationResult.Success);
@@ -70,7 +70,7 @@ public static class ValidationResultExtensions
 		HttpStatusCode statusCode = exception.GetHttpStatusCode();
 		var elements = exception.ValidationResult.ToElementCollection();
 
-		return ExecutionResult
+		return Result
 			.Failure(statusCode)
 			.WithTitle("one or more validation errors occurred.")
 			.WithDetail(statusCode.Detail)

@@ -22,7 +22,7 @@ namespace System.Pipelines;
 
 /// <summary>
 /// A pipeline decorator that handles exceptions thrown during the execution 
-/// of a request and transforms them into an <see cref="IExecutionResult"/>.
+/// of a request and transforms them into an <see cref="Result"/>.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
 public sealed class PipelineExceptionDecorator<TRequest>(
@@ -31,7 +31,7 @@ public sealed class PipelineExceptionDecorator<TRequest>(
 	where TRequest : class, IRequest
 {
 	/// <inheritdoc/>
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)

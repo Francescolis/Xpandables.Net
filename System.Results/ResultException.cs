@@ -25,9 +25,9 @@ namespace System.Results;
 public sealed class ResultException : Exception
 {
 	/// <summary>
-	/// Gets the Failure Result associated with this exception.
+	/// Gets the <see cref="Result"/> associated with this exception.
 	/// </summary>
-	public FailureResult Result { get; }
+	public Result Result { get; }
 
 	/// <summary>
 	/// Initializes a new instance of the ResultException class using the specified result. This
@@ -38,7 +38,7 @@ public sealed class ResultException : Exception
 	/// <param name="result">The Result instance that describes the failed operation. Must not be null and must represent a failure
 	/// status.</param>
 	/// <exception cref="ArgumentNullException">Thrown if the operation parameter is null.</exception>
-	public ResultException(FailureResult result)
+	public ResultException(Result result)
 		: base($"Execution failed with status code: {result?.StatusCode ?? throw new ArgumentNullException(nameof(result))}")
 	{
 		result.StatusCode.EnsureFailure();
@@ -51,7 +51,7 @@ public sealed class ResultException : Exception
 	/// </summary>
 	/// <param name="message">The message that describes the error.</param>
 	/// <param name="result">The result that caused the exception.</param>
-	public ResultException(string message, FailureResult result)
+	public ResultException(string message, Result result)
 		: base(message)
 	{
 		ArgumentNullException.ThrowIfNull(result);
@@ -68,7 +68,7 @@ public sealed class ResultException : Exception
 	/// <param name="result">The result that caused the exception.</param>
 	/// <param name="innerException">The exception that is the cause of the current exception.</param>
 	public ResultException(
-		string message, FailureResult result, Exception innerException)
+		string message, Result result, Exception innerException)
 		: base(message, innerException)
 	{
 		ArgumentNullException.ThrowIfNull(result);
@@ -84,8 +84,8 @@ public sealed class ResultException : Exception
 		: base(serializationInfo, streamingContext)
 	{
 		ArgumentNullException.ThrowIfNull(serializationInfo);
-		Result = (FailureResult)serializationInfo
-			.GetValue(nameof(Result), typeof(FailureResult))!;
+		Result = (Result)serializationInfo
+			.GetValue(nameof(Result), typeof(Result))!;
 	}
 
 	/// <summary>
@@ -98,7 +98,7 @@ public sealed class ResultException : Exception
 	public override void GetObjectData(SerializationInfo info, StreamingContext context)
 	{
 		base.GetObjectData(info, context);
-		info.AddValue(nameof(Result), Result, typeof(FailureResult));
+		info.AddValue(nameof(Result), Result, typeof(Result));
 	}
 
 	///<inheritdoc/>

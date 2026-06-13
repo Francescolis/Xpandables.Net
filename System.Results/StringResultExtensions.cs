@@ -21,7 +21,7 @@ using System.Text.Json;
 namespace System.Results;
 
 /// <summary>
-/// Provides extension methods for converting string messages into <see cref="FailureResult"/> instances.
+/// Provides extension methods for converting string messages into <see cref="Result"/> instances.
 /// </summary>
 public static class StringResultExtensions
 {
@@ -45,11 +45,11 @@ public static class StringResultExtensions
 	}
 
 	/// <summary>
-	/// Creates a <see cref="FailureResult"/> from a plain message or an embedded problem-details JSON payload.
+	/// Creates a <see cref="Result"/> from a plain message or an embedded problem-details JSON payload.
 	/// </summary>
 	/// <param name="message">The message to convert into a failure result.</param>
-	/// <returns>A <see cref="FailureResult"/> containing the parsed status, title, detail, and errors when available.</returns>
-	public static FailureResult ToResult(this string message)
+	/// <returns>A <see cref="Result"/> containing the parsed status, title, detail, and errors when available.</returns>
+	public static Result ToResult(this string message)
 	{
 		ArgumentNullException.ThrowIfNull(message);
 
@@ -63,7 +63,7 @@ public static class StringResultExtensions
 			return CreateDefaultFailure(message);
 		}
 
-		return ExecutionResult
+		return Result
 			.Failure(statusCode)
 			.WithTitle(title)
 			.WithDetail(detail)
@@ -118,8 +118,8 @@ public static class StringResultExtensions
 #pragma warning restore CA1031 // Do not catch general exception types
 	}
 
-	private static FailureResult CreateDefaultFailure(string message) =>
-		ExecutionResult
+	private static Result CreateDefaultFailure(string message) =>
+		Result
 			.Failure()
 			.WithTitle(message)
 			.WithDetail(HttpStatusCode.BadRequest.Detail);

@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 namespace System.Requests;
 
 /// <summary>
@@ -22,18 +24,18 @@ namespace System.Requests;
 /// <typeparam name="TRequest">The type of request to be handled. 
 /// Must implement the <see cref="IRequest"/> interface.</typeparam>
 public interface IRequestPostHandler<TRequest>
-    where TRequest : class, IRequest
+	where TRequest : class, IRequest
 {
-    /// <summary>
-    /// Asynchronously handles the specified request after it has been executed.
-    /// </summary>
-    /// <param name="context">The context of the request, containing necessary information for processing.</param>
-    /// <param name="response">The initial execution result to be modified or used during processing.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests, allowing the operation to be cancelled.</param>
-    /// <returns>A task representing the asynchronous operation, containing the final execution result after processing the
-    /// request.</returns>
-    Task<IExecutionResult> HandleAsync(
-        RequestContext<TRequest> context,
-        IExecutionResult response,
-        CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Asynchronously handles the specified request after it has been executed.
+	/// </summary>
+	/// <param name="context">The context of the request, containing necessary information for processing.</param>
+	/// <param name="response">The initial execution result to be modified or used during processing.</param>
+	/// <param name="cancellationToken">A token to monitor for cancellation requests, allowing the operation to be cancelled.</param>
+	/// <returns>A task representing the asynchronous operation, containing the final execution result after processing the
+	/// request.</returns>
+	Task<Result> HandleAsync(
+		RequestContext<TRequest> context,
+		Result response,
+		CancellationToken cancellationToken = default);
 }

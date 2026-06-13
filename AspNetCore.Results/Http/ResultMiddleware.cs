@@ -76,7 +76,7 @@ public sealed class ResultMiddleware : IMiddleware
 				context.Request.Path,
 				exception);
 
-			FailureResult result = exception switch
+			Result result = exception switch
 			{
 				BadHttpRequestException badHttpRequestException => badHttpRequestException.ToResult(context),
 				_ => exception.ToResult()

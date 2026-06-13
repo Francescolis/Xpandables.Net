@@ -32,7 +32,7 @@ public sealed class PipelinePreHandlerDecorator<TRequest>(
 	where TRequest : class, IRequest
 {
 	///<inheritdoc/>
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken)
@@ -42,12 +42,12 @@ public sealed class PipelinePreHandlerDecorator<TRequest>(
 
 		foreach (IRequestPreHandler<TRequest> preHandler in preHandlers)
 		{
-			IExecutionResult result = await preHandler
+			Result result = await preHandler
 				.HandleAsync(context, cancellationToken)
 				.ConfigureAwait(false);
 
-			// If any pre-handler returns a failure response, we short-circuit and return that response.
-			if (result is FailureResult)
+			// If any pre-handler returns a failure or informational response, we short-circuit and return that response.
+			if (result.IsFailure || result.IsInformational)
 			{
 				return result;
 			}

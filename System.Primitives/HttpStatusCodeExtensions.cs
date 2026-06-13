@@ -45,7 +45,7 @@ public static class HttpStatusCodeExtensions
 		/// Determines whether the current status code represents a failure condition.
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code indicates a failure; otherwise, <see langword="false"/>.</returns>
-		public bool IsFailure => !statusCode.IsSuccess;
+		public bool IsFailure => !statusCode.IsSuccess && !statusCode.IsInformational;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is OK (200).

@@ -27,11 +27,11 @@ namespace System.Rests;
 public static class RestResponseExtensions
 {
 	/// <summary>
-	/// Converts a non-generic <see cref="RestResponse"/> to a <see cref="IExecutionResult"/>.
+	/// Converts a non-generic <see cref="RestResponse"/> to a <see cref="Result"/>.
 	/// </summary>
 	/// <param name="response">The response to convert.</param>
 	/// <returns>A success or failure result based on the response status code.</returns>
-	public static IExecutionResult ToResult(this RestResponse response)
+	public static Result ToResult(this RestResponse response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
 		return response.StatusCode.IsSuccess
@@ -40,12 +40,13 @@ public static class RestResponseExtensions
 	}
 
 	/// <summary>
-	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="IExecutionResult{T}"/>.
+	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="Result{T}"/>.
 	/// </summary>
 	/// <typeparam name="T">The resulting value type.</typeparam>
 	/// <param name="response">The response to convert.</param>
 	/// <returns>A success or failure result based on the response status code.</returns>
-	public static IExecutionResult<T> ToResult<T>(this RestResponse<T> response)
+	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
+	public static Result<T> ToResult<T>(this RestResponse<T> response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
 		return response.StatusCode.IsSuccess
@@ -53,35 +54,29 @@ public static class RestResponseExtensions
 			: CreateFailureResult(response.ReasonPhrase, response.StatusCode, response.Headers, response.Exception).ToResult<T>();
 	}
 
-	private static SuccessResult CreateSuccessResult(HttpStatusCode statusCode, ElementCollection headers)
+	private static Result CreateSuccessResult(HttpStatusCode statusCode, ElementCollection headers)
 	{
-		SuccessResult success = ExecutionResult
+		Result success = Result
 			.Success()
+			.WithStatusCode(statusCode)
 			.WithTitle(statusCode.Title)
 			.WithDetail(statusCode.Detail)
-			with
-		{
-			StatusCode = statusCode,
-			Headers = headers
-		};
+			.WithHeaders(headers);
 
 		return success;
 	}
 
-	private static FailureResult CreateFailureResult(
+	private static Result CreateFailureResult(
 		string? reasonPhrase,
 		HttpStatusCode statusCode,
 		ElementCollection headers,
 		Exception? exception)
 	{
-		FailureResult failure = ExecutionResult
+		Result failure = Result
 			.Failure(statusCode)
 			.WithTitle(reasonPhrase ?? statusCode.Title)
 			.WithDetail(statusCode.Detail)
-			with
-		{
-			Headers = headers
-		};
+			.WithHeaders(headers);
 
 		if (exception is null)
 		{
@@ -95,7 +90,7 @@ public static class RestResponseExtensions
 			errors.AddRange(messageErrors);
 		}
 
-		failure = failure.WithException(exception);
+		failure.WithException(exception);
 
 		if (!errors.IsEmpty)
 		{
@@ -106,7 +101,7 @@ public static class RestResponseExtensions
 					continue;
 				}
 
-				failure = failure.WithError(error);
+				failure.WithError(error);
 
 			}
 		}

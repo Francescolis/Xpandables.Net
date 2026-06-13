@@ -165,10 +165,10 @@ public sealed class StringExtensionsTests
             """;
 
         // Act
-        FailureResult result = message.ToResult();
+        Result result = message.ToResult();
 
         // Assert
-        result.Should().BeOfType<FailureResult>();
+        result.Should().BeOfType<Result>();
         result.StatusCode.Should().Be(HttpStatusCode.Conflict);
         result.Title.Should().Be("Conflict");
         result.Detail.Should().Be("Please refer to the errors property for additional details");
@@ -187,10 +187,10 @@ public sealed class StringExtensionsTests
         const string message = "Simple error message";
 
         // Act
-        FailureResult result = message.ToResult();
+        Result result = message.ToResult();
 
         // Assert
-        result.Should().BeOfType<FailureResult>();
+        result.Should().BeOfType<Result>();
         result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         result.Title.Should().Be(message);
         result.Detail.Should().Be(HttpStatusCode.BadRequest.Detail);

@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 namespace System.Requests;
 
 /// <summary>
@@ -24,17 +26,17 @@ namespace System.Requests;
 /// tasks.</remarks>
 /// <typeparam name="TRequest">The type of the request to be handled. Must implement <see cref="IRequest"/>.</typeparam>
 public interface IRequestPreHandler<TRequest>
-    where TRequest : class, IRequest
+	where TRequest : class, IRequest
 {
-    /// <summary>
-    /// Asynchronously handles the specified request before it is processed.
-    /// </summary>
-    /// <param name="context">The context to be processed. Cannot be null.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests. 
-    /// The default value is <see cref="CancellationToken.None"/>.</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the <see cref="IExecutionResult"/> of
-    /// the request processing.</returns>
-    Task<IExecutionResult> HandleAsync(
-        RequestContext<TRequest> context,
-        CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Asynchronously handles the specified request before it is processed.
+	/// </summary>
+	/// <param name="context">The context to be processed. Cannot be null.</param>
+	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
+	/// The default value is <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task that represents the asynchronous operation. The task result contains the <see cref="Result"/> of
+	/// the request processing.</returns>
+	Task<Result> HandleAsync(
+		RequestContext<TRequest> context,
+		CancellationToken cancellationToken = default);
 }

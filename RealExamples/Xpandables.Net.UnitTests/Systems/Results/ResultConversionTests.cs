@@ -1,6 +1,7 @@
-﻿using FluentAssertions;
-using System.Net;
+﻿using System.Net;
 using System.Results;
+
+using FluentAssertions;
 
 namespace Xpandables.Net.UnitTests.Systems.Results;
 
@@ -10,13 +11,13 @@ public sealed class ResultConversionTests
 	public void NaturalUpcast_FromGenericToBase_PreservesRuntimeType()
 	{
 		// Arrange
-		SuccessResult<int> typedResult = ExecutionResult.Success(42);
+		Result<int> typedResult = Result.Success(42);
 
 		// Act — natural reference upcast via inheritance
-		IExecutionResult result = typedResult;
+		Result result = typedResult;
 
 		// Assert
-		SuccessResult<int> success = Assert.IsType<SuccessResult<int>>(result);
+		Result<int> success = Assert.IsType<Result<int>>(result);
 		Assert.Equal(HttpStatusCode.OK, success.StatusCode);
 		success.Value.Should().Be(42);
 		Assert.Same(typedResult, result);
@@ -26,10 +27,10 @@ public sealed class ResultConversionTests
 	public void Cast_FromNonGenericSuccessToGeneric_PreservesCompatibleValue()
 	{
 		// Arrange
-		SuccessResult source = ExecutionResult.Success("payload");
+		Result source = Result.Success("payload");
 
 		// Act
-		SuccessResult<string> typed = source.ToResult<string>();
+		Result<string> typed = source.ToResult<string>();
 
 		// Assert
 		Assert.Equal(HttpStatusCode.OK, typed.StatusCode);
@@ -40,10 +41,10 @@ public sealed class ResultConversionTests
 	public void Cast_FromNonGenericSuccessToGeneric_IncompatibleValueUsesDefault()
 	{
 		// Arrange
-		SuccessResult source = ExecutionResult.Success(123);
+		Result source = Result.Success(123);
 
 		// Act
-		SuccessResult<string> typed = source.ToResult<string>();
+		Result<string> typed = source.ToResult<string>();
 
 		// Assert
 		Assert.Equal(HttpStatusCode.OK, typed.StatusCode);
@@ -54,10 +55,10 @@ public sealed class ResultConversionTests
 	public void Cast_FromGenericToNonGeneric_PreservesMetadataAndValue()
 	{
 		// Arrange
-		SuccessResult<int> original = ExecutionResult.Success(42);
+		Result<int> original = Result.Success(42);
 
 		// Act
-		SuccessResult converted = original;
+		Result converted = original;
 
 		// Assert
 		Assert.Equal(HttpStatusCode.OK, converted.StatusCode);

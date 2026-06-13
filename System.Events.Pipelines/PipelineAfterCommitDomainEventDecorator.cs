@@ -18,6 +18,7 @@
 using System.Data;
 using System.Events.Domain;
 using System.Requests;
+using System.Results;
 
 namespace System.Pipelines;
 
@@ -35,7 +36,7 @@ public sealed class PipelineAfterCommitDomainEventDecorator<TRequest>() :
 	where TRequest : class, IRequest, IRequiresEventStorage
 {
 	/// <inheritdoc/>
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -45,7 +46,7 @@ public sealed class PipelineAfterCommitDomainEventDecorator<TRequest>() :
 
 		try
 		{
-			IExecutionResult response = await nextHandler(cancellationToken).ConfigureAwait(false);
+			Result response = await nextHandler(cancellationToken).ConfigureAwait(false);
 
 			return response;
 		}

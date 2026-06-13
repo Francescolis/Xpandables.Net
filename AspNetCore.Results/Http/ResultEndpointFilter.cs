@@ -14,17 +14,18 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Results;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
 /// Provides an endpoint filter that processes execution results for minimal API endpoints.
 /// </summary>
-/// <remarks>This filter handles responses of type <see cref="IExecutionResult"/> by writing execution headers and
+/// <remarks>This filter handles responses of type <see cref="Result"/> by writing execution headers and
 /// returning the underlying value. The filter is intended for use in minimal API pipelines to standardize
 /// result handling and response formatting.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
@@ -58,7 +59,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		{
 			object? objectResult = await next(context).ConfigureAwait(false);
 
-			if (objectResult is IExecutionResult result)
+			if (objectResult is Result result)
 			{
 				IResultHeaderWriter headerWriter = context.HttpContext.RequestServices
 					.GetRequiredService<IResultHeaderWriter>();
@@ -67,35 +68,34 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 					.WriteAsync(context.HttpContext, result)
 					.ConfigureAwait(false);
 
-				if (result is FailureResult failure)
+				if (result.IsFailure)
 				{
 					ResultLog.LogResultFailure(
 						_logger,
 						context.HttpContext.Request.Method,
 						context.HttpContext.Request.Path,
-						failure.StatusCode,
-						failure.Exception?.ToString() ?? failure.Errors.ToString());
+						result.StatusCode,
+						result.Exception?.ToString() ?? result.Errors.ToString());
 
 					await _problemDetailsService.WriteAsync(new ProblemDetailsContext
 					{
 						HttpContext = context.HttpContext,
-						ProblemDetails = failure.ToProblemDetails(context.HttpContext),
-						Exception = failure.Exception
+						ProblemDetails = result.ToProblemDetails(context.HttpContext),
+						Exception = result.Exception
 					}).ConfigureAwait(false);
 
 					return Results.Empty;
 				}
 
-				var success = (SuccessResult)result;
 				ResultLog.LogResultCompleted(
 					_logger,
 					context.HttpContext.Request.Method,
 					context.HttpContext.Request.Path,
-					success.StatusCode);
+					result.StatusCode);
 
-				if (success.GetObjectValue() is not null)
+				if (result.GetObjectValue() is not null)
 				{
-					objectResult = success.GetObjectValue();
+					objectResult = result.GetObjectValue();
 				}
 				else
 				{
@@ -123,7 +123,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 				context.HttpContext.Request.Path,
 				exception);
 
-			FailureResult result = exception switch
+			Result result = exception switch
 			{
 				BadHttpRequestException badHttpRequestException => badHttpRequestException.ToResult(context.HttpContext),
 				ResultException executionResultException => executionResultException.Result,

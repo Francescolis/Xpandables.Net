@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.ComponentModel;
+using System.Results;
 
 namespace System.Requests;
 
@@ -23,17 +24,17 @@ namespace System.Requests;
 /// </summary>
 /// <typeparam name="TRequest">The type of the request being handled.</typeparam>
 public interface IRequestHandler<in TRequest>
-    where TRequest : class, IRequest
+	where TRequest : class, IRequest
 {
-    /// <summary>
-    /// Handles an asynchronous operation based on the provided request and returns the result of the execution.
-    /// </summary>
-    /// <param name="request">The input data required to perform the operation.</param>
-    /// <param name="cancellationToken">Used to signal the cancellation of the operation if needed.</param>
-    /// <returns>An asynchronous task that yields the result of the execution.</returns>
-    Task<IExecutionResult> HandleAsync(
-        TRequest request,
-        CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Handles an asynchronous operation based on the provided request and returns the result of the execution.
+	/// </summary>
+	/// <param name="request">The input data required to perform the operation.</param>
+	/// <param name="cancellationToken">Used to signal the cancellation of the operation if needed.</param>
+	/// <returns>An asynchronous task that yields the result of the execution.</returns>
+	Task<Result> HandleAsync(
+		TRequest request,
+		CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -46,22 +47,22 @@ public interface IRequestHandler<in TRequest>
 /// <typeparam name="TRequest">The type of request to be handled. Must implement <see cref="IRequest"/>.</typeparam>
 /// <typeparam name="TResponse">The type of the response returned after processing the request.</typeparam>
 public interface IRequestHandler<in TRequest, TResponse> : IRequestHandler<TRequest>
-    where TRequest : class, IRequest<TResponse>
+	where TRequest : class, IRequest<TResponse>
 {
-    /// <summary>
-    /// Asynchronously handles the specified request and returns the execution result.
-    /// </summary>
-    /// <param name="request">The request to be processed. Cannot be null.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests. 
-    /// The default value is <see cref="CancellationToken.None"/>.</param>
-    /// <returns>A task representing the asynchronous operation. The task result contains the execution result of type
-    /// <typeparamref name="TResponse"/>.</returns>
-    new Task<IExecutionResult<TResponse>> HandleAsync(
-        TRequest request,
-        CancellationToken cancellationToken = default);
+	/// <summary>
+	/// Asynchronously handles the specified request and returns the execution result.
+	/// </summary>
+	/// <param name="request">The request to be processed. Cannot be null.</param>
+	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
+	/// The default value is <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous operation. The task result contains the execution result of type
+	/// <typeparamref name="TResponse"/>.</returns>
+	new Task<Result<TResponse>> HandleAsync(
+		TRequest request,
+		CancellationToken cancellationToken = default);
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    async Task<IExecutionResult> IRequestHandler<TRequest>.HandleAsync(
-        TRequest request, CancellationToken cancellationToken) =>
-        await HandleAsync(request, cancellationToken).ConfigureAwait(false);
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	async Task<Result> IRequestHandler<TRequest>.HandleAsync(
+		TRequest request, CancellationToken cancellationToken) =>
+		await HandleAsync(request, cancellationToken).ConfigureAwait(false);
 }

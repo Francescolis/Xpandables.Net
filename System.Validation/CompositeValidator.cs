@@ -45,15 +45,15 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	private readonly bool _enableParallelValidation = enableParallelValidation;
 
 	/// <inheritdoc/>
-	public override IExecutionResult Validate(TArgument instance)
+	public override Result Validate(TArgument instance)
 	{
-		FailureResult failureResult = ExecutionResult.Failure();
+		Result failureResult = Result.Failure();
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
-			IExecutionResult result = validator.Validate(instance);
-			if (result is FailureResult failure)
+			Result result = validator.Validate(instance);
+			if (result.IsFailure || result.IsInformational)
 			{
-				failureResult = failureResult.Merge(failure);
+				failureResult = failureResult.Merge(result);
 			}
 		}
 
@@ -61,48 +61,48 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	}
 
 	/// <inheritdoc/>
-	public override async ValueTask<IExecutionResult> ValidateAsync(TArgument instance)
+	public override async ValueTask<Result> ValidateAsync(TArgument instance)
 	{
 		if (_enableParallelValidation)
 		{
 			return await ValidateParallelAsync(instance).ConfigureAwait(false);
 		}
 
-		FailureResult failureResult = ExecutionResult.Failure();
+		Result failureResult = Result.Failure();
 
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
-			IExecutionResult result = await validator
+			Result result = await validator
 				.ValidateAsync(instance)
 				.ConfigureAwait(false);
 
-			if (result is FailureResult failure)
+			if (result is Result failure)
 			{
 				failureResult = failureResult.Merge(failure);
 			}
 		}
 
 		return failureResult.Errors.IsEmpty
-			? ExecutionResult.Success()
+			? Result.Success()
 			: failureResult;
 	}
 
-	private async ValueTask<IExecutionResult> ValidateParallelAsync(TArgument instance)
+	private async ValueTask<Result> ValidateParallelAsync(TArgument instance)
 	{
-		Task<IExecutionResult>[] tasks = [.. _validators
+		Task<Result>[] tasks = [.. _validators
 			.Select(v => v.ValidateAsync(instance).AsTask())];
 
-		IExecutionResult[] allResults =
+		Result[] allResults =
 			await Task.WhenAll(tasks).ConfigureAwait(false);
 
-		var failureResults = allResults.OfType<FailureResult>().ToList();
+		var failureResults = allResults.OfType<Result>().ToList();
 		if (failureResults.Count == 0)
 		{
-			return ExecutionResult.Success();
+			return Result.Success();
 		}
 
-		FailureResult failure = ExecutionResult.Failure();
-		foreach (FailureResult? failureResult in failureResults)
+		Result failure = Result.Failure();
+		foreach (Result? failureResult in failureResults)
 		{
 			failure = failure.Merge(failureResult);
 		}

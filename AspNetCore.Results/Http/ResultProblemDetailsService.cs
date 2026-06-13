@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -56,7 +56,7 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 
 		if (context.Exception is not null)
 		{
-			FailureResult result = context.Exception.ToResult();
+			Result result = context.Exception.ToResult();
 			context.ProblemDetails = result.ToProblemDetails(context.HttpContext);
 		}
 		else

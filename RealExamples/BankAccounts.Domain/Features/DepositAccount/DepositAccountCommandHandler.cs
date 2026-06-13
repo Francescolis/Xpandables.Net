@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.ComponentModel.DataAnnotations;
 using System.Events.Aggregates;
 using System.Results;
 using System.Requests;
@@ -23,28 +24,57 @@ namespace BankAccounts.Domain.Features.DepositAccount;
 public sealed class DepositAccountCommandHandler(IAggregateStore<Account> aggregateStore) :
 	IRequestHandler<DepositAccountCommand, DepositAccountResult>
 {
-	public async Task<IExecutionResult<DepositAccountResult>> HandleAsync(DepositAccountCommand request, CancellationToken cancellationToken = default)
+	public async Task<System.Results.Result<DepositAccountResult>> HandleAsync(DepositAccountCommand request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		Account account = await aggregateStore
-			.LoadAsync(request.AccountId, cancellationToken)
-			.ConfigureAwait(false);
-
-		account.CurrentState.Deposit(request.Amount, request.Currency, request.Description);
-
-		await aggregateStore
-			.SaveAsync(account, cancellationToken)
-			.ConfigureAwait(false);
-
-		var result = new DepositAccountResult()
+		try
 		{
-			AccountId = account.StreamId.ToString(),
-			NewBalance = account.CurrentState.Balance,
-			AccountNumber = account.CurrentState.AccountNumber,
-			Description = request.Description
-		};
+			Account account = await aggregateStore
+				.LoadAsync(request.AccountId, cancellationToken)
+				.ConfigureAwait(false);
 
-		return ExecutionResult.Success(result);
+			if (account == null)
+			{
+				return System.Results.Result.NotFound<DepositAccountResult>("AccountId", $"Account {request.AccountId} not found");
+			}
+
+			account.CurrentState.Deposit(request.Amount, request.Currency, request.Description);
+
+			await aggregateStore
+				.SaveAsync(account, cancellationToken)
+				.ConfigureAwait(false);
+
+			var result = new DepositAccountResult()
+			{
+				AccountId = account.StreamId.ToString(),
+				NewBalance = account.CurrentState.Balance,
+				AccountNumber = account.CurrentState.AccountNumber,
+				Description = request.Description
+			};
+
+			return System.Results.Result.Success(result);
+		}
+		catch (UnauthorizedAccessException ex)
+		{
+			return System.Results.Result.Conflict<DepositAccountResult>("AccountState", $"Cannot perform operation on account in current state: {ex.Message}");
+		}
+		catch (ValidationException ex)
+		{
+			var baseResult = System.Results.Result.Failure();
+			if (ex.ValidationResult?.MemberNames != null && ex.ValidationResult.MemberNames.Any())
+			{
+				foreach (var member in ex.ValidationResult.MemberNames)
+				{
+					baseResult = baseResult.WithError(member, ex.ValidationResult.ErrorMessage ?? "Validation failed");
+				}
+			}
+			else
+			{
+				baseResult = baseResult.WithError("Validation", ex.Message);
+			}
+			return (System.Results.Result<DepositAccountResult>)(object)baseResult;
+		}
 	}
 }
+

@@ -14,9 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Http;
 using System.ComponentModel.DataAnnotations;
 using System.Results;
+
+using Microsoft.AspNetCore.Http;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -47,9 +48,9 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		List<ValidatorDescriptor> validators = GetAppropriateValidators(arguments, validatorProvider);
 
-		IExecutionResult result = await ApplyValidationAsync(validators).ConfigureAwait(false);
+		Result result = await ApplyValidationAsync(validators).ConfigureAwait(false);
 
-		if (result is FailureResult failureResult)
+		if (result is Result failureResult)
 		{
 			return failureResult;
 		}
@@ -57,24 +58,24 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		return await nextDelegate(context).ConfigureAwait(false);
 	}
 
-	private static async Task<IExecutionResult> ApplyValidationAsync(List<ValidatorDescriptor> validators)
+	private static async Task<Result> ApplyValidationAsync(List<ValidatorDescriptor> validators)
 	{
-		FailureResult failureResult = ExecutionResult.Failure();
+		Result failureResult = Result.Failure();
 
 		foreach (ValidatorDescriptor descriptor in validators)
 		{
 			try
 			{
-				IExecutionResult validationResult = await descriptor.Validator
+				Result validationResult = await descriptor.Validator
 					.ValidateAsync(descriptor.Argument)
 					.ConfigureAwait(false);
 
-				if (validationResult is SuccessResult)
+				if (validationResult.IsSuccess)
 				{
 					continue;
 				}
 
-				failureResult = failureResult.Merge((FailureResult)validationResult);
+				failureResult = failureResult.Merge(validationResult);
 
 			}
 			catch (ValidationException validationException)
@@ -96,7 +97,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		return !failureResult.Errors.IsEmpty
 			? failureResult
-			: ExecutionResult.Success();
+			: Result.Success();
 	}
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)

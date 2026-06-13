@@ -14,13 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using FluentAssertions;
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Rests;
 using System.Rests.Abstractions;
 using System.Results;
+
+using FluentAssertions;
 
 namespace Xpandables.Net.UnitTests.Systems.Rests;
 
@@ -42,8 +43,8 @@ public sealed class RestResponseExtensionsTests
 		var result = response.ToResult();
 
 		// Assert
-		result.Should().BeOfType<SuccessResult>();
-		var success = (SuccessResult)result;
+		result.Should().BeOfType<Result>();
+		var success = result;
 		success.StatusCode.Should().Be(HttpStatusCode.Created);
 		success.Title.Should().Be(HttpStatusCode.Created.Title);
 		success.Detail.Should().Be(HttpStatusCode.Created.Detail);
@@ -77,8 +78,8 @@ public sealed class RestResponseExtensionsTests
 		var result = response.ToResult();
 
 		// Assert
-		result.Should().BeOfType<FailureResult>();
-		var failure = (FailureResult)result;
+		result.Should().BeOfType<Result>();
+		var failure = (Result)result;
 		failure.StatusCode.Should().Be(HttpStatusCode.Conflict);
 		failure.Title.Should().Be(HttpStatusCode.Conflict.Title);
 		failure.Detail.Should().Be(HttpStatusCode.Conflict.Detail);
@@ -108,8 +109,8 @@ public sealed class RestResponseExtensionsTests
 		var result = response.ToResult();
 
 		// Assert
-		result.Should().BeOfType<FailureResult>();
-		var failure = (FailureResult)result;
+		result.Should().BeOfType<Result>();
+		var failure = (Result)result;
 		failure.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 		failure.Errors["Name"]!.Value.Values.Should().Contain("Name is required.");
 	}
@@ -130,8 +131,8 @@ public sealed class RestResponseExtensionsTests
 		var result = response.ToResult<int>();
 
 		// Assert
-		result.Should().BeOfType<SuccessResult<int>>();
-		var success = (SuccessResult<int>)result;
+		result.Should().BeOfType<Result<int>>();
+		var success = (Result<int>)result;
 		success.StatusCode.Should().Be(HttpStatusCode.Accepted);
 		success.Value.Should().Be(42);
 		success.Headers["x-next"]!.Value.Values.Should().ContainSingle().Which.Should().Be("42");
@@ -165,8 +166,8 @@ public sealed class RestResponseExtensionsTests
 		var result = response.ToResult<string>();
 
 		// Assert
-		result.Should().BeOfType<FailureResult<string>>();
-		var failure = (FailureResult<string>)result;
+		result.Should().BeOfType<Result<string>>();
+		var failure = (Result<string>)result;
 		failure.StatusCode.Should().Be((HttpStatusCode)422);
 		failure.Errors["Email"]!.Value.Values.Should().Contain("Invalid format");
 		failure.Exception.Should().BeSameAs(exception);

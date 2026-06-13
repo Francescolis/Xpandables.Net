@@ -14,10 +14,12 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 namespace System.Requests;
 
 /// <summary>
 /// Represents the next delegate to be executed on a pipeline.
 /// </summary>
 /// <param name="cancellationToken">Optional cancellation token to observe for cancellation requests.</param>
-public delegate Task<IExecutionResult> RequestHandler(CancellationToken cancellationToken = default);
+public delegate Task<Result> RequestHandler(CancellationToken cancellationToken = default);

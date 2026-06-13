@@ -32,7 +32,7 @@ public sealed class PipelinePostHandlerDecorator<TRequest>(
 	where TRequest : class, IRequest
 {
 	///<inheritdoc/>
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken)
@@ -40,7 +40,7 @@ public sealed class PipelinePostHandlerDecorator<TRequest>(
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
-		IExecutionResult response = await nextHandler(cancellationToken).ConfigureAwait(false);
+		Result response = await nextHandler(cancellationToken).ConfigureAwait(false);
 
 		foreach (IRequestPostHandler<TRequest> postHandler in postHandlers)
 		{
@@ -48,8 +48,8 @@ public sealed class PipelinePostHandlerDecorator<TRequest>(
 				.HandleAsync(context, response, cancellationToken)
 				.ConfigureAwait(false);
 
-			// If any post-handler returns a failure response, we short-circuit and return that response.
-			if (response is FailureResult)
+			// If any post-handler returns a failure or informational response, we short-circuit and return that response.
+			if (response.IsFailure || response.IsInformational)
 			{
 				return response;
 			}

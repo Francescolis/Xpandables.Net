@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
+using System.Results;
 
 namespace System.ComponentModel.DataAnnotations;
 
@@ -52,12 +53,12 @@ public abstract class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedM
 	protected Validator(IServiceProvider serviceProvider) => ServiceProvider = serviceProvider;
 
 	/// <inheritdoc/>
-	public abstract IExecutionResult Validate(TArgument instance);
+	public abstract Result Validate(TArgument instance);
 
 	/// <inheritdoc/>
-	public virtual ValueTask<IExecutionResult> ValidateAsync(TArgument instance)
+	public virtual ValueTask<Result> ValidateAsync(TArgument instance)
 	{
-		IExecutionResult result = Validate(instance);
-		return new ValueTask<IExecutionResult>(result);
+		Result result = Validate(instance);
+		return new ValueTask<Result>(result);
 	}
 }

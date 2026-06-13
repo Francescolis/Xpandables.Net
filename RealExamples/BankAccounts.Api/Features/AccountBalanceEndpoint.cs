@@ -64,7 +64,7 @@ public sealed class AccountBalanceEndpoint : MinimalEndpointRoute
 
 public sealed class AccountBalanceQueryHandler(AccountDataContext context) : IRequestHandler<AccountBalanceQuery, AccountBalanceResult>
 {
-	public async Task<IExecutionResult<AccountBalanceResult>> HandleAsync(
+	public async Task<System.Result<AccountBalanceResult>> HandleAsync(
 		AccountBalanceQuery request,
 		CancellationToken cancellationToken = default)
 	{
@@ -83,7 +83,7 @@ public sealed class AccountBalanceQueryHandler(AccountDataContext context) : IRe
 			.ConfigureAwait(false);
 
 		return account is { AccountId: not null }
-			? global::System.Results.ExecutionResult.Success<global::BankAccounts.Api.Features.AccountBalanceResult>(account.Value)
-			: global::System.Results.ExecutionResult.NotFound<global::BankAccounts.Api.Features.AccountBalanceResult>(nameof(request.AccountId), "Account not found");
+			? global::System.Results.Result.Success<global::BankAccounts.Api.Features.AccountBalanceResult>(account.Value)
+			: global::System.Results.Result.NotFound<global::BankAccounts.Api.Features.AccountBalanceResult>(nameof(request.AccountId), "Account not found");
 	}
 }

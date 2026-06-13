@@ -26,22 +26,22 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// </summary>
 /// <remarks>When applied to a controller or action, this attribute checks the model state before the action
 /// executes. If the model state is invalid, it sets the result to a <see cref="BadRequestObjectResult"/> containing an
-/// <see cref="IExecutionResult"/> with validation errors, preventing the action from running. This ensures that clients
+/// <see cref="Result"/> with validation errors, preventing the action from running. This ensures that clients
 /// receive consistent error responses for invalid input.</remarks>
 public sealed class ControllerResultValidationFilterAttribute : ActionFilterAttribute
 {
-    /// <inheritdoc/>  
-    public override void OnActionExecuting(ActionExecutingContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
+	/// <inheritdoc/>  
+	public override void OnActionExecuting(ActionExecutingContext context)
+	{
+		ArgumentNullException.ThrowIfNull(context);
 
-        if (context.ModelState.IsValid)
-        {
-            return;
-        }
+		if (context.ModelState.IsValid)
+		{
+			return;
+		}
 
-        var result = context.ModelState.ToResult();
+		var result = context.ModelState.ToResult();
 
-        context.Result = new BadRequestObjectResult(result);
-    }
+		context.Result = new BadRequestObjectResult(result);
+	}
 }

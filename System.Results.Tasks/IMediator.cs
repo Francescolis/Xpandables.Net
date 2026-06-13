@@ -41,7 +41,7 @@ public interface IMediator
 	/// <remarks>To handle exceptions, ensure that <c>PipelineExceptionDecorator</c> is registered in the pipeline, 
 	/// and an appropriate <c>IPipelineExceptionHandler</c> is implemented. If not registered, 
 	/// exceptions that are not handled by the request handler will propagate to the caller.</remarks>
-	Task<IExecutionResult> SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
+	Task<Result> SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest;
 
 	/// <summary>
@@ -57,6 +57,6 @@ public interface IMediator
 	/// <remarks>To handle exceptions, ensure that <c>PipelineExceptionDecorator</c> is registered in the pipeline, 
 	/// and an appropriate <c>IPipelineExceptionHandler</c> is implemented. If not registered, 
 	/// exceptions that are not handled by the request handler will propagate to the caller.</remarks>
-	Task<IExecutionResult<TResponse>> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+	Task<Result<TResponse>> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest<TResponse>;
 }

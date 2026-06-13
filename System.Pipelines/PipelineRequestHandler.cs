@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Requests;
+using System.Results;
 using System.Runtime.CompilerServices;
 
 namespace System.Pipelines;
@@ -43,8 +44,8 @@ public sealed class PipelineRequestHandler<TRequest> :
 {
 	private readonly IRequestHandler<TRequest> _decoratee;
 	private readonly bool _isContextHandler;
-	private readonly Func<TRequest, CancellationToken, Task<IExecutionResult>>? _fastPath;
-	private readonly Func<RequestContext<TRequest>, CancellationToken, Task<IExecutionResult>>? _pipeline;
+	private readonly Func<TRequest, CancellationToken, Task<Result>>? _fastPath;
+	private readonly Func<RequestContext<TRequest>, CancellationToken, Task<Result>>? _pipeline;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="PipelineRequestHandler{TRequest}"/> class.
@@ -85,7 +86,7 @@ public sealed class PipelineRequestHandler<TRequest> :
 
 	/// <inheritdoc />
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public Task<IExecutionResult> HandleAsync(TRequest request, CancellationToken cancellationToken = default)
+	public Task<Result> HandleAsync(TRequest request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
@@ -106,17 +107,17 @@ public sealed class PipelineRequestHandler<TRequest> :
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private Func<RequestContext<TRequest>, CancellationToken, Task<IExecutionResult>> BuildPipeline(
+	private Func<RequestContext<TRequest>, CancellationToken, Task<Result>> BuildPipeline(
 		IPipelineDecorator<TRequest>[] decorators)
 	{
-		Func<RequestContext<TRequest>, CancellationToken, Task<IExecutionResult>> current = _isContextHandler
+		Func<RequestContext<TRequest>, CancellationToken, Task<Result>> current = _isContextHandler
 			? (ctx, ct) => ((IRequestContextHandler<TRequest>)_decoratee).HandleAsync(ctx, ct)
 			: (ctx, ct) => _decoratee.HandleAsync(ctx.Request, ct);
 
 		for (int i = decorators.Length - 1; i >= 0; i--)
 		{
 			IPipelineDecorator<TRequest> decorator = decorators[i];
-			Func<RequestContext<TRequest>, CancellationToken, Task<IExecutionResult>> next = current;
+			Func<RequestContext<TRequest>, CancellationToken, Task<Result>> next = current;
 
 			current = (ctx, ct) =>
 			{

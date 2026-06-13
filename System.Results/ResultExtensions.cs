@@ -20,7 +20,7 @@ namespace System.Results;
 /// Provides extension methods for executing operations and capturing their results, converting exceptions to Result
 /// objects instead of throwing.
 /// </summary>
-public static class ResultExtensions
+public static partial class ResultExtensions
 {
 	/// <summary>
 	/// Attempts to execute the specified action and returns a Result indicating success or failure.
@@ -28,7 +28,7 @@ public static class ResultExtensions
 	/// <param name="action">The action to execute. Cannot be null.</param>
 	/// <returns>A Result that represents the outcome of the action. Indicates whether the action completed
 	/// successfully or an error occurred.</returns>
-	public static IExecutionResult Try(this Action action)
+	public static Result Try(this Action action)
 	{
 		return Try(() => action());
 	}
@@ -39,15 +39,15 @@ public static class ResultExtensions
 	/// </summary>
 	/// <typeparam name="TResult">The type of the value returned by the function.</typeparam>
 	/// <param name="func">The function to execute. Cannot be null.</param>
-	/// <returns>An <see cref="IExecutionResult{TValue}"/> that contains the result of the function operation and information about success or
+	/// <returns>An <see cref="Result{TValue}"/> that contains the result of the function operation and information about success or
 	/// failure.</returns>
-	public static IExecutionResult<TResult> Try<TResult>(this Func<TResult> func)
+	public static Result<TResult> Try<TResult>(this Func<TResult> func)
 	{
 		ArgumentNullException.ThrowIfNull(func);
 
 		try
 		{
-			return ExecutionResult.Success(func());
+			return Result.Success(func());
 		}
 		catch (ResultException executionException)
 		{
@@ -69,7 +69,7 @@ public static class ResultExtensions
 	/// <param name="args">The argument to pass to the action when it is invoked.</param>
 	/// <returns>A Result that represents the outcome of the attempted operation. Indicates whether the action
 	/// completed successfully or an error occurred.</returns>
-	public static IExecutionResult Try<T>(this Action<T> action, T args)
+	public static Result Try<T>(this Action<T> action, T args)
 	{
 		return Try(() => action(args));
 	}
@@ -83,14 +83,14 @@ public static class ResultExtensions
 	/// <param name="task">The task to execute asynchronously. Cannot be null.</param>
 	/// <returns>An Result representing the result of the task operation. Returns an Result with success status
 	/// if the task completes successfully; otherwise, returns an Result describing the error.</returns>
-	public static async Task<IExecutionResult> TryAsync(this Task task)
+	public static async Task<Result> TryAsync(this Task task)
 	{
 		ArgumentNullException.ThrowIfNull(task);
 
 		try
 		{
 			await task.ConfigureAwait(false);
-			return ExecutionResult.Success();
+			return Result.Success();
 		}
 		catch (ResultException executionException)
 		{
@@ -113,9 +113,9 @@ public static class ResultExtensions
 	/// managed through result objects rather than control flow.</remarks>
 	/// <typeparam name="TValue">The type of the value produced by the asynchronous task.</typeparam>
 	/// <param name="task">The task to execute asynchronously. Cannot be null.</param>
-	/// <returns>An <see cref="IExecutionResult{TValue}"/> representing either the successful result of the task or details about any exception
+	/// <returns>An <see cref="Result{TValue}"/> representing either the successful result of the task or details about any exception
 	/// that occurred during operation.</returns>
-	public static async Task<IExecutionResult<TValue>> TryAsync<TValue>(
+	public static async Task<Result<TValue>> TryAsync<TValue>(
 		this Task<TValue> task)
 	{
 		ArgumentNullException.ThrowIfNull(task);
@@ -123,7 +123,7 @@ public static class ResultExtensions
 		try
 		{
 			TValue result = await task.ConfigureAwait(false);
-			return ExecutionResult.Success(result);
+			return Result.Success(result);
 		}
 		catch (ResultException executionException)
 		{

@@ -14,9 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.Extensions.DependencyInjection;
 using System.Pipelines;
 using System.Requests;
+
+using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Results;
 
@@ -45,7 +46,7 @@ namespace System.Results;
 public sealed class Mediator(IServiceProvider provider) : IMediator
 {
 	/// <inheritdoc />
-	public async Task<IExecutionResult> SendAsync<TRequest>(
+	public async Task<Result> SendAsync<TRequest>(
 		TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest
 	{
@@ -62,7 +63,7 @@ public sealed class Mediator(IServiceProvider provider) : IMediator
 	}
 
 	/// <inheritdoc />
-	public async Task<IExecutionResult<TResponse>> SendAsync<TRequest, TResponse>(
+	public async Task<Result<TResponse>> SendAsync<TRequest, TResponse>(
 		TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest<TResponse>
 	{
@@ -73,7 +74,7 @@ public sealed class Mediator(IServiceProvider provider) : IMediator
 		IPipelineRequestHandler<TRequest> handler =
 			provider.GetRequiredService<IPipelineRequestHandler<TRequest>>();
 
-		var result = (IExecutionResult<TResponse>)await handler
+		var result = (Result<TResponse>)await handler
 			.HandleAsync(request, cancellationToken)
 			.ConfigureAwait(false);
 

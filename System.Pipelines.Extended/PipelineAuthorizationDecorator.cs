@@ -77,7 +77,7 @@ public sealed class PipelineAuthorizationDecorator<TRequest>(
 	where TRequest : class, IRequiresAuthorization
 {
 	/// <inheritdoc/>
-	public Task<IExecutionResult> HandleAsync(
+	public Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -89,7 +89,7 @@ public sealed class PipelineAuthorizationDecorator<TRequest>(
 
 		if (principal?.Identity is not { IsAuthenticated: true })
 		{
-			IExecutionResult unauthorized = ExecutionResult
+			Result unauthorized = Result
 				.Failure(HttpStatusCode.Unauthorized)
 				.WithTitle("Unauthorized")
 				.WithDetail("Authentication is required to execute this request.");
@@ -102,7 +102,7 @@ public sealed class PipelineAuthorizationDecorator<TRequest>(
 		if (requiredRoles is { Length: > 0 }
 			&& !Array.Exists(requiredRoles, principal.IsInRole))
 		{
-			IExecutionResult forbidden = ExecutionResult
+			Result forbidden = Result
 				.Failure(HttpStatusCode.Forbidden)
 				.WithTitle("Forbidden")
 				.WithDetail("You do not have the required role to execute this request.");

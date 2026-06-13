@@ -14,9 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Results;
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using System.Results;
 
 namespace Microsoft.AspNetCore.Mvc.Filters;
 
@@ -40,7 +41,7 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 
 		if (context.Result is ObjectResult objectResult)
 		{
-			if (objectResult.Value is IExecutionResult result)
+			if (objectResult.Value is Result result)
 			{
 				headerWriter ??= context.HttpContext.RequestServices
 				.GetRequiredService<IResultHeaderWriter>();
@@ -49,11 +50,11 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 					.WriteAsync(context.HttpContext, result)
 					.ConfigureAwait(false);
 
-				if (result is SuccessResult info)
+				if (result.IsSuccess)
 				{
-					if (info.Value is not null)
+					if (result.Value is not null)
 					{
-						objectResult.Value = info.Value;
+						objectResult.Value = result.Value;
 					}
 				}
 			}

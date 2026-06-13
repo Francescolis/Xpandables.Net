@@ -23,7 +23,7 @@ Built for **.NET 10** and **C# 14**.
 | `Result` | `Result.cs` | Non-generic result (`IsGeneric = false`) |
 | `Result<TValue>` | `Result.cs` | Generic result with `Value` property, implicit conversion to/from `Result` |
 | `SuccessResult` / `SuccessResultBuilder` | `SuccessResult.cs` / `SuccessResultBuilder.cs` | Fluent success builders |
-| `FailureResult` / `FailureResultBuilder` | `FailureResult.cs` / `FailureResultBuilder.cs` | Fluent failure builders |
+| `Result` / `FailureResultBuilder` | `Result.cs` / `FailureResultBuilder.cs` | Fluent failure builders |
 | `IResultBuilder` | `IResultBuilder.cs` | Builder contract |
 | `ResultBuilder` | `ResultBuilder.cs` | Default builder |
 | `ResultException` | `ResultException.cs` | Exception wrapping a `Result` |
@@ -169,7 +169,7 @@ Result<UserDto> backToGeneric = (Result<UserDto>)nonGeneric;  // implicit
 ### Exception-Safe Delegates with Try / TryAsync
 
 ```csharp
-// Wrap synchronous code — exceptions become FailureResult
+// Wrap synchronous code — exceptions become Result
 Result<int> parsed = ((Func<int>)(() => int.Parse(input))).Try();
 
 // Wrap async code

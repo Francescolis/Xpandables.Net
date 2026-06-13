@@ -15,9 +15,10 @@
  *
 ********************************************************************************/
 
-using Microsoft.Extensions.Caching.Memory;
 using System.Requests;
 using System.Results;
+
+using Microsoft.Extensions.Caching.Memory;
 
 namespace System.Pipelines;
 
@@ -44,7 +45,7 @@ public interface IRequiresCacheable : IRequest
 }
 
 /// <summary>
-/// A pipeline decorator that caches successful <see cref="IExecutionResult"/> responses for requests
+/// A pipeline decorator that caches successful <see cref="Result"/> responses for requests
 /// implementing <see cref="IRequiresCacheable"/>.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request. Must implement <see cref="IRequiresCacheable"/>.</typeparam>
@@ -60,7 +61,7 @@ public sealed class PipelineCachingDecorator<TRequest>(IMemoryCache cache) :
 	where TRequest : class, IRequiresCacheable
 {
 	/// <inheritdoc/>
-	public async Task<IExecutionResult> HandleAsync(
+	public async Task<Result> HandleAsync(
 		RequestContext<TRequest> context,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -70,14 +71,14 @@ public sealed class PipelineCachingDecorator<TRequest>(IMemoryCache cache) :
 
 		string cacheKey = context.Request.CacheKey;
 
-		if (cache.TryGetValue(cacheKey, out IExecutionResult? cached) && cached is { } cachedResult)
+		if (cache.TryGetValue(cacheKey, out Result? cached) && cached is { } cachedResult)
 		{
 			return cachedResult;
 		}
 
-		IExecutionResult result = await nextHandler(cancellationToken).ConfigureAwait(false);
+		Result result = await nextHandler(cancellationToken).ConfigureAwait(false);
 
-		if (result is SuccessResult)
+		if (result.IsSuccess)
 		{
 			MemoryCacheEntryOptions options = new()
 			{
