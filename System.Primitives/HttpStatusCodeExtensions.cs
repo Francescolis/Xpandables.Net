@@ -295,7 +295,7 @@ public static class HttpStatusCodeExtensions
 		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code indicates success.</exception>
 		public void EnsureFailure()
 		{
-			if (statusCode.IsSuccess)
+			if (statusCode.IsSuccess || statusCode.IsInformational)
 			{
 				throw new InvalidOperationException($"The HTTP status code '{statusCode}' indicates a success.");
 			}
