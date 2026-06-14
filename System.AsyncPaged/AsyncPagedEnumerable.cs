@@ -58,7 +58,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		ArgumentNullException.ThrowIfNull(source);
 
 		_source = source;
-		_paginationFactory = paginationFactory ?? (_ => ValueTask.FromResult(Pagination.Empty));
+		_paginationFactory = paginationFactory ?? AsyncEnumerablePaginationFactory(source);
 		_pagination = Pagination.Empty;
 		_strategy = strategy;
 		_cursorOptions = null;

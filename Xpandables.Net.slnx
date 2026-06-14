@@ -6,6 +6,9 @@
     <Project Path="RealExamples/Xpandables.Net.UnitTests/Xpandables.Net.UnitTests.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="Xpandables.Api/Xpandables.Api.csproj" Id="02eb398a-dab5-4a81-a271-f993314786a9">
+      <Platform Project="x64" />
+    </Project>
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

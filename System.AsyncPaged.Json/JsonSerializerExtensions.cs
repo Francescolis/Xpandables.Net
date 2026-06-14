@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
@@ -212,10 +211,10 @@ public static class JsonSerializerExtensions
 		writer.WriteEndArray();
 		writer.WriteEndObject();
 		await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+		await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 
 		if (ownsPipeWriter)
 		{
-			await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
 			await pipeWriter.CompleteAsync().ConfigureAwait(false);
 		}
 	}
