@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Collections;
-using System.Net;
 using System.Rests.Abstractions;
 using System.Results;
 
@@ -34,9 +33,7 @@ public static class RestResponseExtensions
 	public static Result ToResult(this RestResponse response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
-		return response.StatusCode.IsSuccess
-			? CreateSuccessResult(response.StatusCode, response.Headers)
-			: CreateFailureResult(response.ReasonPhrase, response.StatusCode, response.Headers, response.Exception);
+		return CreateResult(response);
 	}
 
 	/// <summary>
@@ -49,63 +46,55 @@ public static class RestResponseExtensions
 	public static Result<T> ToResult<T>(this RestResponse<T> response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
-		return response.StatusCode.IsSuccess
-			? CreateSuccessResult(response.StatusCode, response.Headers).ToResult<T>(response.Result!)
-			: CreateFailureResult(response.ReasonPhrase, response.StatusCode, response.Headers, response.Exception).ToResult<T>();
+		return CreateResult(response).ToResult<T>();
 	}
 
-	private static Result CreateSuccessResult(HttpStatusCode statusCode, ElementCollection headers)
+	private static Result CreateResult(RestResponse response)
 	{
-		Result success = Result
+		Result result = Result
 			.Success()
-			.WithStatusCode(statusCode)
-			.WithTitle(statusCode.Title)
-			.WithDetail(statusCode.Detail)
-			.WithHeaders(headers);
+			.WithStatusCode(response.StatusCode)
+			.WithTitle(response.ReasonPhrase ?? response.StatusCode.Title)
+			.WithDetail(response.StatusCode.Detail)
+			.WithHeaders(response.Headers);
 
-		return success;
-	}
-
-	private static Result CreateFailureResult(
-		string? reasonPhrase,
-		HttpStatusCode statusCode,
-		ElementCollection headers,
-		Exception? exception)
-	{
-		Result failure = Result
-			.Failure(statusCode)
-			.WithTitle(reasonPhrase ?? statusCode.Title)
-			.WithDetail(statusCode.Detail)
-			.WithHeaders(headers);
-
-		if (exception is null)
+		if (response.Version is not null)
 		{
-			return failure;
+			result.WithExtension("Version", response.Version.ToString());
 		}
 
-		ElementCollection errors = exception.GetElementEntries();
-		ElementCollection messageErrors = exception.Message.ToErrors();
-		if (!messageErrors.IsEmpty)
+		if (response.Result is not null)
 		{
-			errors.AddRange(messageErrors);
+			result.WithValue(response.Result);
 		}
 
-		failure.WithException(exception);
-
-		if (!errors.IsEmpty)
+		if (response.Exception is not null)
 		{
-			foreach (ElementEntry error in errors)
+			ElementCollection errors = response.Exception.GetElementEntries();
+			ElementCollection messageErrors = response.Exception.Message.ToErrors();
+
+			if (!messageErrors.IsEmpty)
 			{
-				if (failure.Errors.TryGetValue(error.Key, out _))
+				errors.AddRange(messageErrors);
+			}
+
+			result.WithException(response.Exception);
+
+			if (!errors.IsEmpty)
+			{
+				foreach (ElementEntry error in errors)
 				{
-					continue;
+					if (result.Errors.TryGetValue(error.Key, out _))
+					{
+						continue;
+					}
+
+					result.WithError(error);
+
 				}
-
-				failure.WithError(error);
-
 			}
 		}
 
-		return failure;
+		return result;
 	}
 }

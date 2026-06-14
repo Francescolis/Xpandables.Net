@@ -51,7 +51,7 @@ public sealed class PipelineBeforeCommitDomainEventDecorator<TRequest>(
 
 		Result result = await nextHandler(cancellationToken).ConfigureAwait(false);
 
-		if (result is Result)
+		if (!result.IsSuccess)
 		{
 			return result;
 		}

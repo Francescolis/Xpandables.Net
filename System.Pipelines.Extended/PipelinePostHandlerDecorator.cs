@@ -49,7 +49,7 @@ public sealed class PipelinePostHandlerDecorator<TRequest>(
 				.ConfigureAwait(false);
 
 			// If any post-handler returns a failure or informational response, we short-circuit and return that response.
-			if (response.IsFailure || response.IsInformational)
+			if (!response.IsSuccess)
 			{
 				return response;
 			}

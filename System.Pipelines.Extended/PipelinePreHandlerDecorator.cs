@@ -47,7 +47,7 @@ public sealed class PipelinePreHandlerDecorator<TRequest>(
 				.ConfigureAwait(false);
 
 			// If any pre-handler returns a failure or informational response, we short-circuit and return that response.
-			if (result.IsFailure || result.IsInformational)
+			if (!result.IsSuccess)
 			{
 				return result;
 			}
