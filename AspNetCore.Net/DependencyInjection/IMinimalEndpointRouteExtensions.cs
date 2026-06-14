@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -112,7 +112,7 @@ public static class IMinimalEndpointRouteExtensions
 	{
 		ArgumentNullException.ThrowIfNull(application);
 
-		MinimalSupportOptions options = application.Services.GetRequiredService<MinimalSupportOptions>();
+		MinimalSupportOptions options = application.Services.GetService<MinimalSupportOptions>() ?? new MinimalSupportOptions();
 		IEnumerable<IMinimalEndpointRoute> endpointRoutes = application.Services
 			.GetServices<IMinimalEndpointRoute>();
 
