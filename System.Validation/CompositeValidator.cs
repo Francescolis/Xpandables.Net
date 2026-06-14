@@ -47,17 +47,19 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	/// <inheritdoc/>
 	public override Result Validate(TArgument instance)
 	{
-		Result failureResult = Result.Failure();
+		var failureResult = Result.Failure();
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
 			Result result = validator.Validate(instance);
-			if (result.IsFailure || result.IsInformational)
+			if (!result.IsSuccess)
 			{
 				failureResult = failureResult.Merge(result);
 			}
 		}
 
-		return failureResult;
+		return failureResult.Errors.IsEmpty
+			? Result.Success()
+			: failureResult;
 	}
 
 	/// <inheritdoc/>
@@ -68,7 +70,7 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 			return await ValidateParallelAsync(instance).ConfigureAwait(false);
 		}
 
-		Result failureResult = Result.Failure();
+		var failureResult = Result.Failure();
 
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
@@ -76,9 +78,9 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 				.ValidateAsync(instance)
 				.ConfigureAwait(false);
 
-			if (result is Result failure)
+			if (!result.IsSuccess)
 			{
-				failureResult = failureResult.Merge(failure);
+				failureResult = failureResult.Merge(result);
 			}
 		}
 
@@ -95,13 +97,13 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		Result[] allResults =
 			await Task.WhenAll(tasks).ConfigureAwait(false);
 
-		var failureResults = allResults.OfType<Result>().ToList();
+		var failureResults = allResults.Where(r => !r.IsSuccess).ToList();
 		if (failureResults.Count == 0)
 		{
 			return Result.Success();
 		}
 
-		Result failure = Result.Failure();
+		var failure = Result.Failure();
 		foreach (Result? failureResult in failureResults)
 		{
 			failure = failure.Merge(failureResult);

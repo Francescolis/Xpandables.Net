@@ -50,9 +50,9 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		Result result = await ApplyValidationAsync(validators).ConfigureAwait(false);
 
-		if (result is Result failureResult)
+		if (!result.IsSuccess)
 		{
-			return failureResult;
+			return result;
 		}
 
 		return await nextDelegate(context).ConfigureAwait(false);

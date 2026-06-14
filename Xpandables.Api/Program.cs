@@ -6,7 +6,6 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
-builder.Services.AddXMinimalSupport(options => options.ConfigureEndpoint = e => e.WithXResultSupport());
 builder.Services.AddXResultMiddleware().AddXResultEndpointValidator().AddXMinimalEndpointRoutes();
 builder.Services.AddXResultProblemDetails()
 	.AddXJsonSerializerContext()
@@ -99,6 +98,7 @@ internal sealed class DefaultMinimalEndpoint : MinimalEndpointRoute
 		})
 		.WithName("GetWeatherForecastMinimal")
 		.Produces200OK<IAsyncPagedEnumerable<WeatherForecast>>()
-		.WithXAsyncPagedSupport<WeatherForecast>();
+		.WithXAsyncPagedSupport<WeatherForecast>()
+		.WithXResultSupport();
 	}
 }
