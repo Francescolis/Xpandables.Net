@@ -39,7 +39,7 @@ public partial class Result
 	/// <typeparam name="TValue">The type of the value to include in the  result.</typeparam>
 	/// <returns>An <see cref="Result{TValue}"/> representing a successful  containing the specified
 	/// value.</returns>
-	public static Result<TValue> Success<TValue>(TValue value, HttpStatusCode statusCode = HttpStatusCode.OK) => new() { StatusCode = statusCode, Value = value };
+	public static Result<TValue> Success<TValue>(TValue? value, HttpStatusCode statusCode = HttpStatusCode.OK) => new() { StatusCode = statusCode, Value = value };
 
 	/// <summary>
 	/// Creates a result builder that represents a successful  with an HTTP 201 Created status code.

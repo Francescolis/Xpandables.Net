@@ -46,8 +46,59 @@ public static class RestResponseExtensions
 	public static Result<T> ToResult<T>(this RestResponse<T> response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
-		return CreateResult(response).ToResult<T>();
+		return CreateResult(response);
 	}
+
+	private static Result<T> CreateResult<T>(RestResponse<T> response)
+	{
+		var result = Result
+			.Success<T>(response.Result)
+			.WithStatusCode(response.StatusCode)
+			.WithTitle(response.ReasonPhrase ?? response.StatusCode.Title)
+			.WithDetail(response.StatusCode.Detail)
+			.WithHeaders(response.Headers)
+			.ToResult<T>();
+
+		if (response.Version is not null)
+		{
+			result.WithExtension("Version", response.Version.ToString());
+		}
+
+		if (response.Result is not null)
+		{
+			result.WithValue(response.Result);
+		}
+
+		if (response.Exception is not null)
+		{
+			ElementCollection errors = response.Exception.GetElementEntries();
+			ElementCollection messageErrors = response.Exception.Message.ToErrors();
+
+			if (!messageErrors.IsEmpty)
+			{
+				errors.AddRange(messageErrors);
+			}
+
+			result.WithException(response.Exception);
+
+			if (!errors.IsEmpty)
+			{
+				foreach (ElementEntry error in errors)
+				{
+					if (result.Errors.TryGetValue(error.Key, out _))
+					{
+						continue;
+					}
+
+					result.WithError(error);
+
+				}
+			}
+		}
+
+		return result;
+	}
+
 
 	private static Result CreateResult(RestResponse response)
 	{
