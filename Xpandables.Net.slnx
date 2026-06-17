@@ -70,6 +70,9 @@
   <Project Path="System.Events/System.Events.csproj" Id="2ba7d386-a42a-467c-bf64-bb53e3d6dd0c">
     <Platform Project="x64" />
   </Project>
+  <Project Path="System.Handlers/System.Handlers.csproj" Id="1d2972f6-c20c-460f-910b-20dd83a2f5c8">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="System.Optionals/System.Optionals.csproj" Id="8bff6792-1c31-40ab-8ef0-f2e2a74347c2">
     <Platform Project="x64" />
   </Project>
