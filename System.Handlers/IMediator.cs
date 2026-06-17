@@ -17,8 +17,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 
-using Microsoft.Extensions.DependencyInjection;
-
 namespace System.Handlers;
 
 /// <summary>
@@ -61,42 +59,4 @@ public interface IMediator
 	ValueTask<TResponse> SendAsync<TResponse>(
 		IRequest<TResponse> request,
 		CancellationToken cancellationToken = default);
-}
-
-internal static class RequestPipelineCache<TRequest, TResponse>
-	where TRequest : class, IRequest<TResponse>
-{
-	public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> Handler
-		= Build();
-
-	private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> Build()
-	{
-		return static async (provider, request, ct) =>
-		{
-			ArgumentNullException.ThrowIfNull(provider);
-			ArgumentNullException.ThrowIfNull(request);
-
-			var handler = provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
-
-			var behaviorsEnumerable = provider.GetServices<IPipelineBehavior<TRequest, TResponse>>();
-
-			IPipelineBehavior<TRequest, TResponse>[] behaviors =
-				behaviorsEnumerable as IPipelineBehavior<TRequest, TResponse>[]
-				?? behaviorsEnumerable.ToArray();
-
-			RequestHandler<TResponse> pipeline =
-				() => handler.HandleAsync(request, ct);
-
-			// Reverse sans allocations LINQ
-			for (int i = behaviors.Length - 1; i >= 0; i--)
-			{
-				var behavior = behaviors[i];
-				var next = pipeline;
-
-				pipeline = () => behavior.HandleAsync(request, next, ct);
-			}
-
-			return await pipeline().ConfigureAwait(false);
-		};
-	}
 }

@@ -16,8 +16,6 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 
-using Microsoft.Extensions.DependencyInjection;
-
 namespace System.Handlers;
 
 /// <summary>
@@ -25,10 +23,13 @@ namespace System.Handlers;
 /// pipeline.
 /// </summary>
 /// <param name="provider">The service provider used to resolve request handlers and pipeline behaviors.</param>
-public sealed class Mediator(IServiceProvider provider) : IMediator
+/// <param name="dispatcherProvider">The dispatcher provider used to retrieve request dispatchers.</param>
+public sealed class Mediator(
+	IServiceProvider provider,
+	IRequestDispatcherProvider dispatcherProvider) : IMediator
 {
 	/// <inheritdoc />
-	public async ValueTask<TResponse> SendAsync<TRequest, TResponse>(
+	public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
 		TRequest request,
 		CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest<TResponse>
@@ -37,20 +38,8 @@ public sealed class Mediator(IServiceProvider provider) : IMediator
 
 		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
 
-		IRequestHandler<TRequest, TResponse> handler = provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
-		IPipelineBehavior<TRequest, TResponse>[] behaviors = provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()
-			.Reverse()
-			.ToArray();
-
-		RequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, cancellationToken);
-
-		foreach (IPipelineBehavior<TRequest, TResponse>? behavior in behaviors)
-		{
-			RequestHandler<TResponse> next = pipeline;
-			pipeline = () => behavior.HandleAsync(request, next, cancellationToken);
-		}
-
-		return await pipeline().ConfigureAwait(false);
+		return RequestPipelineCache<TRequest, TResponse>
+			.HandlerAsync(provider, request, cancellationToken);
 	}
 
 	/// <inheritdoc />
@@ -63,9 +52,14 @@ public sealed class Mediator(IServiceProvider provider) : IMediator
 
 		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
 
-		Type handlerWrapperType = typeof(RequestHandlerWrapper<,>).MakeGenericType(request.GetType(), typeof(TResponse));
-		var handler = (IRequestHandlerWrapper<TResponse>)provider.GetRequiredService(handlerWrapperType);
+		IRequestDispatcher dispatcher = dispatcherProvider.TryGetDispatcher(request.GetType())
+			?? throw new InvalidOperationException($"No dispatcher found for request type '{request.GetType()}'.");
 
-		return await handler.HandleAsync(request, cancellationToken).ConfigureAwait(false);
+		object? result = await dispatcher.Dispatch(request, provider, cancellationToken).ConfigureAwait(false);
+
+		return result is TResponse response
+			? response
+			: throw new InvalidOperationException(
+				$"The dispatcher returned a result of type '{result?.GetType()}', which cannot be cast to the expected response type '{typeof(TResponse)}'.");
 	}
 }
