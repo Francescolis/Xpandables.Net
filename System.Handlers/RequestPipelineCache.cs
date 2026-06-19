@@ -26,65 +26,65 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 
 	private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> Build()
 	{
-		return static async (provider, request, ct) =>
+		return static (provider, request, ct) =>
 		{
 			ArgumentNullException.ThrowIfNull(provider);
 			ArgumentNullException.ThrowIfNull(request);
 
-			// ✅ Handler
 			IRequestHandler<TRequest, TResponse> handler =
-				provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
+			provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
 
-			// ✅ Resolve once
+			IPipelinePreBehavior<TRequest, TResponse>[] pre =
+				provider.GetServices<IPipelinePreBehavior<TRequest, TResponse>>() as IPipelinePreBehavior<TRequest, TResponse>[]
+					?? [.. provider.GetServices<IPipelinePreBehavior<TRequest, TResponse>>()];
+
 			IPipelineBehavior<TRequest, TResponse>[] behaviors =
 				provider.GetServices<IPipelineBehavior<TRequest, TResponse>>() as IPipelineBehavior<TRequest, TResponse>[]
-				?? [.. provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()];
+					?? [.. provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()];
 
-			IPipelinePreBehavior<TRequest, TResponse>[] preHandlers =
-				provider.GetServices<IPipelinePreBehavior<TRequest, TResponse>>() as IPipelinePreBehavior<TRequest, TResponse>[]
-				?? [.. provider.GetServices<IPipelinePreBehavior<TRequest, TResponse>>()];
-
-			IPipelinePostBehavior<TRequest, TResponse>[] postHandlers =
+			IPipelinePostBehavior<TRequest, TResponse>[] post =
 				provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>() as IPipelinePostBehavior<TRequest, TResponse>[]
-				?? [.. provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>()];
+					?? [.. provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>()];
 
-			// ============================
-			// ✅ 1. PRE BEHAVIORS
-			// ============================
-			for (int i = 0; i < preHandlers.Length; i++)
+			// =========================
+			// ✅ CONSTRUCTION LINÉARISÉE
+			// =========================
+
+			return Execute(request, ct);
+
+			async ValueTask<TResponse> Execute(TRequest req, CancellationToken token)
 			{
-				await preHandlers[i].HandleAsync(request, ct).ConfigureAwait(false);
+				// PRE
+				for (int i = 0; i < pre.Length; i++)
+				{
+					await pre[i].HandleAsync(req, token).ConfigureAwait(false);
+				}
+
+				// PIPELINE FLATTEN
+				ValueTask<TResponse> CallHandler() => handler.HandleAsync(req, token);
+
+				ValueTask<TResponse> current = CallHandler();
+
+				for (int i = behaviors.Length - 1; i >= 0; i--)
+				{
+					IPipelineBehavior<TRequest, TResponse> b = behaviors[i];
+					ValueTask<TResponse> next = current;
+
+					current = b.HandleAsync(req, () => next, token);
+				}
+
+				TResponse? response = await current.ConfigureAwait(false);
+
+				// POST
+				for (int i = 0; i < post.Length; i++)
+				{
+					response = await post[i]
+						.HandleAsync(req, response, token)
+						.ConfigureAwait(false);
+				}
+
+				return response;
 			}
-
-			// ============================
-			// ✅ 2. MAIN PIPELINE
-			// ============================
-
-			RequestHandler<TResponse> pipeline =
-				() => handler.HandleAsync(request, ct);
-
-			// Reverse sans LINQ
-			for (int i = behaviors.Length - 1; i >= 0; i--)
-			{
-				IPipelineBehavior<TRequest, TResponse> behavior = behaviors[i];
-				RequestHandler<TResponse> next = pipeline;
-
-				pipeline = () => behavior.HandleAsync(request, next, ct);
-			}
-
-			TResponse? response = await pipeline().ConfigureAwait(false);
-
-			// ============================
-			// ✅ 3. POST BEHAVIORS
-			// ============================
-			for (int i = 0; i < postHandlers.Length; i++)
-			{
-				response = await postHandlers[i]
-					.HandleAsync(request, response, ct)
-					.ConfigureAwait(false);
-			}
-
-			return response;
 		};
 	}
 }
