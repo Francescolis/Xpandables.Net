@@ -105,6 +105,24 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
+	/// Registers a scoped exception handler for requests of type <typeparamref name="TRequest"/> that produce responses of
+	/// type <typeparamref name="TResponse"/>.
+	/// </summary>
+	/// <typeparam name="TRequest">The request type the exception handler will handle.</typeparam>
+	/// <typeparam name="TResponse">The response type returned by the request handler.</typeparam>
+	/// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for method chaining.</returns>
+	public static IServiceCollection AddXHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
+		where TRequest : class, IRequest<TResponse>
+		where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddScoped<IRequestHandlerException<TRequest, TResponse>, TExceptionHandler>();
+		return services;
+	}
+
+	/// <summary>
 	/// Adds the authorization pipeline behavior to the service collection.
 	/// </summary>
 	/// <param name="services">The service collection.</param>
