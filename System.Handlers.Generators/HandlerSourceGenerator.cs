@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-
 using System.Collections.Immutable;
 using System.Text;
 
@@ -35,19 +34,18 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		IncrementalValuesProvider<RegistrationInfo?> candidates = context.SyntaxProvider.CreateSyntaxProvider(
+		IncrementalValuesProvider<ImmutableArray<RegistrationInfo>> candidates = context.SyntaxProvider.CreateSyntaxProvider(
 			static (node, _) => node is ClassDeclarationSyntax cds && cds.BaseList != null,
 			static (ctx, _) => Analyze(ctx))
-			.Where(static x => x is not null);
+			.Where(static x => !x.IsEmpty);
 
-		IncrementalValueProvider<(Compilation Left, ImmutableArray<RegistrationInfo?> Right)> combined = context.CompilationProvider.Combine(candidates.Collect());
+		IncrementalValueProvider<(Compilation Left, ImmutableArray<ImmutableArray<RegistrationInfo>> Right)> combined = context.CompilationProvider.Combine(candidates.Collect());
 
 		context.RegisterSourceOutput(combined,
-			static (spc, source) => Execute(source.Left, source.Right!, spc));
+			static (spc, source) => Execute(source.Left, source.Right, spc));
 	}
 
-	// ✅ ANALYSE
-	private static RegistrationInfo? Analyze(GeneratorSyntaxContext ctx)
+	private static ImmutableArray<RegistrationInfo> Analyze(GeneratorSyntaxContext ctx)
 	{
 		Compilation compilation = ctx.SemanticModel.Compilation;
 
@@ -57,11 +55,17 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 		INamedTypeSymbol? post = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePostBehavior`2");
 		INamedTypeSymbol? exception = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandlerException`2");
 
+		INamedTypeSymbol? exceptionBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.ExceptionBehavior`2");
+		INamedTypeSymbol? cachingBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.CachingBehavior`2");
+		INamedTypeSymbol? authorizationBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.AuthorizationBehavior`2");
+
 		ISymbol? symbol = ctx.SemanticModel.GetDeclaredSymbol((ClassDeclarationSyntax)ctx.Node);
 		if (symbol is not INamedTypeSymbol type)
 		{
-			return null;
+			return [];
 		}
+
+		ImmutableArray<RegistrationInfo>.Builder builder = ImmutableArray.CreateBuilder<RegistrationInfo>();
 
 		foreach (INamedTypeSymbol iface in type.AllInterfaces)
 		{
@@ -72,79 +76,98 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 
 			INamedTypeSymbol def = iface.OriginalDefinition;
 
-			if (SymbolEqualityComparer.Default.Equals(def, requestHandler))
+			if (requestHandler is not null && SymbolEqualityComparer.Default.Equals(def, requestHandler))
 			{
-				return new RegistrationInfo
+				builder.Add(new RegistrationInfo
 				{
-					Type = type,
-					Request = iface.TypeArguments[0],
-					Response = iface.TypeArguments[1],
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					Kind = Kind.Handler
-				};
+				});
 			}
-
-			if (SymbolEqualityComparer.Default.Equals(def, behavior))
+			else if (behavior is not null && SymbolEqualityComparer.Default.Equals(def, behavior))
 			{
-				return new RegistrationInfo
+				BuiltInKind builtIn = BuiltInKind.None;
+				if (exceptionBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, exceptionBehaviorDef))
+					builtIn = BuiltInKind.ExceptionBehavior;
+				else if (cachingBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, cachingBehaviorDef))
+					builtIn = BuiltInKind.CachingBehavior;
+				else if (authorizationBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, authorizationBehaviorDef))
+					builtIn = BuiltInKind.AuthorizationBehavior;
+
+				builder.Add(new RegistrationInfo
 				{
-					Type = type,
-					Request = iface.TypeArguments[0],
-					Response = iface.TypeArguments[1],
-					Kind = Kind.Behavior
-				};
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.Behavior,
+					BuiltInKind = builtIn
+				});
 			}
-
-			if (SymbolEqualityComparer.Default.Equals(def, pre))
+			else if (pre is not null && SymbolEqualityComparer.Default.Equals(def, pre))
 			{
-				return new RegistrationInfo
+				builder.Add(new RegistrationInfo
 				{
-					Type = type,
-					Request = iface.TypeArguments[0],
-					Response = iface.TypeArguments[1],
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					Kind = Kind.Pre
-				};
+				});
 			}
-
-			if (SymbolEqualityComparer.Default.Equals(def, post))
+			else if (post is not null && SymbolEqualityComparer.Default.Equals(def, post))
 			{
-				return new RegistrationInfo
+				builder.Add(new RegistrationInfo
 				{
-					Type = type,
-					Request = iface.TypeArguments[0],
-					Response = iface.TypeArguments[1],
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					Kind = Kind.Post
-				};
+				});
 			}
-
-			if (SymbolEqualityComparer.Default.Equals(def, exception))
+			else if (exception is not null && SymbolEqualityComparer.Default.Equals(def, exception))
 			{
-				return new RegistrationInfo
+				builder.Add(new RegistrationInfo
 				{
-					Type = type,
-					Request = iface.TypeArguments[0],
-					Response = iface.TypeArguments[1],
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					Kind = Kind.Exception
-				};
+				});
 			}
 		}
 
-		return null;
+		return builder.ToImmutable();
 	}
 
-	// ✅ EXECUTION
 	private static void Execute(
 		Compilation compilation,
-		IReadOnlyList<RegistrationInfo?> items,
+		ImmutableArray<ImmutableArray<RegistrationInfo>> items,
 		SourceProductionContext context)
 	{
-		var valid = items.Where(x => x != null).Select(x => x!).ToList();
+		List<RegistrationInfo> valid = [];
+
+		foreach (ImmutableArray<RegistrationInfo> arr in items)
+		{
+			valid.AddRange(arr);
+		}
 
 		if (valid.Count == 0)
 		{
+			context.ReportDiagnostic(
+				Diagnostic.Create(
+					new DiagnosticDescriptor(
+						"HNR001",
+						"No handler types found",
+						"The HandlerSourceGenerator did not find any types implementing handler-related interfaces.",
+						"Usage",
+						DiagnosticSeverity.Hidden,
+						isEnabledByDefault: true),
+					location: null));
 			return;
 		}
 
-		IEnumerable<IGrouping<(ITypeSymbol Request, ITypeSymbol Response), RegistrationInfo>> grouped = valid.GroupBy(x => (x.Request, x.Response));
+		IEnumerable<IGrouping<(string RequestName, string ResponseName), RegistrationInfo>> grouped = valid.GroupBy(x => (x.RequestName, x.ResponseName));
 
 		var sb = new StringBuilder();
 
@@ -158,11 +181,9 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 {
     public static IServiceCollection AddXHandlersGenerated(this IServiceCollection services)
     {
-        var provider = services.BuildServiceProvider();
-        var options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 """);
 
-		foreach (IGrouping<(ITypeSymbol Request, ITypeSymbol Response), RegistrationInfo>? group in grouped)
+		foreach (IGrouping<(string RequestName, string ResponseName), RegistrationInfo> group in grouped)
 		{
 			GenerateGroup(sb, group);
 		}
@@ -176,23 +197,22 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 		context.AddSource("Handlers.GeneratedRegistration.g.cs", sb.ToString());
 	}
 
-	// ✅ GENERATION PAR GROUPE
 	private static void GenerateGroup(
 		StringBuilder sb,
-		IGrouping<(ITypeSymbol Request, ITypeSymbol Response), RegistrationInfo> group)
+		IGrouping<(string RequestName, string ResponseName), RegistrationInfo> group)
 	{
-		string request = group.Key.Request.ToDisplayString();
-		string response = group.Key.Response.ToDisplayString();
+		string request = group.Key.RequestName;
+		string response = group.Key.ResponseName;
 
 		RegistrationInfo handler = group.FirstOrDefault(x => x.Kind == Kind.Handler);
-		if (handler == null)
+		if (handler is null)
 		{
 			return;
 		}
 
 		sb.AppendLine($"""
         // ===== {request} -> {response} =====
-        services.AddXHandler<{request}, {response}, {handler.Type.ToDisplayString()}>();
+        services.AddXHandler<{request}, {response}, {handler.TypeName}>();
 """);
 
 		GenerateOrdered(sb,
@@ -213,15 +233,14 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			response,
 			"AddXPipelinePostBehavior");
 
-		foreach (RegistrationInfo? ex in group.Where(x => x.Kind == Kind.Exception))
+		foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.Exception))
 		{
 			sb.AppendLine($"""
-        services.AddXHandlerException<{request}, {response}, {ex.Type.ToDisplayString()}>();
+        services.AddXHandlerException<{request}, {response}, {ex.TypeName}>();
 """);
 		}
 	}
 
-	// ✅ ORDERED GENERATION (NO SORT RUNTIME)
 	private static void GenerateOrdered(
 		StringBuilder sb,
 		RegistrationInfo[] items,
@@ -247,38 +266,32 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 		string response,
 		string method)
 	{
-		string name = Normalize(item.Type.Name);
-
-		if (name == "ExceptionBehavior")
+		switch (item.BuiltInKind)
 		{
-			sb.AppendLine("            services.AddXExceptionBehavior();");
-		}
-		else if (name == "CachingBehavior")
-		{
-			sb.AppendLine("            services.AddXCachingBehavior();");
-		}
-		else if (name == "AuthorizationBehavior")
-		{
-			sb.AppendLine("            services.AddXAuthorizationBehavior();");
-		}
-		else
-		{
-			sb.AppendLine($"""
-            services.{method}<{request}, {response}, {item.Type.ToDisplayString()}>();
+			case BuiltInKind.ExceptionBehavior:
+				sb.AppendLine("            services.AddXExceptionBehavior();");
+				break;
+			case BuiltInKind.CachingBehavior:
+				sb.AppendLine("            services.AddXCachingBehavior();");
+				break;
+			case BuiltInKind.AuthorizationBehavior:
+				sb.AppendLine("            services.AddXAuthorizationBehavior();");
+				break;
+			default:
+				sb.AppendLine($"""
+            services.{method}<{request}, {response}, {item.TypeName}>();
 """);
+				break;
 		}
 	}
 
-	private static string Normalize(string name)
-		=> name.Split('`')[0];
-
-	// ✅ YOUR STRUCTURE
 	private sealed record RegistrationInfo
 	{
-		public INamedTypeSymbol Type { get; set; } = default!;
-		public ITypeSymbol Request { get; set; } = default!;
-		public ITypeSymbol Response { get; set; } = default!;
+		public string TypeName { get; set; } = default!;
+		public string RequestName { get; set; } = default!;
+		public string ResponseName { get; set; } = default!;
 		public Kind Kind { get; set; }
+		public BuiltInKind BuiltInKind { get; set; } = BuiltInKind.None;
 	}
 
 	private enum Kind
@@ -288,5 +301,13 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 		Pre,
 		Post,
 		Exception
+	}
+
+	private enum BuiltInKind
+	{
+		None,
+		ExceptionBehavior,
+		CachingBehavior,
+		AuthorizationBehavior
 	}
 }
