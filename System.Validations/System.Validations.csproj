@@ -16,7 +16,7 @@
     <Title>Xpandables.Validations</Title>
     <Description>Validations implementation.</Description>
     <AssemblyName>Xpandables.Validations</AssemblyName>
-    <RootNamespace>System.Validations</RootNamespace>
+    <RootNamespace>System.ComponentModel.DataAnnotations</RootNamespace>
     <PackageId>Xpandables.Validations</PackageId>
     <PackageTags>Validation, DataAnnotations, FluentValidation</PackageTags>
 

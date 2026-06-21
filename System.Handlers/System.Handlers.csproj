@@ -75,6 +75,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\System.Validations\System.Validations.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>

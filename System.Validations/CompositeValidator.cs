@@ -103,7 +103,7 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		}
 
 		var failure = new List<ValidationResult>();
-		foreach (var failureResult in failureResults)
+		foreach (IReadOnlyCollection<ValidationResult>? failureResult in failureResults)
 		{
 			failure.AddRange(failureResult);
 		}

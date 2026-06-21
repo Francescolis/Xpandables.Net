@@ -212,7 +212,7 @@ public static class SpecificationExtensions
 	public static ISpecification<TSource> AllOf<TSource>(this IEnumerable<ISpecification<TSource>> specifications)
 	{
 		ArgumentNullException.ThrowIfNull(specifications);
-		ISpecification<TSource>[] specArray = specifications.ToArray();
+		ISpecification<TSource>[] specArray = [.. specifications];
 		return Specification.All(specArray);
 	}
 
@@ -223,7 +223,7 @@ public static class SpecificationExtensions
 	public static ISpecification<TSource> AnyOf<TSource>(this IEnumerable<ISpecification<TSource>> specifications)
 	{
 		ArgumentNullException.ThrowIfNull(specifications);
-		ISpecification<TSource>[] specArray = specifications.ToArray();
+		ISpecification<TSource>[] specArray = [.. specifications];
 		return Specification.Any(specArray);
 	}
 }
