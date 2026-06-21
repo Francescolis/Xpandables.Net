@@ -1,6 +1,5 @@
 ﻿
-using Handlers.Generated;
-
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.UnitTests;
@@ -10,19 +9,15 @@ public sealed class HandlerRegistrationsTests
 	[Fact]
 	public async Task Pipeline_Order_Should_Respect_HandlerOptionsAsync()
 	{
-		// Arrange
 		ServiceProvider provider = TestServiceProvider.Build();
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 
 		TestExecutionLog.Clear();
 
-		// Act
 		string result = await mediator.SendAsync(new Ping("Hello"));
 
-		// Assert résultat fonctionnel
 		Assert.Equal("Handler:Hello|A|B|POST", result);
 
-		// Assert ordre d'exécution exact
 		Assert.Equal(
 		[
 			"PRE",
@@ -33,6 +28,69 @@ public sealed class HandlerRegistrationsTests
 			"B_AFTER",
 			"POST"
 		], TestExecutionLog.Entries);
+	}
+
+	[Fact]
+	public async Task Pipeline_WithoutBehaviors_ExecutesHandlerDirectly()
+	{
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddXHandler<Ping, string, PingHandler>();
+		ServiceProvider provider = services.BuildServiceProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+		TestExecutionLog.Clear();
+
+		string result = await mediator.SendAsync(new Ping("direct"));
+
+		Assert.Equal("Handler:direct", result);
+		Assert.Equal(["HANDLER"], TestExecutionLog.Entries);
+	}
+
+	[Fact]
+	public async Task Pipeline_WithExceptionHandler_HandlesExceptionFromHandler()
+	{
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddXHandler<Ping, string, ThrowingPingHandler>();
+		services.AddXExceptionBehavior();
+		services.AddXHandlerException<Ping, string, PingExceptionHandler>();
+		ServiceProvider provider = services.BuildServiceProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string result = await mediator.SendAsync(new Ping("fail"));
+
+		Assert.Equal("EXCEPTION", result);
+	}
+
+	[Fact]
+	public async Task Pipeline_WithCaching_CachesResultAndReturnsCachedOnSecondCall()
+	{
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddXHandler<CacheablePing, string, CacheablePingHandler>();
+		services.AddXCachingBehavior();
+		services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
+		ServiceProvider provider = services.BuildServiceProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+		CacheablePingHandler.CallCount = 0;
+
+		string first = await mediator.SendAsync(new CacheablePing("cached"));
+		string second = await mediator.SendAsync(new CacheablePing("cached"));
+
+		Assert.Equal("Handled:cached", first);
+		Assert.Equal("Handled:cached", second);
+		Assert.Equal(1, CacheablePingHandler.CallCount);
+	}
+
+	[Fact]
+	public void ReflectionRegistration_RegistersAllServices()
+	{
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddXHandlers(typeof(HandlerRegistrationsTests).Assembly);
+
+		Assert.Contains(services, d => d.ServiceType == typeof(IRequestHandler<Ping, string>));
+		Assert.Contains(services, d => d.ServiceType == typeof(IRequestDispatcher<string>));
 	}
 }
 
@@ -126,6 +184,28 @@ public sealed class PingHandler : IRequestHandler<Ping, string>
 	}
 }
 
+public sealed class ThrowingPingHandler : IRequestHandler<Ping, string>
+{
+	public ValueTask<string> HandleAsync(Ping request, CancellationToken ct)
+		=> throw new InvalidOperationException("handler_failed");
+}
+
+public sealed record CacheablePing(string Message) : IRequest<string>, ICacheableRequest
+{
+	public string CacheKey => $"ping:{Message}";
+}
+
+public sealed class CacheablePingHandler : IRequestHandler<CacheablePing, string>
+{
+	public static int CallCount;
+
+	public ValueTask<string> HandleAsync(CacheablePing request, CancellationToken ct)
+	{
+		CallCount++;
+		return ValueTask.FromResult($"Handled:{request.Message}");
+	}
+}
+
 public static class TestServiceProvider
 {
 	public static ServiceProvider Build()
@@ -153,8 +233,12 @@ public static class TestServiceProvider
 			]
 		});
 
-		// ✅ code généré
-		services.AddXHandlersGenerated();
+		services.AddXHandler<Ping, string, PingHandler>();
+		services.AddXPipelineBehavior<Ping, string, BehaviorB>();
+		services.AddXPipelineBehavior<Ping, string, BehaviorA>();
+		services.AddXPipelinePreBehavior<Ping, string, PreLogBehavior>();
+		services.AddXPipelinePostBehavior<Ping, string, PostBehavior>();
+		services.AddXHandlerException<Ping, string, PingExceptionHandler>();
 
 		return services.BuildServiceProvider();
 	}
