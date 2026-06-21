@@ -23,4 +23,7 @@
   <Project Path="System.Net/System.Net.csproj" Id="c321edfa-a6c3-4985-be82-2e67a8c16abb">
     <Platform Project="x64" />
   </Project>
+  <Project Path="System.Validations/System.Validations.csproj" Id="735f2520-c30f-4691-86c7-6246863fbee3">
+    <Platform Project="x64" />
+  </Project>
 </Solution>
