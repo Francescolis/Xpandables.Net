@@ -51,10 +51,10 @@
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
 
-    <Version>10.0.9</Version>
-    <AssemblyVersion>10.0.9.0</AssemblyVersion>
-    <FileVersion>10.0.9.0</FileVersion>
-    <PackageVersion>10.0.9</PackageVersion>
+    <Version>10.0.10</Version>
+    <AssemblyVersion>10.0.10.0</AssemblyVersion>
+    <FileVersion>10.0.10.0</FileVersion>
+    <PackageVersion>10.0.10</PackageVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">

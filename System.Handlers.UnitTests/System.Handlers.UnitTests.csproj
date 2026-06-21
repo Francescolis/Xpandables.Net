@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\System.Handlers.Generators\System.Handlers.Generators.csproj" OutputItemType="Analyzer" eferenceOutputAssembly="false"/>
+    <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 

@@ -33,6 +33,18 @@ public static class ServiceCollectionExtensions
 		.GetMethod(nameof(AddXHandler), BindingFlags.Public | BindingFlags.Static)!;
 
 	/// <summary>
+	/// Registers 
+	/// </summary>
+	/// <param name="services"></param>
+	/// <returns></returns>
+	public static IServiceCollection AddXMediator(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddSingleton<IMediator, Mediator>();
+		return services;
+	}
+
+	/// <summary>
 	/// Registers a scoped pipeline behavior for the specified request and response types.
 	/// </summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
@@ -164,7 +176,7 @@ public static class ServiceCollectionExtensions
 	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest, TResponse}"/>
 	/// and registers them as scoped services. Also registers <see cref="IRequestDispatcher{TResponse}"/> implementations as
 	/// singletons.
-	/// For better performance in production, consider using the <see langword="HandlerSourceGenerator"/> to generate handler
+	/// For better performance in production, consider using the <see langword="System.Handlers.SourceGenerator"/> to generate handler
 	/// registrations at compile time instead of using reflection at runtime.
 	/// </remarks>
 	/// <param name="services">The service collection to add the handlers to.</param>
