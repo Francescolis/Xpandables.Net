@@ -1,0 +1,84 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Platforms>x64</Platforms>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+
+    <Company>Kamersoft</Company>
+    <Authors>Francescolis</Authors>
+    <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
+    <NeutralLanguage>en-US</NeutralLanguage>
+
+    <Title>Xpandables.Data</Title>
+    <Description>Data implementation.</Description>
+    <AssemblyName>Xpandables.Data</AssemblyName>
+    <RootNamespace>System.Data</RootNamespace>
+    <PackageId>Xpandables.Data</PackageId>
+    <PackageTags>IDataRepository, IDataUnitOfWork, IDataTransaction</PackageTags>
+
+    <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <PackageIcon>Xpandables.Net.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <IncludeSource>true</IncludeSource>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)..\Nugets</PackageOutputPath>
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>Xpandables.Net.snk</AssemblyOriginatorKeyFile>
+    <ApplicationIcon>Xpandables.Net.ico</ApplicationIcon>
+
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>All</AnalysisMode>
+    <RunAnalyzersDuringLiveAnalysis>true</RunAnalyzersDuringLiveAnalysis>
+    <WarningLevel>9999</WarningLevel>
+    <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+    <Deterministic>true</Deterministic>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PublishAot>true</PublishAot>
+    <PublishAotStraightUp>true</PublishAotStraightUp>
+
+    <Version>10.0.10</Version>
+    <AssemblyVersion>10.0.10.0</AssemblyVersion>
+    <FileVersion>10.0.10.0</FileVersion>
+    <PackageVersion>10.0.10</PackageVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>1701;1702;CA1034;CA1812;CS1106;</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Xpandables.Net.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="README.md">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
+    <None Update="Xpandables.Net.png">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
+  </ItemGroup>
+
+
+</Project>

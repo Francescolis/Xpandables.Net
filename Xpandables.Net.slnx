@@ -2,13 +2,19 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
+  <Project Path="System.AsyncPaged/System.AsyncPaged.csproj" Id="20aebbf3-10d4-4889-bd07-4c71f3e5d6e6">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="System.Data/System.Data.csproj" Id="b0fbf088-3523-47f9-92ed-1965c52f1c21">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="System.Handlers.Generators/System.Handlers.Generators.csproj" Id="fb66c473-e6c2-4b42-b5c6-4ed6832f8224">
-    <Platform Solution="*|x64" Project="x64" />
+    <Platform Project="x64" />
   </Project>
   <Project Path="System.Handlers.UnitTests/System.Handlers.UnitTests.csproj" Id="1de9a991-3799-486a-9785-29c111a24eea">
-    <Platform Solution="*|x64" Project="x64" />
+    <Platform Project="x64" />
   </Project>
   <Project Path="System.Handlers/System.Handlers.csproj" Id="0f04dc87-0b37-4b6e-b8d3-de15bc7e1b21">
-    <Platform Solution="*|x64" Project="x64" />
+    <Platform Project="x64" />
   </Project>
 </Solution>
