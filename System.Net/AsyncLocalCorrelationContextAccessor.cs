@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace System.Events;
+namespace System;
 
 /// <summary>
 /// Provides access to the current correlation context for the logical execution flow using asynchronous local storage.
@@ -38,18 +38,18 @@ namespace System.Events;
 /// </remarks>
 public sealed class AsyncLocalCorrelationContextAccessor : ICorrelationContextAccessor
 {
-	private static readonly AsyncLocal<CorrelationContext?> _current = new();
+	private static readonly AsyncLocal<CorrelationContext?> s_current = new();
 
 	/// <inheritdoc/>
 	/// <remarks>Returns the default <see cref="CorrelationContext"/> when no scope is active.</remarks>
-	public CorrelationContext Current => _current.Value ?? default;
+	public CorrelationContext Current => s_current.Value ?? default;
 
 	/// <summary>
 	/// Sets the current correlation context for the logical execution flow.
 	/// </summary>
 	/// <param name="context">The correlation context to associate with the current flow.</param>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
-	internal void SetCurrent(CorrelationContext context) => _current.Value = context;
+	internal void SetCurrent(CorrelationContext context) => s_current.Value = context;
 
 	/// <summary>
 	/// Clears the current correlation context, removing any value from the async-local slot.
@@ -61,5 +61,5 @@ public sealed class AsyncLocalCorrelationContextAccessor : ICorrelationContextAc
 	/// which automatically restores the previous context on dispose.
 	/// </remarks>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
-	internal void ClearCurrent() => _current.Value = null;
+	internal void ClearCurrent() => s_current.Value = null;
 }

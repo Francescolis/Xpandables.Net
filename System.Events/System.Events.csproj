@@ -75,6 +75,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\System.Data\System.Data.csproj" />
+    <ProjectReference Include="..\System.Net\System.Net.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>

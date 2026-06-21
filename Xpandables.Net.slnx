@@ -20,4 +20,7 @@
   <Project Path="System.Handlers/System.Handlers.csproj" Id="0f04dc87-0b37-4b6e-b8d3-de15bc7e1b21">
     <Platform Project="x64" />
   </Project>
+  <Project Path="System.Net/System.Net.csproj" Id="c321edfa-a6c3-4985-be82-2e67a8c16abb">
+    <Platform Project="x64" />
+  </Project>
 </Solution>

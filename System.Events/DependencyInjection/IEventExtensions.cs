@@ -38,7 +38,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// support for event storage and outbox processing in your application's service pipeline.</remarks>
 public static class IEventExtensions
 {
-	internal static readonly MethodInfo AddEventHandlerMethod =
+	internal static readonly MethodInfo s_addEventHandlerMethod =
 		typeof(IEventExtensions).GetMethod(nameof(AddXEventConsumer))!;
 
 	/// <summary>
@@ -375,9 +375,7 @@ public static class IEventExtensions
 
 		services.Replace(ServiceDescriptor.Singleton<IEventPublisher>(sp =>
 		{
-			IEventPublisher[] publishers = sp.GetServices<IEventPublisher>()
-				.Where(static p => p is not CompositeEventPublisher)
-				.ToArray();
+			IEventPublisher[] publishers = [.. sp.GetServices<IEventPublisher>().Where(static p => p is not CompositeEventPublisher)];
 
 			return new CompositeEventPublisher(publishers);
 		}));
@@ -566,7 +564,7 @@ public static class IEventExtensions
 
 			foreach (Type interfaceType in interfaceTypes)
 			{
-				MethodInfo addEventHandlerMethod = AddEventHandlerMethod
+				MethodInfo addEventHandlerMethod = s_addEventHandlerMethod
 					.MakeGenericMethod(
 						interfaceType.GetGenericArguments()[0],
 						type);

@@ -90,11 +90,17 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 			{
 				BuiltInKind builtIn = BuiltInKind.None;
 				if (exceptionBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, exceptionBehaviorDef))
+				{
 					builtIn = BuiltInKind.ExceptionBehavior;
+				}
 				else if (cachingBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, cachingBehaviorDef))
+				{
 					builtIn = BuiltInKind.CachingBehavior;
+				}
 				else if (authorizationBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, authorizationBehaviorDef))
+				{
 					builtIn = BuiltInKind.AuthorizationBehavior;
+				}
 
 				builder.Add(new RegistrationInfo
 				{

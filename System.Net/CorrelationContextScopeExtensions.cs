@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-namespace System.Events;
+namespace System;
 
 /// <summary>
 /// Provides extension methods for managing correaltion context scopes using a correaltion context accessor.

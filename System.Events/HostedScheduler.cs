@@ -45,46 +45,46 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	private volatile SchedulerOptions _options;
 
 	// Added for backoff calculation
-	private const int MaxBackoffSeconds = 60;
+	private const int s_maxBackoffSeconds = 60;
 
 	#endregion
 
 	#region LoggerMessage Delegates (High-Performance Logging)
 
-	private static readonly Action<ILogger, int, Exception?> LogOptionsUpdated =
+	private static readonly Action<ILogger, int, Exception?> s_logOptionsUpdated =
 		LoggerMessage.Define<int>(
 			LogLevel.Information,
-			new EventId(1002, nameof(LogOptionsUpdated)),
+			new EventId(1002, nameof(s_logOptionsUpdated)),
 			"HostedScheduler options updated. Frequency: {Frequency}ms");
 
-	private static readonly Action<ILogger, Exception> LogBackgroundServiceError =
+	private static readonly Action<ILogger, Exception> s_logBackgroundServiceError =
 		LoggerMessage.Define(
 			LogLevel.Error,
-			new EventId(1012, nameof(LogBackgroundServiceError)),
+			new EventId(1012, nameof(s_logBackgroundServiceError)),
 			"Background service execution error. Will retry with backoff");
 
-	private static readonly Action<ILogger, Exception?> LogBackgroundServiceStarting =
+	private static readonly Action<ILogger, Exception?> s_logBackgroundServiceStarting =
 		LoggerMessage.Define(
 			LogLevel.Information,
-			new EventId(1020, nameof(LogBackgroundServiceStarting)),
+			new EventId(1020, nameof(s_logBackgroundServiceStarting)),
 			"HostedScheduler background service starting");
 
-	private static readonly Action<ILogger, Exception?> LogBackgroundServiceStopping =
+	private static readonly Action<ILogger, Exception?> s_logBackgroundServiceStopping =
 		LoggerMessage.Define(
 			LogLevel.Information,
-			new EventId(1021, nameof(LogBackgroundServiceStopping)),
+			new EventId(1021, nameof(s_logBackgroundServiceStopping)),
 			"HostedScheduler background service stopping");
 
-	private static readonly Action<ILogger, Exception?> LogSchedulerDisposed =
+	private static readonly Action<ILogger, Exception?> s_logSchedulerDisposed =
 		LoggerMessage.Define(
 			LogLevel.Information,
-			new EventId(1022, nameof(LogSchedulerDisposed)),
+			new EventId(1022, nameof(s_logSchedulerDisposed)),
 			"HostedScheduler disposed");
 
-	private static readonly Action<ILogger, int, Exception?> LogBackoffActive =
+	private static readonly Action<ILogger, int, Exception?> s_logBackoffActive =
 		LoggerMessage.Define<int>(
 			LogLevel.Warning,
-			new EventId(1013, nameof(LogBackoffActive)),
+			new EventId(1013, nameof(s_logBackoffActive)),
 			"Error occurred. Backing off for {Delay}ms before next retry");
 	#endregion
 
@@ -113,7 +113,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 		_optionsMonitor = options.OnChange(newOptions =>
 		{
 			_options = newOptions;
-			LogOptionsUpdated(_logger, (int)newOptions.SchedulerFrequency, null);
+			s_logOptionsUpdated(_logger, (int)newOptions.SchedulerFrequency, null);
 		});
 	}
 	#endregion
@@ -131,7 +131,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
-		LogBackgroundServiceStarting(_logger, null);
+		s_logBackgroundServiceStarting(_logger, null);
 
 		int consecutiveErrors = 0;
 
@@ -179,13 +179,13 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 					}
 					catch (Exception exception)
 					{
-						LogBackgroundServiceError(_logger, exception);
+						s_logBackgroundServiceError(_logger, exception);
 
 						// 5. Exponential Backoff Implementation
 						consecutiveErrors++;
 						TimeSpan backoffDelay = CalculateBackoff(consecutiveErrors);
 
-						LogBackoffActive(_logger, (int)backoffDelay.TotalMilliseconds, null);
+						s_logBackoffActive(_logger, (int)backoffDelay.TotalMilliseconds, null);
 
 						// Wait out the backoff period before allowing the loop to continue to the next timer tick
 						await Task.Delay(backoffDelay, stoppingToken).ConfigureAwait(false);
@@ -199,14 +199,14 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 			}
 		}
 
-		LogBackgroundServiceStopping(_logger, null);
+		s_logBackgroundServiceStopping(_logger, null);
 	}
 
 	private static TimeSpan CalculateBackoff(int errorCount)
 	{
 		// Cap at MaxBackoffSeconds (60s)
 		// Formula: 2^errorCount * 100ms (jitter could be added here if strictly necessary)
-		double delaySeconds = Math.Min(Math.Pow(2, errorCount) * 0.1, MaxBackoffSeconds);
+		double delaySeconds = Math.Min(Math.Pow(2, errorCount) * 0.1, s_maxBackoffSeconds);
 		return TimeSpan.FromSeconds(delaySeconds);
 	}
 
@@ -224,7 +224,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 		_optionsMonitor?.Dispose();
 		base.Dispose();
 
-		LogSchedulerDisposed(_logger, null);
+		s_logSchedulerDisposed(_logger, null);
 	}
 	#endregion
 }

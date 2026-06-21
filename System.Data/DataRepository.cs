@@ -398,7 +398,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-		IReadOnlyList<SqlParameter> paramList = parameters as IReadOnlyList<SqlParameter> ?? [.. (parameters ?? [])];
+		IReadOnlyList<SqlParameter> paramList = parameters as IReadOnlyList<SqlParameter> ?? [.. parameters ?? []];
 		var context = new DataCommandContext(sql, paramList, DataCommandOperationType.NonQuery, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand();
