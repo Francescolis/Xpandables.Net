@@ -8,6 +8,9 @@
   <Project Path="System.Data/System.Data.csproj" Id="b0fbf088-3523-47f9-92ed-1965c52f1c21">
     <Platform Project="x64" />
   </Project>
+  <Project Path="System.Events/System.Events.csproj" Id="b323f772-3ce6-48f5-b4a7-082c86e162ae">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="System.Handlers.Generators/System.Handlers.Generators.csproj" Id="fb66c473-e6c2-4b42-b5c6-4ed6832f8224">
     <Platform Project="x64" />
   </Project>
