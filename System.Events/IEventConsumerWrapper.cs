@@ -47,8 +47,8 @@ public interface IEventConsumerWrapper
 /// Provides a singleton-safe wrapper that resolves event consumers from the ambient service scope.
 /// </summary>
 /// <typeparam name="TEvent">The type of event to be consumed. Must implement <see cref="IEvent"/> and be a reference type.</typeparam>
-/// <param name="serviceProvider">The service provider used to resolve event consumers and create service.</param>
-public sealed class EventConsumerWrapper<TEvent>(IServiceProvider serviceProvider) : IEventConsumerWrapper
+/// <param name="rootProvider">The service provider used to resolve event consumers and create service.</param>
+public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) : IEventConsumerWrapper
 	where TEvent : class, IEvent
 {
 	/// <inheritdoc />
@@ -65,10 +65,9 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider serviceProvide
 				$"Invalid event type. Expected {typeof(TEvent).Name}, but got {@event.GetType().Name}.", nameof(@event));
 		}
 
-		IEnumerable<IEventConsumer<TEvent>> handlers = serviceProvider
-			.GetServices<IEventConsumer<TEvent>>();
+		IServiceProvider provider = RequestScopeAccessor.Current ?? rootProvider;
 
-		foreach (IEventConsumer<TEvent> handler in handlers)
+		foreach (IEventConsumer<TEvent> handler in provider.GetServices<IEventConsumer<TEvent>>())
 		{
 			await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);
 		}

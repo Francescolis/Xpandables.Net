@@ -43,21 +43,21 @@ public interface IEventConsumerRegistry
 /// <summary>
 /// Provides a registry for event consumer wrappers, enabling efficient lookup of consumers by event type.
 /// </summary>
-/// <remarks>This registry is immutable after construction. Wrappers are resolved from the service provider
-/// at construction time, avoiding captive dependency issues. Attempting to register multiple wrappers for the same
-/// event type will result in only one being stored for that type.</remarks>
-/// <param name="serviceProvider">The service provider used to resolve registered <see cref="IEventConsumerWrapper"/> instances.</param>
-public sealed class EventConsumerRegistry(IServiceProvider serviceProvider) : IEventConsumerRegistry
+/// <remarks>This registry queries the service provider for wrappers on each call, preferring the ambient
+/// request scope provider (via <see cref="RequestScopeAccessor.Current"/>) when available, and falling back
+/// to the root provider. This avoids captive dependency issues when scoped wrappers are registered.</remarks>
+/// <param name="rootProvider">The root service provider used as fallback when no ambient request scope exists.</param>
+public sealed class EventConsumerRegistry(IServiceProvider rootProvider) : IEventConsumerRegistry
 {
-	private readonly ImmutableDictionary<Type, IEventConsumerWrapper> _mapper =
-		serviceProvider.GetServices<IEventConsumerWrapper>()
-			.ToImmutableDictionary(w => w.EventType);
-
 	/// <inheritdoc/>
-	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>
-		_mapper.TryGetValue(eventType, out wrapper);
+	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper)
+	{
+		IServiceProvider provider = RequestScopeAccessor.Current ?? rootProvider;
+		wrapper = provider.GetServices<IEventConsumerWrapper>()
+			.FirstOrDefault(w => w.EventType == eventType);
+		return wrapper is not null;
+	}
 }
-
 
 /// <summary>
 /// Provides a thread-safe registry for event consumer wrappers, allowing lookup of consumers by event type.
