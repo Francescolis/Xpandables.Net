@@ -113,16 +113,12 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 		DomainEvent = domainEvent ?? throw new ArgumentNullException(nameof(domainEvent));
 
 	/// <inheritdoc/>
-	public override IIntegrationEvent<TDomainEvent> WithCausation(string causationId)
-	{
-		base.WithCausation(causationId);
-		return this;
-	}
+	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0047:Remove unnecessary parentheses", Justification = "<Pending>")]
+	public override IIntegrationEvent<TDomainEvent> WithCausation(string causationId) =>
+		(IIntegrationEvent<TDomainEvent>)(base.WithCausation(causationId));
 
 	/// <inheritdoc/>
-	public override IIntegrationEvent<TDomainEvent> WithCorrelation(string correlationId)
-	{
-		base.WithCorrelation(correlationId);
-		return this;
-	}
+	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0047:Remove unnecessary parentheses", Justification = "<Pending>")]
+	public override IIntegrationEvent<TDomainEvent> WithCorrelation(string correlationId) =>
+		(IIntegrationEvent<TDomainEvent>)(base.WithCorrelation(correlationId));
 }
