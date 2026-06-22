@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 
 namespace System.Events.Data;
@@ -24,7 +23,7 @@ namespace System.Events.Data;
 /// </summary>
 public sealed class EventConverterProvider : IEventConverterProvider
 {
-	private readonly ConcurrentDictionary<string, IEventConverter> _converters;
+	private readonly Dictionary<string, IEventConverter> _converters;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="EventConverterProvider"/> class with the specified event converters.
@@ -34,8 +33,7 @@ public sealed class EventConverterProvider : IEventConverterProvider
 	{
 		ArgumentNullException.ThrowIfNull(converters);
 
-		_converters = new ConcurrentDictionary<string, IEventConverter>(
-			converters.ToDictionary(c => c.EventDataType, c => c));
+		_converters = converters.ToDictionary(c => c.EventDataType, c => c);
 	}
 
 	/// <inheritdoc/>
