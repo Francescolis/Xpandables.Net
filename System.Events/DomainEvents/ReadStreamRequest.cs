@@ -21,25 +21,25 @@ namespace System.Events.DomainEvents;
 /// </summary>
 public readonly record struct ReadStreamRequest
 {
-    /// <summary>
-    /// Initializes a new instance of the ReadStreamRequest class.
-    /// </summary>
-    public ReadStreamRequest()
-    {
-    }
+	/// <summary>
+	/// Initializes a new instance of the ReadStreamRequest class.
+	/// </summary>
+	public ReadStreamRequest()
+	{
+	}
 
-    /// <summary>
-    /// Gets the identifier of the event stream to read from.
-    /// </summary>
-    public readonly required Guid StreamId { get; init; }
+	/// <summary>
+	/// Gets the identifier of the event stream to read from.
+	/// </summary>
+	public readonly required Guid StreamId { get; init; }
 
-    /// <summary>
-    /// Gets the starting version to read from (inclusive).
-    /// </summary>
-    public readonly required long FromVersion { get; init; } = 0;
+	/// <summary>
+	/// Gets the starting version to read from (inclusive).
+	/// </summary>
+	public readonly required long FromVersion { get; init; } = 0;
 
-    /// <summary>
-    /// Gets the maximum number of events to read. A value of 0 indicates no limit.
-    /// </summary>
-    public readonly required int MaxCount { get; init; } = 0;
+	/// <summary>
+	/// Gets the maximum number of events to read. The default value is int.MaxValue, indicating no limit.
+	/// </summary>
+	public readonly required int MaxCount { get; init; } = int.MaxValue;
 }

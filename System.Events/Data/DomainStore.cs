@@ -102,7 +102,7 @@ public sealed class DomainStore<
 
 		await _domainRepository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
 
-		Guid[] guids = [.. entities.ConvertAll(e => e.StreamId)];
+		Guid[] guids = [.. entities.ConvertAll(e => e.KeyId)];
 		return AppendResult.Create(guids, next, request.ExpectedVersion.GetValueOrDefault());
 	}
 
