@@ -23,8 +23,9 @@ using System.Text.Json;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -67,7 +68,7 @@ public static class ServiceCollectionExtensions
 	/// </remarks>
 	/// <returns>The <see cref="IServiceCollection"/> with the <see cref="System.Text.Json.JsonSerializerOptions"/>
 	/// registered as a singleton.</returns>
-	public static IServiceCollection AddXJsonSerializerOptions(this IServiceCollection services, Action<JsonOptions>? configureOptions = null)
+	public static IServiceCollection AddXJsonSerializerOptions(this IServiceCollection services, Action<AspNetCore.Http.Json.JsonOptions>? configureOptions = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
@@ -78,7 +79,7 @@ public static class ServiceCollectionExtensions
 
 		return services.AddSingleton(provider =>
 		{
-			JsonSerializerOptions options = provider.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+			JsonSerializerOptions options = provider.GetRequiredService<IOptions<AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
 			return options;
 		});
 	}
@@ -539,4 +540,157 @@ public static class ServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(app);
 		return app.UseXEventContextMiddleware<EventContextMiddleware>();
 	}
+
+	/// <summary>
+	/// Adds Result MVC options configuration for Controller to the service collection.
+	/// </summary>
+	/// <remarks>Call this method during application startup to enable custom MVC options for
+	/// XController. This method registers the necessary configuration as a singleton service.</remarks>
+	/// <returns>The service collection with Controller MVC options configured. The same instance as the input is returned
+	/// for chaining.</returns>
+	public static IServiceCollection AddXControllerResultMvcOptions(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddSingleton<IConfigureOptions<MvcOptions>, ControllerResultMvcOptions>();
+
+		return services;
+	}
+
+	/// <summary>
+	/// Adds the Result middleware to the application's service collection for dependency injection.
+	/// </summary>
+	/// <remarks>Registers ResultMiddleware as a singleton service. This method should be called during
+	/// application startup to ensure the middleware is available for request processing.</remarks>
+	/// <param name="services">The service collection to which the Result middleware will be added. Cannot be null.</param>
+	/// <returns>The same IServiceCollection instance, enabling method chaining.</returns>
+	public static IServiceCollection AddXResultMiddleware(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddSingleton<ResultMiddleware>();
+		return services;
+	}
+
+	/// <summary>
+	/// Adds the Result middleware to the application's request pipeline. This enables standardized result handling
+	/// for HTTP responses.
+	/// </summary>
+	/// <remarks>This method should be called after all required services have been registered,
+	/// typically in the application's startup configuration. The Result middleware provides consistent formatting
+	/// and handling of API results across the application.</remarks>
+	/// <returns>The <see cref="IApplicationBuilder"/> instance with the Result middleware configured. This allows for
+	/// further chaining of middleware registrations.</returns>
+	/// <exception cref="InvalidOperationException">Thrown if the Result middleware has not been registered in the application's services. Ensure that
+	/// AddXResultSupport() is called during service registration before invoking this method.</exception>
+	public static IApplicationBuilder UseXResultMiddleware(this IApplicationBuilder builder)
+	{
+		ArgumentNullException.ThrowIfNull(builder);
+
+		if (builder.ApplicationServices.GetService<ResultMiddleware>() is null)
+		{
+			throw new InvalidOperationException(
+					"ResultMiddleware is not registered. " +
+					"Please ensure AddXResultMiddleware() is called during service registration.");
+		}
+
+		builder.UseMiddleware<ResultMiddleware>();
+		return builder;
+	}
+
+	/// <summary>
+	/// Configures the builder to use the Result pattern API features.
+	/// </summary>
+	/// <returns>The builder instance configured with Result pattern API support.</returns>
+	public static TBuilder WithXResultSupport<TBuilder>(this TBuilder builder)
+		where TBuilder : IEndpointConventionBuilder =>
+		builder.AddEndpointFilter<TBuilder, ResultEndpointFilter>();
+
+	/// <summary>
+	/// Adds result pattern validation for endpoint results to the current builder.
+	/// </summary>
+	/// <remarks>This method configures the builder to use a minimal validation filter for endpoint
+	/// results. Use this when only basic validation is required for endpoint responses. The returned builder can be
+	/// further configured or used to build the endpoint.</remarks>
+	/// <returns>The builder instance with minimal result pattern validation applied.</returns>
+	public static TBuilder WithXValidationSupport<TBuilder>(this TBuilder builder)
+		where TBuilder : IEndpointConventionBuilder
+	{
+		ArgumentNullException.ThrowIfNull(builder);
+		return builder.AddEndpointFilter(new ResultEndpointValidationFilter().InvokeAsync);
+	}
+
+	/// <summary>
+	/// Adds the default X-Execution-Result header writer to the service collection for use in HTTP responses.
+	/// </summary>
+	/// <remarks>This method registers <see cref="ResultHeaderWriter"/> as the implementation
+	/// for writing X-Execution-Result headers. Call this method during application startup to enable automatic
+	/// inclusion of execution result information in HTTP response headers.</remarks>
+	/// <returns>The updated <see cref="IServiceCollection"/> instance with the X-Execution-Result header writer registered.</returns>
+	public static IServiceCollection AddXResultHeaderWriter(this IServiceCollection services)
+		=> services.AddXResultHeaderWriter<ResultHeaderWriter>();
+
+	/// <summary>
+	/// Registers a scoped implementation of <see cref="IResultHeaderWriter"/> using the specified type in
+	/// the service collection.
+	/// </summary>
+	/// <remarks>Use this method to configure dependency injection for custom execution result header
+	/// writers. Each request will receive a new instance of <typeparamref
+	/// name="TResultHeaderWriter"/>.</remarks>
+	/// <typeparam name="TResultHeaderWriter">The type that implements <see cref="IResultHeaderWriter"/> and will be registered as a scoped
+	/// service. Must have a public constructor.</typeparam>
+	/// <returns>The <see cref="IServiceCollection"/> instance with the registration applied.</returns>
+	public static IServiceCollection AddXResultHeaderWriter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TResultHeaderWriter>(this IServiceCollection services)
+		where TResultHeaderWriter : class, IResultHeaderWriter
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddScoped<IResultHeaderWriter, TResultHeaderWriter>();
+		return services;
+	}
+
+	/// <summary>
+	/// Adds and configures a custom implementation of the problem details service for use with Result in the
+	/// application's dependency injection container.
+	/// </summary>
+	/// <remarks>This method replaces the default <see cref="IProblemDetailsService"/> with a custom
+	/// implementation that integrates with Result. Call this method during application startup to ensure that
+	/// problem details responses are handled consistently with Result conventions.</remarks>
+	/// <returns>The <see cref="IServiceCollection"/> instance with the problem details services configured. This enables
+	/// method chaining.</returns>
+	public static IServiceCollection AddXResultProblemDetails(this IServiceCollection services)
+	{
+		return services
+			.AddProblemDetails()
+			.Replace(new ServiceDescriptor(
+				typeof(IProblemDetailsService),
+				typeof(ResultProblemDetailsService),
+				ServiceLifetime.Singleton));
+	}
+
+	/// <summary>
+	/// Adds the default endpoint validator for minimal result endpoints to the service collection.
+	/// </summary>
+	/// <remarks>Call this method during application startup to enable validation of minimal result
+	/// endpoints. This method registers the <see cref="ResultEndpointValidator"/> as the implementation for
+	/// endpoint validation.</remarks>
+	/// <returns>The <see cref="IServiceCollection"/> instance with the minimal result endpoint validator registered.</returns>
+	public static IServiceCollection AddXResultEndpointValidator(this IServiceCollection services)
+		=> services
+			.AddXResultEndpointValidator<ResultEndpointValidator>()
+			.AddXValidatorProvider()
+			.AddXValidatorFactory()
+			.AddXResultHeaderWriter();
+
+	/// <summary>
+	/// Registers a scoped implementation of <see cref="IResultEndpointValidator"/> using the specified
+	/// validator type.
+	/// </summary>
+	/// <remarks>Use this method to add a custom minimal result endpoint validator to the dependency
+	/// injection container. The validator will be resolved with scoped lifetime for each request.</remarks>
+	/// <typeparam name="TResultEndpointValidator">The type of the minimal result endpoint validator to register. Must be a class that implements <see
+	/// cref="IResultEndpointValidator"/> and have a public constructor.</typeparam>
+	/// <returns>The <see cref="IServiceCollection"/> instance with the validator registration added. This enables chaining
+	/// additional service registrations.</returns>
+	public static IServiceCollection AddXResultEndpointValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TResultEndpointValidator>(this IServiceCollection services)
+		where TResultEndpointValidator : class, IResultEndpointValidator
+		=> services.AddScoped<IResultEndpointValidator, TResultEndpointValidator>();
 }
