@@ -17,6 +17,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
+using System.States;
 
 using Microsoft.Extensions.Options;
 
@@ -31,7 +32,7 @@ namespace System.Events.Domain;
 /// aggregates with long event histories. If no snapshot is available, the aggregate is loaded from the event stream as
 /// usual. Thread safety and consistency are determined by the underlying stores.</remarks>
 /// <typeparam name="TAggregate">The aggregate type to be persisted. Must implement <see cref="IAggregate"/>, <see
-/// cref="IAggregateFactory{TAggregate}"/>, and <see cref="IObjectOriginator"/>.</typeparam>
+/// cref="IAggregateFactory{TAggregate}"/>, and <see cref="IOriginator"/>.</typeparam>
 /// <param name="options">The snapshot configuration options. Cannot be null.</param>
 /// <param name="aggregateStore">The underlying aggregate store used for persistence when snapshots are not enabled or available. Cannot be null.</param>
 /// <param name="eventStore">The event store used to store and retrieve snapshot events. Cannot be null.</param>
@@ -39,7 +40,7 @@ public sealed class SnapshotStore<TAggregate>(
 	IOptions<SnapshotOptions> options,
 	IAggregateStore<TAggregate> aggregateStore,
 	IDomainStore eventStore) : IAggregateStore<TAggregate>
-	where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>, IObjectOriginator
+	where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>, IOriginator
 {
 	private readonly SnapshotOptions _options = options.Value
 		?? throw new ArgumentNullException(nameof(options));
@@ -81,7 +82,7 @@ public sealed class SnapshotStore<TAggregate>(
 
 	private async Task CreateSnapshotAsync(TAggregate aggregate, CancellationToken cancellationToken)
 	{
-		IObjectMemento memento = aggregate.Save();
+		IMemento memento = aggregate.Save();
 
 		var snapshotEvent = new SnapshotEvent
 		{

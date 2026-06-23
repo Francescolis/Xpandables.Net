@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.States;
+
 namespace System.Events.DomainEvents;
 
 /// <summary>
@@ -27,7 +29,7 @@ public interface ISnapshotEvent : IEvent
 	/// <summary>
 	/// Gets the memento associated with the snapshot event.
 	/// </summary>
-	IObjectMemento Memento { get; }
+	IMemento Memento { get; }
 
 	/// <summary>
 	/// Gets the owner of the snapshot event.
@@ -51,7 +53,7 @@ public interface ISnapshotEvent : IEvent
 public sealed record SnapshotEvent : EventBase, ISnapshotEvent
 {
 	/// <inheritdoc />
-	public required IObjectMemento Memento { get; init; }
+	public required IMemento Memento { get; init; }
 
 	/// <inheritdoc />
 	public required Guid OwnerId { get; init; }
