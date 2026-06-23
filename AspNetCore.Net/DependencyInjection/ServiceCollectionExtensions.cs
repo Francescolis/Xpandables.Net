@@ -20,6 +20,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json;
 
+using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Json;
@@ -471,5 +472,71 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		return services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
+	}
+
+	/// <summary>
+	/// Adds the specified event context middleware type to the service collection for dependency injection.
+	/// </summary>
+	/// <typeparam name="TEventContextMiddleware">The type of the event context middleware to register. Must be a reference type with a public constructor.</typeparam>
+	/// <returns>The same IServiceCollection instance so that additional calls can be chained.</returns>
+	public static IServiceCollection AddXEventContextMiddleware<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventContextMiddleware>(this IServiceCollection services)
+		where TEventContextMiddleware : class, IMiddleware
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddTransient<TEventContextMiddleware>();
+		return services;
+	}
+
+	/// <summary>
+	/// Adds the default XEvent context middleware to the application's service collection.
+	/// </summary>
+	/// <remarks>Call this method during application startup to ensure that event context information
+	/// is available throughout the request pipeline. This is typically used to support distributed tracing or
+	/// correlation scenarios.</remarks>
+	/// <returns>The <see cref="IServiceCollection"/> instance with the XEvent context middleware registered. This enables
+	/// event context propagation for subsequent middleware and services.</returns>
+	public static IServiceCollection AddXEventContextMiddleware(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.AddXEventContextMiddleware<EventContextMiddleware>();
+	}
+
+	/// <summary>
+	/// Adds the specified event context middleware to the application's request pipeline.
+	/// </summary>
+	/// <remarks>Use this method to register custom middleware that provides event context handling
+	/// for incoming HTTP requests. The middleware type must be registered in the application's dependency injection
+	/// container.</remarks>
+	/// <typeparam name="TEventContextMiddleware">The middleware type to add to the pipeline. Must implement the IMiddleware interface and have public
+	/// constructors and methods.</typeparam>
+	/// <returns>The current WebApplication instance for method chaining.</returns>
+	public static WebApplication UseXEventContextMiddleware<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicConstructors)] TEventContextMiddleware>(this WebApplication app)
+		where TEventContextMiddleware : class, IMiddleware
+	{
+		ArgumentNullException.ThrowIfNull(app);
+
+		if (app.Services.GetService<TEventContextMiddleware>() is null)
+		{
+			throw new InvalidOperationException(
+					$"{typeof(TEventContextMiddleware).Name} is not registered. " +
+					$"Please ensure AddXEventContextMiddleware<{typeof(TEventContextMiddleware).Name}>() is called during service registration.");
+		}
+
+		app.UseMiddleware<TEventContextMiddleware>();
+		return app;
+	}
+
+	/// <summary>
+	/// Adds the Event context middleware to the application's request pipeline.
+	/// </summary>
+	/// <remarks>Call this method during application startup to ensure that event context information
+	/// is available throughout the request pipeline. This is typically used to support distributed tracing or
+	/// correlation scenarios.</remarks>
+	/// <returns>The <see cref="WebApplication"/> instance with the Event context middleware configured. This enables
+	/// event context propagation for subsequent middleware and services.</returns>
+	public static WebApplication UseXEventContextMiddleware(this WebApplication app)
+	{
+		ArgumentNullException.ThrowIfNull(app);
+		return app.UseXEventContextMiddleware<EventContextMiddleware>();
 	}
 }
