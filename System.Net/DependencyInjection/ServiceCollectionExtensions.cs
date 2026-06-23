@@ -304,7 +304,7 @@ public static class ServiceCollectionExtensions
 		ExportOptions options = new();
 		configureOptions(options);
 
-		ApplyServiceExports<IAddServiceExport>(
+		ServiceExportExtensions.ApplyServiceExports<IAddServiceExport>(
 			options, exports =>
 			{
 				foreach (IAddServiceExport export in exports)
@@ -362,61 +362,27 @@ public static class ServiceCollectionExtensions
 
 		return services;
 	}
+}
 
-	[RequiresAssemblyFiles]
-	[RequiresUnreferencedCode("ApplyServiceExports uses MEF composition which relies on reflection to discover and instantiate exports.")]
-	[RequiresDynamicCode("ApplyServiceExports uses MEF composition which relies on runtime code generation.")]
-	internal static void ApplyServiceExports<TServiceExport>(
-		ExportOptions options,
-		Action<IEnumerable<TServiceExport>> onServiceExport)
-		where TServiceExport : class
-	{
-		ArgumentNullException.ThrowIfNull(options);
-		ArgumentNullException.ThrowIfNull(onServiceExport);
-
-		try
-		{
-			using ComposablePartCatalog directoryCatalog = options
-				 .SearchSubDirectories
-				 ? new RecursiveDirectoryCatalog(
-					 options.Path, options.SearchPattern)
-				 : new DirectoryCatalog(
-					 options.Path, options.SearchPattern);
-
-			ImportDefinition importDefinition =
-					 ApplyImportDefinition<TServiceExport>();
-
-			using AggregateCatalog aggregateCatalog = new();
-			aggregateCatalog.Catalogs.Add(directoryCatalog);
-
-			using CompositionContainer compositionContainer =
-				new(aggregateCatalog);
-
-			IEnumerable<TServiceExport> exportServices = compositionContainer
-				.GetExports(importDefinition)
-				.Select(def => def.Value)
-				.OfType<TServiceExport>();
-
-			onServiceExport(exportServices);
-		}
-		catch (Exception exception)
-			  when (exception is NotSupportedException
-							or DirectoryNotFoundException
-							or UnauthorizedAccessException
-							or ArgumentException
-							or PathTooLongException
-							or ReflectionTypeLoadException)
-		{
-			throw new InvalidOperationException(
-				"Adding or using exports failed." +
-				" See inner exception.", exception);
-		}
-	}
-
+/// <summary>
+/// Provides utility methods for discovering and loading service exports from assemblies using MEF composition.
+/// </summary>
+public static class ServiceExportExtensions
+{
+	/// <summary>
+	/// Discovers service exports from assemblies using MEF composition and invokes a callback with the discovered exports.
+	/// </summary>
+	/// <remarks>For internal use only. This method relies on MEF composition, which uses reflection and runtime code generation.</remarks>
+	/// <typeparam name="TServiceExport">The service export type to discover and load.</typeparam>
+	/// <param name="options">Options specifying the directory path and assembly search patterns.</param>
+	/// <param name="onServiceExportAsync">Callback invoked with the discovered service exports.</param>
+	/// <param name="cancellationToken">Token to monitor for cancellation requests.</param>
+	/// <returns>A task representing the asynchronous operation.</returns>
+	/// <exception cref="InvalidOperationException">Thrown when adding or using exports fails due to file system, reflection, or composition errors.</exception>
 	[RequiresAssemblyFiles]
 	[RequiresUnreferencedCode("ApplyServiceExportsAsync uses MEF composition which relies on reflection to discover and instantiate exports.")]
 	[RequiresDynamicCode("ApplyServiceExportsAsync uses MEF composition which relies on runtime code generation.")]
-	internal static async Task ApplyServiceExportsAsync<TServiceExport>(
+	public static async Task ApplyServiceExportsAsync<TServiceExport>(
 		ExportOptions options,
 		Func<IEnumerable<TServiceExport>, Task> onServiceExportAsync,
 		CancellationToken cancellationToken = default)
@@ -464,6 +430,68 @@ public static class ServiceCollectionExtensions
 		}
 	}
 
+	/// <summary>
+	/// Discovers and loads MEF service exports from assemblies in a directory and invokes a callback with the discovered
+	/// exports.
+	/// </summary>
+	/// <remarks>For trimming and AOT scenarios, this method may not be compatible due to its reliance on reflection and runtime code generation. For internal use only.</remarks>
+	/// <typeparam name="TServiceExport">The type of service export to discover and load.</typeparam>
+	/// <param name="options">Configuration options for export discovery including the directory path, search pattern, and subdirectory search
+	/// behavior.</param>
+	/// <param name="onServiceExport">Callback invoked with the collection of discovered service exports.</param>
+	/// <exception cref="InvalidOperationException">Thrown when adding or using exports fails due to directory access issues, reflection errors, or other composition
+	/// failures.</exception>
+	[RequiresAssemblyFiles]
+	[RequiresUnreferencedCode("ApplyServiceExports uses MEF composition which relies on reflection to discover and instantiate exports.")]
+	[RequiresDynamicCode("ApplyServiceExports uses MEF composition which relies on runtime code generation.")]
+	public static void ApplyServiceExports<TServiceExport>(
+		ExportOptions options,
+		Action<IEnumerable<TServiceExport>> onServiceExport)
+		where TServiceExport : class
+	{
+		ArgumentNullException.ThrowIfNull(options);
+		ArgumentNullException.ThrowIfNull(onServiceExport);
+
+		try
+		{
+			using ComposablePartCatalog directoryCatalog = options
+				 .SearchSubDirectories
+				 ? new RecursiveDirectoryCatalog(
+					 options.Path, options.SearchPattern)
+				 : new DirectoryCatalog(
+					 options.Path, options.SearchPattern);
+
+			ImportDefinition importDefinition =
+					ServiceExportExtensions.ApplyImportDefinition<TServiceExport>();
+
+			using AggregateCatalog aggregateCatalog = new();
+			aggregateCatalog.Catalogs.Add(directoryCatalog);
+
+			using CompositionContainer compositionContainer =
+				new(aggregateCatalog);
+
+			IEnumerable<TServiceExport> exportServices = compositionContainer
+				.GetExports(importDefinition)
+				.Select(def => def.Value)
+				.OfType<TServiceExport>();
+
+			onServiceExport(exportServices);
+		}
+		catch (Exception exception)
+			  when (exception is NotSupportedException
+							or DirectoryNotFoundException
+							or UnauthorizedAccessException
+							or ArgumentException
+							or PathTooLongException
+							or ReflectionTypeLoadException)
+		{
+			throw new InvalidOperationException(
+				"Adding or using exports failed." +
+				" See inner exception.", exception);
+		}
+	}
+
+
 	internal static ImportDefinition ApplyImportDefinition<TServiceExport>()
 	 where TServiceExport : class
 	 => new(
@@ -472,4 +500,5 @@ public static class ServiceCollectionExtensions
 			 ImportCardinality.ZeroOrMore,
 			 false,
 			 false);
+
 }
