@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 using System.Collections.Concurrent;
 
 namespace System.Events.IntegrationEvents;
@@ -23,7 +23,7 @@ namespace System.Events.IntegrationEvents;
 /// </summary>
 /// <remarks>This class provides methods to add, retrieve, and drain integration events in a thread-safe manner.
 /// It is designed to support scenarios where integration events need to be queued and processed sequentially.</remarks>
-public sealed class PendingIntegrationEventsBuffer : IPendingIntegrationEventsBuffer
+public sealed class PendingIntegrationEvents : IPendingIntegrationEvents
 {
 	private readonly ConcurrentQueue<IIntegrationEvent> _queue = new();
 

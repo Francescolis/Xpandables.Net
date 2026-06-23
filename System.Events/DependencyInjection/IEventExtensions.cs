@@ -577,19 +577,32 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Adds the specified domain store implementation to the service collection with a scoped lifetime.
+	/// Adds the specified event store implementation to the service collection with a scoped lifetime.
 	/// </summary>
-	/// <remarks>This method registers the specified domain store type as the implementation for
-	/// IDomainStore. If an IDomainStore service is already registered, this method does not overwrite the existing
+	/// <remarks>This method registers the specified event store type as the implementation for
+	/// IEventStore. If an IEventStore service is already registered, this method does not overwrite the existing
 	/// registration.</remarks>
-	/// <typeparam name="TDomainStore">The type of the domain store to register. Must implement the IDomainStore interface and have a public
+	/// <typeparam name="TEventStore">The type of the event store to register. Must implement the IEventStore interface and have a public
 	/// constructor.</typeparam>
 	/// <returns>The IServiceCollection instance for chaining additional service configuration.</returns>
-	public static IServiceCollection AddXDomainStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TDomainStore>(this IServiceCollection services)
-		where TDomainStore : class, IDomainStore
+	public static IServiceCollection AddXEventStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventStore>(this IServiceCollection services)
+		where TEventStore : class, IEventStore
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddScoped<IDomainStore, TDomainStore>();
+		services.TryAddScoped<IEventStore, TEventStore>();
+		return services;
+	}
+
+	/// <summary>
+	/// Registers the pending integration events buffer with a scoped lifetime.
+	/// </summary>
+	/// <remarks>The buffer allows handlers and consumers in the pipeline to add integration events
+	/// that are persisted atomically when the aggregate store is saved.</remarks>
+	/// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
+	public static IServiceCollection AddXPendingIntegrationEvents(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddScoped<IPendingIntegrationEvents, PendingIntegrationEvents>();
 		return services;
 	}
 

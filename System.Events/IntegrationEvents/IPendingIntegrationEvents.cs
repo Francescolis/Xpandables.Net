@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 
 namespace System.Events.IntegrationEvents;
 
 /// <summary>
 /// Per-request buffer for integration events to be enqueued to the outbox.
 /// </summary>
-public interface IPendingIntegrationEventsBuffer
+public interface IPendingIntegrationEvents
 {
 	/// <summary>
 	/// Adds the specified integration event to the system for processing.

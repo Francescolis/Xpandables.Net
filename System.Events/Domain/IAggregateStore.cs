@@ -18,6 +18,7 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
+using System.Events.IntegrationEvents;
 
 namespace System.Events.Domain;
 
@@ -27,7 +28,7 @@ namespace System.Events.Domain;
 /// <remarks>Implementations of this interface are responsible for storing and loading aggregates, typically using
 /// an event store or similar persistence mechanism. The interface is intended for use in domain-driven design and event
 /// sourcing scenarios, where aggregates represent the consistency boundaries of the domain model.
-/// <para>If you need more fine-grained control over the persistence of aggregates, consider using the <see cref="IDomainStore"/> implementation.</para>
+/// <para>If you need more fine-grained control over the persistence of aggregates, consider using the <see cref="IEventStore"/> implementation.</para>
 /// </remarks>
 public interface IAggregateStore
 {
@@ -58,7 +59,7 @@ public interface IAggregateStore
 /// <remarks>This interface provides type-safe methods for working with aggregates, enabling implementations to
 /// persist and rehydrate domain objects. It is typically used in event sourcing or domain-driven design scenarios to
 /// abstract the underlying storage details.
-/// <para>If you need more fine-grained control over the persistence of aggregates, consider using the <see cref="IDomainStore"/> implementation.</para>
+/// <para>If you need more fine-grained control over the persistence of aggregates, consider using the <see cref="IEventStore"/> implementation.</para>
 /// </remarks>
 /// <typeparam name="TAggregate">The type of aggregate managed by the store. Must be a class that implements the <see cref="IAggregateFactory{TAggregate}"/> 
 /// interface.</typeparam>
@@ -72,6 +73,16 @@ public interface IAggregateStore<TAggregate> : IAggregateStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the save operation.</param>
 	/// <returns>A task that represents the asynchronous save operation. The task result contains the result of the append operation.</returns>
 	Task<AppendResult> AppendAsync(TAggregate aggregate, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Asynchronously saves the specified aggregate to the underlying data store and enqueues the specified
+	/// integration events atomically within the same transaction.
+	/// </summary>
+	/// <param name="aggregate">The aggregate instance to be saved. Cannot be null.</param>
+	/// <param name="integrationEvents">The integration events to enqueue atomically with the aggregate append. Cannot be null.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the save operation.</param>
+	/// <returns>A task that represents the asynchronous append operation. The task result contains the result of the append operation.</returns>
+	Task<AppendResult> AppendAsync(TAggregate aggregate, IEnumerable<IIntegrationEvent> integrationEvents, CancellationToken cancellationToken = default);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	Task<AppendResult> IAggregateStore.AppendAsync(IAggregate aggregate, CancellationToken cancellationToken)

@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,38 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 
 namespace System.Events.DomainEvents;
 
-// Plan (pseudocode):
-// - Core stream operations:
-//   - AppendAsync(streamId, events, expectedVersion?, ct): append events with optimistic concurrency.
-//   - ReadStreamAsync(streamId, fromVersion, ct): read forward from a stream.
-//   - ReadAllAsync(fromPosition?, ct): read forward across all streams (if supported by store).
-//   - GetStreamVersionAsync(streamId, ct): latest version of a stream.
-//   - StreamExistsAsync(streamId, ct): does a stream exist.
-// - Maintenance:
-//   - DeleteStreamAsync(streamId, hardDelete, ct): soft/hard delete a stream.
-//   - TruncateStreamAsync(streamId, toVersionInclusive, ct): remove older events up to a version.
-// - Subscriptions (push-based):
-//   - SubscribeToStream(streamId, fromVersion?, onEvent, ct) -> IAsyncDisposable: live stream subscription.
-//   - SubscribeToAll(fromPosition?, onEvent, ct) -> IAsyncDisposable: live "all" subscription.
-// - Notes:
-//   - Use IAsyncEnumerable<object> for reads to support streaming.
-//   - Use ValueTask in callbacks to minimize allocations.
-//   - Use CancellationToken in all async operations.
-
 /// <summary>
-/// Defines the contract for a domain store that supports appending, reading, deleting, truncating, and subscribing to
-/// domain streams in an asynchronous and scalable manner.
+/// Defines the contract for an event store that supports appending, reading, deleting, truncating, subscribing to
+/// domain streams, and managing snapshot events.
 /// </summary>
-/// <remarks>The domain store interface provides core operations for working with domain streams, including
-/// optimistic concurrency control, streaming reads, and live event subscriptions. All operations are asynchronous and
-/// support cancellation via a cancellation token. Implementations may support both per-stream and global (all-streams)
-/// operations, as well as push-based subscriptions for real-time event processing. Thread safety and scalability
-/// considerations depend on the specific implementation.</remarks>
-public interface IDomainStore : ISnapshotStore
+/// <remarks>The event store interface provides core operations for working with domain streams, including
+/// optimistic concurrency control, streaming reads, live event subscriptions, and snapshot management.
+/// All operations are asynchronous and support cancellation via a cancellation token.</remarks>
+public interface IEventStore
 {
 	/// <summary>
 	/// Appends events to a stream as specified by the provided <see cref="AppendRequest"/>.
@@ -137,4 +117,21 @@ public interface IDomainStore : ISnapshotStore
 	/// resources.</returns>
 	IAsyncDisposable SubscribeToAllStreams(SubscribeToAllStreamsRequest request, CancellationToken cancellationToken = default);
 
+	/// <summary>
+	/// Asynchronously retrieves the latest snapshot event for the specified owner.
+	/// </summary>
+	/// <param name="ownerId">The unique identifier of the owner whose snapshot event is to be retrieved. Cannot be null or empty.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
+	/// <returns>A task that represents the asynchronous operation. The task result contains an optional <see cref="EnvelopeResult"/> representing 
+	/// the latest snapshot event if found; otherwise, an empty optional.</returns>
+	Task<EnvelopeResult?> GetLatestSnapshotAsync(Guid ownerId, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Asynchronously appends a snapshot event to the store.
+	/// </summary>
+	/// <param name="event">The snapshot event to be saved. Cannot be null.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous save operation.</param>
+	/// <returns>A task that represents the asynchronous save operation.</returns>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	Task AppendSnapshotAsync(ISnapshotEvent @event, CancellationToken cancellationToken = default);
 }

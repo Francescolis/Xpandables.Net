@@ -35,9 +35,9 @@ namespace System.Events.Data;
 /// </para>
 /// </remarks>
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
-public sealed class DomainStore<
+public sealed class EventStore<
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventDomain,
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventSnapshot> : IDomainStore
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventSnapshot> : IEventStore
 	where TDataEventDomain : class, IDataEventDomain
 	where TDataEventSnapshot : class, IDataEventSnapshot
 {
@@ -47,11 +47,11 @@ public sealed class DomainStore<
 	private readonly IEventConverter<TDataEventSnapshot, ISnapshotEvent> _snapshotConverter;
 
 	/// <summary>
-	/// Initializes a new instance of the DomainStore class.
+	/// Initializes a new instance of the EventStore class.
 	/// </summary>
 	/// <param name="unitOfWork">The ADO.NET unit of work used to manage repositories and transactions.</param>
 	/// <param name="converterProvider">The provider used to obtain event converters for domain and snapshot events.</param>
-	public DomainStore(IDataUnitOfWork unitOfWork, IEventConverterProvider converterProvider)
+	public EventStore(IDataUnitOfWork unitOfWork, IEventConverterProvider converterProvider)
 	{
 		ArgumentNullException.ThrowIfNull(unitOfWork);
 		ArgumentNullException.ThrowIfNull(converterProvider);
