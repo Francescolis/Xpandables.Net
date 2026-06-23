@@ -24,9 +24,19 @@ namespace System.Results;
 /// Provides a JSON serializer context for AOT-compatible serialization of Result types.
 /// </summary>
 /// <remarks>
+/// <para>
 /// This context enables Native AOT compilation by providing compile-time source generation
 /// for JSON serialization of all Result-related types. Use this context when serializing
 /// or deserializing Result objects in AOT scenarios.
+/// </para>
+/// <para>
+/// To register additional <c>Result&lt;TValue&gt;</c> variants for your own value types,
+/// create a separate partial class in the same namespace:
+/// <code>
+/// [JsonSerializable(typeof(Result&lt;MyType&gt;))]
+/// public partial class ResultJsonContext : JsonSerializerContext { }
+/// </code>
+/// </para>
 /// </remarks>
 [JsonSourceGenerationOptions(
 	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -35,6 +45,13 @@ namespace System.Results;
 	IgnoreReadOnlyProperties = false)]
 [JsonSerializable(typeof(Result))]
 [JsonSerializable(typeof(Result<object>))]
+[JsonSerializable(typeof(Result<string>))]
+[JsonSerializable(typeof(Result<int>))]
+[JsonSerializable(typeof(Result<long>))]
+[JsonSerializable(typeof(Result<bool>))]
+[JsonSerializable(typeof(Result<Guid>))]
+[JsonSerializable(typeof(Result<DateTime>))]
+[JsonSerializable(typeof(Result<DateTimeOffset>))]
 [JsonSerializable(typeof(ElementCollection))]
 [JsonSerializable(typeof(ElementEntry))]
 [JsonSerializable(typeof(ElementEntry[]))]

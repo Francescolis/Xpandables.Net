@@ -25,7 +25,7 @@ namespace System.Results;
 /// <summary>
 /// Represents the outcome of an operation, including HTTP status code, error details, headers, and optional metadata.
 /// </summary>
-public partial class Result : Disposable
+public partial class Result
 {
 	/// <summary>
 	/// Indicates whether the operation was successful based on the HTTP status code.
@@ -67,7 +67,15 @@ public partial class Result : Disposable
 	public Uri? Location { get; internal set; }
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	internal object? Value { get; set; }
+	internal object? _value;
+	internal bool _isValueSet;
+
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	internal object? Value
+	{
+		get => _value;
+		set { _isValueSet = true; _value = value; }
+	}
 
 	/// <summary>
 	/// Represents a collection of errors associated with the operation result.
@@ -99,38 +107,65 @@ public partial class Result : Disposable
 	public Exception? Exception { get; internal set; }
 
 	/// <summary>
-	/// Creates a Result that combines the details of the current instance with those of the specified
+	/// Creates a new Result that combines the details of the current instance with those of the specified
 	/// Result.
 	/// </summary>
 	/// <remarks>If the specified Result provides non-empty Title or Detail values, they replace those in the
-	/// current instance. Errors, headers, extensions, and exception information from the specified Result are
-	/// combined with those of the current instance.</remarks>
-	/// <param name="other">The Result whose properties and error information are merged into the current instance. Cannot be null.</param>
-	/// <returns>A Result containing merged titles, details, errors, headers, extensions, and exception information from
-	/// both instances.</returns>
+	/// result. Errors, headers, extensions, and exception information from both Results are combined.</remarks>
+	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
+	/// <returns>A new Result containing merged properties from both instances.</returns>
 	public Result Merge(Result other)
 	{
 		ArgumentNullException.ThrowIfNull(other);
 
-		if (!string.IsNullOrEmpty(other.Title))
+		Result result = new()
 		{
-			this.WithTitle(other.Title);
-		}
-		if (!string.IsNullOrEmpty(other.Detail))
-		{
-			this.WithDetail(other.Detail);
-		}
+			StatusCode = StatusCode,
+			Title = !string.IsNullOrEmpty(other.Title) ? other.Title : Title,
+			Detail = !string.IsNullOrEmpty(other.Detail) ? other.Detail : Detail,
+			Location = Location,
+			Value = Value,
+			Exception = Exception,
+		};
 
-		this.WithErrors(other.Errors);
-		this.WithHeaders(other.Headers);
-		this.WithExtensions(other.Extensions);
+		result.WithErrors(Errors);
+		result.WithErrors(other.Errors);
+		result.WithHeaders(Headers);
+		result.WithHeaders(other.Headers);
+		result.WithExtensions(Extensions);
+		result.WithExtensions(other.Extensions);
+
 		if (other.Exception is not null)
 		{
-			this.WithException(other.Exception);
+			result.WithException(other.Exception);
 		}
 
-		return this;
+		return result;
 	}
+
+	/// <summary>Determines whether the specified Result is equal to the current Result.</summary>
+	public override bool Equals(object? obj) =>
+		obj is Result other
+		&& StatusCode == other.StatusCode
+		&& Title == other.Title
+		&& Detail == other.Detail
+		&& Location == other.Location
+		&& Errors.Equals(other.Errors)
+		&& Headers.Equals(other.Headers)
+		&& Extensions.Equals(other.Extensions)
+		&& EqualityComparer<object?>.Default.Equals(Value, other.Value);
+
+	/// <inheritdoc/>
+	public override int GetHashCode() =>
+		HashCode.Combine(StatusCode, Title, Detail, Location, Errors, Headers, Extensions, Value);
+
+	/// <summary>Determines whether two Result instances are equal.</summary>
+	public static bool operator ==(Result? left, Result? right) =>
+		EqualityComparer<Result?>.Default.Equals(left, right);
+
+	/// <summary>Determines whether two Result instances are not equal.</summary>
+	public static bool operator !=(Result? left, Result? right) =>
+		!EqualityComparer<Result?>.Default.Equals(left, right);
 
 	/// <summary>
 	/// Converts the current result to a Result with the specified value.
@@ -160,20 +195,6 @@ public partial class Result : Disposable
 	/// </summary>
 	/// <returns>An ResultException initialized with the current result.</returns>
 	public ResultException ToResultException() => new(this);
-
-	/// <inheritdoc/>
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing)
-		{
-			if (Value is IDisposable disposableValue)
-			{
-				disposableValue.Dispose();
-			}
-		}
-
-		base.Dispose(disposing);
-	}
 }
 
 /// <summary>
@@ -188,26 +209,35 @@ public class Result<TValue> : Result
 	[MaybeNull, AllowNull]
 	public new TValue Value
 	{
-		get => base.Value is TValue value ? value : default;
+		get => _isValueSet && _value is TValue value ? value : default;
 		init => base.Value = value;
 	}
+
+	/// <summary>Implicitly wraps a value into a successful Result.</summary>
+	[SuppressMessage("Design", "CA2225", Justification = "Use Result.Success(value) as the named alternative.")]
+	public static implicit operator Result<TValue>(TValue? value) =>
+		Result.Success(value);
+
+	/// <summary>Implicitly wraps an exception into a failed Result.</summary>
+	[SuppressMessage("Design", "CA2225", Justification = "Use exception.ToResult().ToResult<TValue>() as the named alternative.")]
+	public static implicit operator Result<TValue>(Exception exception) =>
+		exception.ToResult().ToResult<TValue>();
 }
 
 /// <summary>
-/// Provides extension methods for creating modified copies of Result instances with updated properties or
-/// collections.
+/// Provides extension methods for mutating Result instances with updated properties or
+/// collections using a fluent API.
 /// </summary>
-/// <remarks>These methods enable a fluent approach to updating Result instances by returning objects
-/// with the specified changes applied. The original instance is never modified. This class is intended to simplify the
-/// process of customizing Result objects in a safe and immutable manner.</remarks>
+/// <remarks>These methods enable a fluent approach to updating Result instances by mutating the
+/// specified instance in-place and returning the same instance for chaining.</remarks>
 public static partial class ResultExtensions
 {
 	/// <summary>
-	/// Creates a Result instance with the specified HTTP status code.
+	/// Sets the HTTP status code on the specified Result instance and returns it for chaining.
 	/// </summary>
 	/// <param name="this">The Result instance to update. Cannot be null.</param>
-	/// <param name="statusCode">The HTTP status code to assign to the returned Result.</param>
-	/// <returns>A Result instance with the specified status code. The original instance is not modified.</returns>
+	/// <param name="statusCode">The HTTP status code to assign.</param>
+	/// <returns>The same Result instance with the updated status code.</returns>
 	public static Result WithStatusCode(this Result @this, HttpStatusCode statusCode)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
@@ -216,13 +246,11 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Returns a Result instance with the specified title set.
+	/// Sets the title on the specified Result instance and returns it for chaining.
 	/// </summary>
-	/// <remarks>This method does not modify the original instance. Instead, it returns a instance with the
-	/// updated title.</remarks>
-	/// <param name="this">The Result instance to copy and update. Cannot be null.</param>
-	/// <param name="title">The title to assign to the Result instance. Cannot be null.</param>
-	/// <returns>A Result instance with the Title property set to the specified value.</returns>
+	/// <param name="this">The Result instance to update. Cannot be null.</param>
+	/// <param name="title">The title to assign. Cannot be null.</param>
+	/// <returns>The same Result instance with the updated title.</returns>
 	public static Result WithTitle(this Result @this, string title)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
@@ -234,13 +262,11 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Creates a copy of the current Result with the specified detail message.
+	/// Sets the detail message on the specified Result instance and returns it for chaining.
 	/// </summary>
-	/// <remarks>This method does not modify the original instance. It returns a object with the updated
-	/// detail.</remarks>
-	/// <param name="this">The Result instance to copy.</param>
-	/// <param name="detail">The detail message to associate with the result. Cannot be null.</param>
-	/// <returns>A Result instance with the Detail property set to the specified value.</returns>
+	/// <param name="this">The Result instance to update.</param>
+	/// <param name="detail">The detail message to associate. Cannot be null.</param>
+	/// <returns>The same Result instance with the updated detail.</returns>
 	public static Result WithDetail(this Result @this, string detail)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
@@ -251,13 +277,11 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Returns a Result instance with the specified location set.
+	/// Sets the location URI on the specified Result instance and returns it for chaining.
 	/// </summary>
-	/// <remarks>This method does not modify the original instance; it returns a instance with the updated
-	/// Location property.</remarks>
-	/// <param name="this">The Result instance to copy and update. Cannot be null.</param>
-	/// <param name="location">The URI to assign to the Location property. Cannot be null.</param>
-	/// <returns>A Result instance with the Location property set to the specified URI.</returns>
+	/// <param name="this">The Result instance to update. Cannot be null.</param>
+	/// <param name="location">The URI to assign. Cannot be null.</param>
+	/// <returns>The same Result instance with the updated location.</returns>
 	public static Result WithLocation(this Result @this, Uri location)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
@@ -283,14 +307,12 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Returns a Result instance with the specified header key and value added to the Headers collection.
+	/// Adds a header to the specified Result instance and returns it for chaining.
 	/// </summary>
-	/// <remarks>This method does not modify the original Result instance. Instead, it returns a instance
-	/// with the updated Headers collection.</remarks>
-	/// <param name="this">The Result instance to which the header will be added. Cannot be null.</param>
-	/// <param name="key">The name of the header to add. Cannot be null.</param>
-	/// <param name="value">The value of the header to add. Cannot be null.</param>
-	/// <returns>A Result instance that includes the specified header in its Headers collection.</returns>
+	/// <param name="this">The Result instance to update. Cannot be null.</param>
+	/// <param name="key">The header name. Cannot be null.</param>
+	/// <param name="value">The header value. Cannot be null.</param>
+	/// <returns>The same Result instance with the added header.</returns>
 	public static Result WithHeader(this Result @this, string key, string value)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
@@ -316,16 +338,12 @@ public static partial class ResultExtensions
 	}
 
 	/// <summary>
-	/// Adds a key-value pair to the Extensions collection of the specified Result and returns a instance with
-	/// the updated extensions.
+	/// Adds an extension to the specified Result instance and returns it for chaining.
 	/// </summary>
-	/// <remarks>This method does not modify the original Result instance. Instead, it returns a instance
-	/// with the updated Extensions collection. If the specified key already exists in the Extensions collection, an
-	/// exception may be thrown.</remarks>
-	/// <param name="this">The Result instance to which the extension will be added. Cannot be null.</param>
-	/// <param name="key">The key of the extension to add. Cannot be null.</param>
-	/// <param name="value">The value of the extension to add. Cannot be null.</param>
-	/// <returns>A Result instance with the specified extension added to its Extensions collection.</returns>
+	/// <param name="this">The Result instance to update. Cannot be null.</param>
+	/// <param name="key">The extension key. Cannot be null.</param>
+	/// <param name="value">The extension value. Cannot be null.</param>
+	/// <returns>The same Result instance with the added extension.</returns>
 	public static Result WithExtension(this Result @this, string key, string value)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
@@ -429,4 +447,150 @@ public static partial class ResultExtensions
 
 		return @this;
 	}
+
+	/// <summary>
+	/// Adds an error entry with the specified key and error message to the failure result and returns a typed result.
+	/// </summary>
+	public static Result<TValue> WithError<TValue>(this Result<TValue> @this, string key, string error)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(key);
+		ArgumentNullException.ThrowIfNull(error);
+
+		@this.Errors.Add(key, error);
+		return @this;
+	}
+
+	/// <summary>
+	/// Adds an error to the failure result and returns a typed result.
+	/// </summary>
+	public static Result<TValue> WithError<TValue>(this Result<TValue> @this, ElementEntry error)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+
+		@this.Errors.Add(error);
+		return @this;
+	}
+
+	/// <summary>
+	/// Adds the specified collection of errors to the current failure result and returns a typed result.
+	/// </summary>
+	public static Result<TValue> WithErrors<TValue>(this Result<TValue> @this, ElementCollection errors)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+
+		@this.Errors.AddRange(errors);
+		return @this;
+	}
+
+	/// <summary>
+	/// Creates a Result instance with the specified exception attached and returns a typed result.
+	/// </summary>
+	public static Result<TValue> WithException<TValue>(this Result<TValue> @this, Exception exception)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(exception);
+
+		Exception? existingException = @this.Exception;
+
+		if (existingException is not null)
+		{
+			if (existingException is AggregateException aggregate)
+			{
+				existingException = new AggregateException(aggregate.InnerExceptions.Append(exception));
+			}
+			else
+			{
+				existingException = new AggregateException(existingException, exception);
+			}
+		}
+		else
+		{
+			existingException = exception;
+		}
+
+		@this.Exception = existingException;
+
+		return @this;
+	}
+
+#pragma warning disable CS8604 // Result<TValue>.Value may be null by design (AllowNull)
+
+	/// <summary>Evaluates the result and returns one of two values based on success or failure.</summary>
+	public static TResult Match<TValue, TResult>(
+		this Result<TValue> @this,
+		Func<TValue, TResult> ok,
+		Func<Result, TResult> fail)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(ok);
+		ArgumentNullException.ThrowIfNull(fail);
+
+		return @this.IsSuccess ? ok(@this.Value) : fail(@this);
+	}
+
+	/// <summary>Executes one of two actions based on result success or failure.</summary>
+	public static void Switch<TValue>(
+		this Result<TValue> @this,
+		Action<TValue> ok,
+		Action<Result> fail)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(ok);
+		ArgumentNullException.ThrowIfNull(fail);
+
+		if (@this.IsSuccess)
+			ok(@this.Value);
+		else
+			fail(@this);
+	}
+
+	/// <summary>Transforms the value of a successful result using the specified mapper.</summary>
+	public static Result<TResult> Map<TValue, TResult>(
+		this Result<TValue> @this,
+		Func<TValue, TResult> mapper)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(mapper);
+
+		return @this.IsSuccess
+			? Result.Success(mapper(@this.Value))
+			: @this.ToResult<TResult>();
+	}
+
+	/// <summary>Chains a result-returning operation onto a successful result.</summary>
+	public static Result<TResult> Bind<TValue, TResult>(
+		this Result<TValue> @this,
+		Func<TValue, Result<TResult>> binder)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(binder);
+
+		return @this.IsSuccess
+			? binder(@this.Value)
+			: @this.ToResult<TResult>();
+	}
+
+	/// <summary>LINQ Select — transforms the value of a successful result.</summary>
+	public static Result<TResult> Select<TValue, TResult>(
+		this Result<TValue> @this,
+		Func<TValue, TResult> selector) =>
+		@this.Map(selector);
+
+	/// <summary>LINQ SelectMany — projects a result into another result and flattens the result.</summary>
+	public static Result<TResult> SelectMany<TValue, TIntermediate, TResult>(
+		this Result<TValue> @this,
+		Func<TValue, Result<TIntermediate>> binder,
+		Func<TValue, TIntermediate, TResult> resultSelector)
+	{
+		ArgumentNullException.ThrowIfNull(@this);
+		ArgumentNullException.ThrowIfNull(binder);
+		ArgumentNullException.ThrowIfNull(resultSelector);
+
+		return @this.IsSuccess
+			? binder(@this.Value).Map(intermediate => resultSelector(@this.Value, intermediate))
+			: @this.ToResult<TResult>();
+	}
+
+#pragma warning restore CS8604
 }

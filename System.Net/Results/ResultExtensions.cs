@@ -101,7 +101,7 @@ public static partial class ResultExtensions
 
 		if (exception is ResultException resultException)
 		{
-			using Result executionResult = resultException.Result;
+			Result executionResult = resultException.Result;
 			return Result
 				.Failure(executionResult.StatusCode)
 				.WithTitle(executionResult.StatusCode.Title)
@@ -116,7 +116,7 @@ public static partial class ResultExtensions
 		if (exception is ValidationException validationException)
 		{
 			statusCode = validationException.GetHttpStatusCode();
-			using var result = validationException.ToResult();
+			var result = validationException.ToResult();
 			return Result
 				.Failure(statusCode.Value)
 				.WithTitle("one or more validation errors occurred.")
@@ -304,7 +304,7 @@ public static partial class ResultExtensions
 		detail = string.Empty;
 		errors = ElementCollection.Empty;
 
-		if (!TryGetJsonPayload(message, out string jsonPayload))
+		if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
 		{
 			return false;
 		}
@@ -346,118 +346,10 @@ public static partial class ResultExtensions
 			.WithTitle(message)
 			.WithDetail(HttpStatusCode.BadRequest.Detail);
 
-	private static bool TryGetJsonPayload(string message, out string payload)
-	{
-		ReadOnlySpan<char> trimmed = message.AsSpan().Trim();
-		if (trimmed.Length == 0)
-		{
-			payload = string.Empty;
-			return false;
-		}
-
-		char first = trimmed[0];
-		if (first is '{' or '[')
-		{
-			payload = trimmed.ToString();
-			return true;
-		}
-
-		for (int i = 0; i < message.Length; i++)
-		{
-			char current = message[i];
-			if (current is not '{' and not '[')
-			{
-				continue;
-			}
-
-			if (TryExtractBalancedJsonSegment(message, i, out payload))
-			{
-				return true;
-			}
-		}
-
-		payload = string.Empty;
-		return false;
-	}
-
-	private static bool TryExtractBalancedJsonSegment(string message, int startIndex, out string payload)
-	{
-		payload = string.Empty;
-		if (startIndex < 0 || startIndex >= message.Length)
-		{
-			return false;
-		}
-
-		var delimiters = new Stack<char>();
-		bool inString = false;
-		bool isEscaped = false;
-
-		for (int i = startIndex; i < message.Length; i++)
-		{
-			char current = message[i];
-
-			if (inString)
-			{
-				if (isEscaped)
-				{
-					isEscaped = false;
-					continue;
-				}
-
-				if (current == '\\')
-				{
-					isEscaped = true;
-					continue;
-				}
-
-				if (current == '"')
-				{
-					inString = false;
-				}
-
-				continue;
-			}
-
-			if (current == '"')
-			{
-				inString = true;
-				continue;
-			}
-
-			if (current is '{' or '[')
-			{
-				delimiters.Push(current);
-				continue;
-			}
-
-			if (current is '}' or ']')
-			{
-				if (delimiters.Count == 0)
-				{
-					return false;
-				}
-
-				char opening = delimiters.Pop();
-				if ((current == '}' && opening != '{') || (current == ']' && opening != '['))
-				{
-					return false;
-				}
-
-				if (delimiters.Count == 0)
-				{
-					payload = message[startIndex..(i + 1)];
-					return true;
-				}
-			}
-		}
-
-		return false;
-	}
-
 	private static bool TryGetStatusCode(JsonElement root, out HttpStatusCode statusCode)
 	{
 		statusCode = HttpStatusCode.BadRequest;
-		if (!TryGetPropertyIgnoreCase(root, "status", out JsonElement statusElement))
+		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "status", out JsonElement statusElement))
 		{
 			return false;
 		}
@@ -475,7 +367,7 @@ public static partial class ResultExtensions
 	private static bool TryGetStringPropertyIgnoreCase(JsonElement root, string name, out string? value)
 	{
 		value = null;
-		if (!TryGetPropertyIgnoreCase(root, name, out JsonElement element) || element.ValueKind != JsonValueKind.String)
+		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, name, out JsonElement element) || element.ValueKind != JsonValueKind.String)
 		{
 			return false;
 		}
@@ -486,7 +378,7 @@ public static partial class ResultExtensions
 
 	private static ElementCollection GetErrors(JsonElement root)
 	{
-		if (!TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsElement) || errorsElement.ValueKind != JsonValueKind.Object)
+		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsElement) || errorsElement.ValueKind != JsonValueKind.Object)
 		{
 			return ElementCollection.Empty;
 		}
@@ -539,26 +431,6 @@ public static partial class ResultExtensions
 		}
 
 		return entries.Count == 0 ? ElementCollection.Empty : ElementCollection.With(entries);
-	}
-
-	private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
-	{
-		if (obj.TryGetProperty(name, out value))
-		{
-			return true;
-		}
-
-		foreach (JsonProperty property in obj.EnumerateObject())
-		{
-			if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
-			{
-				value = property.Value;
-				return true;
-			}
-		}
-
-		value = default;
-		return false;
 	}
 
 	private static bool TryExtractStatusCodeFromPrefix(string message, out HttpStatusCode statusCode)

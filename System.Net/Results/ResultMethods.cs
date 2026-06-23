@@ -137,7 +137,7 @@ public partial class Result
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(message);
 
-		return Failure<TValue>(HttpStatusCode.NotFound).WithError(key, message).ToResult<TValue>();
+		return Failure<TValue>(HttpStatusCode.NotFound).WithError(key, message);
 	}
 
 	/// <summary>
@@ -169,7 +169,7 @@ public partial class Result
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(message);
 
-		return Failure<TValue>(HttpStatusCode.Conflict).WithError(key, message).ToResult<TValue>();
+		return Failure<TValue>(HttpStatusCode.Conflict).WithError(key, message);
 	}
 
 	/// <summary>
@@ -199,7 +199,7 @@ public partial class Result
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 
-		return Failure<TValue>(HttpStatusCode.InternalServerError).WithException(exception).ToResult<TValue>();
+		return Failure<TValue>(HttpStatusCode.InternalServerError).WithException(exception);
 	}
 
 	/// <summary>
