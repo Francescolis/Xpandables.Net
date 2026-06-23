@@ -45,12 +45,12 @@ public sealed class SnapshotStore<TAggregate>(
 		?? throw new ArgumentNullException(nameof(options));
 
 	/// <inheritdoc/>
-	public async Task<TAggregate> LoadAsync(Guid streamId, CancellationToken cancellationToken = default)
+	public async Task<TAggregate> ReadAsync(Guid streamId, CancellationToken cancellationToken = default)
 	{
 		if (!_options.IsSnapshotEnabled)
 		{
 			return await aggregateStore
-				.LoadAsync(streamId, cancellationToken)
+				.ReadAsync(streamId, cancellationToken)
 				.ConfigureAwait(false);
 		}
 
@@ -59,7 +59,7 @@ public sealed class SnapshotStore<TAggregate>(
 	}
 
 	/// <inheritdoc/>
-	public async Task SaveAsync(TAggregate aggregate, CancellationToken cancellationToken = default)
+	public async Task<AppendResult> AppendAsync(TAggregate aggregate, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(aggregate);
 
@@ -68,8 +68,8 @@ public sealed class SnapshotStore<TAggregate>(
 			await CreateSnapshotAsync(aggregate, cancellationToken).ConfigureAwait(false);
 		}
 
-		await aggregateStore
-			.SaveAsync(aggregate, cancellationToken)
+		return await aggregateStore
+			.AppendAsync(aggregate, cancellationToken)
 			.ConfigureAwait(false);
 	}
 
@@ -108,7 +108,7 @@ public sealed class SnapshotStore<TAggregate>(
 		{
 			// No snapshot: fallback
 			return await aggregateStore
-				.LoadAsync(streamId, cancellationToken)
+				.ReadAsync(streamId, cancellationToken)
 				.ConfigureAwait(false);
 		}
 
@@ -119,7 +119,7 @@ public sealed class SnapshotStore<TAggregate>(
 		}
 
 		// Rehydrate from snapshot
-		TAggregate aggregate = TAggregate.Initialize();
+		TAggregate aggregate = TAggregate.Create(CreateArgs.Empty);
 		aggregate.Restore(snapshot.Memento);
 
 		// Replay events after snapshot’s version (assuming Restore set StreamVersion to snapshot version)

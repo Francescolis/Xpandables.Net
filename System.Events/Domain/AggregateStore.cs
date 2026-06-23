@@ -42,7 +42,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	private readonly IDomainEventEnricher _eventEnricher = eventEnricher;
 
 	/// <inheritdoc />
-	public async Task<TAggregate> LoadAsync(
+	public async Task<TAggregate> ReadAsync(
 		Guid streamId,
 		CancellationToken cancellationToken = default)
 	{
@@ -62,7 +62,7 @@ public sealed partial class AggregateStore<TAggregate>(
 			.ToListAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		TAggregate aggregate = TAggregate.Initialize();
+		TAggregate aggregate = TAggregate.Create(CreateArgs.Empty);
 
 		aggregate.Replay(history);
 
@@ -77,7 +77,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	}
 
 	/// <inheritdoc />
-	public async Task SaveAsync(
+	public async Task<AppendResult> AppendAsync(
 		TAggregate aggregate,
 		CancellationToken cancellationToken = default)
 	{
@@ -86,7 +86,7 @@ public sealed partial class AggregateStore<TAggregate>(
 		IReadOnlyCollection<IDomainEvent> pending = aggregate.DequeueUncommittedEvents();
 		if (pending.Count == 0)
 		{
-			return;
+			return AppendResult.Empty;
 		}
 
 		IDomainEvent[] enriched = [.. pending.Select(_eventEnricher.Enrich)];
@@ -102,9 +102,13 @@ public sealed partial class AggregateStore<TAggregate>(
 			ExpectedVersion = expectedVersion
 		};
 
-		await _eventStore.AppendToStreamAsync(request, cancellationToken).ConfigureAwait(false);
+		AppendResult result = await _eventStore
+			.AppendToStreamAsync(request, cancellationToken)
+			.ConfigureAwait(false);
 
 		events.AddRange(enriched, aggregate.MarkEventsAsCommitted);
+
+		return result;
 	}
 
 	internal static string SplitTypeName(string value)

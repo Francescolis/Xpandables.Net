@@ -76,6 +76,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
+    <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
   </ItemGroup>
 
   <ItemGroup>

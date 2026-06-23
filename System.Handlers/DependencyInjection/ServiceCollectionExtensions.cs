@@ -33,10 +33,10 @@ public static class ServiceCollectionExtensions
 		.GetMethod(nameof(AddXHandler), BindingFlags.Public | BindingFlags.Static)!;
 
 	/// <summary>
-	/// Registers 
+	/// Registers the <see cref="IMediator"/> implementation in the dependency injection container as a singleton service.
 	/// </summary>
-	/// <param name="services"></param>
-	/// <returns></returns>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXMediator(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);

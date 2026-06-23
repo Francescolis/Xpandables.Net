@@ -19,6 +19,18 @@ using System.ComponentModel;
 namespace System.Events.Domain;
 
 /// <summary>
+/// Arguments for creating a new aggregate.
+/// </summary>
+public record CreateArgs
+{
+	/// <summary>
+	/// Represents an empty instance of <see cref="CreateArgs"/> with default values.
+	/// This can be used when no specific parameters are required for creating an aggregate.
+	/// </summary>
+	public static readonly CreateArgs Empty = new();
+}
+
+/// <summary>
 /// Defines a factory for creating new instances of aggregates that implement the <see cref="IAggregate"/> interface.
 /// </summary>
 /// <remarks>Implementations of this interface provide a standardized way to instantiate aggregates, typically
@@ -26,13 +38,15 @@ namespace System.Events.Domain;
 /// implementing class.</remarks>
 public interface IAggregateFactory
 {
-    /// <summary>
-    /// Initializes a new instance of an aggregate.
-    /// </summary>
-    /// <remarks>This method is typically used to instantiate a default or empty aggregate. The specific type
-    /// and initial state of the returned aggregate depend on the implementing class.</remarks>
-    /// <returns>An <see cref="IAggregate"/> instance representing a newly created aggregate.</returns>
-    static abstract IAggregate Initialize();
+	/// <summary>
+	/// Creates a new instance of an aggregate.
+	/// </summary>
+	/// <param name="args">An instance of <see cref="CreateArgs"/> containing any necessary parameters for creating the aggregate.</param>
+	/// <remarks>This method is typically used to instantiate a default or empty aggregate. The specific type
+	/// and initial state of the returned aggregate depend on the implementing class.</remarks>
+	/// <returns>An <see cref="IAggregate"/> instance representing a newly created aggregate.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the <paramref name="args"/> parameter is null.</exception>
+	static abstract IAggregate Create(CreateArgs args);
 }
 
 /// <summary>
@@ -44,16 +58,17 @@ public interface IAggregateFactory
 /// <typeparam name="TAggregate">The type of aggregate to be created. Must implement <see cref="IAggregate"/> and <see
 /// cref="IAggregateFactory{TAggregate}"/>.</typeparam>
 public interface IAggregateFactory<TAggregate> : IAggregateFactory
-    where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
+	where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
 {
-    /// <summary>
-    /// Initializes a new instance of an aggregate of type <typeparamref name="TAggregate"/>.
-    /// </summary>
-    /// <remarks>This method is typically used to instantiate a default or empty aggregate of the specified type.
-    /// The specific initial state of the returned aggregate depends on the implementing class.</remarks>
-    /// <returns>An instance of <typeparamref name="TAggregate"/> representing a newly created aggregate.</returns>
-    static new abstract TAggregate Initialize();
+	/// <summary>
+	/// Creates a new instance of an aggregate of type <typeparamref name="TAggregate"/>.
+	/// </summary>
+	/// <param name="args">An instance of <see cref="CreateArgs"/> containing any necessary parameters for creating the aggregate.</param>
+	/// <remarks>This method is typically used to instantiate a default or empty aggregate of the specified type.
+	/// The specific initial state of the returned aggregate depends on the implementing class.</remarks>
+	/// <returns>An instance of <typeparamref name="TAggregate"/> representing a newly created aggregate.</returns>
+	static new abstract TAggregate Create(CreateArgs args);
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    static IAggregate IAggregateFactory.Initialize() => TAggregate.Initialize();
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	static IAggregate IAggregateFactory.Create(CreateArgs args) => TAggregate.Create(args);
 }

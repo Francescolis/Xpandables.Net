@@ -32,24 +32,24 @@ namespace System.Events.Domain;
 public interface IAggregateStore
 {
 	/// <summary>
-	/// Asynchronously persists the specified aggregate to the underlying data store.
+	/// Asynchronously appends the specified aggregate to the underlying data store.
 	/// </summary>
-	/// <param name="aggregate">The aggregate instance to be saved. Cannot be null.</param>
-	/// <param name="cancellationToken">A cancellation token that can be used to cancel the save operation.</param>
-	/// <returns>A task that represents the asynchronous save operation.</returns>
-	Task SaveAsync(IAggregate aggregate, CancellationToken cancellationToken = default);
+	/// <param name="aggregate">The aggregate instance to be appended. Cannot be null.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the append operation.</param>
+	/// <returns>A task that represents the asynchronous append operation. The task result contains the result of the append operation.</returns>
+	Task<AppendResult> AppendAsync(IAggregate aggregate, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously loads the aggregate associated with the specified stream identifier.
+	/// Asynchronously reads the aggregate associated with the specified stream identifier.
 	/// </summary>
 	/// <remarks>The aggregate type must implement the <see cref="IAggregateFactory"/> interface to allow for proper
 	/// initialization and reconstruction from its event history.</remarks>
-	/// <param name="streamId">The unique identifier of the stream from which to load the aggregate.</param>
+	/// <param name="streamId">The unique identifier of the stream from which to read the aggregate.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation. The default value is <see
 	/// cref="CancellationToken.None"/>.</param>
-	/// <returns>A task that represents the asynchronous load operation. The task result contains the loaded aggregate.</returns>
+	/// <returns>A task that represents the asynchronous read operation. The task result contains the read aggregate.</returns>
 	/// <exception cref="ValidationException">Thrown when the aggregate is not found.</exception>
-	Task<IAggregate> LoadAsync(Guid streamId, CancellationToken cancellationToken = default);
+	Task<IAggregate> ReadAsync(Guid streamId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -70,11 +70,11 @@ public interface IAggregateStore<TAggregate> : IAggregateStore
 	/// </summary>
 	/// <param name="aggregate">The aggregate instance to be saved. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the save operation.</param>
-	/// <returns>A task that represents the asynchronous save operation.</returns>
-	Task SaveAsync(TAggregate aggregate, CancellationToken cancellationToken = default);
+	/// <returns>A task that represents the asynchronous save operation. The task result contains the result of the append operation.</returns>
+	Task<AppendResult> AppendAsync(TAggregate aggregate, CancellationToken cancellationToken = default);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	Task IAggregateStore.SaveAsync(IAggregate aggregate, CancellationToken cancellationToken)
+	Task<AppendResult> IAggregateStore.AppendAsync(IAggregate aggregate, CancellationToken cancellationToken)
 	{
 		ArgumentNullException.ThrowIfNull(aggregate);
 		if (aggregate is not TAggregate typedAggregate)
@@ -82,20 +82,20 @@ public interface IAggregateStore<TAggregate> : IAggregateStore
 			throw new InvalidOperationException($"The aggregate must be of type '{typeof(TAggregate)}'.");
 		}
 
-		return SaveAsync(typedAggregate, cancellationToken);
+		return AppendAsync(typedAggregate, cancellationToken);
 	}
 
 	/// <summary>
-	/// Asynchronously loads the aggregate of type <typeparamref name="TAggregate"/> associated with the specified stream identifier.
+	/// Asynchronously reads the aggregate of type <typeparamref name="TAggregate"/> associated with the specified stream identifier.
 	/// </summary>
-	/// <param name="streamId">The unique identifier of the stream from which to load the aggregate.</param>
+	/// <param name="streamId">The unique identifier of the stream from which to read the aggregate.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation. The default value is None.</param>
-	/// <returns>A task that represents the asynchronous load operation. The task result contains the loaded aggregate of type
+	/// <returns>A task that represents the asynchronous read operation. The task result contains the read aggregate of type
 	/// TAggregate.</returns>
 	/// <exception cref="ValidationException">Thrown when the aggregate is not found.</exception>
-	new Task<TAggregate> LoadAsync(Guid streamId, CancellationToken cancellationToken = default);
+	new Task<TAggregate> ReadAsync(Guid streamId, CancellationToken cancellationToken = default);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	async Task<IAggregate> IAggregateStore.LoadAsync(Guid streamId, CancellationToken cancellationToken)
-		=> await LoadAsync(streamId, cancellationToken).ConfigureAwait(false);
+	async Task<IAggregate> IAggregateStore.ReadAsync(Guid streamId, CancellationToken cancellationToken)
+		=> await ReadAsync(streamId, cancellationToken).ConfigureAwait(false);
 }
