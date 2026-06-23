@@ -2,471 +2,230 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/download)
-[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Results.svg)](https://www.nuget.org/packages/Xpandables.Results)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Results.svg)](https://www.nuget.org/packages/Xpandables.Results)
+[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Handlers.svg)](https://www.nuget.org/packages/Xpandables.Handlers)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Handlers.svg)](https://www.nuget.org/packages/Xpandables.Handlers)
 
-**A comprehensive, modular .NET library for building modern, scalable applications with clean architecture patterns**
+**Lightweight mediator/CQRS implementation with pipeline behaviors, authorization, caching, and exception handling**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Documentation](#-documentation) • [Architecture](#-architecture) • [Contributing](#-contributing)
+[Features](#-key-features) • [Getting Started](#-getting-started) • [Requests & Handlers](#-requests--handlers) • [Pipeline Behaviors](#-pipeline-behaviors) • [Mediator](#-mediator) • [DI Registration](#-di-registration) • [Source Generator](#-source-generator)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.Net** is a powerful, production-ready library ecosystem designed to accelerate .NET application development while promoting best practices, clean architecture, and maintainable code. Built with **.NET 10** and leveraging the latest C# language features, it provides a rich set of tools for enterprise-grade applications.
-
-### 💡 Philosophy
-
-- **🧩 Modular Design**: Pick only what you need - each package is independently versioned and maintained
-- **⚡ Performance First**: Built for high-performance scenarios with AOT compatibility
-- **🔒 Type Safety**: Leverage strong typing to catch errors at compile time
-- **✅ Testability**: Designed with unit testing and integration testing in mind
-- **📖 Well Documented**: Comprehensive XML documentation for IntelliSense support
-
----
-
-## 🎯 Key Features
-
-### Core Capabilities
-
-| Feature | Description | Package |
-|---------|-------------|---------|
-| ✅ **Result Pattern** | Robust error handling with HTTP-aware result types | [Xpandables.Results](./System.Results/README.md) |
-| 🎁 **Optional Values** | Null-safe optional value handling (like Rust's Option) | [Xpandables.Optionals](./System.Optionals/README.md) |
-| 📡 **Mediator Pattern** | CQRS and request/response pipeline implementation | [Xpandables.Results.Tasks](./System.Results.Tasks/README.md) |
-| 🔗 **Pipeline Decorators** | Validation, transaction, and event decorators | [Xpandables.Results.Pipelines](./System.Results.Pipelines/README.md) |
-| ✔️ **Validation** | Flexible validation framework with specifications | [Xpandables.Validation](./System.Validation/README.md) |
-| 💾 **Repository Abstractions** | Generic repository and unit of work interfaces | [Xpandables.Entities](./System.Entities/README.md) |
-| 🗃️ **EF Core Repository** | Entity Framework Core repository with DataContext | [Xpandables.Entities.EntityFramework](./System.Entities.EntityFramework/README.md) |
-| 🛢️ **ADO.NET Data Access** | ADO.NET repository with SQL builders and connection management | [Xpandables.Data](./System.Data/README.md) |
-| 🌐 **REST Client** | Type-safe, attribute-based HTTP client | [Xpandables.Rests](./System.Rests/README.md) |
-| 📝 **Event Sourcing** | Complete event sourcing with W3C trace context support | [Xpandables.Events](./System.Events/README.md) |
-| 🗄️ **Event Store** | ADO.NET event store with outbox/inbox pattern | [Xpandables.Events.Data](./System.Events.Data/README.md) |
-| 🔄 **Async Paging** | Asynchronous enumerable extensions and pagination | [Xpandables.AsyncPaged](./System.AsyncPaged/README.md) |
-| 🌐 **W3C Trace Context** | Distributed tracing with traceparent header support | [AspNetCore.Events](./AspNetCore.Events/README.md) |
+**Xpandables.Handlers** provides a lightweight mediator/CQRS implementation for .NET 10. It defines `IRequest<TResponse>`, `IRequestHandler<TRequest, TResponse>`, and `IMediator` abstractions with an extensible pipeline system via `IPipelineBehavior`, `IPipelinePreBehavior`, and `IPipelinePostBehavior`. Includes built-in behaviors for authorization (`AuthorizationBehavior`), caching (`CachingBehavior`), and exception handling (`ExceptionBehavior`). A companion source generator (`Xpandables.Handlers.Generators`) can auto-register all handlers at compile time.
 
 ---
 
 ## 🚀 Getting Started
 
-### Prerequisites
-
-- **.NET 10 SDK** or later
-- **Visual Studio 2026 (or later)** or **JetBrains Rider 2025.3+** (recommended)
-- Basic understanding of C# and async/await patterns
-
-### Installation
-
-Install the packages you need via NuGet Package Manager:
-
 ```bash
-# Core operation result handling
-dotnet add package Xpandables.Results
-
-# Optional value handling
-dotnet add package Xpandables.Optionals
-
-# Mediator and pipeline support
-dotnet add package Xpandables.Results.Tasks
-
-# Pipeline decorators
-dotnet add package Xpandables.Results.Pipelines
-
-# Validation framework
-dotnet add package Xpandables.Validation
-
-# Repository abstractions
-dotnet add package Xpandables.Entities
-
-# EF Core repository implementation
-dotnet add package Xpandables.Entities.EntityFramework
-
-# ADO.NET data access
-dotnet add package Xpandables.Data
-
-# REST client
-dotnet add package Xpandables.Rests
-
-# Event sourcing
-dotnet add package Xpandables.Events
-dotnet add package Xpandables.Events.Data
-
-# Async paging
-dotnet add package Xpandables.AsyncPaged
-dotnet add package Xpandables.AsyncPaged.Linq
-dotnet add package Xpandables.AsyncPaged.Json
-
-# ASP.NET Core integration
-dotnet add package Xpandables.AspNetCore.Net
-dotnet add package Xpandables.AspNetCore.AsyncPaged
-dotnet add package Xpandables.AspNetCore.Events
-dotnet add package Xpandables.AspNetCore.Results
-dotnet add package Xpandables.AspNetCore.Composition
+dotnet add package Xpandables.Handlers
 ```
 
-### Quick Example
+---
+
+## 📨 Requests & Handlers
 
 ```csharp
-using System.Results;
-using System.Results.Requests;
-using System.Optionals;
+using System.Handlers;
 
 // Define a request
-public sealed record GetUserQuery(Guid UserId) : IRequest<User>;
+public sealed record GetOrderQuery(Guid OrderId) : IRequest<Order>;
 
-// Handle the request
-public sealed class GetUserHandler : IRequestHandler<GetUserQuery, User>
+// Define a handler
+public sealed class GetOrderHandler : IRequestHandler<GetOrderQuery, Order>
 {
-    private readonly IUserRepository _repository;
-    
-    public GetUserHandler(IUserRepository repository) 
-        => _repository = repository;
-    
-    public async Task<Result<User>> HandleAsync(
-        GetUserQuery request, 
-        CancellationToken cancellationToken)
+    private readonly IOrderRepository _repository;
+
+    public GetOrderHandler(IOrderRepository repository) => _repository = repository;
+
+    public async ValueTask<Order> HandleAsync(GetOrderQuery request, CancellationToken ct)
     {
-        // Fetch user with Optional to handle null cases
-        Optional<User> user = await _repository
-            .FindByIdAsync(request.UserId, cancellationToken);
-        
-        return user
-            .Bind(u => Result.Success(u).Build())
-            .Empty(() => Result
-                .NotFound<User>("userId", "User not found"));
+        return await _repository.GetByIdAsync(request.OrderId, ct)
+            ?? throw new KeyNotFoundException($"Order {request.OrderId} not found");
     }
 }
 ```
 
 ---
 
-## 📚 Documentation
+## 🔗 Pipeline Behaviors
 
-### Package Documentation
+Behaviors wrap around handlers to provide cross-cutting concerns:
 
-Each package has detailed documentation with examples and API references:
+```csharp
+using System.Handlers;
+using System.Security.Claims;
 
-#### Foundation Packages
-- 🔧 [**Xpandables.Primitives**](./System.Primitives/README.md) - Core primitives and utilities
-- ✅ [**Xpandables.Results**](./System.Results/README.md) - Result pattern handling with request/handler pattern
-- 🎁 [**Xpandables.Optionals**](./System.Optionals/README.md) - Null-safe optional value types
+// Custom pipeline behavior
+public sealed class LoggingBehavior<TRequest, TResponse>
+    : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : class, IRequest<TResponse>
+{
+    private readonly ILogger _logger;
 
-#### Application Layer
-- 📡 [**Xpandables.Results.Tasks**](./System.Results.Tasks/README.md) - Mediator pattern and request dispatching
-- 🔗 [**Xpandables.Results.Pipelines**](./System.Results.Pipelines/README.md) - Pipeline decorators for validation, transactions, events
-- ✔️ [**Xpandables.Validation**](./System.Validation/README.md) - Specification pattern and rule validators
-- 🧩 [**Xpandables.Composition**](./System.Composition/README.md) - MEF-based service composition
+    public async ValueTask<TResponse> HandleAsync(
+        TRequest request,
+        RequestHandler<TResponse> nextHandler,
+        CancellationToken ct)
+    {
+        _logger.LogInformation("Handling {Request}", typeof(TRequest).Name);
+        var response = await nextHandler();
+        _logger.LogInformation("Handled {Request}", typeof(TRequest).Name);
+        return response;
+    }
+}
+```
 
-#### Data Access
-- 💾 [**Xpandables.Entities**](./System.Entities/README.md) - Repository and Unit of Work abstractions
-- 🗃️ [**Xpandables.Entities.EntityFramework**](./System.Entities.EntityFramework/README.md) - EF Core repository with DataContext
-- 🛢️ [**Xpandables.Data**](./System.Data/README.md) - ADO.NET repository with SQL builders
+### Built-in behaviors
 
-#### Event Handling
-- 📝 [**Xpandables.Events**](./System.Events/README.md) - Event sourcing and domain events
-- 🗄️ [**Xpandables.Events.Data**](./System.Events.Data/README.md) - ADO.NET event store with outbox/inbox pattern
+| Behavior | Interface Required | Description |
+|----------|-------------------|-------------|
+| `AuthorizationBehavior` | `IAuthorizedRequest` | Checks `ClaimsPrincipal` from `IPipelinePrincipalAccessor`. Enforces `RequiredRoles` and optional `PolicyName` |
+| `CachingBehavior` | `ICacheableRequest` | Caches successful handler results in `IMemoryCache` using `CacheKey` with configurable `AbsoluteExpirationRelativeToNow` |
+| `ExceptionBehavior` | — | Catches exceptions and delegates to `IRequestHandlerException<TRequest, TResponse>`. Combines failures into `AggregateException` if handler also fails |
 
-#### HTTP & REST
-- 🌐 [**Xpandables.Rests**](./System.Rests/README.md) - Type-safe REST client with attribute-based routing
+### Authorization example
 
-#### Async & Utilities
-- 🔄 [**Xpandables.AsyncPaged**](./System.AsyncPaged/README.md) - Async paged collections
-- 🔄 [**Xpandables.AsyncPaged.Linq**](./System.AsyncPaged.Linq/README.md) - LINQ extensions for async paging
-- 📄 [**Xpandables.AsyncPaged.Json**](./System.AsyncPaged.Json/README.md) - JSON serialization for paged data
+```csharp
+public sealed record DeleteOrderCommand(Guid OrderId)
+    : IRequest<Result>, IAuthorizedRequest
+{
+    public string? PolicyName => "OrderWriter";
+    public IReadOnlyCollection<string> RequiredRoles => ["Admin"];
+}
+```
 
-#### ASP.NET Core Integration
-- 🌐 [**Xpandables.AspNetCore.Net**](./AspNetCore.Net/README.md) - ASP.NET Core minimal API with endpoint routing
-- 📄 [**Xpandables.AspNetCore.AsyncPaged**](./AspNetCore.AsyncPaged/README.md) - Async paged response formatters
-- 🌐 [**Xpandables.AspNetCore.Events**](./AspNetCore.Events/README.md) - W3C trace context middleware
-- ✅ [**Xpandables.AspNetCore.Results**](./AspNetCore.Results/README.md) - Result type HTTP integrations
-- 🔌 [**Xpandables.AspNetCore.Composition**](./AspNetCore.Composition/README.md) - MEF-based service composition
+### Caching example
+
+```csharp
+public sealed record GetProductQuery(int ProductId)
+    : IRequest<Product>, ICacheableRequest
+{
+    public string CacheKey => $"product:{ProductId}";
+    public TimeSpan AbsoluteExpirationRelativeToNow => TimeSpan.FromMinutes(10);
+}
+```
+
+### Exception handler example
+
+```csharp
+public sealed class GetOrderExceptionHandler
+    : IRequestHandlerException<GetOrderQuery, Order>
+{
+    public async ValueTask<Order> HandleAsync(
+        GetOrderQuery request, Exception exception, CancellationToken ct)
+    {
+        if (exception is KeyNotFoundException)
+            return Order.Empty; // fallback
+        throw; // rethrow
+    }
+}
+```
 
 ---
 
-## 🏗️ Architecture
-
-Xpandables.Net follows clean architecture principles with clear separation of concerns:
-
-```
-┌─────────────────────────────────────────┐
-│         Presentation Layer              │
-│  (AspNetCore.Net, AspNetCore.Events,    │
-│   AspNetCore.AsyncPaged,                │
-│   AspNetCore.Results)                   │
-└─────────────────────────────────────────┘
-                  ↓
-┌─────────────────────────────────────────┐
-│         Application Layer               │
-│  (Xpandables.Results, Xpandables.Results.Tasks, │
-│   Xpandables.Results.Pipelines,         │
-│   Xpandables.Composition)               │
-└─────────────────────────────────────────┘
-                  ↓
-┌─────────────────────────────────────────┐
-│           Domain Layer                  │
-│ (Xpandables.Events, Xpandables.Optionals,       │
-│  Xpandables.Primitives, Xpandables.Validation,  │
-│  Xpandables.AsyncPaged)                 │
-└─────────────────────────────────────────┘
-                  ↓
-┌─────────────────────────────────────────┐
-│       Infrastructure Layer              │
-│  (Xpandables.Entities.EntityFramework,  │
-│   Xpandables.Data, Xpandables.Events.   │
-│   Data, Xpandables.Rests,               │
-│   Xpandables.AsyncPaged.Linq)           │
-└─────────────────────────────────────────┘
-```
-
-### Design Patterns Implemented
-
-- 📂 **Repository Pattern** - Abstraction over data access
-- 🔄 **Unit of Work** - Transaction management
-- 📡 **Mediator Pattern** - Decoupled request handling
-- 🎨 **Decorator Pattern** - Pipeline behaviors
-- 📋 **Specification Pattern** - Business rule encapsulation
-- 📝 **Event Sourcing** - Event-driven architecture
-- 🔀 **CQRS** - Command Query Responsibility Segregation
-- ✅ **Result Pattern** - Functional error handling
-
----
-
-## 💎 Highlights
-
-### 1. Operation Results - Railway Oriented Programming
+## 📡 Mediator
 
 ```csharp
-using System.Results;
+using System.Handlers;
 
-public async Task<Result<Order>> CreateOrderAsync(CreateOrderRequest request)
+public class OrderController
 {
-    // Validate
-    if (string.IsNullOrEmpty(request.CustomerId))
-        return Result.Failure<Order>("customerId", "Customer ID is required");
+    private readonly IMediator _mediator;
 
-    // Create order
-    var order = new Order { CustomerId = request.CustomerId };
-    await _repository.AddAsync(order);
+    public OrderController(IMediator mediator) => _mediator = mediator;
 
-    return Result.Created(order)
-        .WithLocation($"/api/orders/{order.Id}");
-}
-```
-
-### 2. Type-Safe REST Client
-
-```csharp
-using System.Rests;
-
-[RestPost("/api/users")]
-public sealed record CreateUserRequest(string Name, string Email) 
-    : IRestRequest<User>, IRestString;
-
-var response = await _restClient.SendAsync(
-    new CreateUserRequest("John", "john@example.com"));
-    
-var user = response.Result;
-```
-
-### 3. Fluent Validation with Specifications
-
-```csharp
-using System.ComponentModel.DataAnnotations;
-
-// Create specifications using factory methods
-var nameSpec = Specification.IsNotNull<User, string>(u => u.Name);
-var emailSpec = Specification.Contains<User>(u => u.Email, "@");
-var ageSpec = Specification.GreaterThan<User, int>(u => u.Age, 18);
-
-// Combine specifications
-var validUser = Specification.All(nameSpec, emailSpec, ageSpec);
-
-// Check if satisfied
-if (validUser.IsSatisfiedBy(user))
-{
-    Console.WriteLine("User meets all criteria");
-}
-
-// Use in LINQ queries
-var activeAdults = users.Where(validUser.Expression.Compile());
-```
-
-### 4. Event Sourcing with Aggregates
-
-```csharp
-using System.Events.Aggregates;
-
-public sealed class OrderAggregate : Aggregate
-{
-    public string OrderNumber { get; private set; } = string.Empty;
-    public decimal TotalAmount { get; private set; }
-
-    public static OrderAggregate Create(string orderNumber, decimal amount)
+    public async Task<Order> GetOrder(Guid orderId, CancellationToken ct)
     {
-        var aggregate = new OrderAggregate();
-        aggregate.AppendEvent(new OrderCreatedEvent
-        {
-            OrderNumber = orderNumber,
-            Amount = amount
-        });
-        return aggregate;
-    }
-
-    public void AddItem(string productId, decimal price)
-    {
-        AppendEvent(new ItemAddedEvent { ProductId = productId, Price = price });
-    }
-
-    // Event handlers (called automatically)
-    private void On(OrderCreatedEvent evt)
-    {
-        OrderNumber = evt.OrderNumber;
-        TotalAmount = evt.Amount;
-    }
-
-    private void On(ItemAddedEvent evt)
-    {
-        TotalAmount += evt.Price;
+        return await _mediator.SendAsync<GetOrderQuery, Order>(
+            new GetOrderQuery(orderId), ct);
     }
 }
-
-// Usage
-var order = OrderAggregate.Create("ORD-001", 100m);
-order.AddItem("PROD-1", 25m);
-await _aggregateStore.SaveAsync(order);
 ```
 
-### 5. W3C Trace Context for Distributed Tracing
+The mediator resolves the pipeline — behaviors are composed in order, nested around the handler:
+
+```
+PreBehaviors → Behaviors(reversed) → Handler → Behaviors → PostBehaviors
+```
+
+### Pipeline order configuration
 
 ```csharp
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
-
-var builder = WebApplication.CreateBuilder(args);
-
-// Register event context with W3C trace support
-builder.Services.AddXEventContext();
-builder.Services.AddXEventContextMiddleware();
-
-var app = builder.Build();
-
-// Middleware reads traceparent header (W3C format) and establishes EventContext
-app.UseXEventContextMiddleware();
-
-app.MapPost("/api/orders", async (
-    CreateOrderRequest request,
-    IEventContextAccessor context,
-    CancellationToken ct) =>
+builder.Services.Configure<HandlerOptions>(options =>
 {
-    // CorrelationId is automatically populated from traceparent header
-    // or Activity.Current.Id, or generated as GUID string
-    var correlationId = context.Current.CorrelationId; // W3C trace ID string
-
-    // Events inherit correlation/causation for distributed tracing
-    var order = OrderAggregate.Create(request.OrderNumber, request.Amount);
-    await orderStore.SaveAsync(order, ct);
-
-    return Results.Created($"/api/orders/{order.StreamId}", order);
+    options.BehaviorOrders =
+    [
+        new HandlerOptions.PipelineOrder("ExceptionBehavior", Order: 0),
+        new HandlerOptions.PipelineOrder("CachingBehavior", Order: 1),
+        new HandlerOptions.PipelineOrder("AuthorizationBehavior", Order: 2),
+    ];
 });
 
-app.Run();
+// Default order: ExceptionBehavior(0) → CachingBehavior(1) → AuthorizationBehavior(2)
 ```
 
 ---
 
-## 🧪 Testing
+## 🔧 DI Registration
 
-The library includes comprehensive unit tests demonstrating usage patterns:
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+// Register mediator
+builder.Services.AddXMediator();
+
+// Register handler
+builder.Services.AddXHandler<GetOrderQuery, Order, GetOrderHandler>();
+
+// Register pipeline behaviors
+builder.Services.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>();
+
+// Register built-in behaviors
+builder.Services.AddXAuthorizationBehavior();
+builder.Services.AddXCachingBehavior();
+builder.Services.AddXExceptionBehavior();
+
+// Register exception handler
+builder.Services.AddXHandlerException<GetOrderQuery, Order, GetOrderExceptionHandler>();
+
+// Or scan all handlers from assemblies (requires reflection)
+builder.Services.AddXHandlers(typeof(GetOrderHandler).Assembly);
+```
+
+---
+
+## ⚡ Source Generator
+
+The companion package `Xpandables.Handlers.Generators` (added as a `<PackageReference>` with `OutputItemType="Analyzer"`) generates compile-time registration code:
+
+```csharp
+// Instead of AddXHandlers (reflection-based), use the generated method:
+builder.Services.AddXHandlersGenerated();
+```
+
+This eliminates runtime reflection and enables full AOT/trimming compatibility. The generator scans for all types implementing `IRequestHandler<,>`, `IPipelineBehavior<,>`, `IPipelinePreBehavior<,>`, `IPipelinePostBehavior<,>`, and `IRequestHandlerException<,>`, and emits the corresponding `AddXHandler<>`, `AddXPipelineBehavior<>`, etc. calls at compile time.
 
 ```bash
-# Run all tests
-dotnet test
-
-# Run specific test project
-dotnet test Xpandables.Net.UnitTests
+dotnet add package Xpandables.Handlers.Generators
 ```
 
 ---
 
-## 📦 All Packages
+## 📦 Package Contents
 
-| Package | Description |
-|---------|-------------|
-| **Xpandables.Results** | Result pattern types with request/handler pattern |
-| **Xpandables.Results.Tasks** | Mediator for dispatching requests to handlers |
-| **Xpandables.Results.Pipelines** | Pipeline decorators (validation, transactions, events) |
-| **Xpandables.Optionals** | Null-safe optional value handling |
-| **Xpandables.Primitives** | Core primitives and utilities |
-| **Xpandables.Validation** | Specification pattern and rule validators |
-| **Xpandables.Composition** | MEF-based service composition |
-| **Xpandables.Events** | Domain events and event sourcing with W3C trace IDs |
-| **Xpandables.Events.Data** | ADO.NET event store with outbox/inbox pattern |
-| **Xpandables.Entities** | Repository and Unit of Work abstractions |
-| **Xpandables.Entities.EntityFramework** | EF Core repository with DataContext |
-| **Xpandables.Data** | ADO.NET repository with SQL builders and connection management |
-| **Xpandables.Rests** | Type-safe REST client |
-| **Xpandables.AsyncPaged** | Async paged collections |
-| **Xpandables.AsyncPaged.Linq** | LINQ extensions for async paging |
-| **Xpandables.AsyncPaged.Json** | JSON serialization for paged data |
-| **Xpandables.AspNetCore.Net** | ASP.NET Core minimal API integrations |
-| **Xpandables.AspNetCore.AsyncPaged** | ASP.NET Core async paged response formatters |
-| **Xpandables.AspNetCore.Events** | W3C trace context middleware for event correlation |
-| **Xpandables.AspNetCore.Results** | ASP.NET Core result type integrations |
-| **Xpandables.AspNetCore.Composition** | MEF-based ASP.NET Core service composition |
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
-
-### Development Setup
-
-1. Clone the repository
-   ```bash
-   git clone https://github.com/Francescolis/Xpandables.Net.git
-   ```
-
-2. Open in Visual Studio 2026 (or later) or Rider 2025.3+
-
-3. Build the solution
-   ```bash
-   dotnet build
-   ```
-
-4. Run tests
-   ```bash
-   dotnet test
-   ```
+| Namespace | Types |
+|-----------|-------|
+| `System.Handlers` | `IRequest<TResponse>`, `IRequestHandler<TRequest, TResponse>`, `IMediator`, `IPipelineBehavior<TRequest, TResponse>`, `IPipelinePreBehavior<TRequest, TResponse>`, `IPipelinePostBehavior<TRequest, TResponse>`, `IRequestHandlerException<TRequest, TResponse>`, `IAuthorizedRequest`, `ICacheableRequest`, `IPipelinePrincipalAccessor`, `HandlerOptions`, `AuthorizationBehavior<TRequest, TResponse>`, `CachingBehavior<TRequest, TResponse>`, `ExceptionBehavior<TRequest, TResponse>` |
+| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **Apache License 2.0** - see the [LICENSE](LICENSE) file for details.
-
-```
-Copyright © Kamersoft 2025
-Licensed under the Apache License, Version 2.0
-```
-
----
-
-## 👤 Author
-
-**Francescolis**
-- GitHub: [@Francescolis](https://github.com/Francescolis)
-- Company: Kamersoft
-
----
-
-## 💬 Support
-
-If you find this library useful, please consider:
-- ⭐ Starring the repository
-- 🐛 Reporting issues
-- 💡 Suggesting new features
-- 📝 Improving documentation
+Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
 
 ---
 

@@ -2,471 +2,376 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/download)
-[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Results.svg)](https://www.nuget.org/packages/Xpandables.Results)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Results.svg)](https://www.nuget.org/packages/Xpandables.Results)
+[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Net.svg)](https://www.nuget.org/packages/Xpandables.Net)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Net.svg)](https://www.nuget.org/packages/Xpandables.Net)
 
-**A comprehensive, modular .NET library for building modern, scalable applications with clean architecture patterns**
+**Base implementation package providing Result pattern, Element collections, Disposable base class, and HTTP/exception utilities**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Documentation](#-documentation) • [Architecture](#-architecture) • [Contributing](#-contributing)
+[Features](#-key-features) • [Getting Started](#-getting-started) • [Result Pattern](#-result-pattern) • [Collections](#-element-collections) • [Utilities](#-utilities) • [AOT Compatibility](#-aot-compatibility)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.Net** is a powerful, production-ready library ecosystem designed to accelerate .NET application development while promoting best practices, clean architecture, and maintainable code. Built with **.NET 10** and leveraging the latest C# language features, it provides a rich set of tools for enterprise-grade applications.
-
-### 💡 Philosophy
-
-- **🧩 Modular Design**: Pick only what you need - each package is independently versioned and maintained
-- **⚡ Performance First**: Built for high-performance scenarios with AOT compatibility
-- **🔒 Type Safety**: Leverage strong typing to catch errors at compile time
-- **✅ Testability**: Designed with unit testing and integration testing in mind
-- **📖 Well Documented**: Comprehensive XML documentation for IntelliSense support
+**Xpandables.Net** is the foundation package for the Xpandables ecosystem. It provides the core **Result pattern** implementation for railway-oriented programming, a **key-value collection** system (`ElementCollection`), and essential utilities including HTTP status code extensions and exception handling. Built with **.NET 10** and **Native AOT** compatibility.
 
 ---
 
 ## 🎯 Key Features
 
-### Core Capabilities
-
-| Feature | Description | Package |
-|---------|-------------|---------|
-| ✅ **Result Pattern** | Robust error handling with HTTP-aware result types | [Xpandables.Results](./System.Results/README.md) |
-| 🎁 **Optional Values** | Null-safe optional value handling (like Rust's Option) | [Xpandables.Optionals](./System.Optionals/README.md) |
-| 📡 **Mediator Pattern** | CQRS and request/response pipeline implementation | [Xpandables.Results.Tasks](./System.Results.Tasks/README.md) |
-| 🔗 **Pipeline Decorators** | Validation, transaction, and event decorators | [Xpandables.Results.Pipelines](./System.Results.Pipelines/README.md) |
-| ✔️ **Validation** | Flexible validation framework with specifications | [Xpandables.Validation](./System.Validation/README.md) |
-| 💾 **Repository Abstractions** | Generic repository and unit of work interfaces | [Xpandables.Entities](./System.Entities/README.md) |
-| 🗃️ **EF Core Repository** | Entity Framework Core repository with DataContext | [Xpandables.Entities.EntityFramework](./System.Entities.EntityFramework/README.md) |
-| 🛢️ **ADO.NET Data Access** | ADO.NET repository with SQL builders and connection management | [Xpandables.Data](./System.Data/README.md) |
-| 🌐 **REST Client** | Type-safe, attribute-based HTTP client | [Xpandables.Rests](./System.Rests/README.md) |
-| 📝 **Event Sourcing** | Complete event sourcing with W3C trace context support | [Xpandables.Events](./System.Events/README.md) |
-| 🗄️ **Event Store** | ADO.NET event store with outbox/inbox pattern | [Xpandables.Events.Data](./System.Events.Data/README.md) |
-| 🔄 **Async Paging** | Asynchronous enumerable extensions and pagination | [Xpandables.AsyncPaged](./System.AsyncPaged/README.md) |
-| 🌐 **W3C Trace Context** | Distributed tracing with traceparent header support | [AspNetCore.Events](./AspNetCore.Events/README.md) |
+| Feature | Description |
+|---------|-------------|
+| ✅ **Result Pattern** | `Result` / `Result<TValue>` with HTTP-aware status codes, fluent builder, monadic operations, and implicit conversions |
+| 🔗 **Element Collections** | `ElementCollection` — immutable-by-design key-value collection with `ElementEntry`, AOT-ready JSON serialization |
+| 🌐 **HTTP Status Extensions** | Extension methods on `HttpStatusCode` — `.IsSuccess`, `.Title`, `.Detail`, `.EnsureFailure()`, and exception mapping |
+| ⚠️ **Exception Utilities** | Exception-to-Result conversion, `GetHttpStatusCode()`, `GetElementEntries()`, `GetFullExceptionMessage()` |
+| 🧹 **Disposable Pattern** | `Disposable` abstract base class implementing `IDisposable` with the standard dispose pattern |
+| 🚀 **AOT Ready** | Source-generated JSON serialization contexts for all Result and Collection types |
 
 ---
 
 ## 🚀 Getting Started
 
-### Prerequisites
-
-- **.NET 10 SDK** or later
-- **Visual Studio 2026 (or later)** or **JetBrains Rider 2025.3+** (recommended)
-- Basic understanding of C# and async/await patterns
-
 ### Installation
 
-Install the packages you need via NuGet Package Manager:
-
 ```bash
-# Core operation result handling
-dotnet add package Xpandables.Results
-
-# Optional value handling
-dotnet add package Xpandables.Optionals
-
-# Mediator and pipeline support
-dotnet add package Xpandables.Results.Tasks
-
-# Pipeline decorators
-dotnet add package Xpandables.Results.Pipelines
-
-# Validation framework
-dotnet add package Xpandables.Validation
-
-# Repository abstractions
-dotnet add package Xpandables.Entities
-
-# EF Core repository implementation
-dotnet add package Xpandables.Entities.EntityFramework
-
-# ADO.NET data access
-dotnet add package Xpandables.Data
-
-# REST client
-dotnet add package Xpandables.Rests
-
-# Event sourcing
-dotnet add package Xpandables.Events
-dotnet add package Xpandables.Events.Data
-
-# Async paging
-dotnet add package Xpandables.AsyncPaged
-dotnet add package Xpandables.AsyncPaged.Linq
-dotnet add package Xpandables.AsyncPaged.Json
-
-# ASP.NET Core integration
-dotnet add package Xpandables.AspNetCore.Net
-dotnet add package Xpandables.AspNetCore.AsyncPaged
-dotnet add package Xpandables.AspNetCore.Events
-dotnet add package Xpandables.AspNetCore.Results
-dotnet add package Xpandables.AspNetCore.Composition
-```
-
-### Quick Example
-
-```csharp
-using System.Results;
-using System.Results.Requests;
-using System.Optionals;
-
-// Define a request
-public sealed record GetUserQuery(Guid UserId) : IRequest<User>;
-
-// Handle the request
-public sealed class GetUserHandler : IRequestHandler<GetUserQuery, User>
-{
-    private readonly IUserRepository _repository;
-    
-    public GetUserHandler(IUserRepository repository) 
-        => _repository = repository;
-    
-    public async Task<Result<User>> HandleAsync(
-        GetUserQuery request, 
-        CancellationToken cancellationToken)
-    {
-        // Fetch user with Optional to handle null cases
-        Optional<User> user = await _repository
-            .FindByIdAsync(request.UserId, cancellationToken);
-        
-        return user
-            .Bind(u => Result.Success(u).Build())
-            .Empty(() => Result
-                .NotFound<User>("userId", "User not found"));
-    }
-}
+dotnet add package Xpandables.Net
 ```
 
 ---
 
-## 📚 Documentation
+## ✅ Result Pattern
 
-### Package Documentation
+The Result pattern represents the outcome of an operation using HTTP status codes. It enables railway-oriented programming where errors are captured as values rather than exceptions.
 
-Each package has detailed documentation with examples and API references:
+### Creating Results
 
-#### Foundation Packages
-- 🔧 [**Xpandables.Primitives**](./System.Primitives/README.md) - Core primitives and utilities
-- ✅ [**Xpandables.Results**](./System.Results/README.md) - Result pattern handling with request/handler pattern
-- 🎁 [**Xpandables.Optionals**](./System.Optionals/README.md) - Null-safe optional value types
-
-#### Application Layer
-- 📡 [**Xpandables.Results.Tasks**](./System.Results.Tasks/README.md) - Mediator pattern and request dispatching
-- 🔗 [**Xpandables.Results.Pipelines**](./System.Results.Pipelines/README.md) - Pipeline decorators for validation, transactions, events
-- ✔️ [**Xpandables.Validation**](./System.Validation/README.md) - Specification pattern and rule validators
-- 🧩 [**Xpandables.Composition**](./System.Composition/README.md) - MEF-based service composition
-
-#### Data Access
-- 💾 [**Xpandables.Entities**](./System.Entities/README.md) - Repository and Unit of Work abstractions
-- 🗃️ [**Xpandables.Entities.EntityFramework**](./System.Entities.EntityFramework/README.md) - EF Core repository with DataContext
-- 🛢️ [**Xpandables.Data**](./System.Data/README.md) - ADO.NET repository with SQL builders
-
-#### Event Handling
-- 📝 [**Xpandables.Events**](./System.Events/README.md) - Event sourcing and domain events
-- 🗄️ [**Xpandables.Events.Data**](./System.Events.Data/README.md) - ADO.NET event store with outbox/inbox pattern
-
-#### HTTP & REST
-- 🌐 [**Xpandables.Rests**](./System.Rests/README.md) - Type-safe REST client with attribute-based routing
-
-#### Async & Utilities
-- 🔄 [**Xpandables.AsyncPaged**](./System.AsyncPaged/README.md) - Async paged collections
-- 🔄 [**Xpandables.AsyncPaged.Linq**](./System.AsyncPaged.Linq/README.md) - LINQ extensions for async paging
-- 📄 [**Xpandables.AsyncPaged.Json**](./System.AsyncPaged.Json/README.md) - JSON serialization for paged data
-
-#### ASP.NET Core Integration
-- 🌐 [**Xpandables.AspNetCore.Net**](./AspNetCore.Net/README.md) - ASP.NET Core minimal API with endpoint routing
-- 📄 [**Xpandables.AspNetCore.AsyncPaged**](./AspNetCore.AsyncPaged/README.md) - Async paged response formatters
-- 🌐 [**Xpandables.AspNetCore.Events**](./AspNetCore.Events/README.md) - W3C trace context middleware
-- ✅ [**Xpandables.AspNetCore.Results**](./AspNetCore.Results/README.md) - Result type HTTP integrations
-- 🔌 [**Xpandables.AspNetCore.Composition**](./AspNetCore.Composition/README.md) - MEF-based service composition
-
----
-
-## 🏗️ Architecture
-
-Xpandables.Net follows clean architecture principles with clear separation of concerns:
-
-```
-┌─────────────────────────────────────────┐
-│         Presentation Layer              │
-│  (AspNetCore.Net, AspNetCore.Events,    │
-│   AspNetCore.AsyncPaged,                │
-│   AspNetCore.Results)                   │
-└─────────────────────────────────────────┘
-                  ↓
-┌─────────────────────────────────────────┐
-│         Application Layer               │
-│  (Xpandables.Results, Xpandables.Results.Tasks, │
-│   Xpandables.Results.Pipelines,         │
-│   Xpandables.Composition)               │
-└─────────────────────────────────────────┘
-                  ↓
-┌─────────────────────────────────────────┐
-│           Domain Layer                  │
-│ (Xpandables.Events, Xpandables.Optionals,       │
-│  Xpandables.Primitives, Xpandables.Validation,  │
-│  Xpandables.AsyncPaged)                 │
-└─────────────────────────────────────────┘
-                  ↓
-┌─────────────────────────────────────────┐
-│       Infrastructure Layer              │
-│  (Xpandables.Entities.EntityFramework,  │
-│   Xpandables.Data, Xpandables.Events.   │
-│   Data, Xpandables.Rests,               │
-│   Xpandables.AsyncPaged.Linq)           │
-└─────────────────────────────────────────┘
-```
-
-### Design Patterns Implemented
-
-- 📂 **Repository Pattern** - Abstraction over data access
-- 🔄 **Unit of Work** - Transaction management
-- 📡 **Mediator Pattern** - Decoupled request handling
-- 🎨 **Decorator Pattern** - Pipeline behaviors
-- 📋 **Specification Pattern** - Business rule encapsulation
-- 📝 **Event Sourcing** - Event-driven architecture
-- 🔀 **CQRS** - Command Query Responsibility Segregation
-- ✅ **Result Pattern** - Functional error handling
-
----
-
-## 💎 Highlights
-
-### 1. Operation Results - Railway Oriented Programming
+Use the static factory methods on `Result`:
 
 ```csharp
 using System.Results;
 
-public async Task<Result<Order>> CreateOrderAsync(CreateOrderRequest request)
-{
-    // Validate
-    if (string.IsNullOrEmpty(request.CustomerId))
-        return Result.Failure<Order>("customerId", "Customer ID is required");
+// Success
+Result ok = Result.Success();
+Result<User> userResult = Result.Success(new User { Id = 1, Name = "Alice" });
+Result created = Result.Created();
+Result<User> createdResult = Result.Created(new User { Id = 2 });
 
-    // Create order
-    var order = new Order { CustomerId = request.CustomerId };
-    await _repository.AddAsync(order);
+// Failure
+Result failure = Result.Failure(); // HTTP 400
+Result<User> notFound = Result.Failure<User>(HttpStatusCode.NotFound);
+Result<User> conflict = Result.Conflict<User>("orderId", "Order already exists");
 
-    return Result.Created(order)
-        .WithLocation($"/api/orders/{order.Id}");
-}
+// Named helpers
+Result forbidden = Result.Forbidden();
+Result unauthorized = Result.Unauthorized();
+Result serviceDown = Result.ServiceUnavailable();
 ```
 
-### 2. Type-Safe REST Client
+### Fluent Builder
+
+All `With*` methods mutate the instance and return it for chaining:
 
 ```csharp
-using System.Rests;
-
-[RestPost("/api/users")]
-public sealed record CreateUserRequest(string Name, string Email) 
-    : IRestRequest<User>, IRestString;
-
-var response = await _restClient.SendAsync(
-    new CreateUserRequest("John", "john@example.com"));
-    
-var user = response.Result;
+Result result = Result
+    .Failure(HttpStatusCode.BadRequest)
+    .WithTitle("Validation failed")
+    .WithError("email", "Email is required")
+    .WithError("age", "Must be at least 18")
+    .WithException(new ValidationException("Invalid input"));
 ```
 
-### 3. Fluent Validation with Specifications
+### Monadic Operations
+
+`Match`, `Switch`, `Map`, `Bind`, `Select`, and `SelectMany` enable functional composition:
+
+```csharp
+Result<User> result = FetchUser(id);
+
+// Match — fold into a single value
+string message = result.Match(
+    ok: user => $"Found: {user.Name}",
+    fail: r => $"Error: {r.StatusCode}"
+);
+
+// Map — transform the value
+Result<string> nameResult = result.Map(user => user.Name);
+
+// Bind — chain with another result-returning operation
+Result<Order> orderResult = result.Bind(user => FetchOrders(user.Id));
+
+// Switch — execute side effects
+result.Switch(
+    ok: user => Console.WriteLine($"Found {user.Name}"),
+    fail: r => Console.WriteLine($"Error {r.StatusCode}")
+);
+
+// LINQ query syntax
+Result<OrderSummary> summary =
+    from user in FetchUser(id)
+    from order in FetchOrders(user.Id)
+    select new OrderSummary(user.Name, order.Total);
+```
+
+### Implicit Conversions
+
+```csharp
+// Value → Result<TValue>
+Result<User> result1 = new User { Id = 1, Name = "Alice" };
+
+// Exception → Result<TValue>
+Result<User> result2 = new InvalidOperationException("Service unavailable");
+```
+
+### Try/TryAsync — Exception to Result
+
+```csharp
+using System.Results;
+
+// Synchronous
+Result<int> result = ((Func<int>)(() => int.Parse("123"))).Try();
+Result parseResult = ((Action)(() => Console.WriteLine("ok"))).Try();
+
+// Asynchronous
+Task<Result<User>> userTask = FetchUserAsync(id).TryAsync();
+Task<Result> voidTask = SaveAsync(order).TryAsync();
+```
+
+### Validation Results
+
+Convert `System.ComponentModel.DataAnnotations.ValidationResult` collections to Results:
 
 ```csharp
 using System.ComponentModel.DataAnnotations;
+using System.Results;
 
-// Create specifications using factory methods
-var nameSpec = Specification.IsNotNull<User, string>(u => u.Name);
-var emailSpec = Specification.Contains<User>(u => u.Email, "@");
-var ageSpec = Specification.GreaterThan<User, int>(u => u.Age, 18);
-
-// Combine specifications
-var validUser = Specification.All(nameSpec, emailSpec, ageSpec);
-
-// Check if satisfied
-if (validUser.IsSatisfiedBy(user))
+var results = new List<ValidationResult>
 {
-    Console.WriteLine("User meets all criteria");
-}
+    new ValidationResult("Email is required", ["email"]),
+    new ValidationResult("Age must be 18+", ["age"])
+};
 
-// Use in LINQ queries
-var activeAdults = users.Where(validUser.Expression.Compile());
+Result validationResult = results.ToResult();
+// HTTP 400 with errors: { email → "Email is required", age → "Age must be 18+" }
 ```
 
-### 4. Event Sourcing with Aggregates
+### Exception-to-Result Conversion
 
 ```csharp
-using System.Events.Aggregates;
+using System.Results;
 
-public sealed class OrderAggregate : Aggregate
+try
 {
-    public string OrderNumber { get; private set; } = string.Empty;
-    public decimal TotalAmount { get; private set; }
+    // some operation
+}
+catch (Exception ex)
+{
+    // Auto-maps exception type to HTTP status code:
+    // ArgumentNullException → 400, UnauthorizedAccessException → 401,
+    // KeyNotFoundException → 404, TimeoutException → 408, etc.
+    Result result = ex.ToResult();
+}
+```
 
-    public static OrderAggregate Create(string orderNumber, decimal amount)
+### Merge Results
+
+Combine two Results into a new instance:
+
+```csharp
+Result first = Result.Failure().WithError("email", "Required");
+Result second = Result.Failure().WithError("age", "Must be 18+");
+
+Result combined = first.Merge(second);
+// New Result with both errors: { email → "Required", age → "Must be 18+" }
+// Original instances are not modified.
+```
+
+### Equality
+
+Results support value equality:
+
+```csharp
+var a = Result.Success(42);
+var b = Result.Success(42);
+bool equal = a == b; // true — same StatusCode and Value
+```
+
+---
+
+## 🔗 Element Collections
+
+`ElementCollection` is a key-value collection where each key maps to one or more string values. It is used by `Result` for errors, headers, and extensions.
+
+### ElementEntry
+
+```csharp
+using System.Collections;
+
+// A single-valued entry
+var entry1 = new ElementEntry("email", "Email is required");
+
+// A multi-valued entry (errors keyed by the same property)
+var entry2 = new ElementEntry("roles", new StringValues(["admin", "user"]));
+```
+
+### ElementCollection
+
+```csharp
+using System.Collections;
+
+// Create collections
+ElementCollection errors = ElementCollection.With("email", "Required");
+ElementCollection errors2 = [
+    new ElementEntry("name", "Name is required"),
+    new ElementEntry("age", "Must be 18+")
+];
+
+// Add and merge
+errors.Add("age", "Must be 18+");
+errors.AddRange([new ElementEntry("email", "Invalid format")]);
+errors.Merge(errors2);
+
+// Lookup
+if (errors.TryGetValue("email", out ElementEntry entry))
+{
+    Console.WriteLine(entry.Key);   // "email"
+    Console.WriteLine(entry.Values); // "Required,Invalid format"
+}
+
+// Subtraction
+var reduced = errors - "email";
+
+// Conversion
+ReadOnlyDictionary<string, StringValues> dict = errors.ToReadOnlyDictionary();
+Dictionary<string, StringValues> mutable = errors.ToDictionary();
+```
+
+### Serialization
+
+`ElementCollection` and `ElementEntry` serialize as JSON arrays:
+
+```json
+[
+  { "key": "email", "values": ["Required", "Invalid format"] },
+  { "key": "age", "values": ["Must be 18+"] }
+]
+```
+
+Use the source-generated contexts for AOT:
+
+```csharp
+var options = new JsonSerializerOptions
+{
+    TypeInfoResolver = ResultJsonContext.Default
+};
+
+string json = JsonSerializer.Serialize(result, options);
+```
+
+---
+
+## 🌐 HTTP Status Code Extensions
+
+```csharp
+using System.Net;
+
+HttpStatusCode code = HttpStatusCode.NotFound;
+
+bool isSuccess = code.IsSuccess;     // false
+bool isFailure = code.IsFailure;     // true
+string title = code.Title;           // "Not Found"
+string detail = code.Detail;         // "Please refer to the errors property for additional details"
+bool isClientError = code.IsClientError; // true
+bool isServerError = code.IsServerError; // false
+
+// Guard
+code.EnsureFailure();  // OK — it's a failure code
+// code.EnsureSuccess();  // throws InvalidOperationException — it IS a failure code
+
+// Map to .NET exception
+Exception ex = code.GetException("User not found");
+// Returns KeyNotFoundException for 404
+```
+
+---
+
+## ⚠️ Exception Extensions
+
+```csharp
+using System;
+
+// Get HTTP status code from exception type
+HttpStatusCode code = new ArgumentNullException("id").GetHttpStatusCode();
+// Returns HttpStatusCode.BadRequest (400)
+
+// Extract error details from exception message (including problem-details JSON)
+ElementCollection errors = new HttpRequestException("Response: 400 {\"errors\":{\"email\":[\"Required\"]}}")
+    .GetElementEntries();
+
+// Full exception chain as string
+string fullMessage = new InvalidOperationException("Outer",
+    new ArgumentException("Inner")).GetFullExceptionMessage();
+```
+
+---
+
+## 🧹 Disposable Base Class
+
+```csharp
+using System;
+
+public sealed class MyResource : Disposable
+{
+    private readonly FileStream _stream = File.OpenRead("data.bin");
+
+    protected override void Dispose(bool disposing)
     {
-        var aggregate = new OrderAggregate();
-        aggregate.AppendEvent(new OrderCreatedEvent
+        if (disposing)
         {
-            OrderNumber = orderNumber,
-            Amount = amount
-        });
-        return aggregate;
-    }
-
-    public void AddItem(string productId, decimal price)
-    {
-        AppendEvent(new ItemAddedEvent { ProductId = productId, Price = price });
-    }
-
-    // Event handlers (called automatically)
-    private void On(OrderCreatedEvent evt)
-    {
-        OrderNumber = evt.OrderNumber;
-        TotalAmount = evt.Amount;
-    }
-
-    private void On(ItemAddedEvent evt)
-    {
-        TotalAmount += evt.Price;
+            _stream.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }
 
-// Usage
-var order = OrderAggregate.Create("ORD-001", 100m);
-order.AddItem("PROD-1", 25m);
-await _aggregateStore.SaveAsync(order);
+using var resource = new MyResource();
+// Automatically disposed when scope exits
 ```
 
-### 5. W3C Trace Context for Distributed Tracing
+---
+
+## 🚀 AOT Compatibility
+
+The package provides source-generated JSON serialization contexts for Native AOT:
+
+| Context | Types |
+|---------|-------|
+| `ResultJsonContext` | `Result`, `Result<TValue>` (for `object`, `string`, `int`, `long`, `bool`, `Guid`, `DateTime`, `DateTimeOffset`), `ElementCollection`, `ElementEntry` |
+| `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, dictionary variants |
+| `ElementEntryContext` | `ElementEntry`, `StringValues` |
+
+Register additional `Result<TValue>` variants by extending the partial class:
 
 ```csharp
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
-
-var builder = WebApplication.CreateBuilder(args);
-
-// Register event context with W3C trace support
-builder.Services.AddXEventContext();
-builder.Services.AddXEventContextMiddleware();
-
-var app = builder.Build();
-
-// Middleware reads traceparent header (W3C format) and establishes EventContext
-app.UseXEventContextMiddleware();
-
-app.MapPost("/api/orders", async (
-    CreateOrderRequest request,
-    IEventContextAccessor context,
-    CancellationToken ct) =>
-{
-    // CorrelationId is automatically populated from traceparent header
-    // or Activity.Current.Id, or generated as GUID string
-    var correlationId = context.Current.CorrelationId; // W3C trace ID string
-
-    // Events inherit correlation/causation for distributed tracing
-    var order = OrderAggregate.Create(request.OrderNumber, request.Amount);
-    await orderStore.SaveAsync(order, ct);
-
-    return Results.Created($"/api/orders/{order.StreamId}", order);
-});
-
-app.Run();
+[JsonSerializable(typeof(Result<MyCustomType>))]
+public partial class ResultJsonContext : JsonSerializerContext { }
 ```
 
 ---
 
-## 🧪 Testing
+## 📦 Package Contents
 
-The library includes comprehensive unit tests demonstrating usage patterns:
-
-```bash
-# Run all tests
-dotnet test
-
-# Run specific test project
-dotnet test Xpandables.Net.UnitTests
-```
-
----
-
-## 📦 All Packages
-
-| Package | Description |
-|---------|-------------|
-| **Xpandables.Results** | Result pattern types with request/handler pattern |
-| **Xpandables.Results.Tasks** | Mediator for dispatching requests to handlers |
-| **Xpandables.Results.Pipelines** | Pipeline decorators (validation, transactions, events) |
-| **Xpandables.Optionals** | Null-safe optional value handling |
-| **Xpandables.Primitives** | Core primitives and utilities |
-| **Xpandables.Validation** | Specification pattern and rule validators |
-| **Xpandables.Composition** | MEF-based service composition |
-| **Xpandables.Events** | Domain events and event sourcing with W3C trace IDs |
-| **Xpandables.Events.Data** | ADO.NET event store with outbox/inbox pattern |
-| **Xpandables.Entities** | Repository and Unit of Work abstractions |
-| **Xpandables.Entities.EntityFramework** | EF Core repository with DataContext |
-| **Xpandables.Data** | ADO.NET repository with SQL builders and connection management |
-| **Xpandables.Rests** | Type-safe REST client |
-| **Xpandables.AsyncPaged** | Async paged collections |
-| **Xpandables.AsyncPaged.Linq** | LINQ extensions for async paging |
-| **Xpandables.AsyncPaged.Json** | JSON serialization for paged data |
-| **Xpandables.AspNetCore.Net** | ASP.NET Core minimal API integrations |
-| **Xpandables.AspNetCore.AsyncPaged** | ASP.NET Core async paged response formatters |
-| **Xpandables.AspNetCore.Events** | W3C trace context middleware for event correlation |
-| **Xpandables.AspNetCore.Results** | ASP.NET Core result type integrations |
-| **Xpandables.AspNetCore.Composition** | MEF-based ASP.NET Core service composition |
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
-
-### Development Setup
-
-1. Clone the repository
-   ```bash
-   git clone https://github.com/Francescolis/Xpandables.Net.git
-   ```
-
-2. Open in Visual Studio 2026 (or later) or Rider 2025.3+
-
-3. Build the solution
-   ```bash
-   dotnet build
-   ```
-
-4. Run tests
-   ```bash
-   dotnet test
-   ```
+| Namespace | Types |
+|-----------|-------|
+| `System.Results` | `Result`, `Result<TValue>`, `ResultException`, `ResultJsonContext` |
+| `System.Collections` | `ElementCollection`, `ElementEntry`, `ElementCollectionContext`, `ElementEntryContext`, `QueryableEmpty<T>` |
+| `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser` |
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **Apache License 2.0** - see the [LICENSE](LICENSE) file for details.
-
-```
-Copyright © Kamersoft 2025
-Licensed under the Apache License, Version 2.0
-```
-
----
-
-## 👤 Author
-
-**Francescolis**
-- GitHub: [@Francescolis](https://github.com/Francescolis)
-- Company: Kamersoft
-
----
-
-## 💬 Support
-
-If you find this library useful, please consider:
-- ⭐ Starring the repository
-- 🐛 Reporting issues
-- 💡 Suggesting new features
-- 📝 Improving documentation
+This project is licensed under the **Apache License 2.0** - see the [LICENSE](../LICENSE) file for details.
 
 ---
 
