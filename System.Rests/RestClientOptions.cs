@@ -122,10 +122,10 @@ public sealed class RestRetryOptions
 public sealed class RestCircuitBreakerOptions
 {
     /// <summary>
-    /// Gets or sets the number of consecutive failures before opening the circuit.
-    /// Default is 5.
+    /// Gets or sets the failure ratio threshold (0.0 to 1.0) that triggers the circuit to open.
+    /// Default is 0.1 (10%).
     /// </summary>
-    public int FailureThreshold { get; set; } = 5;
+    public double FailureRatio { get; set; } = 0.1;
 
     /// <summary>
     /// Gets or sets the duration the circuit stays open before transitioning to half-open.

@@ -144,7 +144,7 @@ public static class IRestsExtensions
 			{
 				resilienceBuilder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
 				{
-					FailureRatio = options.CircuitBreaker.FailureThreshold / 100.0,
+					FailureRatio = options.CircuitBreaker.FailureRatio,
 					BreakDuration = options.CircuitBreaker.BreakDuration,
 					SamplingDuration = options.CircuitBreaker.SamplingDuration,
 					MinimumThroughput = options.CircuitBreaker.MinimumThroughput

@@ -29,6 +29,12 @@ namespace System.Rests;
 public interface IRestRequestComposer
 {
     /// <summary>
+    /// Gets the order in which this composer should be executed.
+    /// Lower values execute first. Default is 0.
+    /// </summary>
+    int Order => 0;
+
+    /// <summary>
     /// Determines whether the specified REST request context can be composed into a valid operation.
     /// </summary>
     /// <remarks>Use this method to verify that the provided context meets all requirements for composition

@@ -135,10 +135,9 @@ public interface IRestRequestStreamPaged<TResult> : IRestRequestStreamPaged
 	where TResult : notnull
 {
 	/// <summary>
-	/// Returns the default value of the ResultType, which can be null. 
-	/// It indicates the type of the result.
+	/// Returns the type of the result for this paged stream request.
 	/// </summary>
-	new Type? ResultType => typeof(TResult);
+	new Type ResultType => typeof(TResult);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	Type? IRestRequest.ResultType => ResultType;

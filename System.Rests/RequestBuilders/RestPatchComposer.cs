@@ -29,6 +29,9 @@ namespace System.Rests.RequestBuilders;
 /// </summary>
 public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
+	private static readonly Lock _lock = new();
+	private static bool _patchContextAdded;
+
 	/// <inheritdoc/>
 	public bool CanCompose(RestRequestContext context)
 	{
@@ -51,10 +54,16 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			throw new InvalidOperationException("The current composer cannot compose the given request context.");
 		}
 
-		if (jsonSerializerContext.SerializerOptions.TypeInfoResolverChain.FirstOrDefault(
-			resolver => resolver == PatchOperationJsonContext.Default) is null)
+		if (!_patchContextAdded)
 		{
-			jsonSerializerContext.SerializerOptions.TypeInfoResolverChain.Add(PatchOperationJsonContext.Default);
+			lock (_lock)
+			{
+				if (!_patchContextAdded)
+				{
+					jsonSerializerContext.SerializerOptions.TypeInfoResolverChain.Add(PatchOperationJsonContext.Default);
+					_patchContextAdded = true;
+				}
+			}
 		}
 
 		JsonTypeInfo jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(typeof(PatchOperation));

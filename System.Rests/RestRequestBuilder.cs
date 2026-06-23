@@ -58,9 +58,9 @@ public sealed partial class RestRequestBuilder(
 			return RestRequest.Empty;
 		}
 
-		List<IRestRequestComposer> requestComposers = [.. composers.Where(c => c.CanCompose(context))];
+		IRestRequestComposer[] requestComposers = [.. composers.Where(c => c.CanCompose(context)).OrderBy(c => c.Order)];
 
-		if (requestComposers.Count == 0)
+		if (requestComposers.Length == 0)
 		{
 			throw new InvalidOperationException(
 				$"No request builder found for the request type {context.Request.GetType()}.");

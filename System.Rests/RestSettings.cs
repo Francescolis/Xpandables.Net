@@ -593,7 +593,7 @@ public static class RestSettings
 		/// <exception cref="ArgumentNullException">The <paramref name="path"/> 
 		/// or <paramref name="value"/> is null.</exception>
 		public static IPatchOperation Replace(string path, object value)
-			=> new PatchOperation(Operation.Remove, path, value);
+			=> new PatchOperation(Operation.Replace, path, value);
 
 		/// <summary>
 		/// The <see cref="Move"/> operation removes the value at a specified 
@@ -677,6 +677,6 @@ public static class RestSettings
 		/// <returns>The "test" operation with the specified path and value
 		/// .</returns>
 		public static IPatchOperation Test(string path, object value)
-			=> new PatchOperation(Operation.Copy, path, value);
+			=> new PatchOperation(Operation.Test, path, value);
 	}
 }

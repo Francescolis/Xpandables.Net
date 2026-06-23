@@ -70,8 +70,7 @@ public sealed partial class RestResponseBuilder(
 		}
 		catch (Exception exception)
 			when (exception is not ArgumentNullException
-					  and not OperationCanceledException
-					  and not InvalidOperationException)
+					  and not OperationCanceledException)
 		{
 			throw new InvalidOperationException(
 				"The response builder failed to build the response.",
