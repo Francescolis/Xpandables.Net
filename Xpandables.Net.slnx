@@ -2,6 +2,9 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
+  <Project Path="AspNetCore.Net/AspNetCore.Net.csproj" Id="338cf911-499a-4639-8e46-c2804546203e">
+    <Platform Project="x64" />
+  </Project>
   <Project Path="System.AsyncPaged/System.AsyncPaged.csproj" Id="20aebbf3-10d4-4889-bd07-4c71f3e5d6e6">
     <Platform Project="x64" />
   </Project>
