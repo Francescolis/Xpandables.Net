@@ -26,7 +26,7 @@ namespace System.Events.IntegrationEvents;
 /// set, preferring values already present on the event, then those from a wrapped domain event, and finally those from
 /// the ambient event context. This is useful for maintaining event traceability across distributed systems.</remarks>
 /// <param name="accessor">The accessor used to retrieve the current event context. Cannot be null.</param>
-public sealed class DefaultIntegrationEventEnricher(ICorrelationContextAccessor accessor) : IIntegrationEventEnricher
+public sealed class IntegrationEventEnricher(ICorrelationContextAccessor accessor) : IIntegrationEventEnricher
 {
 	private readonly ICorrelationContextAccessor _accessor = accessor ?? throw new ArgumentNullException(nameof(accessor));
 

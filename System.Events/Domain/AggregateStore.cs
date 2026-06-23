@@ -200,63 +200,64 @@ public sealed partial class AggregateStore<TAggregate>(
 			.ConfigureAwait(false);
 
 		await using (transaction.ConfigureAwait(false))
-
-		try
 		{
-			AppendResult result = await _eventStore
-				.AppendToStreamAsync(request, cancellationToken)
-				.ConfigureAwait(false);
-
-			if (_options.IsSnapshotEnabled
-				&& aggregate.StreamVersion > 0
-				&& aggregate.StreamVersion % _options.SnapshotFrequency == 0
-				&& aggregate is IOriginator originator)
+			try
 			{
-				IMemento memento = originator.Save();
+				AppendResult result = await _eventStore
+					.AppendToStreamAsync(request, cancellationToken)
+					.ConfigureAwait(false);
 
-				var snapshotEvent = new SnapshotEvent
+				if (_options.IsSnapshotEnabled
+					&& aggregate.StreamVersion > 0
+					&& aggregate.StreamVersion % _options.SnapshotFrequency == 0
+					&& aggregate is IOriginator originator)
 				{
-					EventId = Guid.CreateVersion7(),
-					Memento = memento,
-					OwnerId = aggregate.StreamId
-				};
+					IMemento memento = originator.Save();
 
-				await _eventStore
-					.AppendSnapshotAsync(snapshotEvent, cancellationToken)
+					var snapshotEvent = new SnapshotEvent
+					{
+						EventId = Guid.CreateVersion7(),
+						Memento = memento,
+						OwnerId = aggregate.StreamId
+					};
+
+					await _eventStore
+						.AppendSnapshotAsync(snapshotEvent, cancellationToken)
+						.ConfigureAwait(false);
+				}
+
+				IReadOnlyCollection<IIntegrationEvent> pendingIntegrationEventsList = [.. _pendingIntegrationEvents.Drain()];
+				IEnumerable<IIntegrationEvent> merged = pendingIntegrationEventsList.Count > 0
+					? integrationEvents.Concat(pendingIntegrationEventsList)
+					: integrationEvents;
+
+				await _outboxStore
+					.EnqueueAsync(merged, cancellationToken)
 					.ConfigureAwait(false);
+
+				foreach (IDomainEvent enrichedEvent in enriched)
+				{
+					await _publisher
+						.PublishAsync(enrichedEvent, cancellationToken)
+						.ConfigureAwait(false);
+				}
+
+				await transaction
+					.CommitAsync(cancellationToken)
+					.ConfigureAwait(false);
+
+				aggregate.MarkEventsAsCommitted();
+
+				return result;
 			}
-
-			IReadOnlyCollection<IIntegrationEvent> pendingIntegrationEventsList = [.. _pendingIntegrationEvents.Drain()];
-			IEnumerable<IIntegrationEvent> merged = pendingIntegrationEventsList.Count > 0
-				? integrationEvents.Concat(pendingIntegrationEventsList)
-				: integrationEvents;
-
-			await _outboxStore
-				.EnqueueAsync(merged, cancellationToken)
-				.ConfigureAwait(false);
-
-			foreach (IDomainEvent enrichedEvent in enriched)
+			catch
 			{
-				await _publisher
-					.PublishAsync(enrichedEvent, cancellationToken)
+				await transaction
+					.RollbackAsync(cancellationToken)
 					.ConfigureAwait(false);
+
+				throw;
 			}
-
-			await transaction
-				.CommitAsync(cancellationToken)
-				.ConfigureAwait(false);
-
-			aggregate.MarkEventsAsCommitted();
-
-			return result;
-		}
-		catch
-		{
-			await transaction
-				.RollbackAsync(cancellationToken)
-				.ConfigureAwait(false);
-
-			throw;
 		}
 	}
 

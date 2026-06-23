@@ -127,7 +127,7 @@ public static class IEventExtensions
 	/// <returns>The updated <see cref="IServiceCollection"/>.</returns>
 	[RequiresDynamicCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
 	[RequiresUnreferencedCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
-	public static IServiceCollection AddXEventHandlerInboxDecorator(this IServiceCollection services)
+	public static IServiceCollection AddXEventHandlerInboxBehavior(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
@@ -161,7 +161,7 @@ public static class IEventExtensions
 					return service;
 				}
 
-				Type closedDecorator = typeof(InboxEventConsumerDecorator<,>)
+				Type closedDecorator = typeof(InboxEventConsumerBehavior<,>)
 					.MakeGenericType(eventType, consumerType);
 
 				return ActivatorUtilities.CreateInstance(
@@ -180,7 +180,7 @@ public static class IEventExtensions
 	/// <summary>
 	/// Adds the default integration event enricher to the service collection for use with X integration events.
 	/// </summary>
-	/// <remarks>This method registers <see cref="DefaultIntegrationEventEnricher"/> as the
+	/// <remarks>This method registers <see cref="IntegrationEventEnricher"/> as the
 	/// implementation for integration event enrichment. Call this method during application startup to enable
 	/// enrichment of X integration events. This method is intended to be used as part of the dependency injection
 	/// setup.</remarks>
@@ -188,7 +188,7 @@ public static class IEventExtensions
 	public static IServiceCollection AddXIntegrationEventEnricher(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXIntegrationEventEnricher<DefaultIntegrationEventEnricher>();
+		return services.AddXIntegrationEventEnricher<IntegrationEventEnricher>();
 	}
 
 	/// <summary>

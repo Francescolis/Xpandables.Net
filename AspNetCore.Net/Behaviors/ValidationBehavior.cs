@@ -16,7 +16,9 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 
+#pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.Handlers;
+#pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
 /// Pipeline behavior that validates requests before passing them to the next handler.

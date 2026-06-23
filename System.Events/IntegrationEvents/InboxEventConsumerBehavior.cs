@@ -23,16 +23,16 @@ namespace System.Events.IntegrationEvents;
 /// </summary>
 /// <typeparam name="TEvent">Integration event type.</typeparam>
 /// <typeparam name="TEventConsumer">Consumer type that implements both <see cref="IEventConsumer{TEvent}"/> and <see cref="IInboxConsumer"/>.</typeparam>
-public sealed partial class InboxEventConsumerDecorator<TEvent, TEventConsumer>(
+public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	TEventConsumer inner,
 	IInboxStore inbox,
-	ILogger<InboxEventConsumerDecorator<TEvent, TEventConsumer>> logger) : IEventConsumer<TEvent>
+	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger) : IEventConsumer<TEvent>
 	where TEvent : class, IIntegrationEvent
 	where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
 {
 	private readonly TEventConsumer _inner = inner ?? throw new ArgumentNullException(nameof(inner));
 	private readonly IInboxStore _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
-	private readonly ILogger<InboxEventConsumerDecorator<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
 	/// <inheritdoc />
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Must catch all to record failure in inbox before rethrowing")]
