@@ -27,6 +27,9 @@ namespace System.Rests.RequestBuilders;
 public sealed class RestHeaderComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
+    public int Order => 30;
+
+    /// <inheritdoc/>
     public bool CanCompose(RestRequestContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

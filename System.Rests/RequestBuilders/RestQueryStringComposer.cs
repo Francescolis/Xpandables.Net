@@ -28,6 +28,9 @@ namespace System.Rests.RequestBuilders;
 public sealed class RestQueryStringComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
+    public int Order => 20;
+
+    /// <inheritdoc/>
     public bool CanCompose(RestRequestContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

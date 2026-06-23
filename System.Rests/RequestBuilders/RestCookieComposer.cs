@@ -25,6 +25,9 @@ namespace System.Rests.RequestBuilders;
 public sealed class RestCookieComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
+    public int Order => 40;
+
+    /// <inheritdoc/>
     public bool CanCompose(RestRequestContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

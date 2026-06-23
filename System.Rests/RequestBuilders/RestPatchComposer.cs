@@ -29,6 +29,9 @@ namespace System.Rests.RequestBuilders;
 /// </summary>
 public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
+	/// <inheritdoc/>
+	public int Order => 100;
+
 	private static readonly Lock _lock = new();
 	private static bool _patchContextAdded;
 

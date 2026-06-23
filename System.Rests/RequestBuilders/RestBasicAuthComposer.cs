@@ -27,6 +27,9 @@ namespace System.Rests.RequestBuilders;
 public sealed class RestBasicAuthComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
+    public int Order => 50;
+
+    /// <inheritdoc/>
     public bool CanCompose(RestRequestContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

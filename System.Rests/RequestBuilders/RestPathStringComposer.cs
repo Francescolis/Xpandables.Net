@@ -27,6 +27,9 @@ namespace System.Rests.RequestBuilders;
 public sealed class RestPathStringComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
+    public int Order => 10;
+
+    /// <inheritdoc/>
     public bool CanCompose(RestRequestContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

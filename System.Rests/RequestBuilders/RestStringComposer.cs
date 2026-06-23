@@ -30,6 +30,9 @@ namespace System.Rests.RequestBuilders;
 public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
 	/// <inheritdoc/>
+	public int Order => 100;
+
+	/// <inheritdoc/>
 	public bool CanCompose(RestRequestContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
