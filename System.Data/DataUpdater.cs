@@ -112,6 +112,7 @@ public sealed class DataUpdater<TData> : DataUpdater
 	where TData : class
 {
 	private readonly List<IDataPropertyUpdate<TData>> _updates;
+	private readonly IReadOnlyList<IDataPropertyUpdate<TData>> _readOnlyUpdates;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataUpdater{TSource}"/> class.
@@ -119,6 +120,7 @@ public sealed class DataUpdater<TData> : DataUpdater
 	public DataUpdater()
 	{
 		_updates = [];
+		_readOnlyUpdates = _updates.AsReadOnly();
 	}
 
 	/// <summary>
@@ -129,6 +131,7 @@ public sealed class DataUpdater<TData> : DataUpdater
 	{
 		ArgumentNullException.ThrowIfNull(update);
 		_updates = [update];
+		_readOnlyUpdates = _updates.AsReadOnly();
 	}
 
 	/// <summary>
@@ -136,7 +139,7 @@ public sealed class DataUpdater<TData> : DataUpdater
 	/// </summary>
 	/// <remarks>This property is used internally by repository implementations to access the
 	/// accumulated property updates for bulk operations.</remarks>
-	public IReadOnlyList<IDataPropertyUpdate<TData>> Updates => _updates.AsReadOnly();
+	public IReadOnlyList<IDataPropertyUpdate<TData>> Updates => _readOnlyUpdates;
 
 	/// <summary>
 	/// Adds another property update with a computed value to the current updater.

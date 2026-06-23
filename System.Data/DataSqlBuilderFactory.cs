@@ -30,6 +30,7 @@ public sealed class DataSqlBuilderFactory : IDataSqlBuilderFactory
 	private static readonly Lazy<PostgreDataSqlBuilder> _postgreSqlBuilder = new(() => new PostgreDataSqlBuilder());
 	private static readonly Lazy<MyDataSqlBuilder> _mySqlBuilder = new(() => new MyDataSqlBuilder());
 	private static readonly Lazy<OracleDataSqlBuilder> s_oracleBuilder = new(() => new OracleDataSqlBuilder());
+	private static readonly Lazy<LiteDataSqlBuilder> s_liteSqlBuilder = new(() => new LiteDataSqlBuilder());
 
 	/// <inheritdoc />
 	public IDataSqlBuilder Create(SqlDialect dialect)
@@ -40,6 +41,7 @@ public sealed class DataSqlBuilderFactory : IDataSqlBuilderFactory
 			SqlDialect.PostgreSql => _postgreSqlBuilder.Value,
 			SqlDialect.MySql => _mySqlBuilder.Value,
 			SqlDialect.Oracle => s_oracleBuilder.Value,
+			SqlDialect.SQLite => s_liteSqlBuilder.Value,
 			_ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, $"Unsupported SQL dialect: {dialect}")
 		};
 	}

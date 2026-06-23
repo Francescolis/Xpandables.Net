@@ -204,6 +204,21 @@ public static class IDataExtensions
 	}
 
 	/// <summary>
+	/// Registers an Oracle database connection factory with the specified connection string for dependency injection.
+	/// </summary>
+	/// <param name="services">The service collection to register services into.</param>
+	/// <param name="connectionString">The connection string used to establish connections to the Oracle database. This value cannot be null or whitespace.</param>
+	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>
+	public static IServiceCollection AddXDataConnectionOracle(this IServiceCollection services, string connectionString)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+		services.TryAddSingleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.Oracle.InvariantName, connectionString));
+		return services;
+	}
+
+	/// <summary>
 	/// Registers a SQLite database connection factory with the specified connection string for dependency injection.
 	/// </summary>
 	/// <remarks>This method throws an <see cref="ArgumentNullException"/> if the service collection

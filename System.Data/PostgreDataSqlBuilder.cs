@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 
 namespace System.Data;
@@ -74,12 +75,67 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		}
 	}
 
+	/// <inheritdoc />
+	public override SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
+		where TIdentity : struct
+	{
+		ArgumentNullException.ThrowIfNull(data);
+		ResetParameterIndex();
+
+		var parameters = new List<SqlParameter>();
+		var sql = new StringBuilder();
+
+		string tableName = GetTableName<TData>();
+		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TData>();
+
+		PropertyInfo identityProperty = typeof(TData)
+			.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+			.FirstOrDefault(IsDatabaseGeneratedIdentity)
+			?? throw new InvalidOperationException("No identity property found on data.");
+
+		string identityColumnName = columnMappings.TryGetValue(identityProperty.Name, out string? mapped)
+			? mapped
+			: identityProperty.Name;
+
+		Type type = typeof(TData);
+		var columns = new List<string>();
+		var values = new List<string>();
+
+		foreach ((string? propertyName, string? columnName) in columnMappings)
+		{
+			PropertyInfo? property = type.GetProperty(propertyName);
+			if (property == null || !property.CanRead)
+			{
+				continue;
+			}
+
+			if (IsDatabaseGeneratedIdentity(property))
+			{
+				continue;
+			}
+
+			object? value = property.GetValue(data);
+			string paramName = NextParameterName();
+
+			columns.Add(QuoteIdentifier(columnName));
+			values.Add($"{ParameterPrefix}{paramName}");
+			parameters.Add(new SqlParameter(paramName, value));
+		}
+
+		sql.Append("INSERT INTO ");
+		sql.Append(tableName);
+		sql.Append(" (");
+		sql.Append(string.Join(", ", columns));
+		sql.Append(") VALUES (");
+		sql.Append(string.Join(", ", values));
+		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(identityColumnName)}; ");
+
+		return new SqlQueryResult(sql.ToString(), parameters);
+	}
+
 	/// <summary>
 	/// Translates string.Contains to PostgreSQL LIKE with escape handling.
 	/// </summary>
-	/// <remarks>
-	/// Uses standard LIKE. For case-insensitive matching, use ILIKE instead.
-	/// </remarks>
 	protected override string TranslateStringContains(
 		Linq.Expressions.MethodCallExpression methodCall,
 		IReadOnlyDictionary<Linq.Expressions.ParameterExpression, TableBinding> bindings,
@@ -89,9 +145,11 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
+		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
 		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}%"));
-		return $"({column} LIKE {ParameterPrefix}{paramName})";
+		string op = caseInsensitive ? "ILIKE" : "LIKE";
+		return $"({column} {op} {ParameterPrefix}{paramName})";
 	}
 
 	/// <summary>
@@ -106,9 +164,11 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
+		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
 		parameters.Add(new SqlParameter(paramName, $"{escapedValue}%"));
-		return $"({column} LIKE {ParameterPrefix}{paramName})";
+		string op = caseInsensitive ? "ILIKE" : "LIKE";
+		return $"({column} {op} {ParameterPrefix}{paramName})";
 	}
 
 	/// <summary>
@@ -123,9 +183,11 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
+		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
 		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}"));
-		return $"({column} LIKE {ParameterPrefix}{paramName})";
+		string op = caseInsensitive ? "ILIKE" : "LIKE";
+		return $"({column} {op} {ParameterPrefix}{paramName})";
 	}
 
 	/// <summary>
