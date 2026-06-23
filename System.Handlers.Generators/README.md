@@ -1,4 +1,4 @@
-﻿# 📦 Xpandables.Net
+﻿# 📦 System.Handlers.Generators
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/download)
