@@ -49,7 +49,7 @@ public class RestAttribute : Attribute
     /// Gets or sets the method name.
     /// The default value is <see cref="Method.POST" />.
     /// </summary>
-    public Method Method { get; protected init; } = Method.POST;
+    public Method Method { get; init; } = Method.POST;
 
     /// <summary>
     /// Gets or sets the format of the data.
