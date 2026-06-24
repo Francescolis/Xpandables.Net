@@ -14,16 +14,16 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Http.Resilience;
-
-using Polly;
-
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Rests;
 using System.Rests.RequestBuilders;
 using System.Rests.ResponseBuilders;
+
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http.Resilience;
+
+using Polly;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace Microsoft.Extensions.DependencyInjection;
@@ -191,9 +191,9 @@ public static class IRestsExtensions
 	/// application startup to enable REST request building functionality via dependency injection.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestRequestBuilder service registered. This enables further
 	/// configuration of the service collection.</returns>
-	public static IServiceCollection AddXRestRequestBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestRequestBuilder>(this IServiceCollection services)
-		where TRestRequestBuilder : class, IRestRequestBuilder
-		=> services.AddSingleton<IRestRequestBuilder, TRestRequestBuilder>();
+	public static IServiceCollection AddXRestRequestFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestRequestBuilder>(this IServiceCollection services)
+		where TRestRequestBuilder : class, IRestRequestFactory
+		=> services.AddSingleton<IRestRequestFactory, TRestRequestBuilder>();
 
 	/// <summary>
 	/// Adds the default implementation of the IRestRequestBuilder service to the dependency injection container.
@@ -201,33 +201,33 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>Registers RestRequestBuilder with a scoped lifetime. Call this method during
 	/// application startup to enable REST request building functionality via dependency injection.</remarks>
-	/// <returns>The IServiceCollection instance with the IRestRequestBuilder service registered. This enables further
+	/// <returns>The IServiceCollection instance with the IRestRequestFactory service registered. This enables further
 	/// configuration of the service collection.</returns>
-	public static IServiceCollection AddXRestRequestBuilder(this IServiceCollection services) =>
-		services.AddXRestRequestBuilder<RestRequestBuilder>();
+	public static IServiceCollection AddXRestRequestFactory(this IServiceCollection services) =>
+		services.AddXRestRequestFactory<RestRequestFactory>();
 
 	/// <summary>
-	/// Adds the default implementation of the RestResponseBuilder service to the dependency injection container.
+	/// Adds the default implementation of the RestResponseFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>This method registers RestResponseBuilder as a scoped service for the
-	/// IRestResponseBuilder interface. Call this method during application startup to enable response building
+	/// <remarks>This method registers RestResponseFactory as a scoped service for the
+	/// IRestResponseFactory interface. Call this method during application startup to enable response building
 	/// functionality for REST APIs.</remarks>
-	/// <returns>The IServiceCollection instance with the IRestResponseBuilder service registered.</returns>
-	public static IServiceCollection AddXRestResponseBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestResponseBuilder>(this IServiceCollection services)
-		where TRestResponseBuilder : class, IRestResponseBuilder
-		=> services.AddSingleton<IRestResponseBuilder, TRestResponseBuilder>();
+	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
+	public static IServiceCollection AddXRestResponseFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestResponseFactory>(this IServiceCollection services)
+		where TRestResponseFactory : class, IRestResponseFactory
+		=> services.AddSingleton<IRestResponseFactory, TRestResponseFactory>();
 
 	/// <summary>
-	/// Adds the default implementation of the IRestResponseBuilder service to the dependency injection container.
+	/// Adds the default implementation of the IRestResponseFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>This method registers RestResponseBuilder as a scoped service for the
-	/// IRestResponseBuilder interface. Call this method during application startup to enable response building
+	/// <remarks>This method registers RestResponseFactory as a scoped service for the
+	/// IRestResponseFactory interface. Call this method during application startup to enable response building
 	/// functionality for REST APIs.</remarks>
-	/// <returns>The IServiceCollection instance with the IRestResponseBuilder service registered.</returns>
-	public static IServiceCollection AddXRestResponseBuilder(this IServiceCollection services) =>
-		services.AddXRestResponseBuilder<RestResponseBuilder>();
+	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
+	public static IServiceCollection AddXRestResponseFactory(this IServiceCollection services) =>
+		services.AddXRestResponseFactory<RestResponseFactory>();
 
 	/// <summary>
 	/// Configures REST client options including timeout, retry, circuit breaker, and logging settings.
@@ -365,8 +365,8 @@ public static class IRestsExtensions
 		this IServiceCollection services,
 		Action<IServiceProvider, HttpClient> configureClient) =>
 		services
-			.AddXRestRequestBuilder()
-			.AddXRestResponseBuilder()
+			.AddXRestRequestFactory()
+			.AddXRestResponseFactory()
 			.AddXRestClient<RestClient>(configureClient);
 
 	/// <summary>
@@ -386,8 +386,8 @@ public static class IRestsExtensions
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient) =>
 		services
-			.AddXRestRequestBuilder()
-			.AddXRestResponseBuilder()
+			.AddXRestRequestFactory()
+			.AddXRestResponseFactory()
 			.AddXRestClient<RestClient>(name, configureClient);
 
 	/// <summary>
@@ -447,8 +447,8 @@ public static class IRestsExtensions
 		where TRestClient : class, TRestClientService =>
 		ConfigureResilience(
 			services
-				.AddXRestRequestBuilder()
-				.AddXRestResponseBuilder()
+				.AddXRestRequestFactory()
+				.AddXRestResponseFactory()
 				.AddXRestClient<TRestClientService, TRestClient>(configureClient));
 
 	/// <summary>
@@ -477,8 +477,8 @@ public static class IRestsExtensions
 		where TRestClient : class, TRestClientService =>
 		ConfigureResilience(
 			services
-				.AddXRestRequestBuilder()
-				.AddXRestResponseBuilder()
+				.AddXRestRequestFactory()
+				.AddXRestResponseFactory()
 				.AddXRestClient<TRestClientService, TRestClient>(name, configureClient));
 
 	/// <summary>

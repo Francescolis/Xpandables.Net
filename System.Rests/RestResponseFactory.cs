@@ -34,16 +34,16 @@ namespace System.Rests;
 /// <param name="responseInterceptors">An optional enumerable collection of response interceptors that can modify or short-circuit the response before it
 /// is returned.</param>
 /// <param name="logger">An optional logger instance used to record informational messages and errors during the response building process.</param>
-public sealed partial class RestResponseBuilder(
+public sealed partial class RestResponseFactory(
 	IEnumerable<IRestResponseComposer> composers,
 	IEnumerable<IRestResponseInterceptor>? responseInterceptors = null,
-	ILogger<RestResponseBuilder>? logger = null) : IRestResponseBuilder
+	ILogger<RestResponseFactory>? logger = null) : IRestResponseFactory
 {
-	private readonly ILogger<RestResponseBuilder> _logger = logger ?? NullLogger<RestResponseBuilder>.Instance;
+	private readonly ILogger<RestResponseFactory> _logger = logger ?? NullLogger<RestResponseFactory>.Instance;
 	private readonly IRestResponseInterceptor[] _responseInterceptors = [.. (responseInterceptors ?? []).OrderBy(i => i.Order)];
 
 	/// <inheritdoc />
-	public async ValueTask<RestResponse> BuildResponseAsync(
+	public async ValueTask<RestResponse> CreateResponseAsync(
 		RestResponseContext context,
 		CancellationToken cancellationToken = default)
 	{
@@ -57,7 +57,7 @@ public sealed partial class RestResponseBuilder(
 		IRestResponseComposer composer =
 			composers.FirstOrDefault(c => c.CanCompose(context))
 			?? throw new InvalidOperationException(
-				$"{nameof(BuildResponseAsync)}: No composer found for the provided context.");
+				$"{nameof(CreateResponseAsync)}: No composer found for the provided context.");
 
 		try
 		{

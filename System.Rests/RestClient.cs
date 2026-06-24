@@ -37,8 +37,8 @@ namespace System.Rests;
 /// <param name="options">Optional settings for configuring the RestClient's behavior, such as request timeouts.</param>
 /// <param name="logger">An optional logger for logging information, warnings, and errors during request processing.</param>
 public partial class RestClient(
-	IRestRequestBuilder requestBuilder,
-	IRestResponseBuilder responseBuilder,
+	IRestRequestFactory requestBuilder,
+	IRestResponseFactory responseBuilder,
 	HttpClient httpClient,
 	IRestAttributeProvider attributeProvider,
 	IOptions<RestClientOptions>? options = null,
@@ -75,7 +75,7 @@ public partial class RestClient(
 			};
 
 			using RestRequest restRequest = await requestBuilder
-				.BuildRequestAsync(requestContext, timeoutCts.Token)
+				.CreateRequestAsync(requestContext, timeoutCts.Token)
 				.ConfigureAwait(false);
 
 			if (requestContext.IsAborted)
@@ -112,7 +112,7 @@ public partial class RestClient(
 				};
 
 				RestResponse restResponse = await responseBuilder
-					.BuildResponseAsync(responseContext, timeoutCts.Token)
+					.CreateResponseAsync(responseContext, timeoutCts.Token)
 					.ConfigureAwait(false);
 
 				LogReceivedResponse(_logger, restResponse.StatusCode, request.Name);

@@ -36,17 +36,17 @@ namespace System.Rests;
 /// specified, a no-op logger is used.</param>
 /// <param name="requestInterceptors">An optional enumerable collection of request interceptors that can inspect or modify the request context before the
 /// request is built. Interceptors are executed in order of their specified priority.</param>
-public sealed partial class RestRequestBuilder(
+public sealed partial class RestRequestFactory(
 	IEnumerable<IRestRequestComposer> composers,
-	ILogger<RestRequestBuilder>? logger = null,
-	IEnumerable<IRestRequestInterceptor>? requestInterceptors = null) : IRestRequestBuilder
+	ILogger<RestRequestFactory>? logger = null,
+	IEnumerable<IRestRequestInterceptor>? requestInterceptors = null) : IRestRequestFactory
 {
 	private readonly IRestRequestInterceptor[] _requestInterceptors = [.. (requestInterceptors ?? []).OrderBy(i => i.Order)];
-	private readonly ILogger<RestRequestBuilder> _logger = logger ?? NullLogger<RestRequestBuilder>.Instance;
+	private readonly ILogger<RestRequestFactory> _logger = logger ?? NullLogger<RestRequestFactory>.Instance;
 
 	/// <inheritdoc />
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
-	public async ValueTask<RestRequest> BuildRequestAsync(
+	public async ValueTask<RestRequest> CreateRequestAsync(
 		RestRequestContext context,
 		CancellationToken cancellationToken = default)
 	{
