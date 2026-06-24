@@ -13,7 +13,7 @@
 
 ## 📋 Overview
 
-**Xpandables.AspNetCore** bridges the Xpandables ecosystem (Result pattern, Event sourcing, Handlers) into ASP.NET Core minimal APIs and MVC. Provides `ResultMiddleware` for standardized problem-details error handling, `ResultEndpointFilter` for endpoint result processing, `EventContextMiddleware` for W3C trace context propagation, `MinimalRouteBuilder` for modular endpoint registration, `IMinimalEndpointRoute` for self-registering route modules, `IUseService` for application startup hooks, and MVC filters (`ControllerResultFilter`, `ControllerResultValidationFilterAttribute`).
+**Xpandables.AspNetCore** bridges the Xpandables ecosystem (Result pattern, Event sourcing, Handlers) into ASP.NET Core minimal APIs and MVC. Provides `ResultMiddleware` for standardized problem-details error handling, `ResultEndpointFilter` for endpoint result processing, `EventContextMiddleware` for W3C trace context propagation, `IMinimalEndpointRoute` for self-registering route modules, `IUseService` for application startup hooks, and MVC filters (`ControllerResultFilter`, `ControllerResultValidationFilterAttribute`).
 
 ---
 
@@ -96,7 +96,7 @@ using Microsoft.AspNetCore.Routing;
 
 public sealed class OrderEndpoints : MinimalEndpointRoute
 {
-    public override void AddRoutes(MinimalRouteBuilder app)
+    public override void AddRoutes(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/orders/{id}", GetOrderAsync);
         app.MapPost("/api/orders", CreateOrderAsync);
@@ -115,21 +115,6 @@ public sealed class OrderEndpoints : MinimalEndpointRoute
 builder.Services.AddXMinimalEndpointRoutes(typeof(OrderEndpoints).Assembly);
 var app = builder.Build();
 app.UseXMinimalEndpointRoutes();
-```
-
-### MinimalRouteBuilder
-
-```csharp
-MinimalRouteBuilder builder = new(app, options);
-
-// Standard route mapping methods
-builder.MapGet("/api/orders/{id}", handler);
-builder.MapPost("/api/orders", handler);
-builder.MapPut("/api/orders/{id}", handler);
-builder.MapDelete("/api/orders/{id}", handler);
-builder.MapPatch("/api/orders/{id}", handler);
-
-// All Map* methods automatically apply configured endpoint filters
 ```
 
 ### Produces Annotations
@@ -256,7 +241,6 @@ app.UseXServiceExports();
 | Method | Description |
 |--------|-------------|
 | `AddXJsonSerializerOptions()` | Configure JSON serialization options |
-| `AddXMinimalSupport()` | Configure minimal API support options |
 | `AddXMinimalEndpointRoutes(assemblies)` | Discover and register `IMinimalEndpointRoute` implementations |
 | `AddXResultMiddleware()` | Register Result middleware for problem-details handling |
 | `AddXResultProblemDetails()` | Register custom `IProblemDetailsService` |
@@ -281,7 +265,7 @@ app.UseXServiceExports();
 |-----------|-------|
 | `Microsoft.AspNetCore` | `EventContextMiddleware`, `EventContextOptions` |
 | `Microsoft.AspNetCore.Http` | `ResultMiddleware`, `ResultEndpointFilter`, `ResultEndpointValidationFilter`, `ResultHeaderWriter`, `ResultEndpointValidator`, `ResultProblemDetailsService`, `ResultExtensions`, `HttpContextExtensions`, `IResultHeaderWriter`, `IResultEndpointValidator` |
-| `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute`, `MinimalRouteBuilder`, `MinimalSupportOptions` |
+| `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
 | `Microsoft.AspNetCore.Mvc` | `ControllerResultMvcOptions` |
 | `Microsoft.AspNetCore.Mvc.Filters` | `ControllerResultFilter`, `ControllerResultValidationFilterAttribute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `IUseServiceExport`, `UseService`, `UseServiceExport` |

@@ -51,38 +51,6 @@ public sealed class ServiceCollectionExtensionsTests
 	}
 
 	[Fact]
-	public void AddXMinimalSupport_ThrowsArgumentNullException_WhenServicesIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((IServiceCollection)null!).AddXMinimalSupport());
-		Assert.Equal("services", exception.ParamName);
-	}
-
-	[Fact]
-	public void AddXMinimalSupport_RegistersMinimalSupportOptions()
-	{
-		var services = new ServiceCollection();
-
-		services.AddXMinimalSupport();
-		ServiceProvider provider = services.BuildServiceProvider();
-
-		MinimalSupportOptions? options = provider.GetService<MinimalSupportOptions>();
-		Assert.NotNull(options);
-	}
-
-	[Fact]
-	public void AddXMinimalSupport_WithConfigureAction_AppliesOptions()
-	{
-		var services = new ServiceCollection();
-
-		services.AddXMinimalSupport(options => options.EndpointPredicate = _ => true);
-		ServiceProvider provider = services.BuildServiceProvider();
-
-		MinimalSupportOptions options = provider.GetRequiredService<MinimalSupportOptions>();
-		Assert.NotNull(options.EndpointPredicate);
-	}
-
-	[Fact]
 	public void AddXMinimalEndpointRoutes_ThrowsArgumentNullException_WhenServicesIsNull()
 	{
 		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
@@ -362,7 +330,7 @@ public sealed class ServiceCollectionExtensionsTests
 
 	private sealed class TestMinimalEndpointRouteForScanning : IMinimalEndpointRoute
 	{
-		public void AddRoutes(MinimalRouteBuilder app) { }
+		public void AddRoutes(IEndpointRouteBuilder app) { }
 		public void AddServices(IServiceCollection services) { }
 		public void AddServices(IServiceCollection services, IConfiguration configuration) { }
 		public void UseServices(WebApplication application) { }

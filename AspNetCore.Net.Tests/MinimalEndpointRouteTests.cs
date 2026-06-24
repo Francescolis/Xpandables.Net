@@ -61,7 +61,7 @@ public sealed class MinimalEndpointRouteTests
     {
         public Action? AddServicesCallback { get; set; }
 
-        public override void AddRoutes(MinimalRouteBuilder app) =>
+        public override void AddRoutes(IEndpointRouteBuilder app) =>
             throw new NotImplementedException("AddRoutes");
 
         public override void AddServices(IServiceCollection services) =>

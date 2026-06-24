@@ -85,27 +85,6 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds minimal support services and configuration options to the specified service collection.
-	/// </summary>
-	/// <remarks>This method registers a singleton instance of the configured minimal support options. Call
-	/// this method during application startup to enable minimal support features.</remarks>
-	/// <param name="services">The service collection to which the minimal support services and options will be added. Cannot be null.</param>
-	/// <param name="configure">A delegate used to configure the minimal support options before they are registered.</param>
-	/// <returns>The same service collection instance with minimal support services and options registered.</returns>
-	public static IServiceCollection AddXMinimalSupport(
-		this IServiceCollection services,
-		Action<MinimalSupportOptions>? configure = default)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		var options = new MinimalSupportOptions();
-		configure?.Invoke(options);
-
-		services.AddSingleton(options);
-		return services;
-	}
-
-	/// <summary>
 	/// Registers all sealed classes implementing <see cref="IMinimalEndpointRoute"/> from the specified assemblies as
 	/// transient services in the dependency injection container.
 	/// </summary>
@@ -152,7 +131,7 @@ public static class ServiceCollectionExtensions
 	/// Configures the application to use all registered minimal endpoint routes.
 	/// </summary>
 	/// <remarks>This method discovers all services implementing <see cref="IMinimalEndpointRoute"/> and adds
-	/// their routes to the application using the provided <see cref="MinimalSupportOptions"/>. Call this method during
+	/// their routes to the application. Call this method during
 	/// application startup to ensure all minimal endpoints are registered before the app runs.</remarks>
 	/// <param name="application">The <see cref="WebApplication"/> instance to configure. Cannot be null.</param>
 	/// <returns>The same <see cref="WebApplication"/> instance, enabling method chaining.</returns>
@@ -160,13 +139,12 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(application);
 
-		MinimalSupportOptions options = application.Services.GetService<MinimalSupportOptions>() ?? new MinimalSupportOptions();
 		IEnumerable<IMinimalEndpointRoute> endpointRoutes = application.Services
 			.GetServices<IMinimalEndpointRoute>();
 
 		foreach (IMinimalEndpointRoute route in endpointRoutes)
 		{
-			route.AddRoutes(new MinimalRouteBuilder(application, options));
+			route.AddRoutes(application);
 		}
 
 		return application;

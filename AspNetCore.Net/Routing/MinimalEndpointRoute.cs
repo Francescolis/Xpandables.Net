@@ -29,7 +29,7 @@ namespace Microsoft.AspNetCore.Routing;
 public abstract class MinimalEndpointRoute : IMinimalEndpointRoute
 {
 	/// <inheritdoc/>
-	public abstract void AddRoutes(MinimalRouteBuilder app);
+	public abstract void AddRoutes(IEndpointRouteBuilder app);
 	/// <inheritdoc/>
 	public virtual void AddServices(IServiceCollection services) { }
 	/// <inheritdoc/>

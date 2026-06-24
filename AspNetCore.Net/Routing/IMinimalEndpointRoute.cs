@@ -34,9 +34,9 @@ public interface IMinimalEndpointRoute
 	/// <summary>
 	/// Configures and adds application-specific routes to the provided endpoint route builder.
 	/// </summary>
-	/// <param name="app">The <see cref="MinimalRouteBuilder"/> used to define and build the application's routing endpoints. Cannot be
+	/// <param name="app">The <see cref="IEndpointRouteBuilder"/> used to define and build the application's routing endpoints. Cannot be
 	/// null.</param>
-	void AddRoutes(MinimalRouteBuilder app);
+	void AddRoutes(IEndpointRouteBuilder app);
 
 	/// <summary>
 	/// Adds services to the specified service collection.
