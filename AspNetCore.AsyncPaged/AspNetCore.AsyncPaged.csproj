@@ -36,7 +36,7 @@
     <IncludeSource>true</IncludeSource>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageOutputPath>$(MSBuildThisFileDirectory)..\Nugets</PackageOutputPath>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\Nugets</PackageOutputPath>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>Xpandables.Net.snk</AssemblyOriginatorKeyFile>
     <ApplicationIcon>Xpandables.Net.ico</ApplicationIcon>
