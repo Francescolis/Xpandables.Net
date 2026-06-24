@@ -194,14 +194,11 @@ public static class JsonDeserializerExtensions
 		ArgumentNullException.ThrowIfNull(utf8Json);
 		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-		// Use TaskCompletionSource to avoid race condition where GetPaginationAsync
-		// is called before enumeration has parsed the pagination property
-		TaskCompletionSource<Pagination> paginationTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		Pagination? paginationCache = null;
 
 		async IAsyncEnumerable<TValue?> ItemsIterator(
 			[EnumeratorCancellation] CancellationToken ct = default)
 		{
-			bool paginationSet = false;
 			try
 			{
 				JsonReaderState state = new(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
@@ -241,11 +238,7 @@ public static class JsonDeserializerExtensions
 										break;
 									}
 
-									if (!paginationSet)
-									{
-										paginationTcs.TrySetResult(paginationValue);
-										paginationSet = true;
-									}
+									paginationCache = paginationValue;
 								}
 								else if (reader.ValueTextEquals(ItemsPropertyNameUtf8))
 								{
@@ -325,19 +318,10 @@ public static class JsonDeserializerExtensions
 					// No buffered items this iteration, continue reading.
 				}
 
-				// If we completed enumeration without finding pagination, set empty
-				if (!paginationSet)
-				{
-					paginationTcs.TrySetResult(Pagination.Empty);
-				}
-
 				await utf8Json.CompleteAsync().ConfigureAwait(false);
 			}
 			finally
 			{
-				// Ensure pagination is set even if enumeration is abandoned
-				paginationTcs.TrySetResult(Pagination.Empty);
-
 				// Complete and dispose PipeReader if we own it
 				if (ownsPipeReader)
 				{
@@ -348,11 +332,60 @@ public static class JsonDeserializerExtensions
 
 		async ValueTask<Pagination> PaginationFactory(CancellationToken ct)
 		{
-			using CancellationTokenRegistration registration = ct.Register(
-				static state => ((TaskCompletionSource<Pagination>)state!).TrySetCanceled(),
-				paginationTcs);
+			if (paginationCache is { } cached)
+			{
+				return cached;
+			}
 
-			return await paginationTcs.Task.ConfigureAwait(false);
+			JsonReaderState paginationState = new(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
+
+			while (true)
+			{
+				ct.ThrowIfCancellationRequested();
+
+				ReadResult result = await utf8Json.ReadAsync(ct).ConfigureAwait(false);
+				ReadOnlySequence<byte> buffer = result.Buffer;
+
+				var reader = new Utf8JsonReader(buffer, result.IsCompleted, paginationState);
+
+				Pagination? found = null;
+
+				while (reader.Read())
+				{
+					if (reader.TokenType == JsonTokenType.PropertyName
+						&& reader.ValueTextEquals(PaginationPropertyNameUtf8))
+					{
+						if (!reader.Read())
+						{
+							break;
+						}
+
+						if (TryDeserializeValue(ref reader, buffer,
+								PaginationJsonContext.Default.Pagination, out Pagination paginationValue))
+						{
+							found = paginationValue;
+							break;
+						}
+
+						break;
+					}
+				}
+
+				paginationState = reader.CurrentState;
+				SequencePosition consumed = buffer.GetPosition(reader.BytesConsumed);
+				utf8Json.AdvanceTo(consumed, buffer.End);
+
+				if (found is not null)
+				{
+					paginationCache = found;
+					return found.Value;
+				}
+
+				if (result.IsCompleted)
+				{
+					return Pagination.Empty;
+				}
+			}
 		}
 
 		return AsyncPagedEnumerable.Create(
