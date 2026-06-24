@@ -1,0 +1,314 @@
+using System.Collections;
+using System.ComponentModel.DataAnnotations;
+using System.Net;
+using System.Security;
+using System.Security.Authentication;
+
+namespace System.Tests;
+
+public sealed class ExceptionExtensionsTests
+{
+    [Fact]
+    public void GetFullExceptionMessage_SingleException_ReturnsMessage()
+    {
+        var ex = new InvalidOperationException("single error");
+
+        var msg = ex.GetFullExceptionMessage();
+
+        Assert.Equal($"single error{Environment.NewLine}", msg);
+    }
+
+    [Fact]
+    public void GetFullExceptionMessage_ChainedExceptions_ReturnsAllMessages()
+    {
+        var inner = new ArgumentException("inner message");
+        var outer = new InvalidOperationException("outer message", inner);
+
+        var msg = outer.GetFullExceptionMessage();
+
+        Assert.Contains("outer message", msg);
+        Assert.Contains("inner message", msg);
+    }
+
+    [Fact]
+    public void GetFullExceptionMessage_NullException_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Exception)null!).GetFullExceptionMessage());
+    }
+
+    [Fact]
+    public void GetFullExceptionMessage_MultipleLevels_ReturnsAll()
+    {
+        var level3 = new FormatException("level3");
+        var level2 = new InvalidOperationException("level2", level3);
+        var level1 = new ArgumentException("level1", level2);
+
+        var msg = level1.GetFullExceptionMessage();
+
+        Assert.Contains("level1", msg);
+        Assert.Contains("level2", msg);
+        Assert.Contains("level3", msg);
+    }
+
+    [Fact]
+    public void GetElementEntries_ValidationException_ReturnsEntries()
+    {
+        var validationResult = new ValidationResult("Invalid field", ["field1"]);
+        var ex = new ValidationException(validationResult, null, null);
+
+        var entries = ex.GetElementEntries();
+
+        Assert.True(entries.TryGetValue("field1", out var entry));
+        Assert.Equal("Invalid field", entry.Values.ToString());
+    }
+
+    [Fact]
+    public void GetElementEntries_ValidationException_NoMembers_ReturnsEmpty()
+    {
+        var validationResult = new ValidationResult("Error");
+        var ex = new ValidationException(validationResult, null, null);
+
+        var entries = ex.GetElementEntries();
+
+        Assert.True(entries.IsEmpty);
+    }
+
+    [Fact]
+    public void GetElementEntries_NullException_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Exception)null!).GetElementEntries());
+    }
+
+    [Fact]
+    public void GetElementEntries_ExceptionWithJsonInMessage_ReturnsEntries()
+    {
+        var json = """{"errors":{"name":"Name required"}}""";
+        var ex = new InvalidOperationException($"Something failed: {json}");
+
+        var entries = ex.GetElementEntries();
+
+        Assert.True(entries.TryGetValue("name", out var entry));
+        Assert.Equal("Name required", entry.Values.ToString());
+    }
+
+    [Fact]
+    public void GetElementEntries_ExceptionWithoutJson_ReturnsEmpty()
+    {
+        var ex = new InvalidOperationException("plain message");
+
+        var entries = ex.GetElementEntries();
+
+        Assert.True(entries.IsEmpty);
+    }
+
+    [Fact]
+    public void GetElementEntries_AggregateException_FlattensAndCollects()
+    {
+        var inner1 = new ValidationException(new ValidationResult("Err1", ["field1"]), null, null);
+        var inner2 = new ValidationException(new ValidationResult("Err2", ["field2"]), null, null);
+        var aggregate = new AggregateException(inner1, inner2);
+
+        var entries = aggregate.GetElementEntries();
+
+        Assert.True(entries.TryGetValue("field1", out _));
+        Assert.True(entries.TryGetValue("field2", out _));
+    }
+
+    [Fact]
+    public void GetElementEntries_JsonWithArrayValues_CollectsEntries()
+    {
+        var json = """{"errors":{"roles":["admin","user"]}}""";
+        var ex = new InvalidOperationException(json);
+
+        var entries = ex.GetElementEntries();
+
+        Assert.True(entries.TryGetValue("roles", out var entry));
+        Assert.Equal(2, entry.Values.Count);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_ArgumentNullException_ReturnsBadRequest()
+    {
+        var ex = new ArgumentNullException("param");
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_ArgumentException_ReturnsBadRequest()
+    {
+        var ex = new ArgumentException("bad arg");
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_ValidationException_ReturnsBadRequest()
+    {
+        var ex = new ValidationException("invalid");
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_UnauthorizedAccessException_ReturnsUnauthorized()
+    {
+        var ex = new UnauthorizedAccessException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_AuthenticationException_ReturnsUnauthorized()
+    {
+        var ex = new AuthenticationException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_SecurityException_ReturnsForbidden()
+    {
+        var ex = new SecurityException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.Forbidden, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_FileNotFoundException_ReturnsNotFound()
+    {
+        var ex = new FileNotFoundException("file missing");
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.NotFound, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_KeyNotFoundException_ReturnsNotFound()
+    {
+        var ex = new KeyNotFoundException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.NotFound, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_NotSupportedException_ReturnsMethodNotAllowed()
+    {
+        var ex = new NotSupportedException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_TimeoutException_ReturnsRequestTimeout()
+    {
+        var ex = new TimeoutException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.RequestTimeout, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_IOException_ReturnsConflict()
+    {
+        var ex = new IOException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.Conflict, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_InvalidOperationException_ReturnsInternalServerError()
+    {
+        var ex = new InvalidOperationException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.InternalServerError, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_NotImplementedException_ReturnsNotImplemented()
+    {
+        var ex = new NotImplementedException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.NotImplemented, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_TaskCanceledException_ReturnsGatewayTimeout()
+    {
+        var ex = new TaskCanceledException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_OperationCanceledException_ReturnsGatewayTimeout()
+    {
+        var ex = new OperationCanceledException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.GatewayTimeout, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_NullException_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Exception)null!).GetHttpStatusCode());
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_UnknownException_ReturnsInternalServerError()
+    {
+        var ex = new InvalidDataException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal((HttpStatusCode)422, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_FormatException_ReturnsBadRequest()
+    {
+        var ex = new FormatException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
+    }
+
+    [Fact]
+    public void GetHttpStatusCode_WebException_ReturnsBadGateway()
+    {
+        var ex = new System.Net.WebException();
+
+        var statusCode = ex.GetHttpStatusCode();
+
+        Assert.Equal(HttpStatusCode.BadGateway, statusCode);
+    }
+}

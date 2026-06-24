@@ -1,0 +1,228 @@
+namespace AspNetCore.Net.Tests;
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Net;
+using System.Results;
+
+public sealed class ResultProblemDetailsServiceTests
+{
+    [Fact]
+    public async Task TryWriteAsync_ThrowsArgumentNullException_WhenContextIsNull()
+    {
+        var writers = Array.Empty<IProblemDetailsWriter>();
+        var sut = new ResultProblemDetailsService(writers);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            sut.TryWriteAsync(null!).AsTask());
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_ReturnsFalse_WhenNoWriterCanHandle()
+    {
+        var writers = Array.Empty<IProblemDetailsWriter>();
+        var sut = new ResultProblemDetailsService(writers);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails()
+        };
+
+        var result = await sut.TryWriteAsync(pdContext);
+
+        Assert.False(result);
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_ReturnsTrue_WhenWriterCanHandle()
+    {
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails()
+        };
+
+        var result = await sut.TryWriteAsync(pdContext);
+
+        Assert.True(result);
+        Assert.True(writer.WasCalled);
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_SelectsFirstWriter_ThatCanHandle()
+    {
+        var writer1 = new TestProblemDetailsWriter(canWrite: false);
+        var writer2 = new TestProblemDetailsWriter(canWrite: true);
+        var writer3 = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer1, writer2, writer3]);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails()
+        };
+
+        var result = await sut.TryWriteAsync(pdContext);
+
+        Assert.True(result);
+        Assert.False(writer1.WasCalled);
+        Assert.True(writer2.WasCalled);
+        Assert.False(writer3.WasCalled);
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_SetsResponseStatusCode_FromProblemDetails()
+    {
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails { Status = 400 }
+        };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.Equal(400, context.Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_SetsCacheControlHeaders()
+    {
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails { Status = 400 }
+        };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.Equal("no-cache, no-store, must-revalidate", context.Response.Headers.CacheControl);
+        Assert.Equal("no-cache", context.Response.Headers.Pragma);
+    }
+
+    [Fact]
+    public async Task WriteAsync_ThrowsInvalidOperationException_WhenNoWriterFound()
+    {
+        var writers = Array.Empty<IProblemDetailsWriter>();
+        var sut = new ResultProblemDetailsService(writers);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails()
+        };
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sut.WriteAsync(pdContext).AsTask());
+        Assert.Equal("Unable to find a registered `IProblemDetailsWriter` that can write to the given context.", exception.Message);
+    }
+
+    [Fact]
+    public async Task WriteAsync_DoesNotThrow_WhenWriterFound()
+    {
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails()
+        };
+
+        await sut.WriteAsync(pdContext);
+
+        Assert.True(writer.WasCalled);
+    }
+
+    [Fact]
+    public async Task TryWriteAsync_WhenExceptionIsPresent_ConvertsExceptionToResult()
+    {
+        var writer = new TestProblemDetailsWriter(canWrite: true);
+        var sut = new ResultProblemDetailsService([writer]);
+        var context = new DefaultHttpContext();
+        var services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Development })
+            .BuildServiceProvider();
+        context.RequestServices = services;
+        var pdContext = new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails { Status = 500 },
+            Exception = new InvalidOperationException("test error")
+        };
+
+        await sut.TryWriteAsync(pdContext);
+
+        Assert.NotNull(pdContext.ProblemDetails.Detail);
+        Assert.Equal(500, pdContext.ProblemDetails.Status);
+    }
+
+    private sealed class TestProblemDetailsWriter : IProblemDetailsWriter
+    {
+        private readonly bool _canWrite;
+        public bool WasCalled { get; private set; }
+
+        public TestProblemDetailsWriter(bool canWrite) => _canWrite = canWrite;
+
+        public bool CanWrite(ProblemDetailsContext context) => _canWrite;
+
+        public ValueTask WriteAsync(ProblemDetailsContext context)
+        {
+            WasCalled = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class TestWebHostEnvironment : IWebHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "Test";
+        public string WebRootPath { get; set; } = ".";
+        public IFileProvider WebRootFileProvider { get; set; } = null!;
+        public string ContentRootPath { get; set; } = ".";
+        public IFileProvider ContentRootFileProvider { get; set; } = null!;
+    }
+}

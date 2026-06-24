@@ -1,0 +1,373 @@
+namespace System.AsyncPaged.Tests;
+
+using System.Buffers;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipelines;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using System.Threading;
+using System.Threading.Tasks;
+
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(JsonExtensionsTests.TestItem))]
+[JsonSerializable(typeof(JsonExtensionsTests.TestItem[]))]
+[JsonSerializable(typeof(int))]
+internal partial class TestItemJsonContext : JsonSerializerContext
+{
+}
+
+internal static class BufferHelper
+{
+    public static byte[] ToByteArray(this ReadOnlySequence<byte> sequence)
+    {
+        if (sequence.IsSingleSegment)
+        {
+            return sequence.First.Span.ToArray();
+        }
+
+        var ms = new MemoryStream((int)sequence.Length);
+        foreach (ReadOnlyMemory<byte> segment in sequence)
+        {
+            ms.Write(segment.Span);
+        }
+        return ms.ToArray();
+    }
+}
+
+public sealed class JsonExtensionsTests
+{
+    internal sealed record TestItem(int Id, string Name);
+
+    private static readonly JsonTypeInfo<TestItem> s_jsonTypeInfo =
+        new TestItemJsonContext().TestItem;
+
+    private static IAsyncPagedEnumerable<TestItem> CreateTestPagedEnumerable()
+    {
+        var items = new[]
+        {
+            new TestItem(1, "Alice"),
+            new TestItem(2, "Bob"),
+            new TestItem(3, "Charlie"),
+        };
+
+        return AsyncPagedEnumerable.Create(
+            items.ToAsyncEnumerable(),
+            _ => ValueTask.FromResult(Pagination.Create(10, 1, totalCount: 3)),
+            PaginationStrategy.Manual);
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_ToPipeWriter_WritesJson()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, paged, s_jsonTypeInfo);
+
+        pipe.Writer.Complete();
+        ReadResult result = await pipe.Reader.ReadAsync();
+
+        byte[] bytes = result.Buffer.ToByteArray();
+        string json = Encoding.UTF8.GetString(bytes);
+        Assert.Contains("\"pagination\"", json);
+        Assert.Contains("\"items\"", json);
+        Assert.Contains("\"Id\"", json);
+        Assert.Contains("\"Name\"", json);
+        Assert.Contains("Alice", json);
+        Assert.Contains("Bob", json);
+        Assert.Contains("Charlie", json);
+
+        pipe.Reader.Complete();
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_ToStream_WritesJson()
+    {
+        using var stream = new MemoryStream();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            stream, paged, s_jsonTypeInfo);
+
+        stream.Position = 0;
+        using var reader = new StreamReader(stream);
+        string json = await reader.ReadToEndAsync();
+
+        Assert.Contains("\"pagination\"", json);
+        Assert.Contains("\"items\"", json);
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_WithJsonSerializerContext()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+        var context = new TestItemJsonContext();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, paged, context);
+
+        pipe.Writer.Complete();
+        ReadResult result = await pipe.Reader.ReadAsync();
+
+        byte[] bytes = result.Buffer.ToByteArray();
+        string json = Encoding.UTF8.GetString(bytes);
+        Assert.Contains("\"pagination\"", json);
+        Assert.Contains("\"items\"", json);
+
+        pipe.Reader.Complete();
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_ToStream_WithJsonSerializerContext()
+    {
+        using var stream = new MemoryStream();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+        var context = new TestItemJsonContext();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            stream, paged, context);
+
+        stream.Position = 0;
+        using var reader = new StreamReader(stream);
+        string json = await reader.ReadToEndAsync();
+
+        Assert.Contains("\"pagination\"", json);
+        Assert.Contains("\"items\"", json);
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_NullPipeWriter_ThrowsArgumentNull()
+    {
+        PipeWriter writer = null!;
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+        await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await JsonSerializer.SerializeAsyncPaged(writer, paged, s_jsonTypeInfo));
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_NullPagedEnumerable_ThrowsArgumentNull()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = null!;
+        await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, s_jsonTypeInfo));
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_NullJsonTypeInfo_ThrowsArgumentNull()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+        JsonTypeInfo<TestItem> typeInfo = null!;
+        await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, typeInfo));
+    }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_NullContext_ThrowsArgumentNull()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+        JsonSerializerContext context = null!;
+        await Assert.ThrowsAsync<ArgumentNullException>(async () =>
+            await JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, context));
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_ReadsItems()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, paged, s_jsonTypeInfo);
+        pipe.Writer.Complete();
+
+        ReadResult readResult = await pipe.Reader.ReadAsync();
+        byte[] readBuffer = readResult.Buffer.ToByteArray();
+        using var stream = new MemoryStream(readBuffer);
+        pipe.Reader.Complete();
+
+        IAsyncPagedEnumerable<TestItem?> deserialized =
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(
+                stream, s_jsonTypeInfo);
+
+        var items = new List<TestItem?>();
+        await foreach (TestItem? item in deserialized)
+        {
+            items.Add(item);
+        }
+
+        Assert.Equal(3, items.Count);
+        Assert.Equal(1, items[0]?.Id);
+        Assert.Equal("Alice", items[0]?.Name);
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_WithTopLevelValues()
+    {
+        var items = new[] { new TestItem(1, "X"), new TestItem(2, "Y") };
+        string json = JsonSerializer.Serialize(items, s_jsonTypeInfo.Options);
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        IAsyncPagedEnumerable<TestItem?> deserialized =
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(
+                stream, topLevelValues: true, s_jsonTypeInfo);
+
+        var result = new List<TestItem?>();
+        await foreach (TestItem? item in deserialized)
+        {
+            result.Add(item);
+        }
+
+        Assert.Equal(2, result.Count);
+    }
+
+    [Fact]
+    public void DeserializeAsyncPagedEnumerable_FromStream_Null_ThrowsArgumentNull()
+    {
+        Stream stream = null!;
+        Assert.Throws<ArgumentNullException>(() =>
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(stream, s_jsonTypeInfo));
+    }
+
+    [Fact]
+    public void DeserializeAsyncPagedEnumerable_FromStream_NullTypeInfo_ThrowsArgumentNull()
+    {
+        using var stream = new MemoryStream();
+        JsonTypeInfo<TestItem> typeInfo = null!;
+        Assert.Throws<ArgumentNullException>(() =>
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(stream, typeInfo));
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromPipeReader_ReadsItems()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = CreateTestPagedEnumerable();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, paged, s_jsonTypeInfo);
+        pipe.Writer.Complete();
+
+        IAsyncPagedEnumerable<TestItem?> deserialized =
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(
+                pipe.Reader, s_jsonTypeInfo);
+
+        var items = new List<TestItem?>();
+        await foreach (TestItem? item in deserialized)
+        {
+            items.Add(item);
+        }
+
+        Assert.Equal(3, items.Count);
+    }
+
+    [Fact]
+    public void DeserializeAsyncPagedEnumerable_FromPipeReader_Null_ThrowsArgumentNull()
+    {
+        PipeReader reader = null!;
+        Assert.Throws<ArgumentNullException>(() =>
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(reader, s_jsonTypeInfo));
+    }
+
+    [Fact]
+    public void DeserializeAsyncPagedEnumerable_FromPipeReader_NullTypeInfo_ThrowsArgumentNull()
+    {
+        var pipe = new Pipe();
+        JsonTypeInfo<TestItem> typeInfo = null!;
+        Assert.Throws<ArgumentNullException>(() =>
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(pipe.Reader, typeInfo));
+    }
+
+    [Fact]
+    public async Task SerializeThenDeserialize_Roundtrip_PreservesItems()
+    {
+        var originalItems = new[]
+        {
+            new TestItem(10, "Ten"),
+            new TestItem(20, "Twenty"),
+        };
+
+        var originalPaged = AsyncPagedEnumerable.Create(
+            originalItems.ToAsyncEnumerable(),
+            _ => ValueTask.FromResult(Pagination.Create(5, 1, totalCount: 2)));
+
+        var pipe = new Pipe();
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, originalPaged, s_jsonTypeInfo);
+        await pipe.Writer.CompleteAsync();
+
+        IAsyncPagedEnumerable<TestItem?> deserialized =
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(
+                pipe.Reader, s_jsonTypeInfo);
+
+        var result = new List<TestItem?>();
+        await foreach (TestItem? item in deserialized)
+        {
+            result.Add(item);
+        }
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(10, result[0]?.Id);
+        Assert.Equal("Ten", result[0]?.Name);
+        Assert.Equal(20, result[1]?.Id);
+    }
+
+    [Fact]
+    public async Task SerializeThenDeserialize_Roundtrip_PreservesPagination()
+    {
+        var items = new[] { new TestItem(1, "A") };
+        var pagination = Pagination.Create(1, 1, "cursor:abc", 1);
+
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+            items.ToAsyncEnumerable(), _ => ValueTask.FromResult(pagination));
+
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, paged, s_jsonTypeInfo);
+        await pipe.Writer.CompleteAsync();
+
+        IAsyncPagedEnumerable<TestItem?> deserialized =
+            JsonSerializer.DeserializeAsyncPagedEnumerable<TestItem>(
+                pipe.Reader, s_jsonTypeInfo);
+
+        Pagination result = await deserialized.GetPaginationAsync();
+        Assert.Equal(1, result.PageSize);
+        Assert.Equal(1, result.CurrentPage);
+        Assert.Equal(1, result.TotalCount);
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_EmptyArray_ReturnsNoItems()
+    {
+        var pipe = new Pipe();
+        IAsyncPagedEnumerable<int> empty = AsyncPagedEnumerable.Empty<int>(
+            Pagination.Create(0, 0, totalCount: 0));
+
+        var intTypeInfo = new TestItemJsonContext().GetTypeInfo(typeof(int)) as JsonTypeInfo<int>
+            ?? throw new InvalidOperationException();
+
+        await JsonSerializer.SerializeAsyncPaged(
+            pipe.Writer, empty, intTypeInfo);
+        await pipe.Writer.CompleteAsync();
+
+        var deserialized =
+            JsonSerializer.DeserializeAsyncPagedEnumerable<int>(
+                pipe.Reader, intTypeInfo);
+
+        var items = new List<int?>();
+        await foreach (var item in deserialized)
+        {
+            items.Add(item);
+        }
+
+        Assert.Empty(items);
+    }
+}

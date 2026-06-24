@@ -16,8 +16,23 @@
 ********************************************************************************/
 namespace System.Data;
 
-internal sealed class DataSqlServiceAccessor(IDataSqlBuilder dataSqlBuilder, IDataSqlMapper dataSqlMapper) : IDataSqlServiceAccessor
+/// <summary>
+/// Provides access to the SQL builder and mapper services for data operations.
+/// </summary>
+/// <remarks>
+/// Initializes a new instance of the <see cref="DataSqlServiceAccessor"/> class.
+/// </remarks>
+/// <param name="dataSqlBuilder">The SQL builder.</param>
+/// <param name="dataSqlMapper">The data SQL mapper.</param>
+public sealed class DataSqlServiceAccessor(IDataSqlBuilder dataSqlBuilder, IDataSqlMapper dataSqlMapper) : IDataSqlServiceAccessor
 {
+	/// <summary>
+	/// Gets the SQL builder.
+	/// </summary>
 	public IDataSqlBuilder DataSqlBuilder { get; } = dataSqlBuilder ?? throw new ArgumentNullException(nameof(dataSqlBuilder));
+
+	/// <summary>
+	/// Gets the data SQL mapper.
+	/// </summary>
 	public IDataSqlMapper DataSqlMapper { get; } = dataSqlMapper ?? throw new ArgumentNullException(nameof(dataSqlMapper));
 }

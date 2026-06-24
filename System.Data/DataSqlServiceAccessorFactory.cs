@@ -16,8 +16,21 @@
 ********************************************************************************/
 namespace System.Data;
 
-internal sealed class DataSqlServiceAccessorFactory(IDataSqlMapper sqlMapper, IDataSqlBuilderFactory sqlBuilderFactory) : IDataSqlServiceAccessorFactory
+/// <summary>
+/// Creates instances of <see cref="IDataSqlServiceAccessor"/> using a configured SQL mapper and builder factory.
+/// </summary>
+/// <remarks>
+/// Initializes a new instance of the <see cref="DataSqlServiceAccessorFactory"/> class.
+/// </remarks>
+/// <param name="sqlMapper">The SQL mapper.</param>
+/// <param name="sqlBuilderFactory">The SQL builder factory.</param>
+public sealed class DataSqlServiceAccessorFactory(IDataSqlMapper sqlMapper, IDataSqlBuilderFactory sqlBuilderFactory) : IDataSqlServiceAccessorFactory
 {
+	/// <summary>
+	/// Creates an <see cref="IDataSqlServiceAccessor"/> for the specified provider invariant name.
+	/// </summary>
+	/// <param name="providerInvariantName">The provider invariant name.</param>
+	/// <returns>An <see cref="IDataSqlServiceAccessor"/> instance.</returns>
 	public IDataSqlServiceAccessor Create(string providerInvariantName)
 	{
 		ArgumentNullException.ThrowIfNull(providerInvariantName);
@@ -25,6 +38,11 @@ internal sealed class DataSqlServiceAccessorFactory(IDataSqlMapper sqlMapper, ID
 		return new DataSqlServiceAccessor(sqlBuilder, sqlMapper);
 	}
 
+	/// <summary>
+	/// Creates an <see cref="IDataSqlServiceAccessor"/> for the specified SQL dialect.
+	/// </summary>
+	/// <param name="sqlDialect">The SQL dialect.</param>
+	/// <returns>An <see cref="IDataSqlServiceAccessor"/> instance.</returns>
 	public IDataSqlServiceAccessor Create(SqlDialect sqlDialect)
 	{
 		IDataSqlBuilder sqlBuilder = sqlBuilderFactory.Create(sqlDialect);

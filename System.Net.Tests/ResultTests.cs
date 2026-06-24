@@ -1,0 +1,713 @@
+using System.Collections;
+using System.Net;
+using System.Results;
+
+namespace System.Net.Tests;
+
+public sealed class ResultTests
+{
+    [Fact]
+    public void Constructor_Default_ReturnsSuccess()
+    {
+        var result = new Result();
+
+        Assert.True(result.IsSuccess);
+        Assert.False(result.IsFailure);
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+    }
+
+    [Fact]
+    public void Constructor_DefaultTValue_ReturnsSuccess()
+    {
+        var result = new Result<string>();
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.Null(result.Value);
+    }
+
+    [Fact]
+    public void Constructor_DefaultTValue_ValueNotSet_ReturnsDefault()
+    {
+        var result = new Result<int>();
+
+        Assert.Equal(0, result.Value);
+    }
+
+    [Fact]
+    public void ImplicitOperator_FromValue_ReturnsSuccessWithValue()
+    {
+        Result<string> result = "hello";
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("hello", result.Value);
+    }
+
+    [Fact]
+    public void ImplicitOperator_FromNullValue_ReturnsSuccessWithDefault()
+    {
+        Result<string> result = (string?)null;
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Value);
+    }
+
+    [Fact]
+    public void ImplicitOperator_FromException_ReturnsFailure()
+    {
+        Result<string> result = new InvalidOperationException("fail");
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
+        Assert.NotNull(result.Exception);
+    }
+
+    [Fact]
+    public void ImplicitOperator_FromException_SetsExceptionProperty()
+    {
+        var ex = new InvalidOperationException("test error");
+        Result<int> result = ex;
+
+        Assert.Same(ex, result.Exception);
+    }
+
+    [Fact]
+    public void WithStatusCode_ModifiesStatusCode()
+    {
+        var result = new Result().WithStatusCode(HttpStatusCode.NotFound);
+
+        Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+    }
+
+    [Fact]
+    public void WithStatusCode_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithStatusCode(HttpStatusCode.OK));
+    }
+
+    [Fact]
+    public void WithTitle_SetsTitle()
+    {
+        var result = new Result().WithTitle("test title");
+
+        Assert.Equal("test title", result.Title);
+    }
+
+    [Fact]
+    public void WithTitle_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithTitle("title"));
+    }
+
+    [Fact]
+    public void WithTitle_NullTitle_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Result().WithTitle(null!));
+    }
+
+    [Fact]
+    public void WithDetail_SetsDetail()
+    {
+        var result = new Result().WithDetail("test detail");
+
+        Assert.Equal("test detail", result.Detail);
+    }
+
+    [Fact]
+    public void WithDetail_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithDetail("detail"));
+    }
+
+    [Fact]
+    public void WithDetail_NullDetail_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Result().WithDetail(null!));
+    }
+
+    [Fact]
+    public void WithLocation_SetsLocation()
+    {
+        var uri = new Uri("http://example.com");
+        var result = new Result().WithLocation(uri);
+
+        Assert.Equal(uri, result.Location);
+    }
+
+    [Fact]
+    public void WithLocation_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithLocation(new Uri("http://example.com")));
+    }
+
+    [Fact]
+    public void WithLocation_NullLocation_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Result().WithLocation(null!));
+    }
+
+    [Fact]
+    public void WithValue_SetsValue()
+    {
+        var result = new Result().WithValue(42);
+
+        Assert.Equal(42, result.GetObjectValue());
+    }
+
+    [Fact]
+    public void WithValue_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithValue(1));
+    }
+
+    [Fact]
+    public void WithValue_NullValue_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Result().WithValue(null!));
+    }
+
+    [Fact]
+    public void WithHeader_AddsHeaderEntry()
+    {
+        var result = new Result().WithHeader("X-Custom", "value1");
+
+        Assert.True(result.Headers.TryGetValue("X-Custom", out var entry));
+        Assert.Equal("value1", entry.Values.ToString());
+    }
+
+    [Fact]
+    public void WithHeader_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithHeader("k", "v"));
+    }
+
+    [Fact]
+    public void WithHeaders_MergesCollection()
+    {
+        var headers = ElementCollection.With("X-Test", "val");
+        var result = new Result().WithHeaders(headers);
+
+        Assert.True(result.Headers.ContainsKey("X-Test"));
+    }
+
+    [Fact]
+    public void WithExtension_AddsExtensionEntry()
+    {
+        var result = new Result().WithExtension("trace-id", "abc123");
+
+        Assert.True(result.Extensions.TryGetValue("trace-id", out var entry));
+        Assert.Equal("abc123", entry.Values.ToString());
+    }
+
+    [Fact]
+    public void WithExtension_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithExtension("k", "v"));
+    }
+
+    [Fact]
+    public void WithExtensions_MergesExtensions()
+    {
+        var extensions = ElementCollection.With("env", "prod");
+        var result = new Result().WithExtensions(extensions);
+
+        Assert.True(result.Extensions.ContainsKey("env"));
+    }
+
+    [Fact]
+    public void WithError_AddsErrorEntry()
+    {
+        var result = Result.Failure().WithError("field1", "error message");
+
+        Assert.True(result.Errors.TryGetValue("field1", out var entry));
+        Assert.Equal("error message", entry.Values.ToString());
+    }
+
+    [Fact]
+    public void WithError_NullKey_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => Result.Failure().WithError(null!, "err"));
+    }
+
+    [Fact]
+    public void WithError_NullError_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => Result.Failure().WithError("k", null!));
+    }
+
+    [Fact]
+    public void WithError_ElementEntry_AddsEntry()
+    {
+        var entry = new ElementEntry("key1", "error1");
+        var result = Result.Failure().WithError(entry);
+
+        Assert.True(result.Errors.ContainsKey("key1"));
+    }
+
+    [Fact]
+    public void WithErrors_MergesErrorCollection()
+    {
+        var errors = ElementCollection.With("fieldA", "errA");
+        var result = Result.Failure().WithErrors(errors);
+
+        Assert.True(result.Errors.ContainsKey("fieldA"));
+    }
+
+    [Fact]
+    public void WithException_SetsException()
+    {
+        var ex = new InvalidOperationException("test");
+        var result = new Result().WithException(ex);
+
+        Assert.Same(ex, result.Exception);
+    }
+
+    [Fact]
+    public void WithException_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Result)null!).WithException(new Exception()));
+    }
+
+    [Fact]
+    public void WithException_NullException_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Result().WithException(null!));
+    }
+
+    [Fact]
+    public void WithException_MultipleExceptions_CreatesAggregate()
+    {
+        var ex1 = new InvalidOperationException("first");
+        var ex2 = new ArgumentException("second");
+        var result = new Result().WithException(ex1).WithException(ex2);
+
+        Assert.IsType<AggregateException>(result.Exception);
+        var aggregate = (AggregateException)result.Exception;
+        Assert.Equal(2, aggregate.InnerExceptions.Count);
+    }
+
+    [Fact]
+    public void WithException_GenericTyped_AddsException()
+    {
+        var ex = new InvalidOperationException("err");
+        var result = Result.Success("hello").WithException(ex);
+
+        Assert.NotNull(result.Exception);
+        Assert.Equal("hello", result.Value);
+    }
+
+    [Fact]
+    public void Equals_SameReference_ReturnsTrue()
+    {
+        var r1 = Result.Success("a");
+
+        Assert.Equal(r1, r1);
+    }
+
+    [Fact]
+    public void Equals_DifferentValues_ReturnsFalse()
+    {
+        var r1 = Result.Success("a");
+        var r2 = Result.Success("b");
+
+        Assert.NotEqual(r1, r2);
+    }
+
+    [Fact]
+    public void Equals_DifferentStatusCode_ReturnsFalse()
+    {
+        var r1 = Result.Success("a");
+        var r2 = Result.Created("a");
+
+        Assert.NotEqual(r1, r2);
+    }
+
+    [Fact]
+    public void Equals_SameInstance_ReturnsSameHash()
+    {
+        var r1 = Result.Success("a");
+
+        Assert.Equal(r1.GetHashCode(), r1.GetHashCode());
+    }
+
+    [Fact]
+    public void OperatorEquals_SameReference_ReturnsTrue()
+    {
+        Result? r1 = Result.Success("x");
+        Result? r2 = r1;
+
+        Assert.True(r1 == r2);
+    }
+
+    [Fact]
+    public void OperatorNotEquals_DifferentInstances_ReturnsTrue()
+    {
+        Result? r1 = Result.Success("x");
+        Result? r2 = Result.Success("y");
+
+        Assert.True(r1 != r2);
+    }
+
+    [Fact]
+    public void OperatorEquals_BothNull_ReturnsTrue()
+    {
+        Result? r1 = null;
+        Result? r2 = null;
+
+        Assert.True(r1 == r2);
+    }
+
+    [Fact]
+    public void Merge_CombinesTwoResults()
+    {
+        var r1 = Result.Failure().WithError("a", "err1");
+        var r2 = Result.Failure(HttpStatusCode.Conflict).WithError("b", "err2");
+
+        var merged = r1.Merge(r2);
+
+        Assert.Equal(r1.StatusCode, merged.StatusCode);
+        Assert.True(merged.Errors.ContainsKey("a"));
+        Assert.True(merged.Errors.ContainsKey("b"));
+    }
+
+    [Fact]
+    public void Merge_OtherHasTitle_OverridesTitle()
+    {
+        var r1 = new Result().WithTitle("original");
+        var r2 = new Result().WithTitle("override");
+
+        var merged = r1.Merge(r2);
+
+        Assert.Equal("override", merged.Title);
+    }
+
+    [Fact]
+    public void Merge_NullOther_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new Result().Merge(null!));
+    }
+
+    [Fact]
+    public void Merge_CombinesExceptionProperties()
+    {
+        var ex = new InvalidOperationException("test");
+        var r1 = new Result();
+        var r2 = new Result().WithException(ex);
+
+        var merged = r1.Merge(r2);
+
+        Assert.Same(ex, merged.Exception);
+    }
+
+    [Fact]
+    public void ToResult_FromUntypedToTyped_CopiesProperties()
+    {
+        var untyped = Result.Failure(HttpStatusCode.NotFound)
+            .WithTitle("not found")
+            .WithDetail("resource missing")
+            .WithError("id", "not found");
+
+        var typed = untyped.ToResult<string>();
+
+        Assert.Equal(HttpStatusCode.NotFound, typed.StatusCode);
+        Assert.Equal("not found", typed.Title);
+        Assert.Equal("resource missing", typed.Detail);
+        Assert.True(typed.Errors.ContainsKey("id"));
+        Assert.Null(typed.Value);
+    }
+
+    [Fact]
+    public void ToResult_WithValue_CopiesValue()
+    {
+        var untyped = new Result().WithValue("data");
+        var typed = untyped.ToResult<string>();
+
+        Assert.Equal("data", typed.Value);
+    }
+
+    [Fact]
+    public void ToResultException_ReturnsExceptionWrappingResult()
+    {
+        var result = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "error");
+        var ex = result.ToResultException();
+
+        Assert.Same(result, ex.Result);
+    }
+
+    [Fact]
+    public void GetObjectValue_ValueNotSet_ReturnsNull()
+    {
+        var result = new Result();
+
+        Assert.Null(result.GetObjectValue());
+    }
+
+    [Fact]
+    public void GetObjectValue_ValueSet_ReturnsValue()
+    {
+        var result = new Result().WithValue(42);
+
+        Assert.Equal(42, result.GetObjectValue());
+    }
+
+    [Fact]
+    public void Match_Success_CallsOkFunc()
+    {
+        var result = Result.Success("ok");
+
+        var output = result.Match(
+            ok => $"success:{ok}",
+            fail => "failure");
+
+        Assert.Equal("success:ok", output);
+    }
+
+    [Fact]
+    public void Match_Failure_CallsFailFunc()
+    {
+        var result = Result.Failure<string>(HttpStatusCode.BadRequest);
+
+        var output = result.Match(
+            ok => $"success:{ok}",
+            fail => $"failure:{fail.StatusCode}");
+
+        Assert.Equal("failure:BadRequest", output);
+    }
+
+    [Fact]
+    public void Match_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            ((Result<string>)null!).Match(ok => ok, fail => "x"));
+    }
+
+    [Fact]
+    public void Match_NullOk_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Success("a").Match((Func<string, string>)null!, fail => "x"));
+    }
+
+    [Fact]
+    public void Match_NullFail_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Success("a").Match(ok => ok, (Func<Result, string>)null!));
+    }
+
+    [Fact]
+    public void Switch_Success_CallsOkAction()
+    {
+        var result = Result.Success("called");
+        string captured = "none";
+
+        result.Switch(
+            ok => captured = ok,
+            fail => captured = "fail");
+
+        Assert.Equal("called", captured);
+    }
+
+    [Fact]
+    public void Switch_Failure_CallsFailAction()
+    {
+        var result = Result.Failure<string>(HttpStatusCode.Forbidden);
+        string captured = "none";
+
+        result.Switch(
+            ok => captured = ok,
+            fail => captured = "forbidden");
+
+        Assert.Equal("forbidden", captured);
+    }
+
+    [Fact]
+    public void Switch_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            ((Result<string>)null!).Switch(ok => { }, fail => { }));
+    }
+
+    [Fact]
+    public void Map_Success_TransformsValue()
+    {
+        var result = Result.Success(42);
+
+        var mapped = result.Map(v => v * 2);
+
+        Assert.True(mapped.IsSuccess);
+        Assert.Equal(84, mapped.Value);
+    }
+
+    [Fact]
+    public void Map_Failure_PreservesFailure()
+    {
+        var result = Result.Failure<int>(HttpStatusCode.NotFound);
+
+        var mapped = result.Map(v => v * 2);
+
+        Assert.True(mapped.IsFailure);
+        Assert.Equal(HttpStatusCode.NotFound, mapped.StatusCode);
+    }
+
+    [Fact]
+    public void Map_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            ((Result<int>)null!).Map(v => v));
+    }
+
+    [Fact]
+    public void Map_NullMapper_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Success(1).Map((Func<int, int>)null!));
+    }
+
+    [Fact]
+    public void Bind_Success_ChainsResult()
+    {
+        var result = Result.Success(3);
+
+        var bound = result.Bind(v => Result.Success(v * 5));
+
+        Assert.True(bound.IsSuccess);
+        Assert.Equal(15, bound.Value);
+    }
+
+    [Fact]
+    public void Bind_Failure_PreservesFailure()
+    {
+        var result = Result.Failure<int>(HttpStatusCode.Conflict);
+
+        var bound = result.Bind(v => Result.Success(v));
+
+        Assert.True(bound.IsFailure);
+        Assert.Equal(HttpStatusCode.Conflict, bound.StatusCode);
+    }
+
+    [Fact]
+    public void Bind_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            ((Result<int>)null!).Bind(v => Result.Success(v)));
+    }
+
+    [Fact]
+    public void Bind_NullBinder_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Success(1).Bind((Func<int, Result<int>>)null!));
+    }
+
+    [Fact]
+    public void Select_Success_TransformsValue()
+    {
+        var result = Result.Success("hello");
+
+        var selected = result.Select(s => s.Length);
+
+        Assert.True(selected.IsSuccess);
+        Assert.Equal(5, selected.Value);
+    }
+
+    [Fact]
+    public void Select_Failure_PreservesFailure()
+    {
+        var result = Result.Failure<string>(HttpStatusCode.InternalServerError);
+
+        var selected = result.Select(s => s.Length);
+
+        Assert.True(selected.IsFailure);
+        Assert.Equal(HttpStatusCode.InternalServerError, selected.StatusCode);
+    }
+
+    [Fact]
+    public void SelectMany_WithResultSelector_FlattensAndCombines()
+    {
+        var result = Result.Success(3);
+
+        var final = result.SelectMany(
+            x => Result.Success(x * 2),
+            (x, y) => x + y);
+
+        Assert.True(final.IsSuccess);
+        Assert.Equal(9, final.Value);
+    }
+
+    [Fact]
+    public void SelectMany_Failure_PreservesFailure()
+    {
+        var result = Result.Failure<int>(HttpStatusCode.BadRequest);
+
+        var final = result.SelectMany(
+            x => Result.Success(x * 2),
+            (x, y) => x + y);
+
+        Assert.True(final.IsFailure);
+    }
+
+    [Fact]
+    public void SelectMany_NullThis_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            ((Result<int>)null!).SelectMany(x => Result.Success(x), (x, y) => x));
+    }
+
+    [Fact]
+    public void SelectMany_NullBinder_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Success(1).SelectMany((Func<int, Result<int>>)null!, (x, y) => x));
+    }
+
+    [Fact]
+    public void SelectMany_NullResultSelector_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Success(1).SelectMany(x => Result.Success(x), (Func<int, int, int>)null!));
+    }
+
+    [Fact]
+    public void WithError_TypedResult_AddsError()
+    {
+        var result = Result.Failure<string>(HttpStatusCode.BadRequest)
+            .WithError("field", "invalid");
+
+        Assert.True(result.Errors.ContainsKey("field"));
+    }
+
+    [Fact]
+    public void WithError_TypedResult_NullKey_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            Result.Failure<string>().WithError(null!, "err"));
+    }
+
+    [Fact]
+    public void WithError_TypedResult_ElementEntry_AddsEntry()
+    {
+        var entry = new ElementEntry("code", "ERR001");
+        var result = Result.Failure<string>().WithError(entry);
+
+        Assert.True(result.Errors.ContainsKey("code"));
+    }
+
+    [Fact]
+    public void WithErrors_TypedResult_MergesCollection()
+    {
+        var errors = ElementCollection.With("key1", "val1");
+        var result = Result.Failure<string>().WithErrors(errors);
+
+        Assert.True(result.Errors.ContainsKey("key1"));
+    }
+
+    [Fact]
+    public void WithException_TypedResult_AddsException()
+    {
+        var ex = new InvalidOperationException("fail");
+        var result = Result.Success("x").WithException(ex);
+
+        Assert.Same(ex, result.Exception);
+    }
+}

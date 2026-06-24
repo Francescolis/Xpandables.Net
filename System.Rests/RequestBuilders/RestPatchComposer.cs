@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using System.Text.Json;
@@ -69,7 +70,7 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			}
 		}
 
-		JsonTypeInfo jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(typeof(PatchOperation));
+		JsonTypeInfo jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(typeof(Collection<IPatchOperation>));
 
 		StringContent content = new(
 			JsonSerializer.Serialize(
