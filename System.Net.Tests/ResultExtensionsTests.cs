@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Results;
@@ -10,8 +10,8 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void Try_Func_Success_ReturnsValue()
     {
-        var func = () => 42;
-        var result = func.Try();
+		Func<int> func = () => 42;
+		Result<int> result = func.Try();
 
         Assert.True(result.IsSuccess);
         Assert.Equal(42, result.Value);
@@ -21,7 +21,7 @@ public sealed class ResultExtensionsTests
     public void Try_Func_ThrowsException_ReturnsFailure()
     {
         Func<int> func = () => throw new InvalidOperationException("oops");
-        var result = func.Try();
+		Result<int> result = func.Try();
 
         Assert.True(result.IsFailure);
         Assert.NotNull(result.Exception);
@@ -36,8 +36,8 @@ public sealed class ResultExtensionsTests
     [Fact]
     public async Task TryAsync_Task_Success_ReturnsSuccess()
     {
-        var task = Task.CompletedTask;
-        var result = await task.TryAsync();
+		Task task = Task.CompletedTask;
+		Result result = await task.TryAsync();
 
         Assert.True(result.IsSuccess);
     }
@@ -46,7 +46,7 @@ public sealed class ResultExtensionsTests
     public async Task TryAsync_Task_ThrowsException_ReturnsFailure()
     {
         var task = Task.FromException(new InvalidOperationException("async fail"));
-        var result = await task.TryAsync();
+		Result result = await task.TryAsync();
 
         Assert.True(result.IsFailure);
     }
@@ -60,8 +60,8 @@ public sealed class ResultExtensionsTests
     [Fact]
     public async Task TryAsync_TaskOfT_Success_ReturnsValue()
     {
-        var task = Task.FromResult("hello");
-        var result = await task.TryAsync();
+		Task<string> task = Task.FromResult("hello");
+		Result<string> result = await task.TryAsync();
 
         Assert.True(result.IsSuccess);
         Assert.Equal("hello", result.Value);
@@ -70,8 +70,8 @@ public sealed class ResultExtensionsTests
     [Fact]
     public async Task TryAsync_TaskOfT_ThrowsException_ReturnsFailure()
     {
-        var task = Task.FromException<string>(new ArgumentException("bad"));
-        var result = await task.TryAsync();
+		Task<string> task = Task.FromException<string>(new ArgumentException("bad"));
+		Result<string> result = await task.TryAsync();
 
         Assert.True(result.IsFailure);
     }
@@ -86,10 +86,10 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void Try_Func_ThrowsResultException_ReturnsContainedResult()
     {
-        var innerResult = Result.Failure(HttpStatusCode.Conflict).WithError("key", "err");
+		Result innerResult = Result.Failure(HttpStatusCode.Conflict).WithError("key", "err");
         Func<int> func = () => throw new ResultException(innerResult);
 
-        var result = func.Try();
+		Result<int> result = func.Try();
 
         Assert.True(result.IsFailure);
         Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
@@ -99,10 +99,10 @@ public sealed class ResultExtensionsTests
     [Fact]
     public async Task TryAsync_TaskOfT_ThrowsResultException_ReturnsContainedResult()
     {
-        var innerResult = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "invalid");
-        var task = Task.FromException<string>(new ResultException(innerResult));
+		Result innerResult = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "invalid");
+		Task<string> task = Task.FromException<string>(new ResultException(innerResult));
 
-        var result = await task.TryAsync();
+		Result<string> result = await task.TryAsync();
 
         Assert.True(result.IsFailure);
         Assert.True(result.Errors.ContainsKey("field"));
@@ -111,7 +111,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToResult_Exception_WithResultException_ExtractsResult()
     {
-        var original = Result.Failure(HttpStatusCode.Forbidden).WithError("perm", "denied");
+		Result original = Result.Failure(HttpStatusCode.Forbidden).WithError("perm", "denied");
         var ex = new ResultException(original);
 
         var result = ex.ToResult();
@@ -151,7 +151,7 @@ public sealed class ResultExtensionsTests
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Equal("Bad Request", result.Title);
         Assert.Equal("Invalid input", result.Detail);
-        Assert.True(result.Errors.TryGetValue("field1", out var entry));
+        Assert.True(result.Errors.TryGetValue("field1", out ElementEntry entry));
         Assert.Equal("error1", entry.Values.ToString());
     }
 
@@ -176,11 +176,11 @@ public sealed class ResultExtensionsTests
     public void ToErrors_String_WithProblemDetails_ReturnsElementCollection()
     {
         var json = """{"errors":{"name":"Name is required","age":"Must be 18+"}}""";
-        var errors = json.ToErrors();
+		ElementCollection errors = json.ToErrors();
 
-        Assert.True(errors.TryGetValue("name", out var nameEntry));
+        Assert.True(errors.TryGetValue("name", out ElementEntry nameEntry));
         Assert.Equal("Name is required", nameEntry.Values.ToString());
-        Assert.True(errors.TryGetValue("age", out var ageEntry));
+        Assert.True(errors.TryGetValue("age", out ElementEntry ageEntry));
         Assert.Equal("Must be 18+", ageEntry.Values.ToString());
     }
 
@@ -188,7 +188,7 @@ public sealed class ResultExtensionsTests
     public void ToErrors_String_NoErrors_ReturnsEmpty()
     {
         var json = """{"title":"OK"}""";
-        var errors = json.ToErrors();
+		ElementCollection errors = json.ToErrors();
 
         Assert.True(errors.IsEmpty);
     }
@@ -196,7 +196,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToErrors_String_NoJson_ReturnsEmpty()
     {
-        var errors = "plain text".ToErrors();
+		ElementCollection errors = "plain text".ToErrors();
 
         Assert.True(errors.IsEmpty);
     }

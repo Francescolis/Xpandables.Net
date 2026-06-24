@@ -1,4 +1,4 @@
-using System.Events.IntegrationEvents;
+﻿using System.Events.IntegrationEvents;
 
 namespace System.Events.Tests;
 
@@ -21,7 +21,7 @@ public sealed class EventBusPublisherTests
         var bus = new CollectingBus();
         var sut = new EventBusPublisher(bus);
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             sut.PublishAsync(new NonIntegrationEvent()));
 
         Assert.Contains("EventBusPublisher", ex.Message);

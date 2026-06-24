@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -11,7 +11,7 @@ public sealed class MinimalEndpointRouteTests
     {
         var sut = new TestMinimalEndpointRoute();
 
-        var exception = Assert.Throws<NotImplementedException>(() =>
+		NotImplementedException exception = Assert.Throws<NotImplementedException>(() =>
             sut.AddRoutes(null!));
         Assert.Contains("AddRoutes", exception.Message);
     }
@@ -32,7 +32,7 @@ public sealed class MinimalEndpointRouteTests
     {
         var sut = new TestMinimalEndpointRoute();
         var services = new ServiceCollection();
-        var configuration = new ConfigurationBuilder().Build();
+		IConfigurationRoot configuration = new ConfigurationBuilder().Build();
         bool addServicesCalled = false;
 
         sut.AddServicesCallback = () => addServicesCalled = true;

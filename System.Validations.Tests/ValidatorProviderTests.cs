@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 
@@ -9,7 +9,7 @@ public sealed class ValidatorProviderTests
     {
         var factory = new TestValidatorFactory(new TestValidator());
         var provider = new ValidatorProvider(factory);
-        var result = provider.TryGetValidator(typeof(TestEntity));
+		IValidator? result = provider.TryGetValidator(typeof(TestEntity));
 
         Assert.IsType<TestValidator>(result);
     }
@@ -19,7 +19,7 @@ public sealed class ValidatorProviderTests
     {
         var factory = new TestValidatorFactory(validator: null);
         var provider = new ValidatorProvider(factory);
-        var result = provider.TryGetValidator(typeof(TestEntity));
+		IValidator? result = provider.TryGetValidator(typeof(TestEntity));
 
         Assert.Null(result);
     }
@@ -47,7 +47,7 @@ public sealed class ValidatorProviderTests
     {
         var factory = new TestValidatorFactory(new TestValidator());
         var provider = new ValidatorProvider(factory);
-        var result = provider.TryGetValidator<TestEntity>();
+		IValidator? result = provider.TryGetValidator<TestEntity>();
 
         Assert.IsType<TestValidator>(result);
     }
@@ -57,7 +57,7 @@ public sealed class ValidatorProviderTests
     {
         var factory = new TestValidatorFactory(validator: null);
         var provider = new ValidatorProvider(factory);
-        var result = provider.TryGetValidator<TestEntity>();
+		IValidator? result = provider.TryGetValidator<TestEntity>();
 
         Assert.Null(result);
     }

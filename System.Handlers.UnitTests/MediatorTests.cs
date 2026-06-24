@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.UnitTests;
 
@@ -7,8 +7,8 @@ public sealed class MediatorTests
     [Fact]
     public async Task SendAsync_NullRequest_ThrowsArgumentNullException()
     {
-        var provider = BuildProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+		ServiceProvider provider = BuildProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             mediator.SendAsync<MediatorTestRequest, string>(null!).AsTask());
@@ -17,8 +17,8 @@ public sealed class MediatorTests
     [Fact]
     public async Task SendAsync_WithExplicitTypes_DispatchesToHandler()
     {
-        var provider = BuildProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+		ServiceProvider provider = BuildProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
 
         var result = await mediator.SendAsync<MediatorTestRequest, string>(new MediatorTestRequest("hello"));
 
@@ -28,8 +28,8 @@ public sealed class MediatorTests
     [Fact]
     public async Task SendAsync_WithNonGenericOverload_DispatchesCorrectly()
     {
-        var provider = BuildProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+		ServiceProvider provider = BuildProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
 
         var result = await mediator.SendAsync<string>(new MediatorTestRequest("world"));
 
@@ -39,8 +39,8 @@ public sealed class MediatorTests
     [Fact]
     public async Task SendAsync_WithNonGenericOverload_NullRequest_ThrowsArgumentNullException()
     {
-        var provider = BuildProvider();
-        var mediator = provider.GetRequiredService<IMediator>();
+		ServiceProvider provider = BuildProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
             mediator.SendAsync<string>(null!).AsTask());

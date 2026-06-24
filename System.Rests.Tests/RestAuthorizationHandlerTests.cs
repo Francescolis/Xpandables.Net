@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Rests;
 
 namespace System.Rests.Tests;
@@ -14,7 +14,7 @@ public sealed class RestAuthorizationHandlerTests
 
         try
         {
-            using var response = await handler.SendAsyncPublic(message, CancellationToken.None);
+            using HttpResponseMessage response = await handler.SendAsyncPublic(message, CancellationToken.None);
         }
         catch (Exception)
         {
@@ -31,7 +31,7 @@ public sealed class RestAuthorizationHandlerTests
 
         try
         {
-            using var response = await handler.SendAsyncPublic(message, CancellationToken.None);
+            using HttpResponseMessage response = await handler.SendAsyncPublic(message, CancellationToken.None);
         }
         catch (Exception)
         {
@@ -49,7 +49,7 @@ public sealed class RestAuthorizationHandlerTests
 
         try
         {
-            using var response = await handler.SendAsyncPublic(message, CancellationToken.None);
+            using HttpResponseMessage response = await handler.SendAsyncPublic(message, CancellationToken.None);
         }
         catch (Exception)
         {
@@ -83,7 +83,7 @@ public sealed class RestAuthorizationHandlerTests
 
         try
         {
-            using var response = await handler.SendAsyncPublic(message, CancellationToken.None);
+            using HttpResponseMessage response = await handler.SendAsyncPublic(message, CancellationToken.None);
         }
         catch (Exception)
         {

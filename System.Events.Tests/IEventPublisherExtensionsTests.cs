@@ -1,4 +1,4 @@
-namespace System.Events.Tests;
+﻿namespace System.Events.Tests;
 
 public sealed class IEventPublisherExtensionsTests
 {
@@ -51,7 +51,7 @@ public sealed class IEventPublisherExtensionsTests
 
         var events = new IEvent[] { new TestEvent("ok"), new TestEvent("fail"), new TestEvent("ok2") };
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             publisher.PublishAsync(events));
 
         Assert.Contains("Unable to publish the events", ex.Message);

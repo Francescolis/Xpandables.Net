@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using System.ComponentModel.DataAnnotations;
 using System.Data;
@@ -44,7 +44,7 @@ public sealed class BehaviorIntegrationTests
         var validationBehavior = new ValidationBehavior<TestCommand, string>(compositeValidator);
         var unitOfWorkBehavior = new DataUnitOfWorkBehavior<TestCommand, string>(null);
 
-        var exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
+		MultipleValidationException exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
             ExecutePipelineAsync(
                 request,
                 validationBehavior,
@@ -68,7 +68,7 @@ public sealed class BehaviorIntegrationTests
         var validationBehavior = new ValidationBehavior<TestCommand, string>(compositeValidator);
         var unitOfWorkBehavior = new DataUnitOfWorkBehavior<TestCommand, string>(unitOfWork);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ExecutePipelineAsync(
                 request,
                 validationBehavior,
@@ -148,7 +148,7 @@ public sealed class BehaviorIntegrationTests
                 request,
                 async () =>
                 {
-                    var response = await handler();
+					TResponse? response = await handler();
                     return response;
                 },
                 CancellationToken.None);

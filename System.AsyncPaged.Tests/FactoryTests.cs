@@ -1,16 +1,16 @@
-namespace System.AsyncPaged.Tests;
-
+﻿
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+namespace System.AsyncPaged.Tests;
 public sealed class FactoryTests
 {
     [Fact]
     public void AsyncPagedEnumerable_Create_FromIAsyncEnumerable_ReturnsInstance()
     {
-        var source = AsyncEnumerable.Range(0, 5);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 5);
         IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(source);
 
         Assert.NotNull(result);
@@ -26,7 +26,7 @@ public sealed class FactoryTests
     [Fact]
     public void AsyncPagedEnumerable_Create_FromIAsyncEnumerable_WithFactory()
     {
-        var source = AsyncEnumerable.Range(0, 3);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 3);
         var pagination = Pagination.Create(5, 1, totalCount: 10);
         IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(
             source, _ => ValueTask.FromResult(pagination), PaginationStrategy.Manual);
@@ -37,7 +37,7 @@ public sealed class FactoryTests
     [Fact]
     public void AsyncPagedEnumerable_Create_FromIAsyncEnumerable_WithStrategy()
     {
-        var source = AsyncEnumerable.Range(0, 5);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 5);
         IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(
             source, strategy: PaginationStrategy.PageAware);
 
@@ -47,7 +47,7 @@ public sealed class FactoryTests
     [Fact]
     public void AsyncPagedEnumerable_Create_FromQueryable_ReturnsInstance()
     {
-        var query = new[] { 1, 2, 3 }.AsQueryable();
+		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable();
         IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(query);
 
         Assert.NotNull(result);
@@ -63,7 +63,7 @@ public sealed class FactoryTests
     [Fact]
     public void AsyncPagedEnumerable_Create_FromQueryable_WithCursorOptions()
     {
-        var query = new[] { 1, 2, 3 }.AsQueryable();
+		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable();
         var cursor = CursorOptions.Create<int, int>(x => x);
 
         IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(query, cursor);
@@ -126,7 +126,7 @@ public sealed class FactoryTests
     [Fact]
     public void AsyncPagedEnumerator_Create_ReturnsInstance()
     {
-        var source = AsyncEnumerable.Range(0, 1);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 1);
         AsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Create(
             source.GetAsyncEnumerator());
 
@@ -136,7 +136,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task AsyncPagedEnumerator_Create_WithPagination_UsesProvidedPagination()
     {
-        var source = AsyncEnumerable.Range(0, 2);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 2);
         var pagination = Pagination.Create(10, 2, totalCount: 50);
         AsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Create(
             source.GetAsyncEnumerator(), pagination);
@@ -149,7 +149,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task AsyncPagedEnumerator_Create_WithStrategy()
     {
-        var source = AsyncEnumerable.Range(0, 3);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 3);
         AsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Create(
             source.GetAsyncEnumerator(),
             strategy: PaginationStrategy.PageAware);
@@ -180,7 +180,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task AsyncPagedEnumerator_DefaultPagination_IsEmpty()
     {
-        var source = AsyncEnumerable.Range(0, 1);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 1);
         AsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Create(
             source.GetAsyncEnumerator(), pagination: null);
 
@@ -191,7 +191,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task ToAsyncPagedEnumerable_IAsyncEnumerable_ReturnsPagedEnumerable()
     {
-        var source = AsyncEnumerable.Range(0, 4);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 4);
         IAsyncPagedEnumerable<int> paged = source.ToAsyncPagedEnumerable();
 
         var items = new List<int>();
@@ -213,7 +213,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task ToAsyncPagedEnumerable_IAsyncEnumerable_WithPaginationFactory()
     {
-        var source = AsyncEnumerable.Range(1, 3);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(1, 3);
         var pagination = Pagination.Create(10, 1, totalCount: 30);
         IAsyncPagedEnumerable<int> paged = source.ToAsyncPagedEnumerable(
             _ => ValueTask.FromResult(pagination));
@@ -225,7 +225,7 @@ public sealed class FactoryTests
     [Fact]
     public void ToAsyncPagedEnumerable_IAsyncEnumerable_NullPaginationFactory_ThrowsArgumentNull()
     {
-        var source = AsyncEnumerable.Range(0, 1);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 1);
         Func<CancellationToken, ValueTask<Pagination>> factory = null!;
         Assert.Throws<ArgumentNullException>(() => source.ToAsyncPagedEnumerable(factory));
     }
@@ -233,7 +233,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task ToAsyncPagedEnumerable_IAsyncEnumerable_WithExplicitPagination()
     {
-        var source = AsyncEnumerable.Range(0, 2);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 2);
         var pagination = Pagination.Create(5, 1, totalCount: 10);
         IAsyncPagedEnumerable<int> paged = source.ToAsyncPagedEnumerable(pagination);
 
@@ -244,7 +244,7 @@ public sealed class FactoryTests
     [Fact]
     public async Task ToAsyncPagedEnumerable_IAsyncEnumerable_WithTotalCount()
     {
-        var source = AsyncEnumerable.Range(0, 5);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 5);
         IAsyncPagedEnumerable<int> paged = source.ToAsyncPagedEnumerable(100);
 
         Pagination result = await paged.GetPaginationAsync();
@@ -255,14 +255,14 @@ public sealed class FactoryTests
     [Fact]
     public void ToAsyncPagedEnumerable_IAsyncEnumerable_NegativeTotalCount_ThrowsArgumentOutOfRange()
     {
-        var source = AsyncEnumerable.Range(0, 1);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 1);
         Assert.Throws<ArgumentOutOfRangeException>(() => source.ToAsyncPagedEnumerable(-1));
     }
 
     [Fact]
     public void ToAsyncPagedEnumerable_IQueryable_ReturnsPagedEnumerable()
     {
-        var query = new[] { 1, 2, 3 }.AsQueryable();
+		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable();
         IAsyncPagedEnumerable<int> paged = query.ToAsyncPagedEnumerable();
 
         Assert.NotNull(paged);
@@ -278,7 +278,7 @@ public sealed class FactoryTests
     [Fact]
     public void ToAsyncPagedEnumerable_IQueryable_WithFactory_NullFactory_ThrowsArgumentNull()
     {
-        var query = new[] { 1 }.AsQueryable();
+		IQueryable<int> query = new[] { 1 }.AsQueryable();
         Func<CancellationToken, ValueTask<Pagination>> factory = null!;
         Assert.Throws<ArgumentNullException>(() => query.ToAsyncPagedEnumerable(factory));
     }
@@ -286,7 +286,7 @@ public sealed class FactoryTests
     [Fact]
     public void ToAsyncPagedEnumerable_IQueryable_WithCursorOptions()
     {
-        var query = new[] { 1, 2 }.AsQueryable();
+		IQueryable<int> query = new[] { 1, 2 }.AsQueryable();
         var cursor = CursorOptions.Create<int, int>(x => x);
 
         IAsyncPagedEnumerable<int> paged = query.ToAsyncPagedEnumerable(

@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
@@ -16,7 +16,7 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact]
     public async Task TryWriteAsync_ThrowsArgumentNullException_WhenContextIsNull()
     {
-        var writers = Array.Empty<IProblemDetailsWriter>();
+		IProblemDetailsWriter[] writers = Array.Empty<IProblemDetailsWriter>();
         var sut = new ResultProblemDetailsService(writers);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
@@ -26,10 +26,10 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact]
     public async Task TryWriteAsync_ReturnsFalse_WhenNoWriterCanHandle()
     {
-        var writers = Array.Empty<IProblemDetailsWriter>();
+		IProblemDetailsWriter[] writers = Array.Empty<IProblemDetailsWriter>();
         var sut = new ResultProblemDetailsService(writers);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -50,7 +50,7 @@ public sealed class ResultProblemDetailsServiceTests
         var writer = new TestProblemDetailsWriter(canWrite: true);
         var sut = new ResultProblemDetailsService([writer]);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -74,7 +74,7 @@ public sealed class ResultProblemDetailsServiceTests
         var writer3 = new TestProblemDetailsWriter(canWrite: true);
         var sut = new ResultProblemDetailsService([writer1, writer2, writer3]);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -98,7 +98,7 @@ public sealed class ResultProblemDetailsServiceTests
         var writer = new TestProblemDetailsWriter(canWrite: true);
         var sut = new ResultProblemDetailsService([writer]);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -119,7 +119,7 @@ public sealed class ResultProblemDetailsServiceTests
         var writer = new TestProblemDetailsWriter(canWrite: true);
         var sut = new ResultProblemDetailsService([writer]);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -138,10 +138,10 @@ public sealed class ResultProblemDetailsServiceTests
     [Fact]
     public async Task WriteAsync_ThrowsInvalidOperationException_WhenNoWriterFound()
     {
-        var writers = Array.Empty<IProblemDetailsWriter>();
+		IProblemDetailsWriter[] writers = Array.Empty<IProblemDetailsWriter>();
         var sut = new ResultProblemDetailsService(writers);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -151,7 +151,7 @@ public sealed class ResultProblemDetailsServiceTests
             ProblemDetails = new ProblemDetails()
         };
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             sut.WriteAsync(pdContext).AsTask());
         Assert.Equal("Unable to find a registered `IProblemDetailsWriter` that can write to the given context.", exception.Message);
     }
@@ -162,7 +162,7 @@ public sealed class ResultProblemDetailsServiceTests
         var writer = new TestProblemDetailsWriter(canWrite: true);
         var sut = new ResultProblemDetailsService([writer]);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -183,7 +183,7 @@ public sealed class ResultProblemDetailsServiceTests
         var writer = new TestProblemDetailsWriter(canWrite: true);
         var sut = new ResultProblemDetailsService([writer]);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Development })
             .BuildServiceProvider();
         context.RequestServices = services;

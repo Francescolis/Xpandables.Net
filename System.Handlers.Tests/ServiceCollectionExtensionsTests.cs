@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +19,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXMediator();
 
-        var descriptor = Assert.Single(services, d => d.ServiceType == typeof(IMediator));
+		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IMediator));
         Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
     }
 
@@ -44,7 +44,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXHandler<SvcRequest, string, SvcHandler>();
 
-        var descriptor = Assert.Single(services, d => d.ServiceType == typeof(IRequestDispatcher<string>));
+		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IRequestDispatcher<string>));
         Assert.Equal(ServiceLifetime.Singleton, descriptor.Lifetime);
     }
 
@@ -54,7 +54,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXHandler<SvcRequest, string, SvcHandler>();
 
-        var descriptor = Assert.Single(services, d =>
+		ServiceDescriptor descriptor = Assert.Single(services, d =>
             d.ServiceType == typeof(IRequestHandler<SvcRequest, string>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(SvcHandler), descriptor.ImplementationType);
@@ -81,7 +81,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXPipelineBehavior<SvcRequest, string, DummyBehavior>();
 
-        var descriptor = Assert.Single(services, d =>
+		ServiceDescriptor descriptor = Assert.Single(services, d =>
             d.ServiceType == typeof(IPipelineBehavior<SvcRequest, string>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(DummyBehavior), descriptor.ImplementationType);
@@ -108,7 +108,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXPipelinePreBehavior<SvcRequest, string, DummyPreBehavior>();
 
-        var descriptor = Assert.Single(services, d =>
+		ServiceDescriptor descriptor = Assert.Single(services, d =>
             d.ServiceType == typeof(IPipelinePreBehavior<SvcRequest, string>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(DummyPreBehavior), descriptor.ImplementationType);
@@ -135,7 +135,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXPipelinePostBehavior<SvcRequest, string, DummyPostBehavior>();
 
-        var descriptor = Assert.Single(services, d =>
+		ServiceDescriptor descriptor = Assert.Single(services, d =>
             d.ServiceType == typeof(IPipelinePostBehavior<SvcRequest, string>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(DummyPostBehavior), descriptor.ImplementationType);
@@ -162,7 +162,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXHandlerException<SvcRequest, string, DummyExceptionHandler>();
 
-        var descriptor = Assert.Single(services, d =>
+		ServiceDescriptor descriptor = Assert.Single(services, d =>
             d.ServiceType == typeof(IRequestHandlerException<SvcRequest, string>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(DummyExceptionHandler), descriptor.ImplementationType);
@@ -188,7 +188,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXAuthorizationBehavior();
 
-        var descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelineBehavior<,>));
+		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelineBehavior<,>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(AuthorizationBehavior<,>), descriptor.ImplementationType);
     }
@@ -213,7 +213,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXCachingBehavior();
 
-        var descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelineBehavior<,>));
+		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelineBehavior<,>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(CachingBehavior<,>), descriptor.ImplementationType);
     }
@@ -238,7 +238,7 @@ public sealed class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddXExceptionBehavior();
 
-        var descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelineBehavior<,>));
+		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelineBehavior<,>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(ExceptionBehavior<,>), descriptor.ImplementationType);
     }

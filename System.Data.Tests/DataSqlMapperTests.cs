@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 
 namespace System.Data.Tests;
@@ -10,7 +10,7 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Map_Scalar_Type()
     {
-        using var reader = CreateReader(new[] { "Value" }, new object[] { 42 });
+        using DbDataReader reader = CreateReader(new[] { "Value" }, new object[] { 42 });
 
         reader.Read();
         int result = _mapper.MapToResult<int>(reader);
@@ -21,7 +21,7 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Map_String()
     {
-        using var reader = CreateReader(new[] { "Name" }, new object[] { "Hello" });
+        using DbDataReader reader = CreateReader(new[] { "Name" }, new object[] { "Hello" });
 
         reader.Read();
         string? result = _mapper.MapToResult<string>(reader);
@@ -32,10 +32,10 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Map_To_Class_By_Property()
     {
-        using var reader = CreateReader(new[] { "Id", "Name" }, new object[] { 1, "Test" });
+        using DbDataReader reader = CreateReader(new[] { "Id", "Name" }, new object[] { 1, "Test" });
 
         reader.Read();
-        var result = _mapper.MapToResult<MapEntity>(reader);
+		MapEntity result = _mapper.MapToResult<MapEntity>(reader);
 
         Assert.NotNull(result);
         Assert.Equal(1, result.Id);
@@ -45,10 +45,10 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Map_To_Record()
     {
-        using var reader = CreateReader(new[] { "Id", "Name" }, new object[] { 100, "Record" });
+        using DbDataReader reader = CreateReader(new[] { "Id", "Name" }, new object[] { 100, "Record" });
 
         reader.Read();
-        var result = _mapper.MapToResult<MapRecord>(reader);
+		MapRecord result = _mapper.MapToResult<MapRecord>(reader);
 
         Assert.Equal(100, result.Id);
         Assert.Equal("Record", result.Name);
@@ -57,10 +57,10 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Map_To_Record_With_ColumnAttribute()
     {
-        using var reader = CreateReader(new[] { "user_id", "full_name" }, new object[] { 42, "John" });
+        using DbDataReader reader = CreateReader(new[] { "user_id", "full_name" }, new object[] { 42, "John" });
 
         reader.Read();
-        var result = _mapper.MapToResult<ColumnAttributedEntity>(reader);
+		ColumnAttributedEntity result = _mapper.MapToResult<ColumnAttributedEntity>(reader);
 
         Assert.Equal(42, result.UserId);
         Assert.Equal("John", result.FullName);
@@ -69,10 +69,10 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Handle_Null_Values()
     {
-        using var reader = CreateReader(new[] { "Id", "Name" }, new object[] { DBNull.Value, DBNull.Value });
+        using DbDataReader reader = CreateReader(new[] { "Id", "Name" }, new object[] { DBNull.Value, DBNull.Value });
 
         reader.Read();
-        var result = _mapper.MapToResult<MapEntity>(reader);
+		MapEntity result = _mapper.MapToResult<MapEntity>(reader);
 
         Assert.NotNull(result);
         Assert.Equal(0, result.Id);
@@ -82,11 +82,11 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_With_Specification_Identity_Should_Map_Entity()
     {
-        using var reader = CreateReader(new[] { "Id", "Name" }, new object[] { 10, "Spec" });
-        var spec = DataSpecification.For<MapEntity>().Build();
+        using DbDataReader reader = CreateReader(new[] { "Id", "Name" }, new object[] { 10, "Spec" });
+		DataSpecification<MapEntity, MapEntity> spec = DataSpecification.For<MapEntity>().Build();
 
         reader.Read();
-        var result = _mapper.MapToResult(spec, reader);
+		MapEntity result = _mapper.MapToResult(spec, reader);
 
         Assert.NotNull(result);
         Assert.Equal(10, result.Id);
@@ -96,12 +96,12 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_With_Projection_Should_Apply_Client_Selector()
     {
-        using var reader = CreateReader(new[] { "EntityId", "EntityName" }, new object[] { 5, "Project" });
-        var spec = DataSpecification.For<MapEntity>()
+        using DbDataReader reader = CreateReader(new[] { "EntityId", "EntityName" }, new object[] { 5, "Project" });
+		DataSpecification<MapEntity, Projection> spec = DataSpecification.For<MapEntity>()
             .Select(e => new Projection { EntityId = e.Id, EntityName = e.Name });
 
         reader.Read();
-        var result = _mapper.MapToResult(spec, reader);
+		Projection result = _mapper.MapToResult(spec, reader);
 
         Assert.Equal(5, result.EntityId);
         Assert.Equal("Project", result.EntityName);
@@ -122,7 +122,7 @@ public sealed class DataSqlMapperTests
     [Fact]
     public void MapToResult_Should_Throw_For_Null_Specification()
     {
-        using var reader = CreateReader(new[] { "Id" }, new object[] { 1 });
+        using DbDataReader reader = CreateReader(new[] { "Id" }, new object[] { 1 });
 
         Assert.Throws<ArgumentNullException>(() => _mapper.MapToResult<MapEntity, MapEntity>(null!, reader));
     }

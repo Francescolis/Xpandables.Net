@@ -1,4 +1,4 @@
-using System.Data.Common;
+﻿using System.Data.Common;
 
 namespace System.Data.Tests;
 
@@ -80,7 +80,7 @@ public sealed class DataTransactionTests
 
         transaction.Commit();
 
-        var ex = Assert.Throws<InvalidOperationException>(() => transaction.Commit());
+		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => transaction.Commit());
         Assert.Contains("committed", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 

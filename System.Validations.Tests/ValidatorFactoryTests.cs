@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,11 +10,11 @@ public sealed class ValidatorFactoryTests
     {
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, TestValidator>();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
 
         var resolvers = new IValidatorResolver[] { new ValidatorResolver<TestEntity>() };
         var factory = new ValidatorFactory(provider, resolvers);
-        var result = factory.CreateValidator(typeof(TestEntity));
+		IValidator? result = factory.CreateValidator(typeof(TestEntity));
 
         Assert.IsType<TestValidator>(result);
     }
@@ -23,10 +23,10 @@ public sealed class ValidatorFactoryTests
     public void CreateValidator_ByType_WithNoMatchingResolver_ReturnsNull()
     {
         var services = new ServiceCollection();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
 
         var factory = new ValidatorFactory(provider, []);
-        var result = factory.CreateValidator(typeof(TestEntity));
+		IValidator? result = factory.CreateValidator(typeof(TestEntity));
 
         Assert.Null(result);
     }
@@ -35,7 +35,7 @@ public sealed class ValidatorFactoryTests
     public void CreateValidator_ByType_WithNullType_ThrowsArgumentNullException()
     {
         var services = new ServiceCollection();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
 
         var factory = new ValidatorFactory(provider, []);
 
@@ -47,10 +47,10 @@ public sealed class ValidatorFactoryTests
     {
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, TestValidator>();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
 
         var factory = new ValidatorFactory(provider, []);
-        var result = ((IValidatorFactory)factory).CreateValidator<TestEntity>();
+		IValidator<TestEntity>? result = ((IValidatorFactory)factory).CreateValidator<TestEntity>();
 
         Assert.IsType<TestValidator>(result);
     }
@@ -59,10 +59,10 @@ public sealed class ValidatorFactoryTests
     public void CreateValidator_Generic_WithNoRegistration_ReturnsNull()
     {
         var services = new ServiceCollection();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
 
         var factory = new ValidatorFactory(provider, []);
-        var result = ((IValidatorFactory)factory).CreateValidator<TestEntity>();
+		IValidator<TestEntity>? result = ((IValidatorFactory)factory).CreateValidator<TestEntity>();
 
         Assert.Null(result);
     }
@@ -71,11 +71,11 @@ public sealed class ValidatorFactoryTests
     public void CreateValidator_ByType_WithResolverReturningNull_ReturnsNull()
     {
         var services = new ServiceCollection();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
 
         var resolvers = new IValidatorResolver[] { new NullResolver<TestEntity>() };
         var factory = new ValidatorFactory(provider, resolvers);
-        var result = factory.CreateValidator(typeof(TestEntity));
+		IValidator? result = factory.CreateValidator(typeof(TestEntity));
 
         Assert.Null(result);
     }

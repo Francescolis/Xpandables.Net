@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Security;
 using System.Security.Authentication;
 
@@ -265,7 +265,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void Success_SuccessCode_ReturnsStatusCode()
     {
-        var result = HttpStatusCode.OK.Success();
+		HttpStatusCode result = HttpStatusCode.OK.Success();
 
         Assert.Equal(HttpStatusCode.OK, result);
     }
@@ -297,7 +297,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void Failure_FailureCode_ReturnsStatusCode()
     {
-        var result = HttpStatusCode.BadRequest.Failure();
+		HttpStatusCode result = HttpStatusCode.BadRequest.Failure();
 
         Assert.Equal(HttpStatusCode.BadRequest, result);
     }
@@ -305,7 +305,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_BadRequest_ReturnsArgumentException()
     {
-        var ex = HttpStatusCode.BadRequest.GetException("bad request");
+		Exception ex = HttpStatusCode.BadRequest.GetException("bad request");
 
         Assert.IsType<ArgumentException>(ex);
         Assert.Equal("bad request", ex.Message);
@@ -314,7 +314,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_Unauthorized_ReturnsUnauthorizedAccessException()
     {
-        var ex = HttpStatusCode.Unauthorized.GetException("unauthorized");
+		Exception ex = HttpStatusCode.Unauthorized.GetException("unauthorized");
 
         Assert.IsType<UnauthorizedAccessException>(ex);
     }
@@ -322,7 +322,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_Forbidden_ReturnsSecurityException()
     {
-        var ex = HttpStatusCode.Forbidden.GetException("forbidden");
+		Exception ex = HttpStatusCode.Forbidden.GetException("forbidden");
 
         Assert.IsType<SecurityException>(ex);
     }
@@ -330,7 +330,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_NotFound_ReturnsKeyNotFoundException()
     {
-        var ex = HttpStatusCode.NotFound.GetException("not found");
+		Exception ex = HttpStatusCode.NotFound.GetException("not found");
 
         Assert.IsType<KeyNotFoundException>(ex);
     }
@@ -338,7 +338,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_Conflict_ReturnsIOException()
     {
-        var ex = HttpStatusCode.Conflict.GetException("conflict");
+		Exception ex = HttpStatusCode.Conflict.GetException("conflict");
 
         Assert.IsType<IOException>(ex);
     }
@@ -346,7 +346,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_InternalServerError_ReturnsInvalidOperationException()
     {
-        var ex = HttpStatusCode.InternalServerError.GetException("server error");
+		Exception ex = HttpStatusCode.InternalServerError.GetException("server error");
 
         Assert.IsType<InvalidOperationException>(ex);
     }
@@ -354,7 +354,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_NotImplemented_ReturnsNotImplementedException()
     {
-        var ex = HttpStatusCode.NotImplemented.GetException("not implemented");
+		Exception ex = HttpStatusCode.NotImplemented.GetException("not implemented");
 
         Assert.IsType<NotImplementedException>(ex);
     }
@@ -362,7 +362,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_BadGateway_ReturnsWebException()
     {
-        var ex = HttpStatusCode.BadGateway.GetException("bad gateway");
+		Exception ex = HttpStatusCode.BadGateway.GetException("bad gateway");
 
         Assert.IsType<System.Net.WebException>(ex);
     }
@@ -370,7 +370,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_RequestTimeout_ReturnsTimeoutException()
     {
-        var ex = HttpStatusCode.RequestTimeout.GetException("timeout");
+		Exception ex = HttpStatusCode.RequestTimeout.GetException("timeout");
 
         Assert.IsType<TimeoutException>(ex);
     }
@@ -378,7 +378,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_MethodNotAllowed_ReturnsNotSupportedException()
     {
-        var ex = HttpStatusCode.MethodNotAllowed.GetException("not allowed");
+		Exception ex = HttpStatusCode.MethodNotAllowed.GetException("not allowed");
 
         Assert.IsType<NotSupportedException>(ex);
     }
@@ -386,7 +386,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_ProxyAuthenticationRequired_ReturnsAuthenticationException()
     {
-        var ex = HttpStatusCode.ProxyAuthenticationRequired.GetException("proxy auth");
+		Exception ex = HttpStatusCode.ProxyAuthenticationRequired.GetException("proxy auth");
 
         Assert.IsType<AuthenticationException>(ex);
     }
@@ -394,7 +394,7 @@ public sealed class HttpStatusCodeExtensionsTests
     [Fact]
     public void GetException_GatewayTimeout_ReturnsTimeoutException()
     {
-        var ex = HttpStatusCode.GatewayTimeout.GetException("gw timeout");
+		Exception ex = HttpStatusCode.GatewayTimeout.GetException("gw timeout");
 
         Assert.IsType<TimeoutException>(ex);
     }
@@ -409,7 +409,7 @@ public sealed class HttpStatusCodeExtensionsTests
     public void GetException_WithInnerException_IncludesInner()
     {
         var inner = new InvalidOperationException("inner");
-        var ex = HttpStatusCode.BadRequest.GetException("msg", inner);
+		Exception ex = HttpStatusCode.BadRequest.GetException("msg", inner);
 
         Assert.Same(inner, ex.InnerException);
     }

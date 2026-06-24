@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
@@ -13,12 +13,12 @@ public sealed class EventSourcingIntegrationTests
         var eventStore = new InMemoryEventStore();
         var accountId = Guid.CreateVersion7();
 
-        var aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
         aggregate.OpenAccount(accountId, "Alice", 1000m);
         aggregate.Deposit(500m);
         aggregate.Withdraw(200m);
 
-        var uncommitted = aggregate.DequeueUncommittedEvents();
+		IReadOnlyCollection<IDomainEvent> uncommitted = aggregate.DequeueUncommittedEvents();
         Assert.Equal(3, uncommitted.Count);
 
         var appendRequest = new AppendRequest
@@ -27,11 +27,11 @@ public sealed class EventSourcingIntegrationTests
             Events = uncommitted,
             ExpectedVersion = -1
         };
-        var result = await eventStore.AppendToStreamAsync(appendRequest);
+		AppendResult result = await eventStore.AppendToStreamAsync(appendRequest);
         Assert.NotEmpty(result.EventIds);
         aggregate.MarkEventsAsCommitted();
 
-        var loaded = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount loaded = BankAccount.Factory.Create(CreateArgs.Empty);
         var readRequest = new ReadStreamRequest
         {
             StreamId = accountId,
@@ -39,7 +39,7 @@ public sealed class EventSourcingIntegrationTests
             MaxCount = int.MaxValue
         };
         var envelopeResults = new List<EnvelopeResult>();
-        await foreach (var envelope in eventStore.ReadStreamAsync(readRequest))
+        await foreach (EnvelopeResult envelope in eventStore.ReadStreamAsync(readRequest))
         {
             envelopeResults.Add(envelope);
         }
@@ -64,12 +64,12 @@ public sealed class EventSourcingIntegrationTests
         var eventStore = new InMemoryEventStore();
         var accountId = Guid.CreateVersion7();
 
-        var aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
         aggregate.OpenAccount(accountId, "Bob", 500m);
         aggregate.Deposit(100m);
         aggregate.Freeze();
 
-        var events = aggregate.DequeueUncommittedEvents();
+		IReadOnlyCollection<IDomainEvent> events = aggregate.DequeueUncommittedEvents();
         await eventStore.AppendToStreamAsync(new AppendRequest
         {
             StreamId = accountId,
@@ -77,9 +77,9 @@ public sealed class EventSourcingIntegrationTests
             ExpectedVersion = -1
         });
 
-        var loaded = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount loaded = BankAccount.Factory.Create(CreateArgs.Empty);
         var storedEvents = new List<IDomainEvent>();
-        await foreach (var envelope in eventStore.ReadStreamAsync(new ReadStreamRequest
+        await foreach (EnvelopeResult envelope in eventStore.ReadStreamAsync(new ReadStreamRequest
         {
             StreamId = accountId,
             FromVersion = -1,
@@ -104,9 +104,9 @@ public sealed class EventSourcingIntegrationTests
         var eventStore = new InMemoryEventStore();
         var accountId = Guid.CreateVersion7();
 
-        var aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
         aggregate.OpenAccount(accountId, "Concurrent", 1000m);
-        var events = aggregate.DequeueUncommittedEvents();
+		IReadOnlyCollection<IDomainEvent> events = aggregate.DequeueUncommittedEvents();
 
         await eventStore.AppendToStreamAsync(new AppendRequest
         {
@@ -115,7 +115,7 @@ public sealed class EventSourcingIntegrationTests
             ExpectedVersion = -1
         });
 
-        var appendResult = await eventStore.AppendToStreamAsync(new AppendRequest
+		AppendResult appendResult = await eventStore.AppendToStreamAsync(new AppendRequest
         {
             StreamId = accountId,
             Events = [new MoneyDeposited { StreamId = accountId, Amount = 100m }],
@@ -145,12 +145,12 @@ public sealed class EventSourcingIntegrationTests
 
         await outbox.EnqueueAsync(events);
 
-        var dequeued = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> dequeued = await outbox.DequeueAsync(maxEvents: 10);
         Assert.Equal(2, dequeued.Count);
 
         await outbox.CompleteAsync(dequeued.Select(e => new CompletedOutboxEvent(e.EventId)));
 
-        var empty = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> empty = await outbox.DequeueAsync(maxEvents: 10);
         Assert.Empty(empty);
     }
 
@@ -161,12 +161,12 @@ public sealed class EventSourcingIntegrationTests
         var evt = new AccountCreatedIntegrationEvent(Guid.CreateVersion7(), 100m);
 
         await outbox.EnqueueAsync([evt]);
-        var dequeued = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> dequeued = await outbox.DequeueAsync(maxEvents: 10);
         Assert.Single(dequeued);
 
         await outbox.FailAsync([new FailedOutboxEvent(evt.EventId, "Processing failed")]);
 
-        var empty = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> empty = await outbox.DequeueAsync(maxEvents: 10);
         Assert.Empty(empty);
     }
 
@@ -176,13 +176,13 @@ public sealed class EventSourcingIntegrationTests
         var inbox = new InMemoryInboxStore();
         var evt = new AccountCreatedIntegrationEvent(Guid.CreateVersion7(), 100m);
 
-        var result = await inbox.ReceiveAsync(evt, "test-consumer");
+		InboxReceiveResult result = await inbox.ReceiveAsync(evt, "test-consumer");
         Assert.Equal(EventStatus.ACCEPTED, result.Status);
 
         await inbox.CompleteAsync(CancellationToken.None,
             new CompletedInboxEvent(evt.EventId, "test-consumer"));
 
-        var duplicate = await inbox.ReceiveAsync(evt, "test-consumer");
+		InboxReceiveResult duplicate = await inbox.ReceiveAsync(evt, "test-consumer");
         Assert.Equal(EventStatus.DUPLICATE, duplicate.Status);
     }
 
@@ -203,10 +203,10 @@ public sealed class EventSourcingIntegrationTests
         var inbox = new InMemoryInboxStore();
         var evt = new AccountCreatedIntegrationEvent(Guid.CreateVersion7(), 100m);
 
-        var first = await inbox.ReceiveAsync(evt, "consumer");
+		InboxReceiveResult first = await inbox.ReceiveAsync(evt, "consumer");
         Assert.Equal(EventStatus.ACCEPTED, first.Status);
 
-        var second = await inbox.ReceiveAsync(evt, "consumer");
+		InboxReceiveResult second = await inbox.ReceiveAsync(evt, "consumer");
         Assert.Equal(EventStatus.DUPLICATE, second.Status);
     }
 
@@ -218,9 +218,9 @@ public sealed class EventSourcingIntegrationTests
 
         Assert.False(await eventStore.StreamExistsAsync(accountId));
 
-        var aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
         aggregate.OpenAccount(accountId, "Stream", 100m);
-        var events = aggregate.DequeueUncommittedEvents();
+		IReadOnlyCollection<IDomainEvent> events = aggregate.DequeueUncommittedEvents();
         await eventStore.AppendToStreamAsync(new AppendRequest
         {
             StreamId = accountId,
@@ -239,10 +239,10 @@ public sealed class EventSourcingIntegrationTests
 
         Assert.Equal(-1, await eventStore.GetStreamVersionAsync(accountId));
 
-        var aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
+		BankAccount aggregate = BankAccount.Factory.Create(CreateArgs.Empty);
         aggregate.OpenAccount(accountId, "Version", 100m);
         aggregate.Deposit(50m);
-        var events = aggregate.DequeueUncommittedEvents();
+		IReadOnlyCollection<IDomainEvent> events = aggregate.DequeueUncommittedEvents();
         await eventStore.AppendToStreamAsync(new AppendRequest
         {
             StreamId = accountId,
@@ -406,7 +406,7 @@ public sealed class EventSourcingIntegrationTests
 
         public Task<AppendResult> AppendToStreamAsync(AppendRequest request, CancellationToken cancellationToken = default)
         {
-            var stream = _streams.GetOrAdd(request.StreamId, _ => []);
+			List<StoredEvent> stream = _streams.GetOrAdd(request.StreamId, _ => []);
             var eventList = request.Events.ToList();
 
             long currentVersion = stream.Count > 0 ? stream[^1].StreamVersion : -1;
@@ -421,7 +421,7 @@ public sealed class EventSourcingIntegrationTests
             var eventIds = new List<Guid>();
             long nextVersion = currentVersion + 1;
 
-            foreach (var evt in eventList)
+            foreach (IEvent? evt in eventList)
             {
                 long seq = Interlocked.Increment(ref _globalSequence);
 
@@ -451,14 +451,14 @@ public sealed class EventSourcingIntegrationTests
             ReadStreamRequest request,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            if (_streams.TryGetValue(request.StreamId, out var stream))
+            if (_streams.TryGetValue(request.StreamId, out List<StoredEvent>? stream))
             {
                 var filtered = stream
                     .Where(s => s.StreamVersion > request.FromVersion)
                     .Take(request.MaxCount)
                     .ToList();
 
-                foreach (var stored in filtered)
+                foreach (StoredEvent? stored in filtered)
                 {
                     yield return new EnvelopeResult
                     {
@@ -484,7 +484,7 @@ public sealed class EventSourcingIntegrationTests
 
         public Task<long> GetStreamVersionAsync(Guid streamId, CancellationToken cancellationToken = default)
         {
-            if (_streams.TryGetValue(streamId, out var stream) && stream.Count > 0)
+            if (_streams.TryGetValue(streamId, out List<StoredEvent>? stream) && stream.Count > 0)
             {
                 return Task.FromResult(stream[^1].StreamVersion);
             }
@@ -537,7 +537,7 @@ public sealed class EventSourcingIntegrationTests
 
         public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default)
         {
-            foreach (var evt in events)
+            foreach (IIntegrationEvent evt in events)
             {
                 _queue.Enqueue(new OutboxEntry(evt, DateTime.UtcNow));
             }
@@ -554,7 +554,7 @@ public sealed class EventSourcingIntegrationTests
 
             for (int i = 0; i < maxEvents; i++)
             {
-                if (_queue.TryDequeue(out var entry))
+                if (_queue.TryDequeue(out OutboxEntry? entry))
                 {
                     _processing.TryAdd(entry.Event.EventId, entry);
                     result.Add(entry.Event);
@@ -572,9 +572,9 @@ public sealed class EventSourcingIntegrationTests
             IEnumerable<CompletedOutboxEvent> successes,
             CancellationToken cancellationToken = default)
         {
-            foreach (var success in successes)
+            foreach (CompletedOutboxEvent success in successes)
             {
-                if (_processing.TryRemove(success.EventId, out var entry))
+                if (_processing.TryRemove(success.EventId, out OutboxEntry? entry))
                 {
                     _completed.TryAdd(success.EventId, entry);
                 }
@@ -587,9 +587,9 @@ public sealed class EventSourcingIntegrationTests
             IEnumerable<FailedOutboxEvent> failures,
             CancellationToken cancellationToken = default)
         {
-            foreach (var failure in failures)
+            foreach (FailedOutboxEvent failure in failures)
             {
-                if (_processing.TryRemove(failure.EventId, out var entry))
+                if (_processing.TryRemove(failure.EventId, out OutboxEntry? entry))
                 {
                     _failed.TryAdd(failure.EventId, entry);
                 }
@@ -621,7 +621,7 @@ public sealed class EventSourcingIntegrationTests
         {
             var key = $"{@event.EventId}:{consumer}";
 
-            if (_store.TryGetValue(key, out var existing))
+            if (_store.TryGetValue(key, out InboxEntry? existing))
             {
                 return Task.FromResult(new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE));
             }
@@ -641,10 +641,10 @@ public sealed class EventSourcingIntegrationTests
             CancellationToken cancellationToken,
             params CompletedInboxEvent[] events)
         {
-            foreach (var evt in events)
+            foreach (CompletedInboxEvent evt in events)
             {
                 var key = $"{evt.EventId}:{evt.Consumer}";
-                if (_store.TryGetValue(key, out var entry))
+                if (_store.TryGetValue(key, out InboxEntry? entry))
                 {
                     _store[key] = entry with { Status = EventStatus.PROCESSED };
                 }
@@ -657,10 +657,10 @@ public sealed class EventSourcingIntegrationTests
             CancellationToken cancellationToken,
             params FailedInboxEvent[] failures)
         {
-            foreach (var failure in failures)
+            foreach (FailedInboxEvent failure in failures)
             {
                 var key = $"{failure.EventId}:{failure.Consumer}";
-                if (_store.TryGetValue(key, out var entry))
+                if (_store.TryGetValue(key, out InboxEntry? entry))
                 {
                     _store[key] = entry with { Status = EventStatus.ONERROR };
                 }

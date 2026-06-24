@@ -1,4 +1,4 @@
-using System.Rests;
+﻿using System.Rests;
 
 namespace System.Rests.Tests;
 
@@ -32,7 +32,7 @@ public sealed class RestSettingsTests
     [Fact]
     public void Location_CanBeCombined()
     {
-        var combined = RestSettings.Location.Body | RestSettings.Location.Query | RestSettings.Location.Header;
+		RestSettings.Location combined = RestSettings.Location.Body | RestSettings.Location.Query | RestSettings.Location.Header;
         Assert.True(combined.HasFlag(RestSettings.Location.Body));
         Assert.True(combined.HasFlag(RestSettings.Location.Query));
         Assert.True(combined.HasFlag(RestSettings.Location.Header));

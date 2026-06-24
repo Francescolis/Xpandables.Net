@@ -1,277 +1,280 @@
-using System.Data.Common;
+﻿using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 
 namespace System.Data.Tests;
 
 public sealed class DataConnectionScopeTests
 {
-    [Fact]
-    public void Constructor_Should_Wrap_Connection()
-    {
-        using var connection = new FakeConnection();
-        using var scope = new DataConnectionScope(connection);
+	[Fact]
+	public void Constructor_Should_Wrap_Connection()
+	{
+		using var connection = new FakeConnection();
+		using var scope = new DataConnectionScope(connection);
 
-        Assert.Same(connection, scope.Connection);
-        Assert.Null(scope.CurrentTransaction);
-        Assert.False(scope.HasActiveTransaction);
-    }
+		Assert.Same(connection, scope.Connection);
+		Assert.Null(scope.CurrentTransaction);
+		Assert.False(scope.HasActiveTransaction);
+	}
 
-    [Fact]
-    public void Constructor_Should_Throw_For_Null()
-    {
-        Assert.Throws<ArgumentNullException>(() => new DataConnectionScope(null!));
-    }
+	[Fact]
+	public void Constructor_Should_Throw_For_Null()
+	{
+		Assert.Throws<ArgumentNullException>(() => new DataConnectionScope(null!));
+	}
 
-    [Fact]
-    public void CreateCommand_Should_Return_Command_With_Connection()
-    {
-        using var connection = new FakeConnection();
-        using var scope = new DataConnectionScope(connection);
+	[Fact]
+	public void CreateCommand_Should_Return_Command_With_Connection()
+	{
+		using var connection = new FakeConnection();
+		using var scope = new DataConnectionScope(connection);
 
-        DbCommand command = scope.CreateCommand();
+		DbCommand command = scope.CreateCommand();
 
-        Assert.NotNull(command);
-        Assert.Same(connection, command.Connection);
-        Assert.Null(command.Transaction);
-    }
+		Assert.NotNull(command);
+		Assert.Same(connection, command.Connection);
+		Assert.Null(command.Transaction);
+	}
 
-    [Fact]
-    public void CreateCommand_With_ActiveTransaction_Should_Set_Transaction()
-    {
-        using var connection = new FakeConnection();
-        connection.Open();
-        using var scope = new DataConnectionScope(connection);
-        IDataTransaction transaction = scope.BeginTransaction();
+	[Fact]
+	public void CreateCommand_With_ActiveTransaction_Should_Set_Transaction()
+	{
+		using var connection = new FakeConnection();
+		connection.Open();
+		using var scope = new DataConnectionScope(connection);
+		IDataTransaction transaction = scope.BeginTransaction();
 
-        DbCommand command = scope.CreateCommand();
+		DbCommand command = scope.CreateCommand();
 
-        Assert.NotNull(command.Transaction);
-        Assert.Same(transaction.DbTransaction, command.Transaction);
-    }
+		Assert.NotNull(command.Transaction);
+		Assert.Same(transaction.DbTransaction, command.Transaction);
+	}
 
-    [Fact]
-    public void CreateCommand_With_QueryResult_Should_Set_CommandText_And_Parameters()
-    {
-        using var connection = new FakeConnection();
-        using var scope = new DataConnectionScope(connection);
-        var queryResult = new SqlQueryResult("SELECT 1", [new SqlParameter("p1", 42)]);
+	[Fact]
+	public void CreateCommand_With_QueryResult_Should_Set_CommandText_And_Parameters()
+	{
+		using var connection = new FakeConnection();
+		using var scope = new DataConnectionScope(connection);
+		var queryResult = new SqlQueryResult("SELECT 1", [new SqlParameter("p1", 42)]);
 
-        DbCommand command = scope.CreateCommand(queryResult);
+		DbCommand command = scope.CreateCommand(queryResult);
 
-        Assert.Equal("SELECT 1", command.CommandText);
-        Assert.Equal(1, command.Parameters.Count);
-    }
+		Assert.Equal("SELECT 1", command.CommandText);
+		Assert.Single(command.Parameters);
+	}
 
-    [Fact]
-    public void BeginTransaction_Should_Return_Active_Transaction()
-    {
-        using var connection = new FakeConnection();
-        connection.Open();
-        using var scope = new DataConnectionScope(connection);
+	[Fact]
+	public void BeginTransaction_Should_Return_Active_Transaction()
+	{
+		using var connection = new FakeConnection();
+		connection.Open();
+		using var scope = new DataConnectionScope(connection);
 
-        IDataTransaction transaction = scope.BeginTransaction();
+		IDataTransaction transaction = scope.BeginTransaction();
 
-        Assert.NotNull(transaction);
-        Assert.Same(transaction, scope.CurrentTransaction);
-        Assert.True(scope.HasActiveTransaction);
-    }
+		Assert.NotNull(transaction);
+		Assert.Same(transaction, scope.CurrentTransaction);
+		Assert.True(scope.HasActiveTransaction);
+	}
 
-    [Fact]
-    public void BeginTransaction_Should_Throw_If_Already_Active()
-    {
-        using var connection = new FakeConnection();
-        connection.Open();
-        using var scope = new DataConnectionScope(connection);
-        
-        scope.BeginTransaction();
+	[Fact]
+	public void BeginTransaction_Should_Throw_If_Already_Active()
+	{
+		using var connection = new FakeConnection();
+		connection.Open();
+		using var scope = new DataConnectionScope(connection);
 
-        Assert.Throws<InvalidOperationException>(() => scope.BeginTransaction());
-    }
+		scope.BeginTransaction();
 
-    [Fact]
-    public void BeginTransaction_Should_Throw_If_Disposed()
-    {
-        var scope = new DataConnectionScope(new FakeConnection());
-        scope.Dispose();
+		Assert.Throws<InvalidOperationException>(() => scope.BeginTransaction());
+	}
 
-        Assert.Throws<ObjectDisposedException>(() => scope.BeginTransaction());
-    }
+	[Fact]
+	public void BeginTransaction_Should_Throw_If_Disposed()
+	{
+		var scope = new DataConnectionScope(new FakeConnection());
+		scope.Dispose();
 
-    [Fact]
-    public void BeginTransaction_Should_Throw_TransactionActive_When_HasActiveTransaction_True()
-    {
-        using var connection = new FakeConnection();
-        connection.Open();
-        using var scope = new DataConnectionScope(connection);
+		Assert.Throws<ObjectDisposedException>(() => scope.BeginTransaction());
+	}
 
-        scope.BeginTransaction();
+	[Fact]
+	public void BeginTransaction_Should_Throw_TransactionActive_When_HasActiveTransaction_True()
+	{
+		using var connection = new FakeConnection();
+		connection.Open();
+		using var scope = new DataConnectionScope(connection);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => scope.BeginTransaction());
-        Assert.Contains("already active", ex.Message, StringComparison.OrdinalIgnoreCase);
-    }
+		scope.BeginTransaction();
 
-    [Fact]
-    public async Task BeginTransactionAsync_Should_Return_Active_Transaction()
-    {
-        using var connection = new FakeConnection();
-        connection.Open();
-        using var scope = new DataConnectionScope(connection);
+		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => scope.BeginTransaction());
+		Assert.Contains("already active", ex.Message, StringComparison.OrdinalIgnoreCase);
+	}
 
-        IDataTransaction transaction = await scope.BeginTransactionAsync();
+	[Fact]
+	public async Task BeginTransactionAsync_Should_Return_Active_Transaction()
+	{
+		using var connection = new FakeConnection();
+		connection.Open();
+		using var scope = new DataConnectionScope(connection);
 
-        Assert.NotNull(transaction);
-        Assert.True(scope.HasActiveTransaction);
-    }
+		IDataTransaction transaction = await scope.BeginTransactionAsync();
 
-    [Fact]
-    public void Transaction_Completed_Should_Clear_CurrentTransaction()
-    {
-        using var connection = new FakeConnection();
-        connection.Open();
-        using var scope = new DataConnectionScope(connection);
-        IDataTransaction transaction = scope.BeginTransaction();
+		Assert.NotNull(transaction);
+		Assert.True(scope.HasActiveTransaction);
+	}
 
-        transaction.Commit();
+	[Fact]
+	public void Transaction_Completed_Should_Clear_CurrentTransaction()
+	{
+		using var connection = new FakeConnection();
+		connection.Open();
+		using var scope = new DataConnectionScope(connection);
+		IDataTransaction transaction = scope.BeginTransaction();
 
-        Assert.Null(scope.CurrentTransaction);
-        Assert.False(scope.HasActiveTransaction);
-    }
+		transaction.Commit();
 
-    [Fact]
-    public void EnsureOpenAsync_Should_Open_Connection()
-    {
-        using var connection = new FakeConnection();
-        using var scope = new DataConnectionScope(connection);
+		Assert.Null(scope.CurrentTransaction);
+		Assert.False(scope.HasActiveTransaction);
+	}
 
-        Assert.Equal(ConnectionState.Closed, connection.State);
+	[Fact]
+	public void EnsureOpenAsync_Should_Open_Connection()
+	{
+		using var connection = new FakeConnection();
+		using var scope = new DataConnectionScope(connection);
 
-        scope.EnsureOpen();
+		Assert.Equal(ConnectionState.Closed, connection.State);
 
-        Assert.Equal(ConnectionState.Open, connection.State);
-    }
+		scope.EnsureOpen();
 
-    [Fact]
-    public async Task EnsureOpenAsync_Should_Open_Connection_Async()
-    {
-        using var connection = new FakeConnection();
-        using var scope = new DataConnectionScope(connection);
+		Assert.Equal(ConnectionState.Open, connection.State);
+	}
 
-        await scope.EnsureOpenAsync();
+	[Fact]
+	public async Task EnsureOpenAsync_Should_Open_Connection_Async()
+	{
+		using var connection = new FakeConnection();
+		using var scope = new DataConnectionScope(connection);
 
-        Assert.Equal(ConnectionState.Open, connection.State);
-    }
+		await scope.EnsureOpenAsync();
 
-    [Fact]
-    public void EnsureOpen_Should_Be_Idempotent()
-    {
-        using var connection = new FakeConnection();
-        using var scope = new DataConnectionScope(connection);
+		Assert.Equal(ConnectionState.Open, connection.State);
+	}
 
-        scope.EnsureOpen();
-        scope.EnsureOpen();
+	[Fact]
+	public void EnsureOpen_Should_Be_Idempotent()
+	{
+		using var connection = new FakeConnection();
+		using var scope = new DataConnectionScope(connection);
 
-        Assert.Equal(ConnectionState.Open, connection.State);
-    }
+		scope.EnsureOpen();
+		scope.EnsureOpen();
 
-    [Fact]
-    public void Dispose_Should_Dispose_Connection()
-    {
-        var connection = new FakeConnection();
-        var scope = new DataConnectionScope(connection);
+		Assert.Equal(ConnectionState.Open, connection.State);
+	}
 
-        scope.Dispose();
+	[Fact]
+	public void Dispose_Should_Dispose_Connection()
+	{
+		var connection = new FakeConnection();
+		var scope = new DataConnectionScope(connection);
 
-        Assert.True(connection.IsDisposed);
-    }
+		scope.Dispose();
 
-    [Fact]
-    public void Dispose_Should_Throw_ObjectDisposedException_On_Use()
-    {
-        var scope = new DataConnectionScope(new FakeConnection());
-        scope.Dispose();
+		Assert.True(connection.IsDisposed);
+	}
 
-        Assert.Throws<ObjectDisposedException>(() => scope.Connection);
-        Assert.Throws<ObjectDisposedException>(() => scope.CreateCommand());
-    }
+	[Fact]
+	public void Dispose_Should_Throw_ObjectDisposedException_On_Use()
+	{
+		var scope = new DataConnectionScope(new FakeConnection());
+		scope.Dispose();
+
+		Assert.Throws<ObjectDisposedException>(() => scope.Connection);
+		Assert.Throws<ObjectDisposedException>(() => scope.CreateCommand());
+	}
 }
 
 internal sealed class FakeConnection : DbConnection
 {
-    private ConnectionState _state;
-    private bool _isDisposed;
+	private ConnectionState _state;
+	private bool _isDisposed;
 
-    public bool IsDisposed => _isDisposed;
+	public bool IsDisposed => _isDisposed;
 
-    public override string ConnectionString { get; set; } = "Data Source=:memory:";
-    public override string Database => "test";
-    public override string DataSource => ":memory:";
-    public override string ServerVersion => "1.0";
+	[AllowNull]
+	public override string ConnectionString { get; set; } = "Data Source=:memory:";
+	public override string Database => "test";
+	public override string DataSource => ":memory:";
+	public override string ServerVersion => "1.0";
 
-    public override ConnectionState State
-    {
-        get
-        {
-            ObjectDisposedException.ThrowIf(_isDisposed, this);
-            return _state;
-        }
-    }
+	public override ConnectionState State
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf(_isDisposed, this);
+			return _state;
+		}
+	}
 
-    public override void Open()
-    {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
-        _state = ConnectionState.Open;
-    }
+	public override void Open()
+	{
+		ObjectDisposedException.ThrowIf(_isDisposed, this);
+		_state = ConnectionState.Open;
+	}
 
-    public override void Close()
-    {
-        _state = ConnectionState.Closed;
-    }
+	public override void Close()
+	{
+		_state = ConnectionState.Closed;
+	}
 
-    public override void ChangeDatabase(string databaseName) { }
+	public override void ChangeDatabase(string databaseName) { }
 
-    protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
-        => new FakeDbTransaction();
+	protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
+		=> new FakeDbTransaction();
 
-    protected override DbCommand CreateDbCommand()
-        => new FakeDbCommandWithConnection { Connection = this };
+	protected override DbCommand CreateDbCommand()
+		=> new FakeDbCommandWithConnection { Connection = this };
 
-    protected override void Dispose(bool disposing)
-    {
-        if (!_isDisposed)
-        {
-            _isDisposed = true;
-            _state = ConnectionState.Closed;
-        }
-        base.Dispose(disposing);
-    }
+	protected override void Dispose(bool disposing)
+	{
+		if (!_isDisposed)
+		{
+			_isDisposed = true;
+			_state = ConnectionState.Closed;
+		}
+		base.Dispose(disposing);
+	}
 
-    public override async ValueTask DisposeAsync()
-    {
-        if (!_isDisposed)
-        {
-            _isDisposed = true;
-            _state = ConnectionState.Closed;
-        }
-        await base.DisposeAsync();
-    }
+	public override async ValueTask DisposeAsync()
+	{
+		if (!_isDisposed)
+		{
+			_isDisposed = true;
+			_state = ConnectionState.Closed;
+		}
+		await base.DisposeAsync();
+	}
 }
 
 internal sealed class FakeDbCommandWithConnection : DbCommand
 {
-    public override string CommandText { get; set; } = string.Empty;
-    public override int CommandTimeout { get; set; }
-    public override CommandType CommandType { get; set; }
-    public override UpdateRowSource UpdatedRowSource { get; set; }
-    public override bool DesignTimeVisible { get; set; }
-    protected override DbConnection? DbConnection { get; set; }
-    protected override DbTransaction? DbTransaction { get; set; }
+	[AllowNull]
+	public override string CommandText { get; set; } = string.Empty;
+	public override int CommandTimeout { get; set; }
+	public override CommandType CommandType { get; set; }
+	public override UpdateRowSource UpdatedRowSource { get; set; }
+	public override bool DesignTimeVisible { get; set; }
+	protected override DbConnection? DbConnection { get; set; }
+	protected override DbTransaction? DbTransaction { get; set; }
 
-    private readonly FakeDbParameterCollection _parameters = new([]);
-    protected override DbParameterCollection DbParameterCollection => _parameters;
+	private readonly FakeDbParameterCollection _parameters = new([]);
+	protected override DbParameterCollection DbParameterCollection => _parameters;
 
-    public override void Cancel() { }
-    public override int ExecuteNonQuery() => 0;
-    public override object? ExecuteScalar() => null;
-    public override void Prepare() { }
-    protected override DbParameter CreateDbParameter() => new FakeDbParameter();
-    protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();
+	public override void Cancel() { }
+	public override int ExecuteNonQuery() => 0;
+	public override object? ExecuteScalar() => null;
+	public override void Prepare() { }
+	protected override DbParameter CreateDbParameter() => new FakeDbParameter();
+	protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => throw new NotSupportedException();
 }

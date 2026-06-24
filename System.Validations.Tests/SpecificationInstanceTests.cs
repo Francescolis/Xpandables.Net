@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
@@ -10,7 +10,7 @@ public sealed class SpecificationInstanceTests
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
         var right = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age < 30);
-        var combined = left.And(right);
+		ISpecification<Person> combined = left.And(right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -21,7 +21,7 @@ public sealed class SpecificationInstanceTests
     public void And_WithExpression_CombinesCorrectly()
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        var combined = left.And(p => p.Age < 30);
+		ISpecification<Person> combined = left.And(p => p.Age < 30);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -48,7 +48,7 @@ public sealed class SpecificationInstanceTests
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
         var right = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age < 30);
-        var combined = left.AndAlso(right);
+		ISpecification<Person> combined = left.AndAlso(right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -58,7 +58,7 @@ public sealed class SpecificationInstanceTests
     public void AndAlso_WithExpression_CombinesCorrectly()
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        var combined = left.AndAlso(p => p.Age < 30);
+		ISpecification<Person> combined = left.AndAlso(p => p.Age < 30);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -85,7 +85,7 @@ public sealed class SpecificationInstanceTests
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
         var right = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age < 5);
-        var combined = left.Or(right);
+		ISpecification<Person> combined = left.Or(right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 3 }));
@@ -96,7 +96,7 @@ public sealed class SpecificationInstanceTests
     public void Or_WithExpression_CombinesCorrectly()
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        var combined = left.Or(p => p.Age < 5);
+		ISpecification<Person> combined = left.Or(p => p.Age < 5);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 7 }));
@@ -123,7 +123,7 @@ public sealed class SpecificationInstanceTests
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
         var right = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age < 5);
-        var combined = left.OrElse(right);
+		ISpecification<Person> combined = left.OrElse(right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 7 }));
@@ -133,7 +133,7 @@ public sealed class SpecificationInstanceTests
     public void OrElse_WithExpression_CombinesCorrectly()
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        var combined = left.OrElse(p => p.Age < 5);
+		ISpecification<Person> combined = left.OrElse(p => p.Age < 5);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 7 }));
@@ -159,7 +159,7 @@ public sealed class SpecificationInstanceTests
     public void Not_InvertsSpecification()
     {
         var spec = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        var negated = spec.Not();
+		ISpecification<Person> negated = spec.Not();
 
         Assert.False(negated.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(negated.IsSatisfiedBy(new Person { Age = 5 }));
@@ -170,7 +170,7 @@ public sealed class SpecificationInstanceTests
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
         var right = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age < 30);
-        var combined = left & right;
+		ISpecification<Person> combined = left & right;
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -193,7 +193,7 @@ public sealed class SpecificationInstanceTests
     {
         var left = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
         var right = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age < 5);
-        var combined = left | right;
+		ISpecification<Person> combined = left | right;
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 7 }));
@@ -215,7 +215,7 @@ public sealed class SpecificationInstanceTests
     public void Operator_Not_Inverts()
     {
         var spec = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        var negated = !spec;
+		ISpecification<Person> negated = !spec;
 
         Assert.False(negated.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(negated.IsSatisfiedBy(new Person { Age = 5 }));

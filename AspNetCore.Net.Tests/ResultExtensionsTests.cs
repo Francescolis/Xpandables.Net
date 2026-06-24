@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
@@ -10,13 +10,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Results;
+using System.Collections;
 
 public sealed class ResultExtensionsTests
 {
     [Fact]
     public void ToResult_FromModelStateDictionary_ThrowsArgumentNullException_WhenModelStateIsNull()
     {
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
             ((ModelStateDictionary)null!).ToResult());
         Assert.Equal("modelState", exception.ParamName);
     }
@@ -66,7 +67,7 @@ public sealed class ResultExtensionsTests
 
         var result = modelState.ToResult();
 
-        var entry = Assert.Single(result.Errors);
+		ElementEntry entry = Assert.Single(result.Errors);
         Assert.Equal("field1", entry.Key);
         Assert.Equal(2, entry.Values.Count);
         Assert.Equal("Error 1", entry.Values[0]);
@@ -78,7 +79,7 @@ public sealed class ResultExtensionsTests
     {
         var context = new DefaultHttpContext();
 
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
             ((BadHttpRequestException)null!).ToResult(context));
         Assert.Equal("exception", exception.ParamName);
     }
@@ -88,7 +89,7 @@ public sealed class ResultExtensionsTests
     {
         var context = new DefaultHttpContext();
 
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
         {
             ((BadHttpRequestException)null!).ToResult(context);
         });
@@ -98,7 +99,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToModelStateDictionary_ThrowsArgumentNullException_WhenResultIsNull()
     {
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
             ((Result)null!).ToModelStateDictionary());
         Assert.Equal("result", exception.ParamName);
     }
@@ -117,7 +118,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToModelStateDictionary_ReturnsErrors_WhenResultHasErrors()
     {
-        var result = Result.Failure()
+		Result result = Result.Failure()
             .WithError("name", "Name is required")
             .WithError("email", "Email is invalid");
 
@@ -132,7 +133,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToModelStateDictionary_IncludesException_WhenIsDevelopment()
     {
-        var result = Result.Failure()
+		Result result = Result.Failure()
             .WithException(new InvalidOperationException("dev error"))
             .WithError("field", "error");
 
@@ -144,7 +145,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToModelStateDictionary_DoesNotIncludeException_WhenNotDevelopment()
     {
-        var result = Result.Failure()
+		Result result = Result.Failure()
             .WithException(new InvalidOperationException("prod error"))
             .WithError("field", "error");
 
@@ -156,7 +157,7 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToActionResult_ThrowsArgumentNullException_WhenResultIsNull()
     {
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
             ((Result)null!).ToActionResult());
         Assert.Equal("result", exception.ParamName);
     }
@@ -166,9 +167,9 @@ public sealed class ResultExtensionsTests
     {
         var result = Result.Success(HttpStatusCode.OK);
 
-        var actionResult = result.ToActionResult();
+		IActionResult actionResult = result.ToActionResult();
 
-        var objectResult = Assert.IsType<ObjectResult>(actionResult);
+		ObjectResult objectResult = Assert.IsType<ObjectResult>(actionResult);
         Assert.Equal(200, objectResult.StatusCode);
         Assert.Same(result, objectResult.Value);
     }
@@ -178,9 +179,9 @@ public sealed class ResultExtensionsTests
     {
         var result = Result.Failure(HttpStatusCode.NotFound);
 
-        var actionResult = result.ToActionResult();
+		IActionResult actionResult = result.ToActionResult();
 
-        var objectResult = Assert.IsType<ObjectResult>(actionResult);
+		ObjectResult objectResult = Assert.IsType<ObjectResult>(actionResult);
         Assert.Equal(404, objectResult.StatusCode);
     }
 
@@ -189,7 +190,7 @@ public sealed class ResultExtensionsTests
     {
         var context = new DefaultHttpContext();
 
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
             ((Result)null!).ToProblemDetails(context));
         Assert.Equal("result", exception.ParamName);
     }
@@ -199,7 +200,7 @@ public sealed class ResultExtensionsTests
     {
         var result = Result.Failure();
 
-        var exception = Assert.Throws<ArgumentNullException>(() =>
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
             result.ToProblemDetails(null!));
         Assert.Equal("context", exception.ParamName);
     }
@@ -207,10 +208,10 @@ public sealed class ResultExtensionsTests
     [Fact]
     public void ToProblemDetails_ReturnsValidationProblemDetails_ForClientError()
     {
-        var result = Result.Failure(HttpStatusCode.BadRequest)
+		Result result = Result.Failure(HttpStatusCode.BadRequest)
             .WithError("field", "error");
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Development })
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -226,7 +227,7 @@ public sealed class ResultExtensionsTests
     {
         var result = Result.Failure(HttpStatusCode.InternalServerError);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Development })
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -245,7 +246,7 @@ public sealed class ResultExtensionsTests
         context.Request.Method = "POST";
         context.Request.Path = "/api/test";
         context.Request.QueryString = new QueryString("?id=1");
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Development })
             .BuildServiceProvider();
         context.RequestServices = services;
@@ -260,7 +261,7 @@ public sealed class ResultExtensionsTests
     {
         var result = Result.Failure(HttpStatusCode.NotFound);
         var context = new DefaultHttpContext();
-        var services = new ServiceCollection()
+		ServiceProvider services = new ServiceCollection()
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Production })
             .BuildServiceProvider();
         context.RequestServices = services;

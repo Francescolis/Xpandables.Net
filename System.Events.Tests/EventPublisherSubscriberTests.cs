@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
@@ -76,7 +76,7 @@ public sealed class EventPublisherSubscriberTests
         var registry = new EventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
-        var token = sut.SubscribeDisposable<TestEvent>(_ => count++);
+		IDisposable token = sut.SubscribeDisposable<TestEvent>(_ => count++);
 
         await sut.PublishAsync(new TestEvent());
         Assert.Equal(1, count);
@@ -93,7 +93,7 @@ public sealed class EventPublisherSubscriberTests
         var registry = new EventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
-        var token = sut.SubscribeDisposable<TestEvent>(_ => count++);
+		IDisposable token = sut.SubscribeDisposable<TestEvent>(_ => count++);
 
         token.Dispose();
         token.Dispose();
@@ -108,7 +108,7 @@ public sealed class EventPublisherSubscriberTests
         var registry = new EventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
-        var token = sut.SubscribeDisposable<TestEvent>(async (_, _) =>
+		IDisposable token = sut.SubscribeDisposable<TestEvent>(async (_, _) =>
         {
             await Task.Yield();
             count++;
@@ -130,7 +130,7 @@ public sealed class EventPublisherSubscriberTests
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
         var consumer = new CountingConsumer(() => count++);
-        var token = sut.SubscribeDisposable(consumer);
+		IDisposable token = sut.SubscribeDisposable(consumer);
 
         await sut.PublishAsync(new TestEvent());
         Assert.Equal(1, count);
@@ -267,7 +267,7 @@ public sealed class EventPublisherSubscriberTests
 
         sut.Subscribe<TestEvent>(_ => throw new InvalidOperationException("fail"));
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             sut.PublishAsync(new TestEvent()));
 
         Assert.Equal("fail", ex.Message);

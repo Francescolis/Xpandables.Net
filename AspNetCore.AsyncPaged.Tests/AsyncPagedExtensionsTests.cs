@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
 
@@ -12,7 +12,7 @@ public sealed class AsyncPagedExtensionsTests
         var context = new FakeJsonSerializerContext();
         IAsyncPagedEnumerable<string>? enumerable = null;
 
-        var ex = Assert.Throws<ArgumentNullException>(() => enumerable!.ToResult(context));
+		ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => enumerable!.ToResult(context));
         Assert.Equal("results", ex.ParamName);
     }
 
@@ -21,7 +21,7 @@ public sealed class AsyncPagedExtensionsTests
     {
         var enumerable = new FakeAsyncPagedEnumerable<string>([]);
 
-        var ex = Assert.Throws<ArgumentNullException>(() => enumerable.ToResult(null!));
+		ArgumentNullException ex = Assert.Throws<ArgumentNullException>(() => enumerable.ToResult(null!));
         Assert.Equal("jsonSerializerContext", ex.ParamName);
     }
 
@@ -31,7 +31,7 @@ public sealed class AsyncPagedExtensionsTests
         var enumerable = new FakeAsyncPagedEnumerable<string>(["a", "b"]);
         var context = new FakeJsonSerializerContext();
 
-        var result = enumerable.ToResult(context);
+		IResult result = enumerable.ToResult(context);
 
         Assert.IsType<AsyncPagedResult<string>>(result);
     }

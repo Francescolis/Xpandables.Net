@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using System.ComponentModel.DataAnnotations;
 using System.Handlers;
@@ -12,7 +12,7 @@ public sealed class ValidationBehaviorTests
         var validator = new TestCompositeValidator();
         var sut = new ValidationBehavior<TestRequest, string>(validator);
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.HandleAsync(null!, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
         Assert.Equal("context", exception.ParamName);
     }
@@ -24,7 +24,7 @@ public sealed class ValidationBehaviorTests
         var sut = new ValidationBehavior<TestRequest, string>(validator);
         var request = new TestRequest();
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.HandleAsync(request, null!, CancellationToken.None).AsTask());
         Assert.Equal("nextHandler", exception.ParamName);
     }
@@ -43,7 +43,7 @@ public sealed class ValidationBehaviorTests
         var sut = new ValidationBehavior<TestRequest, string>(validator);
         var request = new TestRequest();
 
-        var exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
+		MultipleValidationException exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
             sut.HandleAsync(request, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
 
         Assert.Equal(2, exception.Errors.Count());
@@ -95,10 +95,10 @@ public sealed class ValidationBehaviorTests
         var sut = new ValidationBehavior<TestRequest, string>(validator);
         var request = new TestRequest();
 
-        var exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
+		MultipleValidationException exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
             sut.HandleAsync(request, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
 
-        var error = Assert.Single(exception.Errors);
+		ValidationResult error = Assert.Single(exception.Errors);
         Assert.Equal("Field is invalid", error.ErrorMessage);
         Assert.Contains("MyField", error.MemberNames);
     }

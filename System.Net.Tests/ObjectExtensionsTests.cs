@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Globalization;
 using System.Net;
 
@@ -104,7 +104,7 @@ public sealed class ObjectExtensionsTests
         var guid = Guid.NewGuid();
         object value = guid.ToString();
 
-        var result = value.ChangeTypeNullable<Guid>();
+		Guid result = value.ChangeTypeNullable<Guid>();
 
         Assert.Equal(guid, result);
     }
@@ -124,7 +124,7 @@ public sealed class ObjectExtensionsTests
     {
         object value = "2025-01-15";
 
-        var result = value.ChangeTypeNullable<DateTime>(CultureInfo.InvariantCulture);
+		DateTime result = value.ChangeTypeNullable<DateTime>(CultureInfo.InvariantCulture);
 
         Assert.Equal(new DateTime(2025, 1, 15), result);
     }
@@ -134,7 +134,7 @@ public sealed class ObjectExtensionsTests
     {
         object value = "http://example.com";
 
-        var result = value.ChangeTypeNullable<Uri>();
+		Uri? result = value.ChangeTypeNullable<Uri>();
 
         Assert.Equal(new Uri("http://example.com"), result);
     }
@@ -144,7 +144,7 @@ public sealed class ObjectExtensionsTests
     {
         object value = "01:30:00";
 
-        var result = value.ChangeTypeNullable<TimeSpan>(CultureInfo.InvariantCulture);
+		TimeSpan result = value.ChangeTypeNullable<TimeSpan>(CultureInfo.InvariantCulture);
 
         Assert.Equal(new TimeSpan(1, 30, 0), result);
     }
@@ -230,7 +230,7 @@ public sealed class ObjectExtensionsTests
     {
         var list = new List<int> { 1, 2, 3 };
 
-        var result = list.When(true, l => l.Add(4));
+		List<int> result = list.When(true, l => l.Add(4));
 
         Assert.Equal(4, list.Count);
         Assert.Same(list, result);
@@ -241,7 +241,7 @@ public sealed class ObjectExtensionsTests
     {
         var list = new List<int> { 1, 2, 3 };
 
-        var result = list.When(false, l => l.Add(4));
+		List<int> result = list.When(false, l => l.Add(4));
 
         Assert.Equal(3, list.Count);
         Assert.Same(list, result);
@@ -280,7 +280,7 @@ public sealed class ObjectExtensionsTests
     {
         object value = "InternalServerError";
 
-        var result = value.ChangeTypeNullable<HttpStatusCode>();
+		HttpStatusCode result = value.ChangeTypeNullable<HttpStatusCode>();
 
         Assert.Equal(HttpStatusCode.InternalServerError, result);
     }
@@ -290,7 +290,7 @@ public sealed class ObjectExtensionsTests
     {
         object value = "10.0.10";
 
-        var result = value.ChangeTypeNullable<Version>(CultureInfo.InvariantCulture);
+		Version? result = value.ChangeTypeNullable<Version>(CultureInfo.InvariantCulture);
 
         Assert.Equal(new Version(10, 0, 10), result);
     }

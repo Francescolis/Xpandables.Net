@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Http;
 using System.Net;
@@ -12,7 +12,7 @@ public sealed class ResultHeaderWriterTests
         var sut = new ResultHeaderWriter();
         var result = Result.Success();
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.WriteAsync(null!, result));
         Assert.Equal("context", exception.ParamName);
     }
@@ -23,7 +23,7 @@ public sealed class ResultHeaderWriterTests
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.WriteAsync(context, null!));
         Assert.Equal("result", exception.ParamName);
     }
@@ -71,7 +71,7 @@ public sealed class ResultHeaderWriterTests
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
         var location = new Uri("https://example.com/resource");
-        var result = Result.Success().WithLocation(location);
+		Result result = Result.Success().WithLocation(location);
 
         await sut.WriteAsync(context, result);
 
@@ -84,7 +84,7 @@ public sealed class ResultHeaderWriterTests
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
         var location = new Uri("https://example.com/resource");
-        var result = Result.Failure().WithLocation(location);
+		Result result = Result.Failure().WithLocation(location);
 
         await sut.WriteAsync(context, result);
 
@@ -96,7 +96,7 @@ public sealed class ResultHeaderWriterTests
     {
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
-        var result = Result.Success()
+		Result result = Result.Success()
             .WithHeader("X-Custom", "value1");
 
         await sut.WriteAsync(context, result);
@@ -109,7 +109,7 @@ public sealed class ResultHeaderWriterTests
     {
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
-        var result = Result.Success()
+		Result result = Result.Success()
             .WithHeader("X-One", "1")
             .WithHeader("X-Two", "2");
 

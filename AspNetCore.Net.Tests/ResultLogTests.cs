@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -15,7 +15,7 @@ public sealed class ResultLogTests
     [Fact]
     public void CategoryName_IsResultMiddleware()
     {
-        var field = s_resultLogType
+		FieldInfo field = s_resultLogType
             .GetField("CategoryName", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         var value = field.GetValue(null);
@@ -26,12 +26,12 @@ public sealed class ResultLogTests
     [Fact]
     public void LogResultFailure_DoesNotThrow()
     {
-        var method = s_resultLogType
+		MethodInfo? method = s_resultLogType
             .GetMethod("LogResultFailure", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.NotNull(method);
 
-        var logger = NullLogger.Instance;
-        var exception = Record.Exception(() =>
+		NullLogger logger = NullLogger.Instance;
+		Exception exception = Record.Exception(() =>
             method.Invoke(null, [logger, "GET", "/test", HttpStatusCode.BadRequest, "error occurred"]));
 
         Assert.Null(exception);
@@ -40,12 +40,12 @@ public sealed class ResultLogTests
     [Fact]
     public void LogResultFailure_AcceptsNullErrorMessage()
     {
-        var method = s_resultLogType
+		MethodInfo? method = s_resultLogType
             .GetMethod("LogResultFailure", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.NotNull(method);
 
-        var logger = NullLogger.Instance;
-        var exception = Record.Exception(() =>
+		NullLogger logger = NullLogger.Instance;
+		Exception exception = Record.Exception(() =>
             method.Invoke(null, [logger, "POST", "/api", HttpStatusCode.InternalServerError, null]));
 
         Assert.Null(exception);
@@ -54,12 +54,12 @@ public sealed class ResultLogTests
     [Fact]
     public void LogUnhandledException_DoesNotThrow()
     {
-        var method = s_resultLogType
+		MethodInfo? method = s_resultLogType
             .GetMethod("LogUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.NotNull(method);
 
-        var logger = NullLogger.Instance;
-        var exception = Record.Exception(() =>
+		NullLogger logger = NullLogger.Instance;
+		Exception exception = Record.Exception(() =>
             method.Invoke(null, [logger, "GET", "/fail", new InvalidOperationException("test")]));
 
         Assert.Null(exception);
@@ -68,12 +68,12 @@ public sealed class ResultLogTests
     [Fact]
     public void LogResultCompleted_DoesNotThrow()
     {
-        var method = s_resultLogType
+		MethodInfo? method = s_resultLogType
             .GetMethod("LogResultCompleted", BindingFlags.NonPublic | BindingFlags.Static);
         Assert.NotNull(method);
 
-        var logger = NullLogger.Instance;
-        var exception = Record.Exception(() =>
+		NullLogger logger = NullLogger.Instance;
+		Exception exception = Record.Exception(() =>
             method.Invoke(null, [logger, "GET", "/ok", HttpStatusCode.OK]));
 
         Assert.Null(exception);
@@ -82,13 +82,13 @@ public sealed class ResultLogTests
     [Fact]
     public void AllLogMethodsHaveLoggerMessageAttribute()
     {
-        var methods = s_resultLogType
+		IEnumerable<MethodInfo> methods = s_resultLogType
             .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
             .Where(m => m.Name.StartsWith("Log", StringComparison.Ordinal));
 
-        foreach (var method in methods)
+        foreach (MethodInfo? method in methods)
         {
-            var attribute = method.GetCustomAttribute(
+			Attribute? attribute = method.GetCustomAttribute(
                 typeof(LoggerMessageAttribute), false);
             Assert.NotNull(attribute);
         }
@@ -97,9 +97,9 @@ public sealed class ResultLogTests
     [Fact]
     public void LogResultFailure_HasEventIdOne()
     {
-        var method = s_resultLogType
+		MethodInfo method = s_resultLogType
             .GetMethod("LogResultFailure", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
+		LoggerMessageAttribute? attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
 
         Assert.NotNull(attr);
         Assert.Equal(1, attr.EventId);
@@ -109,9 +109,9 @@ public sealed class ResultLogTests
     [Fact]
     public void LogUnhandledException_HasEventIdTwo()
     {
-        var method = s_resultLogType
+		MethodInfo method = s_resultLogType
             .GetMethod("LogUnhandledException", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
+		LoggerMessageAttribute? attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
 
         Assert.NotNull(attr);
         Assert.Equal(2, attr.EventId);
@@ -121,9 +121,9 @@ public sealed class ResultLogTests
     [Fact]
     public void LogResultCompleted_HasEventIdThree()
     {
-        var method = s_resultLogType
+		MethodInfo method = s_resultLogType
             .GetMethod("LogResultCompleted", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
+		LoggerMessageAttribute? attr = method.GetCustomAttribute<LoggerMessageAttribute>(false);
 
         Assert.NotNull(attr);
         Assert.Equal(3, attr.EventId);

@@ -1,11 +1,11 @@
-namespace System.Tests;
+﻿namespace System.Tests;
 
 public sealed class ThrowExceptionExtensionsTests
 {
     [Fact]
     public void ThrowInvalidOperationException_Func_Success_ReturnsResult()
     {
-        var func = () => 42;
+		Func<int> func = () => 42;
 
         var result = func.ThrowInvalidOperationException();
 
@@ -17,7 +17,7 @@ public sealed class ThrowExceptionExtensionsTests
     {
         Func<int> func = () => throw new InvalidOperationException("expected");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
+		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
         Assert.Equal("expected", ex.Message);
     }
 
@@ -26,7 +26,7 @@ public sealed class ThrowExceptionExtensionsTests
     {
         Func<int> func = () => throw new ArgumentException("bad arg");
 
-        var ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
+		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
         Assert.IsType<ArgumentException>(ex.InnerException);
     }
 
@@ -39,9 +39,9 @@ public sealed class ThrowExceptionExtensionsTests
     [Fact]
     public void ThrowInvalidOperationException_TaskOfT_Success_ReturnsTask()
     {
-        var task = Task.FromResult("done");
+		Task<string> task = Task.FromResult("done");
 
-        var result = task.ThrowInvalidOperationException();
+		Task<string> result = task.ThrowInvalidOperationException();
 
         Assert.Same(task, result);
     }
@@ -49,9 +49,9 @@ public sealed class ThrowExceptionExtensionsTests
     [Fact]
     public void ThrowInvalidOperationException_TaskOfT_Faulted_ReturnsOriginalTask()
     {
-        var task = Task.FromException<string>(new ArgumentException("fail"));
+		Task<string> task = Task.FromException<string>(new ArgumentException("fail"));
 
-        var result = task.ThrowInvalidOperationException();
+		Task<string> result = task.ThrowInvalidOperationException();
 
         Assert.Same(task, result);
     }
@@ -70,9 +70,9 @@ public sealed class ThrowExceptionExtensionsTests
     [Fact]
     public void ThrowInvalidOperationException_Task_Success_ReturnsTask()
     {
-        var task = Task.CompletedTask;
+		Task task = Task.CompletedTask;
 
-        var result = task.ThrowInvalidOperationException();
+		Task result = task.ThrowInvalidOperationException();
 
         Assert.Same(task, result);
     }
@@ -82,7 +82,7 @@ public sealed class ThrowExceptionExtensionsTests
     {
         var task = Task.FromException(new InvalidOperationException("already-iop"));
 
-        var result = task.ThrowInvalidOperationException();
+		Task result = task.ThrowInvalidOperationException();
 
         Assert.Same(task, result);
     }
@@ -92,7 +92,7 @@ public sealed class ThrowExceptionExtensionsTests
     {
         var task = Task.FromException(new ArgumentNullException("param"));
 
-        var result = task.ThrowInvalidOperationException();
+		Task result = task.ThrowInvalidOperationException();
 
         Assert.Same(task, result);
     }

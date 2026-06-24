@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.ObjectModel;
 using System.Net.Http.Headers;
 using System.Rests;
@@ -21,7 +21,7 @@ public sealed class IRestRequestComposerTests
     public void RestPathStringComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestPathStringComposer();
-        var context = CreateContext(new TestPathRequest(), RestSettings.Location.Path);
+		RestRequestContext context = CreateContext(new TestPathRequest(), RestSettings.Location.Path);
         Assert.True(composer.CanCompose(context));
     }
 
@@ -29,7 +29,7 @@ public sealed class IRestRequestComposerTests
     public void RestPathStringComposer_CanCompose_WithWrongLocation_ReturnsFalse()
     {
         var composer = new RestPathStringComposer();
-        var context = CreateContext(new TestPathRequest(), RestSettings.Location.Body);
+		RestRequestContext context = CreateContext(new TestPathRequest(), RestSettings.Location.Body);
         Assert.False(composer.CanCompose(context));
     }
 
@@ -81,7 +81,7 @@ public sealed class IRestRequestComposerTests
     public void RestQueryStringComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestQueryStringComposer();
-        var context = CreateContext(new TestQueryRequest(), RestSettings.Location.Query);
+		RestRequestContext context = CreateContext(new TestQueryRequest(), RestSettings.Location.Query);
         Assert.True(composer.CanCompose(context));
     }
 
@@ -117,7 +117,7 @@ public sealed class IRestRequestComposerTests
     public void RestHeaderComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestHeaderComposer();
-        var context = CreateContext(new TestHeaderRequestType(), RestSettings.Location.Header);
+		RestRequestContext context = CreateContext(new TestHeaderRequestType(), RestSettings.Location.Header);
         Assert.True(composer.CanCompose(context));
     }
 
@@ -152,7 +152,7 @@ public sealed class IRestRequestComposerTests
     public void RestCookieComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestCookieComposer();
-        var context = CreateContext(new TestCookieRequestType(), RestSettings.Location.Cookie);
+		RestRequestContext context = CreateContext(new TestCookieRequestType(), RestSettings.Location.Cookie);
         Assert.True(composer.CanCompose(context));
     }
 
@@ -185,7 +185,7 @@ public sealed class IRestRequestComposerTests
     public void RestBasicAuthComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestBasicAuthComposer();
-        var context = CreateContext(new TestBasicAuthRequestType(), RestSettings.Location.BasicAuth);
+		RestRequestContext context = CreateContext(new TestBasicAuthRequestType(), RestSettings.Location.BasicAuth);
         Assert.True(composer.CanCompose(context));
     }
 
@@ -221,7 +221,7 @@ public sealed class IRestRequestComposerTests
     public void RestStringComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestStringComposer(new TestJsonSerializerContext());
-        var context = CreateStringBodyContext(new TestStringRequestType());
+		RestRequestContext context = CreateStringBodyContext(new TestStringRequestType());
         Assert.True(composer.CanCompose(context));
     }
 
@@ -236,7 +236,7 @@ public sealed class IRestRequestComposerTests
     public void RestByteArrayComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestByteArrayComposer();
-        var context = CreateByteArrayBodyContext();
+		RestRequestContext context = CreateByteArrayBodyContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -272,7 +272,7 @@ public sealed class IRestRequestComposerTests
     public void RestFormUrlEncodedComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestFormUrlEncodedComposer();
-        var context = CreateFormUrlEncodedBodyContext();
+		RestRequestContext context = CreateFormUrlEncodedBodyContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -308,7 +308,7 @@ public sealed class IRestRequestComposerTests
     public void RestMultipartComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestMultipartComposer();
-        var context = CreateMultipartBodyContext();
+		RestRequestContext context = CreateMultipartBodyContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -344,7 +344,7 @@ public sealed class IRestRequestComposerTests
     public void RestStreamComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestStreamComposer();
-        var context = CreateStreamBodyContext();
+		RestRequestContext context = CreateStreamBodyContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -380,7 +380,7 @@ public sealed class IRestRequestComposerTests
     public void RestPatchComposer_CanCompose_ShouldMatchCondition()
     {
         var composer = new RestPatchComposer(new TestJsonSerializerContext());
-        var context = CreatePatchBodyContext();
+		RestRequestContext context = CreatePatchBodyContext();
         Assert.True(composer.CanCompose(context));
     }
 

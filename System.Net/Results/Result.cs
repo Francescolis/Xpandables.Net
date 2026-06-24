@@ -48,7 +48,7 @@ public partial class Result
 	public HttpStatusCode StatusCode
 	{
 		get;
-		internal set => field = value;
+		internal set;
 	} = HttpStatusCode.OK;
 
 	/// <summary>
@@ -540,9 +540,13 @@ public static partial class ResultExtensions
 		ArgumentNullException.ThrowIfNull(fail);
 
 		if (@this.IsSuccess)
+		{
 			ok(@this.Value);
+		}
 		else
+		{
 			fail(@this);
+		}
 	}
 
 	/// <summary>Transforms the value of a successful result using the specified mapper.</summary>

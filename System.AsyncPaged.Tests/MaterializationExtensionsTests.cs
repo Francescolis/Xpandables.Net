@@ -1,16 +1,16 @@
-namespace System.AsyncPaged.Tests;
-
+﻿
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+namespace System.AsyncPaged.Tests;
 public sealed class MaterializationExtensionsTests
 {
     [Fact]
     public async Task PrecomputePaginationAsync_PrecomputesMetadata()
     {
-        var source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
         IAsyncPagedEnumerable<int> precomputed = await source.PrecomputePaginationAsync();
 
         Pagination pagination = await precomputed.GetPaginationAsync();
@@ -28,7 +28,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_MaterializesAllItems()
     {
-        var source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
         IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync();
 
         var items = new List<int>();
@@ -43,7 +43,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_HasAccurateTotalCount()
     {
-        var source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 7).ToAsyncPagedEnumerable();
         IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync();
 
         Pagination pagination = await materialized.GetPaginationAsync();
@@ -63,7 +63,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_WithPageSize_UsesCustomPagination()
     {
-        var source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 10).ToAsyncPagedEnumerable();
         IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync(3, 2);
 
         Pagination pagination = await materialized.GetPaginationAsync();
@@ -75,7 +75,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_WithPageSize_NegativeOrZero_ThrowsArgumentOutOfRange()
     {
-        var source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             source.MaterializeAsync(0).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
@@ -85,7 +85,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_WithPageSize_NegativeOrZeroCurrentPage_ThrowsArgumentOutOfRange()
     {
-        var source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             source.MaterializeAsync(10, 0).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
@@ -95,7 +95,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task ToMaterializedAsyncPagedEnumerableAsync_FromIAsyncEnumerable()
     {
-        var source = AsyncEnumerable.Range(0, 6);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 6);
         IAsyncPagedEnumerable<int> materialized = await source.ToMaterializedAsyncPagedEnumerableAsync();
 
         var items = new List<int>();
@@ -121,7 +121,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task ToMaterializedAsyncPagedEnumerableAsync_WithPageSize()
     {
-        var source = AsyncEnumerable.Range(0, 8);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 8);
         IAsyncPagedEnumerable<int> materialized = await source.ToMaterializedAsyncPagedEnumerableAsync(4, 2);
 
         Pagination pagination = await materialized.GetPaginationAsync();
@@ -133,7 +133,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task ToMaterializedAsyncPagedEnumerableAsync_WithPageSize_NegativeOrZero_ThrowsArgumentOutOfRange()
     {
-        var source = AsyncEnumerable.Range(0, 5);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 5);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             source.ToMaterializedAsyncPagedEnumerableAsync(0).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
@@ -143,7 +143,7 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task ToMaterializedAsyncPagedEnumerableAsync_WithPageSize_NegativeOrZeroCurrentPage_ThrowsArgumentOutOfRange()
     {
-        var source = AsyncEnumerable.Range(0, 5);
+		IAsyncEnumerable<int> source = AsyncEnumerable.Range(0, 5);
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             source.ToMaterializedAsyncPagedEnumerableAsync(10, 0).AsTask());
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
@@ -153,10 +153,10 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_EmptySource_ReturnsEmpty()
     {
-        var source = AsyncEnumerable.Empty<int>().ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Empty<int>().ToAsyncPagedEnumerable();
         IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync();
 
-        var items = await materialized.ToListAsync();
+		List<int> items = await materialized.ToListAsync();
         Assert.Empty(items);
 
         Pagination pagination = await materialized.GetPaginationAsync();
@@ -166,10 +166,10 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task ToMaterializedAsyncPagedEnumerableAsync_EmptySource_ReturnsEmpty()
     {
-        var source = AsyncEnumerable.Empty<int>();
+		IAsyncEnumerable<int> source = AsyncEnumerable.Empty<int>();
         IAsyncPagedEnumerable<int> materialized = await source.ToMaterializedAsyncPagedEnumerableAsync();
 
-        var items = await materialized.ToListAsync();
+		List<int> items = await materialized.ToListAsync();
         Assert.Empty(items);
 
         Pagination pagination = await materialized.GetPaginationAsync();
@@ -179,11 +179,11 @@ public sealed class MaterializationExtensionsTests
     [Fact]
     public async Task MaterializeAsync_CanBeEnumeratedMultipleTimes()
     {
-        var source = AsyncEnumerable.Range(0, 4).ToAsyncPagedEnumerable();
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 4).ToAsyncPagedEnumerable();
         IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync();
 
-        var first = await materialized.ToListAsync();
-        var second = await materialized.ToListAsync();
+		List<int> first = await materialized.ToListAsync();
+		List<int> second = await materialized.ToListAsync();
 
         Assert.Equal(first, second);
     }

@@ -1,4 +1,4 @@
-namespace System.Handlers.UnitTests;
+﻿namespace System.Handlers.UnitTests;
 
 public sealed class ExceptionBehaviorTests
 {
@@ -33,7 +33,7 @@ public sealed class ExceptionBehaviorTests
         var handler = new ThrowingExceptionHandler();
         var behavior = new ExceptionBehavior<ExceptionTestRequest, string>(handler);
 
-        var ex = await Assert.ThrowsAsync<AggregateException>(() =>
+		AggregateException ex = await Assert.ThrowsAsync<AggregateException>(() =>
             behavior.HandleAsync(
                 new ExceptionTestRequest(),
                 () => throw new InvalidOperationException("original")).AsTask());

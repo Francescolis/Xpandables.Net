@@ -1,14 +1,14 @@
-namespace System.AsyncPaged.Tests;
-
+﻿
 using System.Collections.Generic;
 using System.Linq;
 
+namespace System.AsyncPaged.Tests;
 public sealed class QueryPaginationNormalizerTests
 {
     [Fact]
     public void Normalize_WithoutSkipTake_ReturnsNulls()
     {
-        var query = new[] { 1, 2, 3 }.AsQueryable();
+		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable();
         (IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
         Assert.NotNull(normalized);
@@ -19,7 +19,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_WithSkipOnly_ExtractsSkip()
     {
-        var query = new[] { 1, 2, 3, 4, 5 }.AsQueryable().Skip(2);
+		IQueryable<int> query = new[] { 1, 2, 3, 4, 5 }.AsQueryable().Skip(2);
         (_, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
         Assert.Equal(2, skip);
@@ -29,7 +29,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_WithTakeOnly_ExtractsTake()
     {
-        var query = new[] { 1, 2, 3 }.AsQueryable().Take(2);
+		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable().Take(2);
         (_, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
         Assert.Null(skip);
@@ -39,7 +39,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_WithSkipAndTake_ExtractsBoth()
     {
-        var query = new[] { 1, 2, 3, 4, 5, 6, 7 }.AsQueryable().Skip(3).Take(4);
+		IQueryable<int> query = new[] { 1, 2, 3, 4, 5, 6, 7 }.AsQueryable().Skip(3).Take(4);
         (IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
         Assert.Equal(3, skip);
@@ -49,8 +49,8 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_RemovesSkipTakeFromQuery()
     {
-        var source = new[] { 1, 2, 3, 4, 5 }.AsQueryable();
-        var paginated = source.Skip(2).Take(2);
+		IQueryable<int> source = new[] { 1, 2, 3, 4, 5 }.AsQueryable();
+		IQueryable<int> paginated = source.Skip(2).Take(2);
         (IQueryable<int> normalized, _, _) = QueryPaginationNormalizer.Normalize(paginated);
 
         Assert.Equal(5, normalized.Count());
@@ -66,7 +66,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void ExtractSkipTake_WithoutSkipTake_ReturnsNulls()
     {
-        var query = new[] { 1, 2, 3 }.AsQueryable();
+		IQueryable<int> query = new[] { 1, 2, 3 }.AsQueryable();
         (int? skip, int? take) = QueryPaginationNormalizer.ExtractSkipTake(query);
 
         Assert.Null(skip);
@@ -76,7 +76,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void ExtractSkipTake_WithSkipAndTake_ExtractsValues()
     {
-        var query = new[] { 1, 2, 3, 4, 5 }.AsQueryable().Skip(1).Take(3);
+		IQueryable<int> query = new[] { 1, 2, 3, 4, 5 }.AsQueryable().Skip(1).Take(3);
         (int? skip, int? take) = QueryPaginationNormalizer.ExtractSkipTake(query);
 
         Assert.Equal(1, skip);
@@ -93,8 +93,8 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void RemoveSkipTake_RemovesPagination()
     {
-        var source = new[] { 10, 20, 30, 40, 50 }.AsQueryable();
-        var paginated = source.Skip(2).Take(2);
+		IQueryable<int> source = new[] { 10, 20, 30, 40, 50 }.AsQueryable();
+		IQueryable<int> paginated = source.Skip(2).Take(2);
 
         IQueryable<int> without = QueryPaginationNormalizer.RemoveSkipTake(paginated);
 
@@ -105,7 +105,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void RemoveSkipTake_WithoutSkipTake_ReturnsSameCount()
     {
-        var source = new[] { 1, 2, 3 }.AsQueryable();
+		IQueryable<int> source = new[] { 1, 2, 3 }.AsQueryable();
 
         IQueryable<int> result = QueryPaginationNormalizer.RemoveSkipTake(source);
 
@@ -122,7 +122,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_WithChainedSkipTake_ExtractsLastValues()
     {
-        var query = new[] { 1, 2, 3, 4, 5, 6 }.AsQueryable()
+		IQueryable<int> query = new[] { 1, 2, 3, 4, 5, 6 }.AsQueryable()
             .Skip(1).Take(2).Skip(1).Take(3);
 
         (_, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
@@ -134,7 +134,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_WithComplexExpression_PreservesOrder()
     {
-        var query = new[] { 3, 1, 4, 1, 5, 9 }.AsQueryable()
+		IQueryable<int> query = new[] { 3, 1, 4, 1, 5, 9 }.AsQueryable()
             .Where(x => x > 2)
             .OrderBy(x => x)
             .Skip(1)
@@ -149,7 +149,7 @@ public sealed class QueryPaginationNormalizerTests
     [Fact]
     public void Normalize_UsesGenericTypeCorrectly()
     {
-        var query = new[] { "a", "b", "c" }.AsQueryable().Skip(1).Take(1);
+		IQueryable<string> query = new[] { "a", "b", "c" }.AsQueryable().Skip(1).Take(1);
         (IQueryable<string> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
         Assert.Equal(1, skip);

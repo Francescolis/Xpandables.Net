@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using System.Data;
 using System.Handlers;
@@ -11,7 +11,7 @@ public sealed class DataUnitOfWorkBehaviorTests
     {
         var sut = new DataUnitOfWorkBehavior<TestRequest, string>();
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.HandleAsync(null!, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
         Assert.Equal("context", exception.ParamName);
     }
@@ -22,7 +22,7 @@ public sealed class DataUnitOfWorkBehaviorTests
         var sut = new DataUnitOfWorkBehavior<TestRequest, string>();
         var request = new TestRequest();
 
-        var exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
+		ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(() =>
             sut.HandleAsync(request, null!, CancellationToken.None).AsTask());
         Assert.Equal("nextHandler", exception.ParamName);
     }
@@ -82,7 +82,7 @@ public sealed class DataUnitOfWorkBehaviorTests
         var sut = new DataUnitOfWorkBehavior<TestRequest, string>(unitOfWork);
         var request = new TestRequest();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             sut.HandleAsync(
                 request,
                 () => throw new InvalidOperationException("fail"),

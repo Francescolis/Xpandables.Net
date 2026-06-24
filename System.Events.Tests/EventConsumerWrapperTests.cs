@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
 
@@ -8,7 +8,7 @@ public sealed class EventConsumerWrapperTests
     public async Task EventConsumerWrapper_ShouldConsumeEvent_WithRegisteredHandlers()
     {
         var captured = new List<string>();
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddScoped<IEventConsumer<TestEvent>>(_ => new TestConsumer(captured))
             .BuildServiceProvider();
         var sut = new EventConsumerWrapper<TestEvent>(provider);
@@ -22,7 +22,7 @@ public sealed class EventConsumerWrapperTests
     public async Task EventConsumerWrapper_ShouldInvokeAllHandlers()
     {
         var captured = new List<string>();
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddScoped<IEventConsumer<TestEvent>>(_ => new TestConsumer(captured))
             .AddScoped<IEventConsumer<TestEvent>>(_ => new TestConsumer(captured))
             .BuildServiceProvider();
@@ -36,7 +36,7 @@ public sealed class EventConsumerWrapperTests
     [Fact]
     public async Task EventConsumerWrapper_ShouldThrowOnNullEvent()
     {
-        var provider = new ServiceCollection().BuildServiceProvider();
+		ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
         var sut = new EventConsumerWrapper<TestEvent>(provider);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
@@ -46,10 +46,10 @@ public sealed class EventConsumerWrapperTests
     [Fact]
     public async Task EventConsumerWrapper_ShouldThrowOnInvalidEventType()
     {
-        var provider = new ServiceCollection().BuildServiceProvider();
+		ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
         var sut = new EventConsumerWrapper<TestEvent>(provider);
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+		ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             sut.ConsumeAsync(new WrongEvent()));
 
         Assert.Contains("Invalid event type", ex.Message);
@@ -60,7 +60,7 @@ public sealed class EventConsumerWrapperTests
     [Fact]
     public void EventConsumerWrapper_EventType_ShouldReturnCorrectType()
     {
-        var provider = new ServiceCollection().BuildServiceProvider();
+		ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
         var sut = new EventConsumerWrapper<TestEvent>(provider);
 
         Assert.Equal(typeof(TestEvent), sut.EventType);
@@ -69,7 +69,7 @@ public sealed class EventConsumerWrapperTests
     [Fact]
     public async Task EventConsumerWrapper_ShouldNotThrow_WhenNoHandlersRegistered()
     {
-        var provider = new ServiceCollection().BuildServiceProvider();
+		ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
         var sut = new EventConsumerWrapper<TestEvent>(provider);
 
         await sut.ConsumeAsync(new TestEvent());
@@ -118,7 +118,7 @@ public sealed class EventConsumerWrapperTests
     {
         var sut = new DirectEventConsumerWrapperAccessor<TestEvent>([]);
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+		ArgumentException ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             sut.ConsumeAsync(new WrongEvent()));
 
         Assert.Contains("Invalid event type", ex.Message);
@@ -168,7 +168,7 @@ public sealed class EventConsumerWrapperTests
                     $"Invalid event type. Expected {typeof(TEvent).Name}, but got {@event.GetType().Name}.", nameof(@event));
             }
 
-            foreach (var handler in handlers)
+            foreach (IEventConsumer<TEvent> handler in handlers)
             {
                 await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);
             }

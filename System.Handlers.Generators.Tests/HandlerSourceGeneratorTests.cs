@@ -1,4 +1,4 @@
-namespace System.Handlers.Generators.Tests;
+﻿namespace System.Handlers.Generators.Tests;
 
 using System.Collections.Generic;
 using System.Linq;
@@ -319,15 +319,15 @@ public sealed class HandlerSourceGeneratorTests
     {
         var source = "public class MyClass { }";
 
-        var (compilation, driver) = RunGenerator(source);
+        (Compilation? compilation, GeneratorDriver? driver) = RunGenerator(source);
         driver = driver.RunGenerators(compilation);
-        var result = driver.GetRunResult();
+		GeneratorDriverRunResult result = driver.GetRunResult();
 
         var diagnostics = result.Results
             .SelectMany(r => r.Diagnostics)
             .ToList();
 
-        var hnr001 = diagnostics.FirstOrDefault(d => d.Id == "HNR001");
+		Diagnostic? hnr001 = diagnostics.FirstOrDefault(d => d.Id == "HNR001");
         Assert.NotNull(hnr001);
         Assert.Equal(
             "The HandlerSourceGenerator did not find any types implementing handler-related interfaces.",
@@ -359,8 +359,8 @@ public sealed class HandlerSourceGeneratorTests
             }
             """;
 
-        var (compilation, driver) = RunGenerator(source);
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
+        (Compilation? compilation, GeneratorDriver? driver) = RunGenerator(source);
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation? outputCompilation, out _);
 
         var errors = outputCompilation.GetDiagnostics()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -371,7 +371,7 @@ public sealed class HandlerSourceGeneratorTests
 
     private static (Compilation Compilation, GeneratorDriver Driver) RunGenerator(string sourceCode)
     {
-        var syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
+		SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
         var compilation = CSharpCompilation.Create(
             "test",
             [syntaxTree],
@@ -384,7 +384,7 @@ public sealed class HandlerSourceGeneratorTests
 
     private static (Compilation Compilation, GeneratorDriver Driver) RunGeneratorForBuiltIn(string sourceCode)
     {
-        var syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
+		SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
         var compilation = CSharpCompilation.Create(
             "test",
             [syntaxTree],
@@ -414,7 +414,7 @@ public sealed class HandlerSourceGeneratorTests
             Add(typeof(IRequestHandler<,>).Assembly.Location);
         }
 
-        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
         {
             if (asm.IsDynamic)
                 continue;
@@ -449,9 +449,9 @@ public sealed class HandlerSourceGeneratorTests
 
     private static string GetGeneratedOutput(string sourceCode)
     {
-        var (compilation, driver) = RunGenerator(sourceCode);
+        (Compilation? compilation, GeneratorDriver? driver) = RunGenerator(sourceCode);
         driver = driver.RunGenerators(compilation);
-        var result = driver.GetRunResult();
+		GeneratorDriverRunResult result = driver.GetRunResult();
 
         return result.Results
             .SelectMany(r => r.GeneratedSources)
@@ -462,9 +462,9 @@ public sealed class HandlerSourceGeneratorTests
 
     private static string GetGeneratedOutputForBuiltIn(string sourceCode)
     {
-        var (compilation, driver) = RunGeneratorForBuiltIn(sourceCode);
+        (Compilation? compilation, GeneratorDriver? driver) = RunGeneratorForBuiltIn(sourceCode);
         driver = driver.RunGenerators(compilation);
-        var result = driver.GetRunResult();
+		GeneratorDriverRunResult result = driver.GetRunResult();
 
         return result.Results
             .SelectMany(r => r.GeneratedSources)

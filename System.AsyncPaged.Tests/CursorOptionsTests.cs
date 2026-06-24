@@ -1,8 +1,8 @@
-namespace System.AsyncPaged.Tests;
-
+﻿
 using System.Collections.Generic;
 using System.Linq.Expressions;
 
+namespace System.AsyncPaged.Tests;
 public sealed class CursorOptionsTests
 {
     private sealed record TestItem(int Id, string Name);

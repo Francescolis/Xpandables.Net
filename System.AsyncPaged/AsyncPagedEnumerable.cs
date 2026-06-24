@@ -322,18 +322,13 @@ internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>,
 		_disposed = true;
 	}
 
-	private sealed class Enumerator : IAsyncPagedEnumerator<T>
+	private sealed class Enumerator(AsyncPagedFactoryEnumerable<T> parent, CancellationToken token) : IAsyncPagedEnumerator<T>
 	{
-		private readonly AsyncPagedFactoryEnumerable<T> _parent;
-		private readonly CancellationToken _token;
+		[Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "<Pending>")]
+		private readonly AsyncPagedFactoryEnumerable<T> _parent = parent;
+		private readonly CancellationToken _token = token;
 		private IAsyncPagedEnumerator<T>? _inner;
 		private readonly Pagination _fallbackPagination = Pagination.Empty;
-
-		public Enumerator(AsyncPagedFactoryEnumerable<T> parent, CancellationToken token)
-		{
-			_parent = parent;
-			_token = token;
-		}
 
 		public T Current => _inner is not null ? _inner.Current : default!;
 

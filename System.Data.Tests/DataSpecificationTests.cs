@@ -1,4 +1,4 @@
-using System.Linq.Expressions;
+﻿using System.Linq.Expressions;
 
 namespace System.Data.Tests;
 
@@ -7,7 +7,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void For_Should_Create_Empty_Specification()
     {
-        var spec = DataSpecification.For<TestEntity>().Build();
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>().Build();
 
         Assert.Null(spec.Predicate);
         Assert.Empty(spec.OrderBy);
@@ -22,7 +22,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void For_With_Source_Should_Set_Source()
     {
-        var spec = DataSpecification.For<TestEntity>("vw_Active").Build();
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>("vw_Active").Build();
         Assert.Equal("vw_Active", spec.Source);
     }
 
@@ -37,7 +37,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Where_Should_Set_Predicate()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .Where(e => e.Id > 0)
             .Build();
 
@@ -53,7 +53,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Where_Should_Combine_Multiple_Predicates()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .Where(e => e.Id > 0)
             .Where(e => e.Name != null)
             .Build();
@@ -64,7 +64,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void OrderBy_Should_Add_Ordering()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .OrderBy(e => e.Name)
             .Build();
 
@@ -81,7 +81,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void OrderByDescending_Should_Set_Descending()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .OrderByDescending(e => e.Id)
             .Build();
 
@@ -92,7 +92,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void ThenBy_Should_Add_Second_Order()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .OrderBy(e => e.Name)
             .ThenBy(e => e.Id)
             .Build();
@@ -103,7 +103,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Skip_Should_Set_Skip()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .Skip(10)
             .Build();
 
@@ -119,7 +119,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Take_Should_Set_Take()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .Take(20)
             .Build();
 
@@ -135,7 +135,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Page_Should_Calculate_Skip_And_Take()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .Page(2, 15)
             .Build();
 
@@ -174,7 +174,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Build_Should_Create_Identity_Specification()
     {
-        var spec = DataSpecification.For<TestEntity>().Build();
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>().Build();
 
         Assert.NotNull(spec.Selector);
     }
@@ -182,7 +182,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Distinct_Should_Set_IsDistinct()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .Distinct()
             .Build();
 
@@ -192,7 +192,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void InnerJoin_Should_Add_Join()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .InnerJoin<RelatedEntity>((e, r) => e.Id == r.ParentId)
             .Build();
 
@@ -202,7 +202,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void LeftJoin_Should_Add_Join()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .LeftJoin<RelatedEntity>((e, r) => e.Id == r.ParentId)
             .Build();
 
@@ -212,7 +212,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void CrossJoin_Should_Add_Join()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
             .CrossJoin<RelatedEntity>()
             .Build();
 
@@ -255,7 +255,7 @@ public sealed class DataSpecificationTests
     [Fact]
     public void Select_With_Multiple_Joins_Should_Accept_MultiParam_Selector()
     {
-        var spec = DataSpecification.For<TestEntity>()
+		DataSpecification<TestEntity, string> spec = DataSpecification.For<TestEntity>()
             .InnerJoin<RelatedEntity>((e, r) => e.Id == r.ParentId)
             .Select<RelatedEntity, string>((e, r) => e.Name + r.Name);
 

@@ -1,5 +1,4 @@
-namespace System.AsyncPaged.Tests;
-
+﻿
 using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
@@ -12,6 +11,7 @@ using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 
+namespace System.AsyncPaged.Tests;
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(JsonExtensionsTests.TestItem))]
 [JsonSerializable(typeof(JsonExtensionsTests.TestItem[]))]
@@ -47,7 +47,7 @@ public sealed class JsonExtensionsTests
 
     private static IAsyncPagedEnumerable<TestItem> CreateTestPagedEnumerable()
     {
-        var items = new[]
+		TestItem[] items = new[]
         {
             new TestItem(1, "Alice"),
             new TestItem(2, "Bob"),
@@ -212,7 +212,7 @@ public sealed class JsonExtensionsTests
     [Fact]
     public async Task DeserializeAsyncPagedEnumerable_FromStream_WithTopLevelValues()
     {
-        var items = new[] { new TestItem(1, "X"), new TestItem(2, "Y") };
+		TestItem[] items = new[] { new TestItem(1, "X"), new TestItem(2, "Y") };
         string json = JsonSerializer.Serialize(items, s_jsonTypeInfo.Options);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
 
@@ -289,13 +289,13 @@ public sealed class JsonExtensionsTests
     [Fact]
     public async Task SerializeThenDeserialize_Roundtrip_PreservesItems()
     {
-        var originalItems = new[]
+		TestItem[] originalItems = new[]
         {
             new TestItem(10, "Ten"),
             new TestItem(20, "Twenty"),
         };
 
-        var originalPaged = AsyncPagedEnumerable.Create(
+		IAsyncPagedEnumerable<TestItem> originalPaged = AsyncPagedEnumerable.Create(
             originalItems.ToAsyncEnumerable(),
             _ => ValueTask.FromResult(Pagination.Create(5, 1, totalCount: 2)));
 
@@ -323,7 +323,7 @@ public sealed class JsonExtensionsTests
     [Fact]
     public async Task SerializeThenDeserialize_Roundtrip_PreservesPagination()
     {
-        var items = new[] { new TestItem(1, "A") };
+		TestItem[] items = new[] { new TestItem(1, "A") };
         var pagination = Pagination.Create(1, 1, "cursor:abc", 1);
 
         var pipe = new Pipe();
@@ -351,14 +351,14 @@ public sealed class JsonExtensionsTests
         IAsyncPagedEnumerable<int> empty = AsyncPagedEnumerable.Empty<int>(
             Pagination.Create(0, 0, totalCount: 0));
 
-        var intTypeInfo = new TestItemJsonContext().GetTypeInfo(typeof(int)) as JsonTypeInfo<int>
+		JsonTypeInfo<int> intTypeInfo = new TestItemJsonContext().GetTypeInfo(typeof(int)) as JsonTypeInfo<int>
             ?? throw new InvalidOperationException();
 
         await JsonSerializer.SerializeAsyncPaged(
             pipe.Writer, empty, intTypeInfo);
         await pipe.Writer.CompleteAsync();
 
-        var deserialized =
+		IAsyncPagedEnumerable<int> deserialized =
             JsonSerializer.DeserializeAsyncPagedEnumerable<int>(
                 pipe.Reader, intTypeInfo);
 

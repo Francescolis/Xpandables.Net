@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 
@@ -9,7 +9,7 @@ public sealed class ValidatorTests
     {
         var validator = new TestValidator();
         var entity = new TestEntity { Name = "test" };
-        var results = validator.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = validator.Validate(entity);
 
         Assert.Empty(results);
     }
@@ -19,7 +19,7 @@ public sealed class ValidatorTests
     {
         var validator = new TestValidator();
         var entity = new TestEntity { Name = "test" };
-        var results = await validator.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await validator.ValidateAsync(entity);
 
         Assert.Empty(results);
     }
@@ -29,7 +29,7 @@ public sealed class ValidatorTests
     {
         IValidator validator = new TestValidator();
         var entity = new TestEntity { Name = "test" };
-        var results = validator.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = validator.Validate(entity);
 
         Assert.Empty(results);
     }
@@ -39,7 +39,7 @@ public sealed class ValidatorTests
     {
         IValidator validator = new TestValidator();
         var entity = new TestEntity { Name = "test" };
-        var results = await validator.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await validator.ValidateAsync(entity);
 
         Assert.Empty(results);
     }
@@ -65,7 +65,7 @@ public sealed class ValidatorTests
     {
         var validator = new DefaultValidator<ValidatableEntity>();
         var entity = new ValidatableEntity { Name = "test", Age = 25 };
-        var results = validator.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = validator.Validate(entity);
 
         Assert.Empty(results);
     }
@@ -75,7 +75,7 @@ public sealed class ValidatorTests
     {
         var validator = new DefaultValidator<ValidatableEntity>();
         var entity = new ValidatableEntity { Name = null!, Age = 200 };
-        var results = validator.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = validator.Validate(entity);
 
         Assert.NotEmpty(results);
     }
@@ -85,7 +85,7 @@ public sealed class ValidatorTests
     {
         var validator = new DefaultValidator<ValidatableEntity>();
         var entity = new ValidatableEntity { Name = "test", Age = 25 };
-        var results = await validator.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await validator.ValidateAsync(entity);
 
         Assert.Empty(results);
     }
@@ -95,7 +95,7 @@ public sealed class ValidatorTests
     {
         var validator = new DefaultValidator<ValidatableEntity>();
         var entity = new ValidatableEntity { Name = null!, Age = 200 };
-        var results = await validator.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await validator.ValidateAsync(entity);
 
         Assert.NotEmpty(results);
     }

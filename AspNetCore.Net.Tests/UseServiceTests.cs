@@ -1,4 +1,4 @@
-namespace AspNetCore.Net.Tests;
+﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Builder;
 
@@ -27,7 +27,7 @@ public sealed class UseServiceTests
         bool useServicesCalled = false;
         sut.UseServicesCallback = () => useServicesCalled = true;
 
-        var task = sut.UseServicesAsync(null!);
+		Task task = sut.UseServicesAsync(null!);
 
         Assert.True(task.IsCompletedSuccessfully);
         Assert.True(useServicesCalled);

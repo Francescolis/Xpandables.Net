@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Results;
 
 namespace System.Net.Tests;
@@ -101,7 +101,7 @@ public sealed class ResultExceptionTests
     [Fact]
     public void ToString_ContainsResultInformation()
     {
-        var result = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "error");
+		Result result = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "error");
         var ex = new ResultException(result);
 
         var str = ex.ToString();

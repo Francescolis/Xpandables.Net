@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -27,7 +27,7 @@ public sealed class TimeOnlyJsonConverterTests
         var time = new TimeOnly(9, 15, 0);
         var json = $"\"{time.ToString(CultureInfo.CurrentCulture)}\"";
 
-        var result = JsonSerializer.Deserialize<TimeOnly>(json, Options);
+		TimeOnly result = JsonSerializer.Deserialize<TimeOnly>(json, Options);
 
         Assert.Equal(time, result);
     }
@@ -35,7 +35,7 @@ public sealed class TimeOnlyJsonConverterTests
     [Fact]
     public void Deserialize_EmptyString_ReturnsDefault()
     {
-        var result = JsonSerializer.Deserialize<TimeOnly>("\"\"", Options);
+		TimeOnly result = JsonSerializer.Deserialize<TimeOnly>("\"\"", Options);
 
         Assert.Equal(default(TimeOnly), result);
     }
@@ -43,7 +43,7 @@ public sealed class TimeOnlyJsonConverterTests
     [Fact]
     public void Deserialize_WhitespaceString_ReturnsDefault()
     {
-        var result = JsonSerializer.Deserialize<TimeOnly>("\"   \"", Options);
+		TimeOnly result = JsonSerializer.Deserialize<TimeOnly>("\"   \"", Options);
 
         Assert.Equal(default(TimeOnly), result);
     }
@@ -82,7 +82,7 @@ public sealed class TimeOnlyJsonConverterTests
         var time = new TimeOnly(16, 45, 0);
         var json = $"\"{time.ToString(CultureInfo.CurrentCulture)}\"";
 
-        var result = JsonSerializer.Deserialize<TimeOnly?>(json, Options);
+		TimeOnly? result = JsonSerializer.Deserialize<TimeOnly?>(json, Options);
 
         Assert.Equal(time, result);
     }
@@ -90,7 +90,7 @@ public sealed class TimeOnlyJsonConverterTests
     [Fact]
     public void Deserialize_NullableTimeOnly_EmptyString_ReturnsNull()
     {
-        var result = JsonSerializer.Deserialize<TimeOnly?>("\"\"", Options);
+		TimeOnly? result = JsonSerializer.Deserialize<TimeOnly?>("\"\"", Options);
 
         Assert.Null(result);
     }
@@ -98,7 +98,7 @@ public sealed class TimeOnlyJsonConverterTests
     [Fact]
     public void Deserialize_NullableTimeOnly_Whitespace_ReturnsNull()
     {
-        var result = JsonSerializer.Deserialize<TimeOnly?>("\"   \"", Options);
+		TimeOnly? result = JsonSerializer.Deserialize<TimeOnly?>("\"   \"", Options);
 
         Assert.Null(result);
     }

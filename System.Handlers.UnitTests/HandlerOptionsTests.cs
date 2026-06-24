@@ -1,35 +1,35 @@
-namespace System.Handlers.UnitTests;
+﻿namespace System.Handlers.UnitTests;
 
 public sealed class HandlerOptionsTests
 {
     [Fact]
     public void Default_HasExceptionBehaviorAtOrder0()
     {
-        var options = HandlerOptions.Default;
-        var order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "ExceptionBehavior");
+		HandlerOptions options = HandlerOptions.Default;
+		HandlerOptions.PipelineOrder order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "ExceptionBehavior");
         Assert.Equal(0, order.Order);
     }
 
     [Fact]
     public void Default_HasCachingBehaviorAtOrder1()
     {
-        var options = HandlerOptions.Default;
-        var order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "CachingBehavior");
+		HandlerOptions options = HandlerOptions.Default;
+		HandlerOptions.PipelineOrder order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "CachingBehavior");
         Assert.Equal(1, order.Order);
     }
 
     [Fact]
     public void Default_HasAuthorizationBehaviorAtOrder2()
     {
-        var options = HandlerOptions.Default;
-        var order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "AuthorizationBehavior");
+		HandlerOptions options = HandlerOptions.Default;
+		HandlerOptions.PipelineOrder order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "AuthorizationBehavior");
         Assert.Equal(2, order.Order);
     }
 
     [Fact]
     public void Default_HasEmptyPreAndPostBehaviors()
     {
-        var options = HandlerOptions.Default;
+		HandlerOptions options = HandlerOptions.Default;
         Assert.Empty(options.PreBehaviorOrders);
         Assert.Empty(options.PostBehaviorOrders);
     }
@@ -44,14 +44,14 @@ public sealed class HandlerOptionsTests
             PostBehaviorOrders = [new() { PipelineName = "Post", Order = 0 }]
         };
 
-        var behaviorOrder = Assert.Single(options.BehaviorOrders);
+		HandlerOptions.PipelineOrder behaviorOrder = Assert.Single(options.BehaviorOrders);
         Assert.Equal("Custom", behaviorOrder.PipelineName);
         Assert.Equal(5, behaviorOrder.Order);
 
-        var preOrder = Assert.Single(options.PreBehaviorOrders);
+		HandlerOptions.PipelineOrder preOrder = Assert.Single(options.PreBehaviorOrders);
         Assert.Equal("Pre", preOrder.PipelineName);
 
-        var postOrder = Assert.Single(options.PostBehaviorOrders);
+		HandlerOptions.PipelineOrder postOrder = Assert.Single(options.PostBehaviorOrders);
         Assert.Equal("Post", postOrder.PipelineName);
     }
 }

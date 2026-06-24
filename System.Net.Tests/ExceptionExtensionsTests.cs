@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Security;
@@ -56,9 +56,9 @@ public sealed class ExceptionExtensionsTests
         var validationResult = new ValidationResult("Invalid field", ["field1"]);
         var ex = new ValidationException(validationResult, null, null);
 
-        var entries = ex.GetElementEntries();
+		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("field1", out var entry));
+        Assert.True(entries.TryGetValue("field1", out ElementEntry entry));
         Assert.Equal("Invalid field", entry.Values.ToString());
     }
 
@@ -68,7 +68,7 @@ public sealed class ExceptionExtensionsTests
         var validationResult = new ValidationResult("Error");
         var ex = new ValidationException(validationResult, null, null);
 
-        var entries = ex.GetElementEntries();
+		ElementCollection entries = ex.GetElementEntries();
 
         Assert.True(entries.IsEmpty);
     }
@@ -85,9 +85,9 @@ public sealed class ExceptionExtensionsTests
         var json = """{"errors":{"name":"Name required"}}""";
         var ex = new InvalidOperationException($"Something failed: {json}");
 
-        var entries = ex.GetElementEntries();
+		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("name", out var entry));
+        Assert.True(entries.TryGetValue("name", out ElementEntry entry));
         Assert.Equal("Name required", entry.Values.ToString());
     }
 
@@ -96,7 +96,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new InvalidOperationException("plain message");
 
-        var entries = ex.GetElementEntries();
+		ElementCollection entries = ex.GetElementEntries();
 
         Assert.True(entries.IsEmpty);
     }
@@ -108,7 +108,7 @@ public sealed class ExceptionExtensionsTests
         var inner2 = new ValidationException(new ValidationResult("Err2", ["field2"]), null, null);
         var aggregate = new AggregateException(inner1, inner2);
 
-        var entries = aggregate.GetElementEntries();
+		ElementCollection entries = aggregate.GetElementEntries();
 
         Assert.True(entries.TryGetValue("field1", out _));
         Assert.True(entries.TryGetValue("field2", out _));
@@ -120,9 +120,9 @@ public sealed class ExceptionExtensionsTests
         var json = """{"errors":{"roles":["admin","user"]}}""";
         var ex = new InvalidOperationException(json);
 
-        var entries = ex.GetElementEntries();
+		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("roles", out var entry));
+        Assert.True(entries.TryGetValue("roles", out ElementEntry entry));
         Assert.Equal(2, entry.Values.Count);
     }
 
@@ -131,7 +131,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new ArgumentNullException("param");
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.BadRequest, statusCode);
     }
@@ -141,7 +141,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new ArgumentException("bad arg");
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.BadRequest, statusCode);
     }
@@ -151,7 +151,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new ValidationException("invalid");
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.BadRequest, statusCode);
     }
@@ -161,7 +161,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new UnauthorizedAccessException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.Unauthorized, statusCode);
     }
@@ -171,7 +171,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new AuthenticationException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.Unauthorized, statusCode);
     }
@@ -181,7 +181,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new SecurityException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.Forbidden, statusCode);
     }
@@ -191,7 +191,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new FileNotFoundException("file missing");
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.NotFound, statusCode);
     }
@@ -201,7 +201,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new KeyNotFoundException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.NotFound, statusCode);
     }
@@ -211,7 +211,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new NotSupportedException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.MethodNotAllowed, statusCode);
     }
@@ -221,7 +221,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new TimeoutException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.RequestTimeout, statusCode);
     }
@@ -231,7 +231,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new IOException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.Conflict, statusCode);
     }
@@ -241,7 +241,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new InvalidOperationException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.InternalServerError, statusCode);
     }
@@ -251,7 +251,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new NotImplementedException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.NotImplemented, statusCode);
     }
@@ -261,7 +261,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new TaskCanceledException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.GatewayTimeout, statusCode);
     }
@@ -271,7 +271,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new OperationCanceledException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.GatewayTimeout, statusCode);
     }
@@ -287,7 +287,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new InvalidDataException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal((HttpStatusCode)422, statusCode);
     }
@@ -297,7 +297,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new FormatException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.BadRequest, statusCode);
     }
@@ -307,7 +307,7 @@ public sealed class ExceptionExtensionsTests
     {
         var ex = new System.Net.WebException();
 
-        var statusCode = ex.GetHttpStatusCode();
+		HttpStatusCode statusCode = ex.GetHttpStatusCode();
 
         Assert.Equal(HttpStatusCode.BadGateway, statusCode);
     }

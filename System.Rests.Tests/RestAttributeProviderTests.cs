@@ -1,4 +1,4 @@
-using System.Rests;
+﻿using System.Rests;
 
 namespace System.Rests.Tests;
 
@@ -48,7 +48,7 @@ public sealed class RestAttributeProviderTests
         var provider = new RestAttributeProvider(new TestServiceProvider());
         var request = new UndecoratedRequest();
 
-        var exception = Assert.Throws<InvalidOperationException>(
+		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
             () => provider.GetRestAttribute(request));
 
         Assert.Contains(nameof(RestAttribute), exception.Message);

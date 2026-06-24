@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Net;
 using System.Rests;
 using System.Rests.ResponseBuilders;
@@ -13,7 +13,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseFailureComposer_CanCompose_WithFailureResponse_ReturnsTrue()
     {
         var composer = new RestResponseFailureComposer();
-        var context = CreateFailureContext();
+		RestResponseContext context = CreateFailureContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -21,7 +21,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseFailureComposer_CanCompose_WithSuccessResponse_ReturnsFalse()
     {
         var composer = new RestResponseFailureComposer();
-        var context = CreateSuccessContext();
+		RestResponseContext context = CreateSuccessContext();
         Assert.False(composer.CanCompose(context));
     }
 
@@ -36,7 +36,7 @@ public sealed class IRestResponseComposerTests
     public async Task RestResponseFailureComposer_ComposeAsync_ReturnsFailureResponse()
     {
         var composer = new RestResponseFailureComposer();
-        var context = CreateFailureContext();
+		RestResponseContext context = CreateFailureContext();
         RestResponse response = await composer.ComposeAsync(context);
 
         Assert.False(response.IsSuccess);
@@ -49,7 +49,7 @@ public sealed class IRestResponseComposerTests
     public async Task RestResponseFailureComposer_ComposeAsync_WithSuccessContext_Throws()
     {
         var composer = new RestResponseFailureComposer();
-        var context = CreateSuccessContext();
+		RestResponseContext context = CreateSuccessContext();
         await Assert.ThrowsAsync<InvalidOperationException>(() => composer.ComposeAsync(context).AsTask());
     }
 
@@ -57,7 +57,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseNoContentComposer_CanCompose_WithNoContent_ReturnsTrue()
     {
         var composer = new RestResponseNoContentComposer();
-        var context = CreateNoContentContext();
+		RestResponseContext context = CreateNoContentContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -65,7 +65,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseNoContentComposer_CanCompose_WithContent_ReturnsFalse()
     {
         var composer = new RestResponseNoContentComposer();
-        var context = CreateContentContext();
+		RestResponseContext context = CreateContentContext();
         Assert.False(composer.CanCompose(context));
     }
 
@@ -73,7 +73,7 @@ public sealed class IRestResponseComposerTests
     public async Task RestResponseNoContentComposer_ComposeAsync_ReturnsEmptyResponse()
     {
         var composer = new RestResponseNoContentComposer();
-        var context = CreateNoContentContext();
+		RestResponseContext context = CreateNoContentContext();
         RestResponse response = await composer.ComposeAsync(context);
 
         Assert.True(response.IsSuccess);
@@ -85,7 +85,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseContentComposer_CanCompose_WithSuccessAndNoResultType_ReturnsTrue()
     {
         var composer = new RestResponseContentComposer();
-        var context = CreateContentContext();
+		RestResponseContext context = CreateContentContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -93,7 +93,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseContentComposer_CanCompose_WithFailure_ReturnsFalse()
     {
         var composer = new RestResponseContentComposer();
-        var context = CreateFailureContext();
+		RestResponseContext context = CreateFailureContext();
         Assert.False(composer.CanCompose(context));
     }
 
@@ -101,7 +101,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseContentComposer_CanCompose_WithResultType_ReturnsFalse()
     {
         var composer = new RestResponseContentComposer();
-        var context = CreateResultContext();
+		RestResponseContext context = CreateResultContext();
         Assert.False(composer.CanCompose(context));
     }
 
@@ -109,7 +109,7 @@ public sealed class IRestResponseComposerTests
     public async Task RestResponseContentComposer_ComposeAsync_WithTextContent_ReturnsStringResult()
     {
         var composer = new RestResponseContentComposer();
-        var context = CreateJsonContentContext();
+		RestResponseContext context = CreateJsonContentContext();
         RestResponse response = await composer.ComposeAsync(context);
 
         Assert.True(response.IsSuccess);
@@ -120,7 +120,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseResultComposer_CanCompose_WithResultType_ReturnsTrue()
     {
         var composer = new RestResponseResultComposer(new TestJsonRespSerializerContext());
-        var context = CreateResultContext();
+		RestResponseContext context = CreateResultContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -128,7 +128,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseResultComposer_CanCompose_WithoutResultType_ReturnsFalse()
     {
         var composer = new RestResponseResultComposer(new TestJsonRespSerializerContext());
-        var context = CreateContentContext();
+		RestResponseContext context = CreateContentContext();
         Assert.False(composer.CanCompose(context));
     }
 
@@ -136,7 +136,7 @@ public sealed class IRestResponseComposerTests
     public async Task RestResponseResultComposer_ComposeAsync_DeserializesResult()
     {
         var composer = new RestResponseResultComposer(new TestJsonRespSerializerContext());
-        var context = CreateTypedResultContext();
+		RestResponseContext context = CreateTypedResultContext();
         RestResponse response = await composer.ComposeAsync(context);
 
         Assert.True(response.IsSuccess);
@@ -146,7 +146,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseStreamComposer_CanCompose_WithStreamRequest_ReturnsTrue()
     {
         var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext());
-        var context = CreateStreamContext();
+		RestResponseContext context = CreateStreamContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -154,7 +154,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseStreamComposer_CanCompose_WithoutStreamRequest_ReturnsFalse()
     {
         var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext());
-        var context = CreateContentContext();
+		RestResponseContext context = CreateContentContext();
         Assert.False(composer.CanCompose(context));
     }
 
@@ -162,7 +162,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseStreamPagedComposer_CanCompose_WithPagedRequest_ReturnsTrue()
     {
         var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext());
-        var context = CreatePagedContext();
+		RestResponseContext context = CreatePagedContext();
         Assert.True(composer.CanCompose(context));
     }
 
@@ -170,7 +170,7 @@ public sealed class IRestResponseComposerTests
     public void RestResponseStreamPagedComposer_CanCompose_WithoutPagedRequest_ReturnsFalse()
     {
         var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext());
-        var context = CreateContentContext();
+		RestResponseContext context = CreateContentContext();
         Assert.False(composer.CanCompose(context));
     }
 

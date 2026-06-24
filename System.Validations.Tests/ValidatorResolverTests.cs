@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,9 +10,9 @@ public sealed class ValidatorResolverTests
     {
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, TestValidator>();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
         var resolver = new ValidatorResolver<TestEntity>();
-        var result = resolver.Resolve(provider);
+		IValidator? result = resolver.Resolve(provider);
 
         Assert.IsType<TestValidator>(result);
     }
@@ -21,9 +21,9 @@ public sealed class ValidatorResolverTests
     public void Resolve_WithNoValidators_ReturnsNull()
     {
         var services = new ServiceCollection();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
         var resolver = new ValidatorResolver<TestEntity>();
-        var result = resolver.Resolve(provider);
+		IValidator? result = resolver.Resolve(provider);
 
         Assert.Null(result);
     }
@@ -33,9 +33,9 @@ public sealed class ValidatorResolverTests
     {
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, DefaultValidator<TestEntity>>();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
         var resolver = new ValidatorResolver<TestEntity>();
-        var result = resolver.Resolve(provider);
+		IValidator? result = resolver.Resolve(provider);
 
         Assert.IsType<DefaultValidator<TestEntity>>(result);
     }
@@ -46,9 +46,9 @@ public sealed class ValidatorResolverTests
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, DefaultValidator<TestEntity>>();
         services.AddTransient<IValidator<TestEntity>, TestValidator>();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
         var resolver = new ValidatorResolver<TestEntity>();
-        var result = resolver.Resolve(provider);
+		IValidator? result = resolver.Resolve(provider);
 
         Assert.IsType<TestValidator>(result);
     }
@@ -59,9 +59,9 @@ public sealed class ValidatorResolverTests
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, TestValidator>();
         services.AddTransient<IValidator<TestEntity>, AnotherValidator>();
-        using var provider = services.BuildServiceProvider();
+        using ServiceProvider provider = services.BuildServiceProvider();
         var resolver = new ValidatorResolver<TestEntity>();
-        var result = resolver.Resolve(provider);
+		IValidator? result = resolver.Resolve(provider);
 
         Assert.NotNull(result);
     }

@@ -1,11 +1,11 @@
-namespace System.Tests;
+﻿namespace System.Tests;
 
 public sealed class TextCryptographyTests
 {
     [Fact]
     public void Encrypt_WithKeyAndSalt_ReturnsEncryptedValue()
     {
-        var result = TextCryptography.Encrypt("hello world", "mykey", TextCryptography.GenerateSalt());
+		EncryptedValue result = TextCryptography.Encrypt("hello world", "mykey", TextCryptography.GenerateSalt());
 
         Assert.NotNull(result.Key);
         Assert.NotNull(result.Value);
@@ -16,7 +16,7 @@ public sealed class TextCryptographyTests
     [Fact]
     public void Encrypt_WithDefaultKeyAndSalt_GeneratesKeyAndSalt()
     {
-        var result = TextCryptography.Encrypt("test");
+		EncryptedValue result = TextCryptography.Encrypt("test");
 
         Assert.NotNull(result.Key);
         Assert.NotNull(result.Salt);
@@ -28,7 +28,7 @@ public sealed class TextCryptographyTests
     public void Decrypt_Roundtrip_ReturnsOriginalValue()
     {
         const string original = "sensitive data";
-        var encrypted = TextCryptography.Encrypt(original);
+		EncryptedValue encrypted = TextCryptography.Encrypt(original);
 
         var decrypted = TextCryptography.Decrypt(encrypted);
 
@@ -41,7 +41,7 @@ public sealed class TextCryptographyTests
         const string original = "my secret message";
         var salt = TextCryptography.GenerateSalt();
 
-        var encrypted = TextCryptography.Encrypt(original, "mykey", salt);
+		EncryptedValue encrypted = TextCryptography.Encrypt(original, "mykey", salt);
         var decrypted = TextCryptography.Decrypt(encrypted);
 
         Assert.Equal(original, decrypted);
@@ -51,7 +51,7 @@ public sealed class TextCryptographyTests
     public void AreEqual_SameValue_ReturnsTrue()
     {
         const string value = "password123";
-        var encrypted = TextCryptography.Encrypt(value);
+		EncryptedValue encrypted = TextCryptography.Encrypt(value);
 
         var result = TextCryptography.AreEqual(encrypted, value);
 
@@ -61,7 +61,7 @@ public sealed class TextCryptographyTests
     [Fact]
     public void AreEqual_DifferentValue_ReturnsFalse()
     {
-        var encrypted = TextCryptography.Encrypt("original");
+		EncryptedValue encrypted = TextCryptography.Encrypt("original");
 
         var result = TextCryptography.AreEqual(encrypted, "different");
 
@@ -71,7 +71,7 @@ public sealed class TextCryptographyTests
     [Fact]
     public void AreEqual_NullValue_ThrowsArgumentNullException()
     {
-        var encrypted = TextCryptography.Encrypt("test");
+		EncryptedValue encrypted = TextCryptography.Encrypt("test");
 
         Assert.Throws<ArgumentNullException>(() => TextCryptography.AreEqual(encrypted, null!));
     }
@@ -119,8 +119,8 @@ public sealed class TextCryptographyTests
     public void EncryptedValue_RecordStruct_Equality()
     {
         var salt = TextCryptography.GenerateSalt();
-        var encrypted1 = TextCryptography.Encrypt("value", "key", salt);
-        var encrypted2 = TextCryptography.Encrypt("value", "key", salt);
+		EncryptedValue encrypted1 = TextCryptography.Encrypt("value", "key", salt);
+		EncryptedValue encrypted2 = TextCryptography.Encrypt("value", "key", salt);
 
         Assert.Equal(encrypted1, encrypted2);
     }
@@ -128,8 +128,8 @@ public sealed class TextCryptographyTests
     [Fact]
     public void EncryptedValue_RecordStruct_Inequality()
     {
-        var encrypted1 = TextCryptography.Encrypt("value1");
-        var encrypted2 = TextCryptography.Encrypt("value2");
+		EncryptedValue encrypted1 = TextCryptography.Encrypt("value1");
+		EncryptedValue encrypted2 = TextCryptography.Encrypt("value2");
 
         Assert.NotEqual(encrypted1, encrypted2);
     }
@@ -138,8 +138,8 @@ public sealed class TextCryptographyTests
     public void Encrypt_MultipleCalls_SameInput_SameKeySalt_ProducesSameResult()
     {
         var salt = TextCryptography.GenerateSalt();
-        var encrypted1 = TextCryptography.Encrypt("same", "fixedkey", salt);
-        var encrypted2 = TextCryptography.Encrypt("same", "fixedkey", salt);
+		EncryptedValue encrypted1 = TextCryptography.Encrypt("same", "fixedkey", salt);
+		EncryptedValue encrypted2 = TextCryptography.Encrypt("same", "fixedkey", salt);
 
         Assert.Equal(encrypted1, encrypted2);
     }
@@ -148,8 +148,8 @@ public sealed class TextCryptographyTests
     public void Encrypt_DifferentKeys_ProducesDifferentResults()
     {
         var salt = TextCryptography.GenerateSalt();
-        var encrypted1 = TextCryptography.Encrypt("data", "key1", salt);
-        var encrypted2 = TextCryptography.Encrypt("data", "key2", salt);
+		EncryptedValue encrypted1 = TextCryptography.Encrypt("data", "key1", salt);
+		EncryptedValue encrypted2 = TextCryptography.Encrypt("data", "key2", salt);
 
         Assert.NotEqual(encrypted1, encrypted2);
     }

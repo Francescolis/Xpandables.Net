@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 
@@ -7,7 +7,7 @@ public sealed class SpecificationTests
     [Fact]
     public void FromExpression_WithExpression_ReturnsSpecificationThatEvaluatesCorrectly()
     {
-        var spec = Specification.FromExpression<Person>(p => p.Age > 18);
+		ISpecification<Person> spec = Specification.FromExpression<Person>(p => p.Age > 18);
 
         Assert.True(spec.IsSatisfiedBy(new Person { Age = 25 }));
         Assert.False(spec.IsSatisfiedBy(new Person { Age = 15 }));
@@ -22,7 +22,7 @@ public sealed class SpecificationTests
     [Fact]
     public void True_ReturnsSpecificationThatIsAlwaysSatisfied()
     {
-        var spec = Specification.True<Person>();
+		ISpecification<Person> spec = Specification.True<Person>();
 
         Assert.True(spec.IsSatisfiedBy(new Person { Age = 0 }));
         Assert.True(spec.IsSatisfiedBy(new Person { Age = 100 }));
@@ -31,7 +31,7 @@ public sealed class SpecificationTests
     [Fact]
     public void False_ReturnsSpecificationThatIsNeverSatisfied()
     {
-        var spec = Specification.False<Person>();
+		ISpecification<Person> spec = Specification.False<Person>();
 
         Assert.False(spec.IsSatisfiedBy(new Person { Age = 0 }));
         Assert.False(spec.IsSatisfiedBy(new Person { Age = 100 }));
@@ -40,9 +40,9 @@ public sealed class SpecificationTests
     [Fact]
     public void And_WithBothTrue_ReturnsTrue()
     {
-        var left = Specification.FromExpression<Person>(p => p.Age > 10);
-        var right = Specification.FromExpression<Person>(p => p.Age < 30);
-        var combined = Specification.And(left, right);
+		ISpecification<Person> left = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> right = Specification.FromExpression<Person>(p => p.Age < 30);
+		ISpecification<Person> combined = Specification.And(left, right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -52,7 +52,7 @@ public sealed class SpecificationTests
     [Fact]
     public void And_WithNullLeft_ThrowsArgumentNullException()
     {
-        var right = Specification.True<Person>();
+		ISpecification<Person> right = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.And<Person>(null!, right));
     }
@@ -60,7 +60,7 @@ public sealed class SpecificationTests
     [Fact]
     public void And_WithNullRight_ThrowsArgumentNullException()
     {
-        var left = Specification.True<Person>();
+		ISpecification<Person> left = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.And(left, null!));
     }
@@ -68,9 +68,9 @@ public sealed class SpecificationTests
     [Fact]
     public void AndAlso_WithBothTrue_ReturnsTrue()
     {
-        var left = Specification.FromExpression<Person>(p => p.Age > 10);
-        var right = Specification.FromExpression<Person>(p => p.Age < 30);
-        var combined = Specification.AndAlso(left, right);
+		ISpecification<Person> left = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> right = Specification.FromExpression<Person>(p => p.Age < 30);
+		ISpecification<Person> combined = Specification.AndAlso(left, right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(combined.IsSatisfiedBy(new Person { Age = 5 }));
@@ -79,7 +79,7 @@ public sealed class SpecificationTests
     [Fact]
     public void AndAlso_WithNullLeft_ThrowsArgumentNullException()
     {
-        var right = Specification.True<Person>();
+		ISpecification<Person> right = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.AndAlso<Person>(null!, right));
     }
@@ -87,7 +87,7 @@ public sealed class SpecificationTests
     [Fact]
     public void AndAlso_WithNullRight_ThrowsArgumentNullException()
     {
-        var left = Specification.True<Person>();
+		ISpecification<Person> left = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.AndAlso(left, null!));
     }
@@ -95,9 +95,9 @@ public sealed class SpecificationTests
     [Fact]
     public void Or_WithOneTrue_ReturnsTrue()
     {
-        var left = Specification.FromExpression<Person>(p => p.Age > 10);
-        var right = Specification.FromExpression<Person>(p => p.Age < 5);
-        var combined = Specification.Or(left, right);
+		ISpecification<Person> left = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> right = Specification.FromExpression<Person>(p => p.Age < 5);
+		ISpecification<Person> combined = Specification.Or(left, right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 3 }));
@@ -107,7 +107,7 @@ public sealed class SpecificationTests
     [Fact]
     public void Or_WithNullLeft_ThrowsArgumentNullException()
     {
-        var right = Specification.True<Person>();
+		ISpecification<Person> right = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.Or<Person>(null!, right));
     }
@@ -115,7 +115,7 @@ public sealed class SpecificationTests
     [Fact]
     public void Or_WithNullRight_ThrowsArgumentNullException()
     {
-        var left = Specification.True<Person>();
+		ISpecification<Person> left = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.Or(left, null!));
     }
@@ -123,9 +123,9 @@ public sealed class SpecificationTests
     [Fact]
     public void OrElse_WithOneTrue_ReturnsTrue()
     {
-        var left = Specification.FromExpression<Person>(p => p.Age > 10);
-        var right = Specification.FromExpression<Person>(p => p.Age < 5);
-        var combined = Specification.OrElse(left, right);
+		ISpecification<Person> left = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> right = Specification.FromExpression<Person>(p => p.Age < 5);
+		ISpecification<Person> combined = Specification.OrElse(left, right);
 
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(combined.IsSatisfiedBy(new Person { Age = 3 }));
@@ -135,7 +135,7 @@ public sealed class SpecificationTests
     [Fact]
     public void OrElse_WithNullLeft_ThrowsArgumentNullException()
     {
-        var right = Specification.True<Person>();
+		ISpecification<Person> right = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.OrElse<Person>(null!, right));
     }
@@ -143,7 +143,7 @@ public sealed class SpecificationTests
     [Fact]
     public void OrElse_WithNullRight_ThrowsArgumentNullException()
     {
-        var left = Specification.True<Person>();
+		ISpecification<Person> left = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => Specification.OrElse(left, null!));
     }
@@ -151,8 +151,8 @@ public sealed class SpecificationTests
     [Fact]
     public void Not_InvertsSpecification()
     {
-        var spec = Specification.FromExpression<Person>(p => p.Age > 10);
-        var negated = Specification.Not(spec);
+		ISpecification<Person> spec = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> negated = Specification.Not(spec);
 
         Assert.False(negated.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(negated.IsSatisfiedBy(new Person { Age = 5 }));
@@ -172,7 +172,7 @@ public sealed class SpecificationTests
             Specification.FromExpression<Person>(p => p.Age > 10),
             Specification.FromExpression<Person>(p => p.Age < 30),
         };
-        var all = Specification.All(specs);
+		ISpecification<Person> all = Specification.All(specs);
 
         Assert.True(all.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(all.IsSatisfiedBy(new Person { Age = 5 }));
@@ -182,7 +182,7 @@ public sealed class SpecificationTests
     [Fact]
     public void All_WithEmptySpecifications_ReturnsTrue()
     {
-        var all = Specification.All<Person>();
+		ISpecification<Person> all = Specification.All<Person>();
 
         Assert.True(all.IsSatisfiedBy(new Person { Age = 0 }));
     }
@@ -201,7 +201,7 @@ public sealed class SpecificationTests
             Specification.FromExpression<Person>(p => p.Age > 10),
             Specification.FromExpression<Person>(p => p.Age < 5),
         };
-        var any = Specification.Any(specs);
+		ISpecification<Person> any = Specification.Any(specs);
 
         Assert.True(any.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.True(any.IsSatisfiedBy(new Person { Age = 3 }));
@@ -211,7 +211,7 @@ public sealed class SpecificationTests
     [Fact]
     public void Any_WithEmptySpecifications_ReturnsFalse()
     {
-        var any = Specification.Any<Person>();
+		ISpecification<Person> any = Specification.Any<Person>();
 
         Assert.False(any.IsSatisfiedBy(new Person { Age = 0 }));
     }
@@ -225,7 +225,7 @@ public sealed class SpecificationTests
     [Fact]
     public void Equal_WithMatchingValue_ReturnsTrue()
     {
-        var spec = Specification.Equal<Person, string>(p => p.Name, "Alice");
+		ISpecification<Person> spec = Specification.Equal<Person, string>(p => p.Name, "Alice");
 
         Assert.True(spec.IsSatisfiedBy(new Person { Name = "Alice" }));
         Assert.False(spec.IsSatisfiedBy(new Person { Name = "Bob" }));
@@ -240,7 +240,7 @@ public sealed class SpecificationTests
     [Fact]
     public void NotEqual_WithNonMatchingValue_ReturnsTrue()
     {
-        var spec = Specification.NotEqual<Person, string>(p => p.Name, "Alice");
+		ISpecification<Person> spec = Specification.NotEqual<Person, string>(p => p.Name, "Alice");
 
         Assert.True(spec.IsSatisfiedBy(new Person { Name = "Bob" }));
         Assert.False(spec.IsSatisfiedBy(new Person { Name = "Alice" }));
@@ -255,7 +255,7 @@ public sealed class SpecificationTests
     [Fact]
     public void IsNull_WithNullValue_ReturnsTrue()
     {
-        var spec = Specification.IsNull<Person, string>(p => p.MiddleName);
+		ISpecification<Person> spec = Specification.IsNull<Person, string>(p => p.MiddleName);
 
         Assert.True(spec.IsSatisfiedBy(new Person { MiddleName = null }));
         Assert.False(spec.IsSatisfiedBy(new Person { MiddleName = "M" }));
@@ -270,7 +270,7 @@ public sealed class SpecificationTests
     [Fact]
     public void IsNotNull_WithNonNullValue_ReturnsTrue()
     {
-        var spec = Specification.IsNotNull<Person, string>(p => p.MiddleName);
+		ISpecification<Person> spec = Specification.IsNotNull<Person, string>(p => p.MiddleName);
 
         Assert.True(spec.IsSatisfiedBy(new Person { MiddleName = "M" }));
         Assert.False(spec.IsSatisfiedBy(new Person { MiddleName = null }));
@@ -285,7 +285,7 @@ public sealed class SpecificationTests
     [Fact]
     public void Contains_WithMatchingSubstring_ReturnsTrue()
     {
-        var spec = Specification.Contains<Person>(p => p.Name, "li");
+		ISpecification<Person> spec = Specification.Contains<Person>(p => p.Name, "li");
 
         Assert.True(spec.IsSatisfiedBy(new Person { Name = "Alice" }));
         Assert.False(spec.IsSatisfiedBy(new Person { Name = "Bob" }));
@@ -306,7 +306,7 @@ public sealed class SpecificationTests
     [Fact]
     public void StartsWith_WithMatchingPrefix_ReturnsTrue()
     {
-        var spec = Specification.StartsWith<Person>(p => p.Name, "Ali");
+		ISpecification<Person> spec = Specification.StartsWith<Person>(p => p.Name, "Ali");
 
         Assert.True(spec.IsSatisfiedBy(new Person { Name = "Alice" }));
         Assert.False(spec.IsSatisfiedBy(new Person { Name = "Bob" }));
@@ -327,7 +327,7 @@ public sealed class SpecificationTests
     [Fact]
     public void EndsWith_WithMatchingSuffix_ReturnsTrue()
     {
-        var spec = Specification.EndsWith<Person>(p => p.Name, "ice");
+		ISpecification<Person> spec = Specification.EndsWith<Person>(p => p.Name, "ice");
 
         Assert.True(spec.IsSatisfiedBy(new Person { Name = "Alice" }));
         Assert.False(spec.IsSatisfiedBy(new Person { Name = "Bob" }));
@@ -348,7 +348,7 @@ public sealed class SpecificationTests
     [Fact]
     public void GreaterThan_WithMatchingValue_ReturnsTrue()
     {
-        var spec = Specification.GreaterThan<Person, int>(p => p.Age, 18);
+		ISpecification<Person> spec = Specification.GreaterThan<Person, int>(p => p.Age, 18);
 
         Assert.True(spec.IsSatisfiedBy(new Person { Age = 25 }));
         Assert.False(spec.IsSatisfiedBy(new Person { Age = 15 }));
@@ -363,7 +363,7 @@ public sealed class SpecificationTests
     [Fact]
     public void LessThan_WithMatchingValue_ReturnsTrue()
     {
-        var spec = Specification.LessThan<Person, int>(p => p.Age, 18);
+		ISpecification<Person> spec = Specification.LessThan<Person, int>(p => p.Age, 18);
 
         Assert.True(spec.IsSatisfiedBy(new Person { Age = 15 }));
         Assert.False(spec.IsSatisfiedBy(new Person { Age = 25 }));
@@ -378,7 +378,7 @@ public sealed class SpecificationTests
     [Fact]
     public void IsSatisfiedBy_WithNullSource_ThrowsArgumentNullException()
     {
-        var spec = Specification.True<Person>();
+		ISpecification<Person> spec = Specification.True<Person>();
 
         Assert.Throws<ArgumentNullException>(() => spec.IsSatisfiedBy(null!));
     }
@@ -401,8 +401,8 @@ public sealed class SpecificationTests
     [Fact]
     public void All_WithSingleSpec_ReturnsThatSpec()
     {
-        var spec = Specification.FromExpression<Person>(p => p.Age > 10);
-        var all = Specification.All(spec);
+		ISpecification<Person> spec = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> all = Specification.All(spec);
 
         Assert.True(all.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(all.IsSatisfiedBy(new Person { Age = 5 }));
@@ -411,8 +411,8 @@ public sealed class SpecificationTests
     [Fact]
     public void Any_WithSingleSpec_ReturnsThatSpec()
     {
-        var spec = Specification.FromExpression<Person>(p => p.Age > 10);
-        var any = Specification.Any(spec);
+		ISpecification<Person> spec = Specification.FromExpression<Person>(p => p.Age > 10);
+		ISpecification<Person> any = Specification.Any(spec);
 
         Assert.True(any.IsSatisfiedBy(new Person { Age = 20 }));
         Assert.False(any.IsSatisfiedBy(new Person { Age = 5 }));

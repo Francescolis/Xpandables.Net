@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Rests;
 
@@ -67,7 +67,7 @@ public sealed class PatchOperationTests
     public void Record_WithExpression_CreatesModifiedCopy()
     {
         var op1 = new PatchOperation("add", "/a", (object)"value");
-        var op2 = op1 with { Op = "replace" };
+		PatchOperation op2 = op1 with { Op = "replace" };
         Assert.Equal("replace", op2.Op);
         Assert.Equal("/a", op2.Path);
         Assert.Equal("value", op2.Value);

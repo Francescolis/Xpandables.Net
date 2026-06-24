@@ -1,4 +1,4 @@
-namespace System.Data.Tests;
+﻿namespace System.Data.Tests;
 
 public sealed class SqlDialectTests
 {
@@ -35,7 +35,7 @@ public sealed class SqlDialectTests
     [Fact]
     public void SqlDialect_Should_Contain_All_Expected_Values()
     {
-        var values = Enum.GetValues<SqlDialect>();
+		SqlDialect[] values = Enum.GetValues<SqlDialect>();
         Assert.Contains(SqlDialect.SqlServer, values);
         Assert.Contains(SqlDialect.PostgreSql, values);
         Assert.Contains(SqlDialect.MySql, values);

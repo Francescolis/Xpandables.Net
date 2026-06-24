@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Builder;
+﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,7 +11,7 @@ public sealed class ServiceCollectionExtensionsTests
     {
         var builder = new FakeEndpointConventionBuilder();
 
-        var result = builder.WithXAsyncPagedSupport<FakeEndpointConventionBuilder, string>();
+		FakeEndpointConventionBuilder result = builder.WithXAsyncPagedSupport<FakeEndpointConventionBuilder, string>();
 
         Assert.Same(builder, result);
     }

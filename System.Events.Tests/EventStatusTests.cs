@@ -1,4 +1,4 @@
-namespace System.Events.Tests;
+﻿namespace System.Events.Tests;
 
 public sealed class EventStatusTests
 {
@@ -68,7 +68,7 @@ public sealed class EventStatusTests
     [Fact]
     public void ShouldHaveAllNineValues()
     {
-        var values = Enum.GetValues<EventStatus>();
+		EventStatus[] values = Enum.GetValues<EventStatus>();
         Assert.Equal(9, values.Length);
         Assert.Contains(EventStatus.ACTIVE, values);
         Assert.Contains(EventStatus.ACCEPTED, values);
@@ -84,17 +84,17 @@ public sealed class EventStatusTests
     [Fact]
     public void ShouldBeValidUnderlyingType()
     {
-        var underlyingType = Enum.GetUnderlyingType(typeof(EventStatus));
+		Type underlyingType = Enum.GetUnderlyingType(typeof(EventStatus));
         Assert.Equal(typeof(int), underlyingType);
     }
 
     [Fact]
     public void ShouldParseFromString()
     {
-        Assert.True(Enum.TryParse<EventStatus>("ACTIVE", out var active));
+        Assert.True(Enum.TryParse<EventStatus>("ACTIVE", out EventStatus active));
         Assert.Equal(EventStatus.ACTIVE, active);
 
-        Assert.True(Enum.TryParse<EventStatus>("PROCESSED", out var processed));
+        Assert.True(Enum.TryParse<EventStatus>("PROCESSED", out EventStatus processed));
         Assert.Equal(EventStatus.PROCESSED, processed);
     }
 

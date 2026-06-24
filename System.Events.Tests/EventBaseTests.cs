@@ -1,13 +1,13 @@
-namespace System.Events.Tests;
+﻿namespace System.Events.Tests;
 
 public sealed class EventBaseTests
 {
     [Fact]
     public void OccurredOn_ShouldDefaultToUtcNow()
     {
-        var before = DateTime.UtcNow;
+		DateTime before = DateTime.UtcNow;
         IEvent sut = new TestEvent();
-        var after = DateTime.UtcNow;
+		DateTime after = DateTime.UtcNow;
 
         Assert.InRange(sut.OccurredOn, before, after.AddTicks(1));
     }
@@ -94,7 +94,7 @@ public sealed class EventBaseTests
         var guid = Guid.CreateVersion7();
         IEvent sut = new TestEvent { CausationId = guid.ToString() };
 
-        Assert.True(sut.TryGetCausationGuidId(out var result));
+        Assert.True(sut.TryGetCausationGuidId(out Guid result));
         Assert.Equal(guid, result);
     }
 
@@ -132,7 +132,7 @@ public sealed class EventBaseTests
         var guid = Guid.CreateVersion7();
         IEvent sut = new TestEvent { CorrelationId = guid.ToString() };
 
-        Assert.True(sut.TryGetCorrelationGuidId(out var result));
+        Assert.True(sut.TryGetCorrelationGuidId(out Guid result));
         Assert.Equal(guid, result);
     }
 
@@ -157,9 +157,9 @@ public sealed class EventBaseTests
     [Fact]
     public void OccurredOn_ShouldBeNearUtcNow_WhenConstructed()
     {
-        var before = DateTime.UtcNow.AddTicks(-1);
+		DateTime before = DateTime.UtcNow.AddTicks(-1);
         IEvent sut = new TestEvent();
-        var after = DateTime.UtcNow.AddTicks(1);
+		DateTime after = DateTime.UtcNow.AddTicks(1);
 
         Assert.InRange(sut.OccurredOn, before, after);
     }

@@ -1,4 +1,4 @@
-namespace System.Validations.Tests;
+﻿namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 
@@ -14,7 +14,7 @@ public sealed class CompositeValidatorTests
         };
         var composite = new CompositeValidator<TestEntity>(validators);
         var entity = new TestEntity { Name = "test" };
-        var results = composite.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = composite.Validate(entity);
 
         Assert.Equal(2, results.Count);
     }
@@ -28,7 +28,7 @@ public sealed class CompositeValidatorTests
         };
         var composite = new CompositeValidator<TestEntity>(validators);
         var entity = new TestEntity { Name = "test" };
-        var results = composite.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = composite.Validate(entity);
 
         Assert.Empty(results);
     }
@@ -75,7 +75,7 @@ public sealed class CompositeValidatorTests
         };
         var composite = new CompositeValidator<TestEntity>(validators, enableParallelValidation: true);
         var entity = new TestEntity { Name = "test" };
-        var results = await composite.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await composite.ValidateAsync(entity);
 
         Assert.Single(results);
     }
@@ -90,7 +90,7 @@ public sealed class CompositeValidatorTests
         };
         var composite = new CompositeValidator<TestEntity>(validators, enableParallelValidation: true);
         var entity = new TestEntity { Name = "test" };
-        var results = await composite.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await composite.ValidateAsync(entity);
 
         Assert.Empty(results);
     }
@@ -106,7 +106,7 @@ public sealed class CompositeValidatorTests
     {
         var composite = new CompositeValidator<TestEntity>([]);
         var entity = new TestEntity { Name = "test" };
-        var results = composite.Validate(entity);
+		IReadOnlyCollection<ValidationResult> results = composite.Validate(entity);
 
         Assert.Empty(results);
     }
@@ -116,7 +116,7 @@ public sealed class CompositeValidatorTests
     {
         var composite = new CompositeValidator<TestEntity>([]);
         var entity = new TestEntity { Name = "test" };
-        var results = await composite.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await composite.ValidateAsync(entity);
 
         Assert.Empty(results);
     }
@@ -126,7 +126,7 @@ public sealed class CompositeValidatorTests
     {
         var composite = new CompositeValidator<TestEntity>([], enableParallelValidation: true);
         var entity = new TestEntity { Name = "test" };
-        var results = await composite.ValidateAsync(entity);
+		IReadOnlyCollection<ValidationResult> results = await composite.ValidateAsync(entity);
 
         Assert.Empty(results);
     }

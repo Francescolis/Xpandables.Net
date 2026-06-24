@@ -1,4 +1,4 @@
-namespace System.Tests;
+﻿namespace System.Tests;
 
 public sealed class WeakCacheEntryTests
 {
@@ -53,7 +53,7 @@ public sealed class WeakCacheEntryTests
     [Fact]
     public void LastAccessTime_ReturnsCreationTime()
     {
-        var before = DateTime.UtcNow.AddSeconds(-1);
+		DateTime before = DateTime.UtcNow.AddSeconds(-1);
         var obj = new object();
         var entry = new WeakCacheEntry<object>(obj);
 

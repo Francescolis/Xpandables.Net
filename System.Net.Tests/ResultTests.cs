@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Net;
 using System.Results;
 
@@ -74,7 +74,7 @@ public sealed class ResultTests
     [Fact]
     public void WithStatusCode_ModifiesStatusCode()
     {
-        var result = new Result().WithStatusCode(HttpStatusCode.NotFound);
+		Result result = new Result().WithStatusCode(HttpStatusCode.NotFound);
 
         Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
     }
@@ -88,7 +88,7 @@ public sealed class ResultTests
     [Fact]
     public void WithTitle_SetsTitle()
     {
-        var result = new Result().WithTitle("test title");
+		Result result = new Result().WithTitle("test title");
 
         Assert.Equal("test title", result.Title);
     }
@@ -108,7 +108,7 @@ public sealed class ResultTests
     [Fact]
     public void WithDetail_SetsDetail()
     {
-        var result = new Result().WithDetail("test detail");
+		Result result = new Result().WithDetail("test detail");
 
         Assert.Equal("test detail", result.Detail);
     }
@@ -129,7 +129,7 @@ public sealed class ResultTests
     public void WithLocation_SetsLocation()
     {
         var uri = new Uri("http://example.com");
-        var result = new Result().WithLocation(uri);
+		Result result = new Result().WithLocation(uri);
 
         Assert.Equal(uri, result.Location);
     }
@@ -149,7 +149,7 @@ public sealed class ResultTests
     [Fact]
     public void WithValue_SetsValue()
     {
-        var result = new Result().WithValue(42);
+		Result result = new Result().WithValue(42);
 
         Assert.Equal(42, result.GetObjectValue());
     }
@@ -169,9 +169,9 @@ public sealed class ResultTests
     [Fact]
     public void WithHeader_AddsHeaderEntry()
     {
-        var result = new Result().WithHeader("X-Custom", "value1");
+		Result result = new Result().WithHeader("X-Custom", "value1");
 
-        Assert.True(result.Headers.TryGetValue("X-Custom", out var entry));
+        Assert.True(result.Headers.TryGetValue("X-Custom", out ElementEntry entry));
         Assert.Equal("value1", entry.Values.ToString());
     }
 
@@ -185,7 +185,7 @@ public sealed class ResultTests
     public void WithHeaders_MergesCollection()
     {
         var headers = ElementCollection.With("X-Test", "val");
-        var result = new Result().WithHeaders(headers);
+		Result result = new Result().WithHeaders(headers);
 
         Assert.True(result.Headers.ContainsKey("X-Test"));
     }
@@ -193,9 +193,9 @@ public sealed class ResultTests
     [Fact]
     public void WithExtension_AddsExtensionEntry()
     {
-        var result = new Result().WithExtension("trace-id", "abc123");
+		Result result = new Result().WithExtension("trace-id", "abc123");
 
-        Assert.True(result.Extensions.TryGetValue("trace-id", out var entry));
+        Assert.True(result.Extensions.TryGetValue("trace-id", out ElementEntry entry));
         Assert.Equal("abc123", entry.Values.ToString());
     }
 
@@ -209,7 +209,7 @@ public sealed class ResultTests
     public void WithExtensions_MergesExtensions()
     {
         var extensions = ElementCollection.With("env", "prod");
-        var result = new Result().WithExtensions(extensions);
+		Result result = new Result().WithExtensions(extensions);
 
         Assert.True(result.Extensions.ContainsKey("env"));
     }
@@ -217,9 +217,9 @@ public sealed class ResultTests
     [Fact]
     public void WithError_AddsErrorEntry()
     {
-        var result = Result.Failure().WithError("field1", "error message");
+		Result result = Result.Failure().WithError("field1", "error message");
 
-        Assert.True(result.Errors.TryGetValue("field1", out var entry));
+        Assert.True(result.Errors.TryGetValue("field1", out ElementEntry entry));
         Assert.Equal("error message", entry.Values.ToString());
     }
 
@@ -239,7 +239,7 @@ public sealed class ResultTests
     public void WithError_ElementEntry_AddsEntry()
     {
         var entry = new ElementEntry("key1", "error1");
-        var result = Result.Failure().WithError(entry);
+		Result result = Result.Failure().WithError(entry);
 
         Assert.True(result.Errors.ContainsKey("key1"));
     }
@@ -248,7 +248,7 @@ public sealed class ResultTests
     public void WithErrors_MergesErrorCollection()
     {
         var errors = ElementCollection.With("fieldA", "errA");
-        var result = Result.Failure().WithErrors(errors);
+		Result result = Result.Failure().WithErrors(errors);
 
         Assert.True(result.Errors.ContainsKey("fieldA"));
     }
@@ -257,7 +257,7 @@ public sealed class ResultTests
     public void WithException_SetsException()
     {
         var ex = new InvalidOperationException("test");
-        var result = new Result().WithException(ex);
+		Result result = new Result().WithException(ex);
 
         Assert.Same(ex, result.Exception);
     }
@@ -279,7 +279,7 @@ public sealed class ResultTests
     {
         var ex1 = new InvalidOperationException("first");
         var ex2 = new ArgumentException("second");
-        var result = new Result().WithException(ex1).WithException(ex2);
+		Result result = new Result().WithException(ex1).WithException(ex2);
 
         Assert.IsType<AggregateException>(result.Exception);
         var aggregate = (AggregateException)result.Exception;
@@ -290,7 +290,7 @@ public sealed class ResultTests
     public void WithException_GenericTyped_AddsException()
     {
         var ex = new InvalidOperationException("err");
-        var result = Result.Success("hello").WithException(ex);
+		Result<string> result = Result.Success("hello").WithException(ex);
 
         Assert.NotNull(result.Exception);
         Assert.Equal("hello", result.Value);
@@ -360,10 +360,10 @@ public sealed class ResultTests
     [Fact]
     public void Merge_CombinesTwoResults()
     {
-        var r1 = Result.Failure().WithError("a", "err1");
-        var r2 = Result.Failure(HttpStatusCode.Conflict).WithError("b", "err2");
+		Result r1 = Result.Failure().WithError("a", "err1");
+		Result r2 = Result.Failure(HttpStatusCode.Conflict).WithError("b", "err2");
 
-        var merged = r1.Merge(r2);
+		Result merged = r1.Merge(r2);
 
         Assert.Equal(r1.StatusCode, merged.StatusCode);
         Assert.True(merged.Errors.ContainsKey("a"));
@@ -373,10 +373,10 @@ public sealed class ResultTests
     [Fact]
     public void Merge_OtherHasTitle_OverridesTitle()
     {
-        var r1 = new Result().WithTitle("original");
-        var r2 = new Result().WithTitle("override");
+		Result r1 = new Result().WithTitle("original");
+		Result r2 = new Result().WithTitle("override");
 
-        var merged = r1.Merge(r2);
+		Result merged = r1.Merge(r2);
 
         Assert.Equal("override", merged.Title);
     }
@@ -392,9 +392,9 @@ public sealed class ResultTests
     {
         var ex = new InvalidOperationException("test");
         var r1 = new Result();
-        var r2 = new Result().WithException(ex);
+		Result r2 = new Result().WithException(ex);
 
-        var merged = r1.Merge(r2);
+		Result merged = r1.Merge(r2);
 
         Assert.Same(ex, merged.Exception);
     }
@@ -402,7 +402,7 @@ public sealed class ResultTests
     [Fact]
     public void ToResult_FromUntypedToTyped_CopiesProperties()
     {
-        var untyped = Result.Failure(HttpStatusCode.NotFound)
+		Result untyped = Result.Failure(HttpStatusCode.NotFound)
             .WithTitle("not found")
             .WithDetail("resource missing")
             .WithError("id", "not found");
@@ -419,7 +419,7 @@ public sealed class ResultTests
     [Fact]
     public void ToResult_WithValue_CopiesValue()
     {
-        var untyped = new Result().WithValue("data");
+		Result untyped = new Result().WithValue("data");
         var typed = untyped.ToResult<string>();
 
         Assert.Equal("data", typed.Value);
@@ -428,7 +428,7 @@ public sealed class ResultTests
     [Fact]
     public void ToResultException_ReturnsExceptionWrappingResult()
     {
-        var result = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "error");
+		Result result = Result.Failure(HttpStatusCode.BadRequest).WithError("field", "error");
         var ex = result.ToResultException();
 
         Assert.Same(result, ex.Result);
@@ -445,7 +445,7 @@ public sealed class ResultTests
     [Fact]
     public void GetObjectValue_ValueSet_ReturnsValue()
     {
-        var result = new Result().WithValue(42);
+		Result result = new Result().WithValue(42);
 
         Assert.Equal(42, result.GetObjectValue());
     }
@@ -533,7 +533,7 @@ public sealed class ResultTests
     {
         var result = Result.Success(42);
 
-        var mapped = result.Map(v => v * 2);
+		Result<int> mapped = result.Map(v => v * 2);
 
         Assert.True(mapped.IsSuccess);
         Assert.Equal(84, mapped.Value);
@@ -544,7 +544,7 @@ public sealed class ResultTests
     {
         var result = Result.Failure<int>(HttpStatusCode.NotFound);
 
-        var mapped = result.Map(v => v * 2);
+		Result<int> mapped = result.Map(v => v * 2);
 
         Assert.True(mapped.IsFailure);
         Assert.Equal(HttpStatusCode.NotFound, mapped.StatusCode);
@@ -569,7 +569,7 @@ public sealed class ResultTests
     {
         var result = Result.Success(3);
 
-        var bound = result.Bind(v => Result.Success(v * 5));
+		Result<int> bound = result.Bind(v => Result.Success(v * 5));
 
         Assert.True(bound.IsSuccess);
         Assert.Equal(15, bound.Value);
@@ -580,7 +580,7 @@ public sealed class ResultTests
     {
         var result = Result.Failure<int>(HttpStatusCode.Conflict);
 
-        var bound = result.Bind(v => Result.Success(v));
+		Result<int> bound = result.Bind(v => Result.Success(v));
 
         Assert.True(bound.IsFailure);
         Assert.Equal(HttpStatusCode.Conflict, bound.StatusCode);
@@ -605,7 +605,7 @@ public sealed class ResultTests
     {
         var result = Result.Success("hello");
 
-        var selected = result.Select(s => s.Length);
+		Result<int> selected = result.Select(s => s.Length);
 
         Assert.True(selected.IsSuccess);
         Assert.Equal(5, selected.Value);
@@ -616,7 +616,7 @@ public sealed class ResultTests
     {
         var result = Result.Failure<string>(HttpStatusCode.InternalServerError);
 
-        var selected = result.Select(s => s.Length);
+		Result<int> selected = result.Select(s => s.Length);
 
         Assert.True(selected.IsFailure);
         Assert.Equal(HttpStatusCode.InternalServerError, selected.StatusCode);
@@ -627,7 +627,7 @@ public sealed class ResultTests
     {
         var result = Result.Success(3);
 
-        var final = result.SelectMany(
+		Result<int> final = result.SelectMany(
             x => Result.Success(x * 2),
             (x, y) => x + y);
 
@@ -640,7 +640,7 @@ public sealed class ResultTests
     {
         var result = Result.Failure<int>(HttpStatusCode.BadRequest);
 
-        var final = result.SelectMany(
+		Result<int> final = result.SelectMany(
             x => Result.Success(x * 2),
             (x, y) => x + y);
 
@@ -671,7 +671,7 @@ public sealed class ResultTests
     [Fact]
     public void WithError_TypedResult_AddsError()
     {
-        var result = Result.Failure<string>(HttpStatusCode.BadRequest)
+		Result<string> result = Result.Failure<string>(HttpStatusCode.BadRequest)
             .WithError("field", "invalid");
 
         Assert.True(result.Errors.ContainsKey("field"));
@@ -688,7 +688,7 @@ public sealed class ResultTests
     public void WithError_TypedResult_ElementEntry_AddsEntry()
     {
         var entry = new ElementEntry("code", "ERR001");
-        var result = Result.Failure<string>().WithError(entry);
+		Result<string> result = Result.Failure<string>().WithError(entry);
 
         Assert.True(result.Errors.ContainsKey("code"));
     }
@@ -697,7 +697,7 @@ public sealed class ResultTests
     public void WithErrors_TypedResult_MergesCollection()
     {
         var errors = ElementCollection.With("key1", "val1");
-        var result = Result.Failure<string>().WithErrors(errors);
+		Result<string> result = Result.Failure<string>().WithErrors(errors);
 
         Assert.True(result.Errors.ContainsKey("key1"));
     }
@@ -706,7 +706,7 @@ public sealed class ResultTests
     public void WithException_TypedResult_AddsException()
     {
         var ex = new InvalidOperationException("fail");
-        var result = Result.Success("x").WithException(ex);
+		Result<string> result = Result.Success("x").WithException(ex);
 
         Assert.Same(ex, result.Exception);
     }

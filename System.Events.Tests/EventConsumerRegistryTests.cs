@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
 
@@ -7,7 +7,7 @@ public sealed class EventConsumerRegistryTests
     [Fact]
     public void EventConsumerRegistry_TryGetWrapper_ShouldReturnFalse_WhenNoWrappersRegistered()
     {
-        var provider = new ServiceCollection().BuildServiceProvider();
+		ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
         var sut = new EventConsumerRegistry(provider);
 
         Assert.False(sut.TryGetWrapper(typeof(TestEvent), out _));
@@ -16,44 +16,44 @@ public sealed class EventConsumerRegistryTests
     [Fact]
     public void EventConsumerRegistry_TryGetWrapper_ShouldReturnWrapper_WhenRegistered()
     {
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .BuildServiceProvider();
         var sut = new EventConsumerRegistry(provider);
 
-        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out IEventConsumerWrapper? wrapper));
         Assert.IsType<TestWrapper<TestEvent>>(wrapper);
     }
 
     [Fact]
     public void EventConsumerRegistry_TryGetWrapper_ShouldReturnCorrectType()
     {
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<OtherEvent>())
             .BuildServiceProvider();
         var sut = new EventConsumerRegistry(provider);
 
-        Assert.True(sut.TryGetWrapper(typeof(OtherEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(OtherEvent), out IEventConsumerWrapper? wrapper));
         Assert.Equal(typeof(OtherEvent), wrapper!.EventType);
     }
 
     [Fact]
     public void StaticEventConsumerRegistry_TryGetWrapper_ShouldReturnWrapper_WhenRegistered()
     {
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .BuildServiceProvider();
         var sut = new StaticEventConsumerRegistry(provider);
 
-        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out IEventConsumerWrapper? wrapper));
         Assert.IsType<TestWrapper<TestEvent>>(wrapper);
     }
 
     [Fact]
     public void StaticEventConsumerRegistry_TryGetWrapper_ShouldReturnFalse_WhenNotRegistered()
     {
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .BuildServiceProvider();
         var sut = new StaticEventConsumerRegistry(provider);
@@ -64,13 +64,13 @@ public sealed class EventConsumerRegistryTests
     [Fact]
     public void StaticEventConsumerRegistry_TryGetWrapper_ShouldReturnCorrectType()
     {
-        var provider = new ServiceCollection()
+		ServiceProvider provider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<OtherEvent>())
             .BuildServiceProvider();
         var sut = new StaticEventConsumerRegistry(provider);
 
-        Assert.True(sut.TryGetWrapper(typeof(OtherEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(OtherEvent), out IEventConsumerWrapper? wrapper));
         Assert.Equal(typeof(OtherEvent), wrapper!.EventType);
     }
 
@@ -80,7 +80,7 @@ public sealed class EventConsumerRegistryTests
         var sut = new DynamicEventConsumerRegistry();
         sut.Register(new[] { new TestEventConsumer() });
 
-        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out IEventConsumerWrapper? wrapper));
         Assert.Equal(typeof(TestEvent), wrapper!.EventType);
     }
 
@@ -134,7 +134,7 @@ public sealed class EventConsumerRegistryTests
     [Fact]
     public void CompositeEventConsumerRegistry_ShouldPreferDynamic_WhenBothRegistered()
     {
-        var staticProvider = new ServiceCollection()
+		ServiceProvider staticProvider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .BuildServiceProvider();
         var staticRegistry = new StaticEventConsumerRegistry(staticProvider);
@@ -142,27 +142,27 @@ public sealed class EventConsumerRegistryTests
         dynamicRegistry.Register(new IEventConsumer<TestEvent>[] { new AnotherTestConsumer() });
         var sut = new CompositeEventConsumerRegistry(staticRegistry, dynamicRegistry);
 
-        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out IEventConsumerWrapper? wrapper));
     }
 
     [Fact]
     public void CompositeEventConsumerRegistry_ShouldFallbackToStatic()
     {
-        var staticProvider = new ServiceCollection()
+		ServiceProvider staticProvider = new ServiceCollection()
             .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
             .BuildServiceProvider();
         var staticRegistry = new StaticEventConsumerRegistry(staticProvider);
         var dynamicRegistry = new DynamicEventConsumerRegistry();
         var sut = new CompositeEventConsumerRegistry(staticRegistry, dynamicRegistry);
 
-        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out var wrapper));
+        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out IEventConsumerWrapper? wrapper));
         Assert.IsType<TestWrapper<TestEvent>>(wrapper);
     }
 
     [Fact]
     public void CompositeEventConsumerRegistry_ShouldReturnFalse_WhenNotInEither()
     {
-        var staticProvider = new ServiceCollection().BuildServiceProvider();
+		ServiceProvider staticProvider = new ServiceCollection().BuildServiceProvider();
         var staticRegistry = new StaticEventConsumerRegistry(staticProvider);
         var dynamicRegistry = new DynamicEventConsumerRegistry();
         var sut = new CompositeEventConsumerRegistry(staticRegistry, dynamicRegistry);

@@ -1,7 +1,7 @@
-namespace System.AsyncPaged.Tests;
-
+﻿
 using System.Collections.Generic;
 
+namespace System.AsyncPaged.Tests;
 public sealed class PaginationTests
 {
     [Fact]

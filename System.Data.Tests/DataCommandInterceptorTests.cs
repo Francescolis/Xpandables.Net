@@ -1,4 +1,4 @@
-namespace System.Data.Tests;
+﻿namespace System.Data.Tests;
 
 public sealed class DataCommandInterceptorTests
 {
@@ -12,21 +12,21 @@ public sealed class DataCommandInterceptorTests
     [Fact]
     public void CommandExecutingAsync_Should_Return_CompletedTask()
     {
-        var result = _interceptor.CommandExecutingAsync(_context);
+		ValueTask result = _interceptor.CommandExecutingAsync(_context);
         Assert.Equal(ValueTask.CompletedTask, result);
     }
 
     [Fact]
     public void CommandExecutedAsync_Should_Return_CompletedTask()
     {
-        var result = _interceptor.CommandExecutedAsync(_context, TimeSpan.Zero, 1);
+		ValueTask result = _interceptor.CommandExecutedAsync(_context, TimeSpan.Zero, 1);
         Assert.Equal(ValueTask.CompletedTask, result);
     }
 
     [Fact]
     public void CommandFailedAsync_Should_Return_CompletedTask()
     {
-        var result = _interceptor.CommandFailedAsync(_context, TimeSpan.Zero, new InvalidOperationException("test"));
+		ValueTask result = _interceptor.CommandFailedAsync(_context, TimeSpan.Zero, new InvalidOperationException("test"));
         Assert.Equal(ValueTask.CompletedTask, result);
     }
 
@@ -45,14 +45,14 @@ public sealed class DataCommandInterceptorTests
     [Fact]
     public async Task CommandExecutingAsync_With_Null_Context_Should_Not_Throw()
     {
-        var ex = await Record.ExceptionAsync(() => _interceptor.CommandExecutingAsync(default).AsTask());
+		Exception ex = await Record.ExceptionAsync(() => _interceptor.CommandExecutingAsync(default).AsTask());
         Assert.Null(ex);
     }
 
     [Fact]
     public void CommandExecutedAsync_With_Negative_Duration_Should_Not_Throw()
     {
-        var result = _interceptor.CommandExecutedAsync(_context, TimeSpan.FromMilliseconds(-1), null);
+		ValueTask result = _interceptor.CommandExecutedAsync(_context, TimeSpan.FromMilliseconds(-1), null);
         Assert.Equal(ValueTask.CompletedTask, result);
     }
 
@@ -70,7 +70,7 @@ public sealed class DataCommandInterceptorTests
     [Fact]
     public void CommandExecutingAsync_With_CancellationToken_Should_Not_Throw()
     {
-        var result = _interceptor.CommandExecutingAsync(_context, CancellationToken.None);
+		ValueTask result = _interceptor.CommandExecutingAsync(_context, CancellationToken.None);
         Assert.Equal(ValueTask.CompletedTask, result);
     }
 }
