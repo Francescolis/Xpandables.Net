@@ -15,9 +15,9 @@
 
     <Title>Xpandables.AspNetCore</Title>
     <Description>AspNetCore implementation.</Description>
-    <AssemblyName>Xpandables.AspNetCore</AssemblyName>
+    <AssemblyName>Xpandables.AspNetCore.Net</AssemblyName>
     <RootNamespace>Microsoft.AspNetCore</RootNamespace>
-    <PackageId>Xpandables.AspNetCore</PackageId>
+    <PackageId>Xpandables.AspNetCore.Net</PackageId>
     <PackageTags>IUseServices</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
