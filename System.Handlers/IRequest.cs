@@ -24,4 +24,10 @@ namespace System.Handlers;
 /// </summary>
 /// <typeparam name="TResponse">The type of the response produced by the request.</typeparam>
 [SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "Marker interface by design.")]
-public interface IRequest<out TResponse>;
+public interface IRequest<out TResponse> : IRequest;
+
+/// <summary>
+/// Represents a request marker interface.
+/// </summary>
+[SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "Marker interface by design.")]
+public interface IRequest { }

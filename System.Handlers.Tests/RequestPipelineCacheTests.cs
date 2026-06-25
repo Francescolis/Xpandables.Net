@@ -64,7 +64,7 @@ public sealed class RequestPipelineCacheTests
                 PostBehaviorOrders = []
             });
             cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
-            cfg.AddXPipelinePreBehavior<PipelineRequest, string, PreLogBehavior>();
+            cfg.AddXPipelinePreBehavior<PipelineRequest, PreLogBehavior>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
 
@@ -119,7 +119,7 @@ public sealed class RequestPipelineCacheTests
                 PostBehaviorOrders = []
             });
             cfg.AddXHandler<PipelineMutableRequest, string, PipelineMutableHandler>();
-            cfg.AddXPipelinePreBehavior<PipelineMutableRequest, string, PreModifyBehavior>();
+            cfg.AddXPipelinePreBehavior<PipelineMutableRequest, PreModifyBehavior>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
 
@@ -222,22 +222,22 @@ public sealed class SecondBehavior : IPipelineBehavior<PipelineRequest, string>
     }
 }
 
-public sealed class PreLogBehavior : IPipelinePreBehavior<PipelineRequest, string>
+public sealed class PreLogBehavior : IPipelinePreBehavior<PipelineRequest>
 {
-    public ValueTask<string> HandleAsync(PipelineRequest request, CancellationToken ct)
+    public ValueTask HandleAsync(PipelineRequest request, CancellationToken ct)
     {
         PipelineExecutionLog.Log("PRE_EXECUTED");
-        return ValueTask.FromResult<string>(null!);
+        return ValueTask.CompletedTask;
     }
 }
 
-public sealed class PreModifyBehavior : IPipelinePreBehavior<PipelineMutableRequest, string>
+public sealed class PreModifyBehavior : IPipelinePreBehavior<PipelineMutableRequest>
 {
-    public ValueTask<string> HandleAsync(PipelineMutableRequest request, CancellationToken ct)
+    public ValueTask HandleAsync(PipelineMutableRequest request, CancellationToken ct)
     {
         request.ModifiedBy = "PreModifyBehavior";
         PipelineExecutionLog.Log("PRE_MODIFIED");
-        return ValueTask.FromResult<string>(null!);
+        return ValueTask.CompletedTask;
     }
 }
 

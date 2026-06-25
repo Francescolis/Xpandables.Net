@@ -85,10 +85,10 @@ public sealed class HandlerSourceGeneratorTests
                     => new ValueTask<string>("result");
             }
 
-            public sealed class MyPreBehavior : IPipelinePreBehavior<MyRequest, string>
+            public sealed class MyPreBehavior : IPipelinePreBehavior<MyRequest>
             {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("pre");
+                public ValueTask HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
+                    => ValueTask.CompletedTask;
             }
             """;
 

@@ -50,8 +50,9 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 		Compilation compilation = ctx.SemanticModel.Compilation;
 
 		INamedTypeSymbol? requestHandler = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`2");
+		INamedTypeSymbol? requestGeneric = compilation.GetTypeByMetadataName("System.Handlers.IRequest`1");
 		INamedTypeSymbol? behavior = compilation.GetTypeByMetadataName("System.Handlers.IPipelineBehavior`2");
-		INamedTypeSymbol? pre = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePreBehavior`2");
+		INamedTypeSymbol? pre = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePreBehavior`1");
 		INamedTypeSymbol? post = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePostBehavior`2");
 		INamedTypeSymbol? exception = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandlerException`2");
 
@@ -113,11 +114,24 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 			}
 			else if (pre is not null && SymbolEqualityComparer.Default.Equals(def, pre))
 			{
+				string responseName = "";
+				if (requestGeneric is not null && iface.TypeArguments[0] is INamedTypeSymbol requestType)
+				{
+					foreach (INamedTypeSymbol ri in requestType.AllInterfaces)
+					{
+						if (ri.IsGenericType && SymbolEqualityComparer.Default.Equals(ri.OriginalDefinition, requestGeneric))
+						{
+							responseName = ri.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+							break;
+						}
+					}
+				}
+
 				builder.Add(new RegistrationInfo
 				{
 					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = responseName,
 					Kind = Kind.Pre
 				});
 			}
@@ -284,8 +298,11 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 				sb.AppendLine("            services.AddXAuthorizationBehavior();");
 				break;
 			default:
+				string args = item.Kind == Kind.Pre
+					? $"<{request}, {item.TypeName}>"
+					: $"<{request}, {response}, {item.TypeName}>";
 				sb.AppendLine($"""
-            services.{method}<{request}, {response}, {item.TypeName}>();
+            services.{method}{args}();
 """);
 				break;
 		}

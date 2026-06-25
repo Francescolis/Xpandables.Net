@@ -13,24 +13,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 namespace System.Handlers;
 
 /// <summary>
 /// Defines a handler that processes a request before the main request handler.
 /// </summary>
 /// <typeparam name="TRequest">The type of request to handle.</typeparam>
-/// <typeparam name="TResponse">The type of response returned by the handler.</typeparam>
-public interface IPipelinePreBehavior<TRequest, TResponse>
-	where TRequest : class, IRequest<TResponse>
+public interface IPipelinePreBehavior<TRequest>
+	where TRequest : class, IRequest
 {
 	/// <summary>
 	/// Handles the request asynchronously.
 	/// </summary>
 	/// <param name="request">The request to handle.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-	/// <returns>A task that represents the asynchronous operation. The task result contains the response.</returns>
-	ValueTask<TResponse> HandleAsync(
+	/// <returns>A task that represents the asynchronous operation.</returns>
+	ValueTask HandleAsync(
 		TRequest request,
 		CancellationToken cancellationToken = default);
 }

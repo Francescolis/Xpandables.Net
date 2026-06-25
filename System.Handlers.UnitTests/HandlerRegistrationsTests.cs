@@ -153,12 +153,12 @@ public sealed class PingExceptionHandler
 		return ValueTask.FromResult("EXCEPTION");
 	}
 }
-public sealed class PreLogBehavior : IPipelinePreBehavior<Ping, string>
+public sealed class PreLogBehavior : IPipelinePreBehavior<Ping>
 {
-	public ValueTask<string> HandleAsync(Ping request, CancellationToken ct)
+	public ValueTask HandleAsync(Ping request, CancellationToken ct)
 	{
 		TestExecutionLog.Log("PRE");
-		return ValueTask.FromResult<string>(null!);
+		return ValueTask.CompletedTask;
 	}
 }
 
@@ -236,7 +236,7 @@ public static class TestServiceProvider
 		services.AddXHandler<Ping, string, PingHandler>();
 		services.AddXPipelineBehavior<Ping, string, BehaviorB>();
 		services.AddXPipelineBehavior<Ping, string, BehaviorA>();
-		services.AddXPipelinePreBehavior<Ping, string, PreLogBehavior>();
+		services.AddXPipelinePreBehavior<Ping, PreLogBehavior>();
 		services.AddXPipelinePostBehavior<Ping, string, PostBehavior>();
 		services.AddXHandlerException<Ping, string, PingExceptionHandler>();
 

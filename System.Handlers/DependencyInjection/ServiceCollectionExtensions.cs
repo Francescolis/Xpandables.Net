@@ -63,19 +63,18 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Registers a scoped pipeline pre-behavior for the specified request and response types.
+	/// Registers a scoped pipeline pre-behavior for the specified request type.
 	/// </summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
-	/// <typeparam name="TResponse">The response type.</typeparam>
 	/// <typeparam name="TBehavior">The pipeline pre-behavior implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXPipelinePreBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
-		where TRequest : class, IRequest<TResponse>
-		where TBehavior : class, IPipelinePreBehavior<TRequest, TResponse>
+	public static IServiceCollection AddXPipelinePreBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+		where TRequest : class, IRequest
+		where TBehavior : class, IPipelinePreBehavior<TRequest>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IPipelinePreBehavior<TRequest, TResponse>, TBehavior>();
+		services.AddScoped<IPipelinePreBehavior<TRequest>, TBehavior>();
 		return services;
 	}
 

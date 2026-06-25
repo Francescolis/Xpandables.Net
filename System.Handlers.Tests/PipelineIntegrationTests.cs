@@ -188,7 +188,7 @@ public sealed class PipelineIntegrationTests
         services.AddXCachingBehavior();
         services.AddXAuthorizationBehavior();
         services.AddXHandlerException<FullPipelineRequest, string, TestExceptionHandler>();
-        services.AddXPipelinePreBehavior<FullPipelineRequest, string, TestPreBehavior>();
+        services.AddXPipelinePreBehavior<FullPipelineRequest, TestPreBehavior>();
         services.AddXPipelinePostBehavior<FullPipelineRequest, string, TestPostBehavior>();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
 
@@ -296,12 +296,12 @@ public sealed class TestExceptionHandler : IRequestHandlerException<FullPipeline
     }
 }
 
-public sealed class TestPreBehavior : IPipelinePreBehavior<FullPipelineRequest, string>
+public sealed class TestPreBehavior : IPipelinePreBehavior<FullPipelineRequest>
 {
-    public ValueTask<string> HandleAsync(FullPipelineRequest request, CancellationToken ct)
+    public ValueTask HandleAsync(FullPipelineRequest request, CancellationToken ct)
     {
         PipelineLog.Log("PRE");
-        return ValueTask.FromResult<string>(null!);
+        return ValueTask.CompletedTask;
     }
 }
 

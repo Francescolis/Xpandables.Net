@@ -37,9 +37,9 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 				provider.GetServices<IPipelineBehavior<TRequest, TResponse>>() as IPipelineBehavior<TRequest, TResponse>[]
 					?? [.. provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()];
 
-			IPipelinePreBehavior<TRequest, TResponse>[] pre =
-				provider.GetServices<IPipelinePreBehavior<TRequest, TResponse>>() as IPipelinePreBehavior<TRequest, TResponse>[]
-					?? [.. provider.GetServices<IPipelinePreBehavior<TRequest, TResponse>>()];
+			IPipelinePreBehavior<TRequest>[] pre =
+				provider.GetServices<IPipelinePreBehavior<TRequest>>() as IPipelinePreBehavior<TRequest>[]
+					?? [.. provider.GetServices<IPipelinePreBehavior<TRequest>>()];
 
 			IPipelinePostBehavior<TRequest, TResponse>[] post =
 				provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>() as IPipelinePostBehavior<TRequest, TResponse>[]

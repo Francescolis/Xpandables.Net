@@ -99,17 +99,17 @@ public sealed class ServiceCollectionExtensionsTests
     public void AddXPipelinePreBehavior_NullServices_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddXPipelinePreBehavior<SvcRequest, string, DummyPreBehavior>());
+            ((IServiceCollection)null!).AddXPipelinePreBehavior<SvcRequest, DummyPreBehavior>());
     }
 
     [Fact]
     public void AddXPipelinePreBehavior_RegistersScopedPreBehavior()
     {
         var services = new ServiceCollection();
-        services.AddXPipelinePreBehavior<SvcRequest, string, DummyPreBehavior>();
+        services.AddXPipelinePreBehavior<SvcRequest, DummyPreBehavior>();
 
 		ServiceDescriptor descriptor = Assert.Single(services, d =>
-            d.ServiceType == typeof(IPipelinePreBehavior<SvcRequest, string>));
+            d.ServiceType == typeof(IPipelinePreBehavior<SvcRequest>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(DummyPreBehavior), descriptor.ImplementationType);
     }
@@ -118,7 +118,7 @@ public sealed class ServiceCollectionExtensionsTests
     public void AddXPipelinePreBehavior_ReturnsSameCollection()
     {
         var services = new ServiceCollection();
-        IServiceCollection result = services.AddXPipelinePreBehavior<SvcRequest, string, DummyPreBehavior>();
+        IServiceCollection result = services.AddXPipelinePreBehavior<SvcRequest, DummyPreBehavior>();
         Assert.Same(services, result);
     }
 
@@ -308,10 +308,10 @@ public sealed class DummyBehavior : IPipelineBehavior<SvcRequest, string>
         => next();
 }
 
-public sealed class DummyPreBehavior : IPipelinePreBehavior<SvcRequest, string>
+public sealed class DummyPreBehavior : IPipelinePreBehavior<SvcRequest>
 {
-    public ValueTask<string> HandleAsync(SvcRequest request, CancellationToken ct)
-        => ValueTask.FromResult<string>(null!);
+    public ValueTask HandleAsync(SvcRequest request, CancellationToken ct)
+        => ValueTask.CompletedTask;
 }
 
 public sealed class DummyPostBehavior : IPipelinePostBehavior<SvcRequest, string>

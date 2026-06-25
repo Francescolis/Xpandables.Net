@@ -66,16 +66,16 @@ public sealed class ServiceCollectionExtensionsTests
     public void AddXPipelinePreBehavior_WhenServicesNull_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddXPipelinePreBehavior<SvcTestRequest, string, DummyPreBehavior>());
+            ((IServiceCollection)null!).AddXPipelinePreBehavior<SvcTestRequest, DummyPreBehavior>());
     }
 
     [Fact]
     public void AddXPipelinePreBehavior_RegistersScopedPreBehavior()
     {
         var services = new ServiceCollection();
-        services.AddXPipelinePreBehavior<SvcTestRequest, string, DummyPreBehavior>();
+        services.AddXPipelinePreBehavior<SvcTestRequest, DummyPreBehavior>();
 
-		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelinePreBehavior<SvcTestRequest, string>));
+		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IPipelinePreBehavior<SvcTestRequest>));
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(DummyPreBehavior), descriptor.ImplementationType);
     }
@@ -197,9 +197,9 @@ public sealed class DummyBehavior : IPipelineBehavior<SvcTestRequest, string>
     public ValueTask<string> HandleAsync(SvcTestRequest request, RequestHandler<string> next, CancellationToken ct) => next();
 }
 
-public sealed class DummyPreBehavior : IPipelinePreBehavior<SvcTestRequest, string>
+public sealed class DummyPreBehavior : IPipelinePreBehavior<SvcTestRequest>
 {
-    public ValueTask<string> HandleAsync(SvcTestRequest request, CancellationToken ct) => ValueTask.FromResult<string>(null!);
+    public ValueTask HandleAsync(SvcTestRequest request, CancellationToken ct) => ValueTask.CompletedTask;
 }
 
 public sealed class DummyPostBehavior : IPipelinePostBehavior<SvcTestRequest, string>
