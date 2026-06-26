@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.States;
+
 namespace System.Events.Domain;
 
 /// <summary>
@@ -25,9 +27,9 @@ namespace System.Events.Domain;
 /// subscribers to react to state changes. Derived classes can override transition validation and lifecycle hooks to
 /// implement custom logic. State transitions are validated using <see cref="CanTransitionTo(TState)"/>, and both pre-
 /// and post-transition hooks are available for extensibility.</remarks>
-/// <typeparam name="TState">The type of the state managed by the aggregate. Must implement <see cref="IAggregateState"/>.</typeparam>
+/// <typeparam name="TState">The type of the state managed by the aggregate. Must implement <see cref="IStateContext"/>.</typeparam>
 public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<TState>
-	where TState : class, IAggregateState
+	where TState : class, IState
 {
 	private readonly Lock _stateLock = new();
 	private volatile TState _currentState = null!;
