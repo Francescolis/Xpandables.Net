@@ -14,8 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Events;
+using System.Events.Data;
 using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.Integration;
@@ -127,7 +129,7 @@ public static class IEventExtensions
 	/// <returns>The updated <see cref="IServiceCollection"/>.</returns>
 	[RequiresDynamicCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
 	[RequiresUnreferencedCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
-	public static IServiceCollection AddXEventHandlerInboxBehavior(this IServiceCollection services)
+	public static IServiceCollection AddXEventConsumerInboxBehavior(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
@@ -577,6 +579,17 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
+	/// Adds the default XEvent store implementation to the service collection.		
+	/// </summary>
+	/// <param name="services">The service collection to add services to.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXEventStore(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.AddXEventStore<EventStore<DataEventDomain, DataEventSnapshot>>();
+	}
+
+	/// <summary>
 	/// Adds the specified event store implementation to the service collection with a scoped lifetime.
 	/// </summary>
 	/// <remarks>This method registers the specified event store type as the implementation for
@@ -594,6 +607,55 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
+	/// Registers an event store with default event domain and snapshot types.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <param name="factory">An optional factory function to create the data unit of work.</param>
+	/// <returns>The service collection for chaining.</returns>
+	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2066", Justification = "ADO.NET stores are referenced explicitly.")]
+	public static IServiceCollection AddXEventStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.AddXEventStore<DataEventDomain, DataEventSnapshot>(factory);
+	}
+
+	/// <summary>
+	/// Registers an event store implementation with the specified domain event and snapshot types.
+	/// </summary>
+	/// <typeparam name="TDataEventDomain">The domain event type.</typeparam>
+	/// <typeparam name="TDataEventSnapshot">The event snapshot type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <param name="factory">An optional factory function to create the data unit of work. If <see langword="null"/>, a default registration is
+	/// used.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXEventStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventDomain,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventSnapshot>(
+		this IServiceCollection services,
+		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+		where TDataEventDomain : class, IDataEventDomain
+		where TDataEventSnapshot : class, IDataEventSnapshot
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		if (factory is null)
+		{
+			return services.AddXEventStore<EventStore<TDataEventDomain, TDataEventSnapshot>>();
+		}
+
+		ObjectFactory<EventStore<TDataEventDomain, TDataEventSnapshot>> objectFactory =
+			ActivatorUtilities.CreateFactory<EventStore<TDataEventDomain, TDataEventSnapshot>>([typeof(IDataUnitOfWork)]);
+
+		services.AddScoped<IEventStore>(provider =>
+		{
+			IDataUnitOfWork unitOfWork = factory(provider);
+			return objectFactory(provider, [unitOfWork]);
+		});
+
+		return services;
+	}
+
+	/// <summary>
 	/// Registers the pending integration events buffer with a scoped lifetime.
 	/// </summary>
 	/// <remarks>The buffer allows handlers and consumers in the pipeline to add integration events
@@ -603,6 +665,53 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IPendingIntegrationEvents, PendingIntegrationEvents>();
+		return services;
+	}
+
+	/// <summary>
+	/// Registers the outbox store services using the default DataEventOutbox implementation.
+	/// </summary>
+	/// <param name="services">The service collection to add services to.</param>
+	/// <param name="factory">An optional factory function to resolve the IDataUnitOfWork instance. If null, the default resolution mechanism is
+	/// used.</param>
+	/// <returns>The same service collection so that multiple calls can be chained.</returns>
+	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2066", Justification = "ADO.NET stores are referenced explicitly.")]
+	public static IServiceCollection AddXOutboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.AddXOutboxStore<DataEventOutbox>(factory);
+	}
+
+	/// <summary>
+	/// Registers an outbox store service in the service collection with an optional unit of work factory.
+	/// </summary>
+	/// <typeparam name="TDataEventOutbox">The type implementing <see cref="IDataEventOutbox"/> used by the outbox store.</typeparam>
+	/// <param name="services">The service collection to add the services to.</param>
+	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. When <see langword="null"/>,
+	/// default registration is used.</param>
+	/// <returns>The service collection for method chaining.</returns>
+	public static IServiceCollection AddXOutboxStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventOutbox>(
+		this IServiceCollection services,
+		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+		where TDataEventOutbox : class, IDataEventOutbox
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		if (factory is null)
+		{
+			return services.AddXOutboxStore<OutboxStore<TDataEventOutbox>>();
+		}
+
+		ObjectFactory<OutboxStore<TDataEventOutbox>> objectFactory =
+			ActivatorUtilities.CreateFactory<OutboxStore<TDataEventOutbox>>([typeof(IDataUnitOfWork)]);
+
+		services.AddScoped<IOutboxStore>(provider =>
+		{
+			IDataUnitOfWork unitOfWork = factory(provider);
+			return objectFactory(provider, [unitOfWork]);
+		});
+
 		return services;
 	}
 
@@ -619,6 +728,52 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IOutboxStore, TOutboxStore>();
+		return services;
+	}
+
+	/// <summary>
+	/// Adds an inbox store to the specified service collection using DataEventInbox.
+	/// </summary>
+	/// <param name="services">The service collection to add services to.</param>
+	/// <param name="factory">Optional factory to create the data unit of work instance.</param>
+	/// <returns>The service collection so that additional calls can be chained.</returns>
+	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2066", Justification = "ADO.NET stores are referenced explicitly.")]
+	public static IServiceCollection AddXInboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.AddXInboxStore<DataEventInbox>(factory);
+	}
+
+	/// <summary>
+	/// Registers an inbox store with the specified data event inbox type in the service collection.
+	/// </summary>
+	/// <typeparam name="TDataEventInbox">The type that implements <see cref="IDataEventInbox"/> to be used by the inbox store.</typeparam>
+	/// <param name="services">The service collection to add the inbox store to.</param>
+	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. If <see langword="null"/>, the
+	/// default registration is used.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXInboxStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventInbox>(
+		this IServiceCollection services,
+		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+		where TDataEventInbox : class, IDataEventInbox
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		if (factory is null)
+		{
+			return services.AddXInboxStore<InboxStore<TDataEventInbox>>();
+		}
+
+		ObjectFactory<InboxStore<TDataEventInbox>> objectFactory =
+			ActivatorUtilities.CreateFactory<InboxStore<TDataEventInbox>>([typeof(IDataUnitOfWork)]);
+
+		services.AddScoped<IInboxStore>(provider =>
+		{
+			IDataUnitOfWork unitOfWork = factory(provider);
+			return objectFactory(provider, [unitOfWork]);
+		});
+
 		return services;
 	}
 
@@ -647,6 +802,110 @@ public static class IEventExtensions
 				descriptor.ServiceType,
 				factory,
 				descriptor.Lifetime);
+	}
+
+	/// <summary>
+	/// Registers the event store, outbox store, and inbox store services with the dependency injection container.
+	/// </summary>
+	/// <remarks>This method requires dynamic code generation for expression compilation and uses generic
+	/// instantiation for ADO.NET event store registration, which may not be compatible with ahead-of-time (AOT)
+	/// compilation or trimming scenarios.</remarks>
+	/// <param name="services">The service collection to add the services to.</param>
+	/// <param name="factory">An optional factory function that creates an <see cref="IDataUnitOfWork"/> instance. If <see langword="null"/>,
+	/// default registration is used.</param>
+	/// <returns>The service collection to enable method chaining.</returns>
+	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+	[RequiresUnreferencedCode("ADO.NET event store registration uses generic instantiation.")]
+	public static IServiceCollection AddXAllEventStores(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services
+			.AddXEventStore(factory)
+			.AddXOutboxStore(factory)
+			.AddXInboxStore(factory);
+	}
+
+	/// <summary>
+	/// Registers an event converter as a singleton service for converting data events to domain events.
+	/// </summary>
+	/// <typeparam name="TDataEvent">The source data event type.</typeparam>
+	/// <typeparam name="TEvent">The target event type.</typeparam>
+	/// <typeparam name="TEventConverter">The event converter implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for method chaining.</returns>
+	public static IServiceCollection AddXEventConverter<TDataEvent, TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConverter>(this IServiceCollection services)
+		where TDataEvent : class, IDataEvent
+		where TEvent : class, IEvent
+		where TEventConverter : class, IEventConverter<TDataEvent, TEvent>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddSingleton<IEventConverter<TDataEvent, TEvent>, TEventConverter>();
+		services.AddSingleton<IEventConverter>(sp => sp.GetRequiredService<IEventConverter<TDataEvent, TEvent>>());
+		return services;
+	}
+
+	/// <summary>
+	/// Registers event converter implementations from the specified assemblies into the service collection.
+	/// </summary>
+	/// <remarks>Scans for non-generic, sealed classes that implement <see cref="IEventConverter{TSource,
+	/// TTarget}"/> and registers them as singletons for both their specific interface and the base <see
+	/// cref="IEventConverter"/> interface.</remarks>
+	/// <param name="services">The service collection to add the event converters to.</param>
+	/// <param name="assemblies">The assemblies to scan for event converter implementations. If empty, defaults to the EventConverterDomain
+	/// assembly.</param>
+	/// <returns>The service collection for method chaining.</returns>
+	[RequiresDynamicCode("Dynamic code generation is required for this method.")]
+	[RequiresUnreferencedCode("Calls MakeGenericMethod which may require unreferenced code.")]
+	public static IServiceCollection AddXEventConverters(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
+	{
+		ArgumentNullException.ThrowIfNull(assemblies);
+		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
+		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [typeof(EventConverterDomain).Assembly];
+
+		IEnumerable<(Type InterfaceType, Type ImplementationType)> conversters = assembliesArray
+			.SelectMany(a => a.GetTypes())
+			.Where(t => t is
+			{
+				IsSealed: true,
+				IsAbstract: false,
+				IsClass: true,
+				IsGenericType: false,
+				IsGenericTypeDefinition: false
+			})
+			.SelectMany(t => t.GetInterfaces()
+				.Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEventConverter<,>))
+				.Select(i => (InterfaceType: i, ImplementationType: t)));
+
+		foreach ((Type interfaceType, Type implementationType) in conversters)
+		{
+			services.AddSingleton(interfaceType, implementationType);
+			services.AddSingleton(typeof(IEventConverter), sp => sp.GetRequiredService(interfaceType));
+		}
+
+		return services;
+	}
+
+	/// <summary>
+	/// Adds the default event converter provider to the service collection.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for method chaining.</returns>
+	public static IServiceCollection AddXEventConverterProvider(this IServiceCollection services) =>
+		services.AddXEventConverterProvider<EventConverterProvider>();
+
+	/// <summary>
+	/// Adds an <see cref="IEventConverterProvider"/> implementation as a singleton service.
+	/// </summary>
+	/// <typeparam name="TEventConverterProvider">The <see cref="IEventConverterProvider"/> implementation type.</typeparam>
+	/// <param name="services">The <see cref="IServiceCollection"/> to add services to.</param>
+	/// <returns>The <see cref="IServiceCollection"/> so that additional calls can be chained.</returns>
+	public static IServiceCollection AddXEventConverterProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConverterProvider>(
+		this IServiceCollection services)
+		where TEventConverterProvider : class, IEventConverterProvider
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IEventConverterProvider, TEventConverterProvider>();
+		return services;
 	}
 
 	internal static object GetInstance(
