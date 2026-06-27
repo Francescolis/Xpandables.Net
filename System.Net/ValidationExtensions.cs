@@ -14,7 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
+#pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.ComponentModel.DataAnnotations;
+#pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
 /// Provides extension methods for validation operations.

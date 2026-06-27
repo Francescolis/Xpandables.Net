@@ -16,7 +16,9 @@
 ********************************************************************************/
 using System.Runtime.Serialization;
 
+#pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.ComponentModel.DataAnnotations;
+#pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
 /// Represents an exception that is thrown when multiple validation errors occur.
