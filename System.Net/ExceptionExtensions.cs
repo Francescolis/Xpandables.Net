@@ -99,7 +99,18 @@ public static class ExceptionExtensions
 				continue;
 			}
 
-			if (current is ValidationException validationException)
+			if (current is MultipleValidationException multiEx)
+			{
+				var coll = multiEx.ValidationResults.ToElementCollection();
+				if (!coll.IsEmpty)
+				{
+					foreach (ElementEntry entry in coll)
+					{
+						buffer.Add(entry);
+					}
+				}
+			}
+			else if (current is ValidationException validationException)
 			{
 				var coll = validationException.ValidationResult.ToElementCollection();
 				if (!coll.IsEmpty)

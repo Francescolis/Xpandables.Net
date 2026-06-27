@@ -63,6 +63,10 @@ public static partial class ResultExtensions
 	public static Result ToResult(this ValidationException exception)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
+
+		if (exception is MultipleValidationException multiEx)
+			return multiEx.ValidationResults.ToResult();
+
 		ArgumentOutOfRangeException.ThrowIfEqual(exception.ValidationResult, ValidationResult.Success);
 
 		HttpStatusCode statusCode = exception.GetHttpStatusCode();

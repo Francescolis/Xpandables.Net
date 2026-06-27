@@ -46,7 +46,7 @@ public sealed class ValidationBehaviorTests
 		MultipleValidationException exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
             sut.HandleAsync(request, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
 
-        Assert.Equal(2, exception.Errors.Count());
+        Assert.Equal(2, exception.ValidationResults.Count());
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class ValidationBehaviorTests
 		MultipleValidationException exception = await Assert.ThrowsAsync<MultipleValidationException>(() =>
             sut.HandleAsync(request, () => new ValueTask<string>("ok"), CancellationToken.None).AsTask());
 
-		ValidationResult error = Assert.Single(exception.Errors);
+		ValidationResult error = Assert.Single(exception.ValidationResults);
         Assert.Equal("Field is invalid", error.ErrorMessage);
         Assert.Contains("MyField", error.MemberNames);
     }

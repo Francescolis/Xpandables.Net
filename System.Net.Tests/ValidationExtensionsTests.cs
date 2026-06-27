@@ -15,9 +15,9 @@ public sealed class MultipleValidationExceptionTests
 		};
 		var ex = new MultipleValidationException(results);
 
-		Assert.Equal(2, ex.Errors.Count());
-		Assert.Contains(ex.Errors, r => r.ErrorMessage == "Error 1");
-		Assert.Contains(ex.Errors, r => r.ErrorMessage == "Error 2");
+		Assert.Equal(2, ex.ValidationResults.Count());
+		Assert.Contains(ex.ValidationResults, r => r.ErrorMessage == "Error 1");
+		Assert.Contains(ex.ValidationResults, r => r.ErrorMessage == "Error 2");
 	}
 
 	[Fact]
@@ -36,7 +36,7 @@ public sealed class MultipleValidationExceptionTests
 		};
 		var ex = new MultipleValidationException("Custom message", results);
 
-		Assert.Single(ex.Errors);
+		Assert.Single(ex.ValidationResults);
 		Assert.Contains("Custom message", ex.Message);
 	}
 
@@ -89,12 +89,23 @@ public sealed class MultipleValidationExceptionTests
 	}
 
 	[Fact]
-	public void Errors_ReturnsSameEnumerable_AsProvided()
+	public void Errors_ReturnsMaterializedCopy()
 	{
 		var list = new List<ValidationResult> { new("E1", ["P1"]) };
 		var ex = new MultipleValidationException(list);
 
-		Assert.Same(list, ex.Errors);
+		Assert.NotSame(list, ex.ValidationResults);
+		Assert.Single(ex.ValidationResults);
+	}
+
+	[Fact]
+	public void Constructor_WithNullMemberNames_DoesNotThrow()
+	{
+		var results = new[] { new ValidationResult("Global error") };
+		var ex = new MultipleValidationException(results);
+
+		Assert.Contains("Global error", ex.Message);
+		Assert.Single(ex.ValidationResults);
 	}
 
 	[Fact]
@@ -126,8 +137,8 @@ public sealed class MultipleValidationExceptionTests
 
 		var restored = new MultipleValidationException(info, context);
 
-		Assert.Single(restored.Errors);
-		Assert.Equal("Err", restored.Errors.First().ErrorMessage);
+		Assert.Single(restored.ValidationResults);
+		Assert.Equal("Err", restored.ValidationResults.First().ErrorMessage);
 	}
 
 	[Fact]
@@ -190,7 +201,7 @@ public sealed class ValidationExtensionsTests
 		ValidationException ex = results.ToValidationException();
 
 		var multiEx = Assert.IsType<MultipleValidationException>(ex);
-		Assert.Equal(2, multiEx.Errors.Count());
+		Assert.Equal(2, multiEx.ValidationResults.Count());
 	}
 
 	[Fact]
@@ -203,8 +214,8 @@ public sealed class ValidationExtensionsTests
 		};
 		var ex = (MultipleValidationException)results.ToValidationException();
 
-		Assert.Contains(ex.Errors, r => r.ErrorMessage == "Error 1");
-		Assert.Contains(ex.Errors, r => r.ErrorMessage == "Error 2");
+		Assert.Contains(ex.ValidationResults, r => r.ErrorMessage == "Error 1");
+		Assert.Contains(ex.ValidationResults, r => r.ErrorMessage == "Error 2");
 	}
 
 	[Fact]
@@ -246,7 +257,7 @@ public sealed class ValidationExtensionsTests
 		};
 		var ex = (MultipleValidationException)results.ToValidationException();
 
-		Assert.Equal(2, ex.Errors.Count());
+		Assert.Equal(2, ex.ValidationResults.Count());
 	}
 
 	[Fact]
@@ -260,8 +271,8 @@ public sealed class ValidationExtensionsTests
 		};
 		var ex = (MultipleValidationException)results.ToValidationException();
 
-		Assert.Equal("First", ex.Errors.ElementAt(0).ErrorMessage);
-		Assert.Equal("Second", ex.Errors.ElementAt(1).ErrorMessage);
-		Assert.Equal("Third", ex.Errors.ElementAt(2).ErrorMessage);
+		Assert.Equal("First", ex.ValidationResults.ElementAt(0).ErrorMessage);
+		Assert.Equal("Second", ex.ValidationResults.ElementAt(1).ErrorMessage);
+		Assert.Equal("Third", ex.ValidationResults.ElementAt(2).ErrorMessage);
 	}
 }

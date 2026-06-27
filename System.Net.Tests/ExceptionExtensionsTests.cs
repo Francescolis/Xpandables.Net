@@ -127,6 +127,38 @@ public sealed class ExceptionExtensionsTests
     }
 
     [Fact]
+    public void GetElementEntries_MultipleValidationException_ReturnsEntries()
+    {
+        var validationResults = new List<ValidationResult>
+        {
+            new ValidationResult("Invalid email", ["email"]),
+            new ValidationResult("Required", ["name"])
+        };
+        var ex = new MultipleValidationException(validationResults);
+
+        ElementCollection entries = ex.GetElementEntries();
+
+        Assert.True(entries.TryGetValue("email", out ElementEntry emailEntry));
+        Assert.Equal("Invalid email", emailEntry.Values.ToString());
+        Assert.True(entries.TryGetValue("name", out ElementEntry nameEntry));
+        Assert.Equal("Required", nameEntry.Values.ToString());
+    }
+
+    [Fact]
+    public void GetElementEntries_MultipleValidationException_NullMemberNames_ReturnsEmpty()
+    {
+        var validationResults = new List<ValidationResult>
+        {
+            new ValidationResult("Global error")
+        };
+        var ex = new MultipleValidationException(validationResults);
+
+        ElementCollection entries = ex.GetElementEntries();
+
+        Assert.True(entries.IsEmpty);
+    }
+
+    [Fact]
     public void GetHttpStatusCode_ArgumentNullException_ReturnsBadRequest()
     {
         var ex = new ArgumentNullException("param");

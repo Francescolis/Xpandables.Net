@@ -55,7 +55,7 @@ public sealed class BehaviorIntegrationTests
                     return "success";
                 }));
 
-        Assert.Single(exception.Errors);
+        Assert.Single(exception.ValidationResults);
     }
 
     [Fact]

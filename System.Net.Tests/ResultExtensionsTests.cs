@@ -254,4 +254,72 @@ public sealed class ResultExtensionsTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new List<ValidationResult>().ToResult());
     }
+
+    [Fact]
+    public void ToResult_MultipleValidationException_ReturnsBadRequestWithAllErrors()
+    {
+        var validations = new List<ValidationResult>
+        {
+            new ValidationResult("Invalid email", ["email"]),
+            new ValidationResult("Required", ["name"])
+        };
+        var ex = new MultipleValidationException(validations);
+
+        var result = ex.ToResult();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.True(result.Errors.ContainsKey("email"));
+        Assert.True(result.Errors.ContainsKey("name"));
+    }
+
+    [Fact]
+    public void ToResult_MultipleValidationException_SingleError_ReturnsBadRequest()
+    {
+        var validations = new List<ValidationResult>
+        {
+            new ValidationResult("Invalid email", ["email"])
+        };
+        var ex = new MultipleValidationException(validations);
+
+        var result = ex.ToResult();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.True(result.Errors.ContainsKey("email"));
+    }
+
+    [Fact]
+    public void ToResult_MultipleValidationException_NoMemberNames_ReturnsBadRequest()
+    {
+        var validations = new List<ValidationResult>
+        {
+            new ValidationResult("Global error")
+        };
+        var ex = new MultipleValidationException(validations);
+
+        var result = ex.ToResult();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.True(result.Errors.IsEmpty);
+    }
+
+    [Fact]
+    public void ToResult_Exception_MultipleValidationException_ReturnsBadRequest()
+    {
+        var validations = new List<ValidationResult>
+        {
+            new ValidationResult("Invalid email", ["email"]),
+            new ValidationResult("Required", ["name"])
+        };
+        Exception ex = new MultipleValidationException(validations);
+
+        var result = ex.ToResult();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.True(result.Errors.ContainsKey("email"));
+        Assert.True(result.Errors.ContainsKey("name"));
+    }
 }

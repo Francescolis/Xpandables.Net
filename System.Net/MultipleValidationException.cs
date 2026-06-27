@@ -29,7 +29,7 @@ public sealed class MultipleValidationException : ValidationException
 	/// <summary>
 	/// Contains the collection of validation errors that caused this exception. Each error is represented as a <see cref="ValidationResult"/> object.
 	/// </summary>
-	public IEnumerable<ValidationResult> Errors { get; }
+	public IReadOnlyCollection<ValidationResult> ValidationResults { get; }
 
 	/// <summary>
 	/// Constructs a new instance of the <see cref="MultipleValidationException"/> class with the specified collection of validation errors.
@@ -39,7 +39,7 @@ public sealed class MultipleValidationException : ValidationException
 	public MultipleValidationException(IEnumerable<ValidationResult> errors)
 		: base(BuildErrorMessage(errors))
 	{
-		Errors = errors ?? throw new ArgumentNullException(nameof(errors));
+		ValidationResults = (errors ?? throw new ArgumentNullException(nameof(errors))).ToList();
 	}
 
 	/// <summary>
@@ -51,7 +51,7 @@ public sealed class MultipleValidationException : ValidationException
 	public MultipleValidationException(string message, IEnumerable<ValidationResult> errors)
 		: base($"{message}{Environment.NewLine}{BuildErrorMessage(errors)}")
 	{
-		Errors = errors ?? throw new ArgumentNullException(nameof(errors));
+		ValidationResults = (errors ?? throw new ArgumentNullException(nameof(errors))).ToList();
 	}
 
 	/// <summary>
@@ -65,7 +65,7 @@ public sealed class MultipleValidationException : ValidationException
 	public MultipleValidationException(string message, IEnumerable<ValidationResult> errors, Exception innerException)
 		: base($"{message}{Environment.NewLine}{BuildErrorMessage(errors)}", innerException)
 	{
-		Errors = errors ?? throw new ArgumentNullException(nameof(errors));
+		ValidationResults = (errors ?? throw new ArgumentNullException(nameof(errors))).ToList();
 	}
 
 	/// <summary>
@@ -76,7 +76,7 @@ public sealed class MultipleValidationException : ValidationException
 	[Obsolete("This constructor is obsolete and will be removed in future versions. Use the constructor that accepts a collection of validation errors instead.")]
 	public MultipleValidationException(SerializationInfo info, StreamingContext context) : base(info, context)
 	{
-		Errors = info.GetValue("errors", typeof(IEnumerable<ValidationResult>)) as IEnumerable<ValidationResult> ?? [];
+		ValidationResults = (info.GetValue("errors", typeof(IEnumerable<ValidationResult>)) as IEnumerable<ValidationResult> ?? []).ToList();
 	}
 
 	/// <inheritdoc/>
@@ -85,13 +85,21 @@ public sealed class MultipleValidationException : ValidationException
 	{
 		ArgumentNullException.ThrowIfNull(info);
 
-		info.AddValue("errors", Errors);
+		info.AddValue("errors", ValidationResults);
 		base.GetObjectData(info, context);
 	}
 
 	private static string BuildErrorMessage(IEnumerable<ValidationResult> errors)
 	{
-		IEnumerable<string> message = errors.SelectMany(e => e.MemberNames.Select(m => $"{m}: {e.ErrorMessage}{Environment.NewLine}"));
+		ArgumentNullException.ThrowIfNull(errors);
+
+		IEnumerable<string> message = errors.SelectMany(e =>
+		{
+			var memberNames = e.MemberNames ?? [];
+			return memberNames.Any()
+				? memberNames.Select(m => $"{m}: {e.ErrorMessage}")
+				: [$"{e.ErrorMessage}"];
+		});
 		return $"Multiple validation errors occurred: {string.Join(", ", message)}";
 	}
 }
