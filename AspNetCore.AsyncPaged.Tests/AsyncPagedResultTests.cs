@@ -75,6 +75,54 @@ public sealed class AsyncPagedResultTests
 
         Assert.Equal("text/plain", httpContext.Response.ContentType);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenEnumerationThrows_ClearsResponse()
+    {
+        var results = new FaultingAsyncPagedEnumerable<string>();
+        var context = new FakeJsonSerializerContext();
+        var sut = new AsyncPagedResult<string>(results, context);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = new MemoryStream();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.False(httpContext.Response.HasStarted);
+    }
+}
+
+file sealed class FaultingAsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>
+{
+    public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        => new FaultingAsyncPagedEnumerator<T>();
+
+    public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(Pagination.FromTotalCount(10));
+
+    public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) => this;
+}
+
+file sealed class FaultingAsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
+{
+    private static readonly Pagination s_empty = new()
+    {
+        PageSize = 0,
+        CurrentPage = 0,
+        ContinuationToken = null,
+        TotalCount = null
+    };
+
+    public T Current => default!;
+
+    public ref readonly Pagination Pagination => ref s_empty;
+
+    public PaginationStrategy Strategy => PaginationStrategy.Manual;
+
+    public ValueTask<bool> MoveNextAsync()
+        => new(Task.FromException<bool>(new InvalidOperationException("Enumeration failed")));
+
+    public ValueTask DisposeAsync() => default;
 }
 
 file sealed class FakeAsyncPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable<T>

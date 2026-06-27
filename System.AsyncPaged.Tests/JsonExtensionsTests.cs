@@ -345,6 +345,27 @@ public sealed class JsonExtensionsTests
     }
 
     [Fact]
+    public async Task SerializeAsyncPaged_WhenFirstItemThrows_DoesNotWriteToPipeWriter()
+    {
+        IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+            new FaultingAsyncEnumerable<TestItem>(),
+            _ => ValueTask.FromResult(Pagination.Create(10, 1, totalCount: 3)));
+
+        var pipe = new Pipe();
+
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            JsonSerializer.SerializeAsyncPaged(pipe.Writer, paged, s_jsonTypeInfo));
+
+        Assert.Equal("Fault on first item", ex.Message);
+
+        pipe.Writer.Complete();
+        ReadResult result = await pipe.Reader.ReadAsync();
+        Assert.True(result.Buffer.IsEmpty, "PipeWriter buffer must be empty when enumeration throws before any write");
+
+        pipe.Reader.Complete();
+    }
+
+    [Fact]
     public async Task DeserializeAsyncPagedEnumerable_EmptyArray_ReturnsNoItems()
     {
         var pipe = new Pipe();
@@ -370,4 +391,20 @@ public sealed class JsonExtensionsTests
 
         Assert.Empty(items);
     }
+}
+
+file sealed class FaultingAsyncEnumerable<T> : IAsyncEnumerable<T>
+{
+    public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        => new FaultingAsyncEnumerator<T>();
+}
+
+file sealed class FaultingAsyncEnumerator<T> : IAsyncEnumerator<T>
+{
+    public T Current => default!;
+
+    public ValueTask<bool> MoveNextAsync()
+        => new(Task.FromException<bool>(new InvalidOperationException("Fault on first item")));
+
+    public ValueTask DisposeAsync() => default;
 }

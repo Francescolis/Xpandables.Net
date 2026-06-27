@@ -40,7 +40,7 @@ public static class ServiceCollectionExtensions
 	public static IServiceCollection AddXMediator(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddSingleton<IMediator, Mediator>();
+		services.AddScoped<IMediator, Mediator>();
 		return services;
 	}
 
@@ -109,7 +109,7 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddSingleton<IRequestDispatcher<TResponse>, RequestDispatcher<TRequest, TResponse>>();
+		services.AddScoped<IRequestDispatcher<TResponse>, RequestDispatcher<TRequest, TResponse>>();
 		services.AddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
 
 		return services;

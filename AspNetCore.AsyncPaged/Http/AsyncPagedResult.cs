@@ -53,8 +53,23 @@ public sealed class AsyncPagedResult<TResult>(
 
 		JsonTypeInfo<TResult> typeInfo = _jsonSerializerContext.ResolveJsonTypeInfo<TResult>();
 
-		await JsonSerializer
-			.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
-			.ConfigureAwait(false);
+		try
+		{
+			await JsonSerializer
+				.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
+				.ConfigureAwait(false);
+		}
+		catch (OperationCanceledException)
+		{
+			throw;
+		}
+		catch
+		{
+			if (!httpContext.Response.HasStarted)
+			{
+				httpContext.Response.Clear();
+			}
+			throw;
+		}
 	}
 }

@@ -181,39 +181,72 @@ public static class JsonSerializerExtensions
 				throw new ArgumentException("Output must be PipeWriter or Stream", nameof(output));
 		}
 
-		using Utf8JsonWriter writer = new(pipeWriter, writerOptions);
-
 		Pagination pagination = await paged
 			.GetPaginationAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		writer.WriteStartObject();
-		writer.WritePropertyName("pagination"u8);
-		JsonSerializer.Serialize(writer, pagination, PaginationJsonContext.Default.Pagination);
+		IAsyncPagedEnumerator<T> enumerator = paged.GetAsyncEnumerator(cancellationToken);
 
-		writer.WritePropertyName("items"u8);
-		writer.WriteStartArray();
-
-		var flushStrategy = FlushStrategy.Create(pagination.TotalCount);
-		int itemCount = 0;
-
-		await foreach (T item in paged.WithCancellation(cancellationToken).ConfigureAwait(false))
+		bool hasItem;
+		try
 		{
-			cancellationToken.ThrowIfCancellationRequested();
-
-			JsonSerializer.Serialize(writer, item, jsonTypeInfo);
-			itemCount++;
-
-			if (flushStrategy.ShouldFlush(itemCount, writer.BytesPending))
-			{
-				await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
-			}
+			hasItem = await enumerator.MoveNextAsync().ConfigureAwait(false);
+		}
+		catch
+		{
+			await enumerator.DisposeAsync().ConfigureAwait(false);
+			throw;
 		}
 
-		writer.WriteEndArray();
-		writer.WriteEndObject();
-		await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
-		await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			using Utf8JsonWriter writer = new(pipeWriter, writerOptions);
+
+			writer.WriteStartObject();
+			writer.WritePropertyName("pagination"u8);
+			JsonSerializer.Serialize(writer, pagination, PaginationJsonContext.Default.Pagination);
+
+			writer.WritePropertyName("items"u8);
+			writer.WriteStartArray();
+
+			var flushStrategy = FlushStrategy.Create(pagination.TotalCount);
+			int itemCount = 0;
+
+			if (hasItem)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+
+				JsonSerializer.Serialize(writer, enumerator.Current, jsonTypeInfo);
+				itemCount++;
+
+				if (flushStrategy.ShouldFlush(itemCount, writer.BytesPending))
+				{
+					await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+				}
+
+				while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+
+					JsonSerializer.Serialize(writer, enumerator.Current, jsonTypeInfo);
+					itemCount++;
+
+					if (flushStrategy.ShouldFlush(itemCount, writer.BytesPending))
+					{
+						await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+					}
+				}
+			}
+
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+			await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			await enumerator.DisposeAsync().ConfigureAwait(false);
+		}
 
 		if (ownsPipeWriter)
 		{
