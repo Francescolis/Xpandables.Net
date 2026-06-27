@@ -1,4 +1,6 @@
-﻿namespace System.Validations.Tests;
+﻿#pragma warning disable SYSLIB0050, SYSLIB0051, CS0618 // Serialization APIs are obsolete by design
+
+namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
 using System.Runtime.Serialization;
@@ -167,6 +169,8 @@ public sealed class MultipleValidationExceptionTests
 		Assert.IsAssignableFrom<ValidationException>(ex);
 	}
 }
+
+#pragma warning restore SYSLIB0050, SYSLIB0051, CS0618
 
 public sealed class ValidationExtensionsTests
 {
