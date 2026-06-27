@@ -25,27 +25,6 @@ public sealed class MediatorTests
         Assert.Equal("Processed:hello", result);
     }
 
-    [Fact]
-    public async Task SendAsync_WithNonGenericOverload_DispatchesCorrectly()
-    {
-		ServiceProvider provider = BuildProvider();
-		IMediator mediator = provider.GetRequiredService<IMediator>();
-
-        var result = await mediator.SendAsync<string>(new MediatorTestRequest("world"));
-
-        Assert.Equal("Processed:world", result);
-    }
-
-    [Fact]
-    public async Task SendAsync_WithNonGenericOverload_NullRequest_ThrowsArgumentNullException()
-    {
-		ServiceProvider provider = BuildProvider();
-		IMediator mediator = provider.GetRequiredService<IMediator>();
-
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            mediator.SendAsync<string>(null!).AsTask());
-    }
-
     private static ServiceProvider BuildProvider()
     {
         var services = new ServiceCollection();

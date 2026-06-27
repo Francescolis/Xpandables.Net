@@ -97,20 +97,6 @@ public sealed class PipelineIntegrationTests
     }
 
     [Fact]
-    public async Task FullPipeline_ViaNonGenericSendAsync_ExecutesCorrectly()
-    {
-        PipelineLog.Clear();
-
-        ServiceProvider provider = BuildFullPipelineProvider();
-        IMediator mediator = provider.GetRequiredService<IMediator>();
-        var request = new FullPipelineRequest("nongen");
-
-        string result = await mediator.SendAsync<string>(request);
-
-        Assert.Equal("Handler:nongen|POST", result);
-    }
-
-    [Fact]
     public async Task FullPipeline_CancellationDuringHandler_CancelsPipeline()
     {
         using var cts = new CancellationTokenSource();

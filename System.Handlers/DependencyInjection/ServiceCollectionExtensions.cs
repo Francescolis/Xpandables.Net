@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
@@ -84,8 +84,8 @@ public static class ServiceCollectionExtensions
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <typeparam name="TResponse">The response type.</typeparam>
 	/// <typeparam name="TBehavior">The pipeline post behavior implementation type.</typeparam>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection to enable method chaining.</returns>
+	/// <param name="services">The service collection to enable method chaining.</param>
+	/// <returns>The service collection for method chaining.</returns>
 	public static IServiceCollection AddXPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IRequest<TResponse>
 		where TBehavior : class, IPipelinePostBehavior<TRequest, TResponse>
@@ -96,7 +96,7 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Registers a request handler and its associated dispatcher services in the dependency injection container.
+	/// Registers a request handler in the dependency injection container.
 	/// </summary>
 	/// <typeparam name="TRequest">The request type that implements <see cref="IRequest{TResponse}"/>.</typeparam>
 	/// <typeparam name="TResponse">The response type returned by the handler.</typeparam>
@@ -109,7 +109,6 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddScoped<IRequestDispatcher<TResponse>, RequestDispatcher<TRequest, TResponse>>();
 		services.AddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
 
 		return services;
@@ -170,11 +169,10 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Registers request handlers and dispatchers from the specified assemblies into the dependency injection container.
+	/// Registers request handlers from the specified assemblies into the dependency injection container.
 	/// </summary>
 	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest, TResponse}"/>
-	/// and registers them as scoped services. Also registers <see cref="IRequestDispatcher{TResponse}"/> implementations as
-	/// singletons.
+	/// and registers them as scoped services.
 	/// For better performance in production, consider using the <see langword="System.Handlers.SourceGenerator"/> to generate handler
 	/// registrations at compile time instead of using reflection at runtime.
 	/// </remarks>
@@ -189,7 +187,7 @@ public static class ServiceCollectionExtensions
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
 		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
 
-		// register IRequestDispatcher, IRequestHandler for each handler type found in the provided assemblies
+		// register IRequestHandler for each handler type found in the provided assemblies
 		var handlers = new List<(Type Handler, Type Request, Type Response)>(128);
 
 		foreach (Assembly assembly in assembliesArray)

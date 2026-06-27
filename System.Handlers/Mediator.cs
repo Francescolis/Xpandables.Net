@@ -13,9 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
-using Microsoft.Extensions.DependencyInjection;
-
+ ********************************************************************************/
 namespace System.Handlers;
 
 /// <summary>
@@ -35,18 +33,5 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 
 		return RequestPipelineCache<TRequest, TResponse>
 			.HandlerAsync(provider, request, cancellationToken);
-	}
-
-	/// <inheritdoc />
-	public ValueTask<TResponse> SendAsync<TResponse>(
-		IRequest<TResponse> request,
-		CancellationToken cancellationToken = default)
-	{
-		ArgumentNullException.ThrowIfNull(request);
-
-		IRequestDispatcher<TResponse> dispatcher =
-			provider.GetRequiredService<IRequestDispatcher<TResponse>>();
-
-		return dispatcher.Dispatch(request, cancellationToken);
 	}
 }

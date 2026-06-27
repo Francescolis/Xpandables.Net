@@ -33,9 +33,6 @@ public sealed class ServiceCollectionExtensionsTests
 		var services = new ServiceCollection();
 		services.AddXHandler<SvcTestRequest, string, SvcTestHandler>();
 
-		ServiceDescriptor dispatcherDescriptor = Assert.Single(services, d => d.ServiceType == typeof(IRequestDispatcher<string>));
-		Assert.Equal(ServiceLifetime.Scoped, dispatcherDescriptor.Lifetime);
-
 		ServiceDescriptor handlerDescriptor = Assert.Single(services, d => d.ServiceType == typeof(IRequestHandler<SvcTestRequest, string>));
 		Assert.Equal(ServiceLifetime.Scoped, handlerDescriptor.Lifetime);
 		Assert.Equal(typeof(SvcTestHandler), handlerDescriptor.ImplementationType);
@@ -177,7 +174,6 @@ public sealed class ServiceCollectionExtensionsTests
 		services.AddXHandlers(typeof(ServiceCollectionExtensionsTests).Assembly);
 
 		Assert.Contains(services, d => d.ServiceType == typeof(IRequestHandler<SvcTestRequest, string>));
-		Assert.Contains(services, d => d.ServiceType == typeof(IRequestDispatcher<string>));
 	}
 }
 

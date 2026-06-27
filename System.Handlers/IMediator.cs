@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 
 namespace System.Handlers;
 
@@ -40,20 +40,4 @@ public interface IMediator
 		TRequest request,
 		CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest<TResponse>;
-
-	/// <summary>
-	/// Sends the specified request asynchronously and returns the response of its execution.
-	/// </summary>
-	/// <typeparam name="TResponse">The type of the response produced by the request.</typeparam>
-	/// <param name="request">The request object to be sent. Cannot be null.</param>
-	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
-	/// <returns>A task that represents the asynchronous send operation. The task result contains the execution outcome of the
-	/// request.</returns>
-	/// <exception cref="ArgumentNullException">Thrown when the <paramref name="request"/> is null.</exception>
-	/// <remarks>To handle exceptions, ensure that <c>PipelineExceptionDecorator</c> is registered in the pipeline, 
-	/// and an appropriate <c>IPipelineExceptionHandler</c> is implemented. If not registered, 
-	/// exceptions that are not handled by the request handler will propagate to the caller.</remarks>
-	ValueTask<TResponse> SendAsync<TResponse>(
-		IRequest<TResponse> request,
-		CancellationToken cancellationToken = default);
 }

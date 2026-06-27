@@ -14,7 +14,7 @@ public sealed class HandlerRegistrationsTests
 
 		TestExecutionLog.Clear();
 
-		string result = await mediator.SendAsync(new Ping("Hello"));
+		string result = await mediator.SendAsync<Ping, string>(new Ping("Hello"));
 
 		Assert.Equal("Handler:Hello|A|B|POST", result);
 
@@ -40,7 +40,7 @@ public sealed class HandlerRegistrationsTests
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 		TestExecutionLog.Clear();
 
-		string result = await mediator.SendAsync(new Ping("direct"));
+		string result = await mediator.SendAsync<Ping, string>(new Ping("direct"));
 
 		Assert.Equal("Handler:direct", result);
 		Assert.Equal(["HANDLER"], TestExecutionLog.Entries);
@@ -57,7 +57,7 @@ public sealed class HandlerRegistrationsTests
 		ServiceProvider provider = services.BuildServiceProvider();
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 
-		string result = await mediator.SendAsync(new Ping("fail"));
+		string result = await mediator.SendAsync<Ping, string>(new Ping("fail"));
 
 		Assert.Equal("EXCEPTION", result);
 	}
@@ -74,8 +74,8 @@ public sealed class HandlerRegistrationsTests
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 		CacheablePingHandler.CallCount = 0;
 
-		string first = await mediator.SendAsync(new CacheablePing("cached"));
-		string second = await mediator.SendAsync(new CacheablePing("cached"));
+		string first = await mediator.SendAsync<CacheablePing, string>(new CacheablePing("cached"));
+		string second = await mediator.SendAsync<CacheablePing, string>(new CacheablePing("cached"));
 
 		Assert.Equal("Handled:cached", first);
 		Assert.Equal("Handled:cached", second);
@@ -90,7 +90,6 @@ public sealed class HandlerRegistrationsTests
 		services.AddXHandlers(typeof(HandlerRegistrationsTests).Assembly);
 
 		Assert.Contains(services, d => d.ServiceType == typeof(IRequestHandler<Ping, string>));
-		Assert.Contains(services, d => d.ServiceType == typeof(IRequestDispatcher<string>));
 	}
 }
 
