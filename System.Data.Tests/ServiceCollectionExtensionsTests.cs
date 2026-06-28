@@ -256,14 +256,14 @@ public sealed class ServiceCollectionExtensionsTests
 	}
 
 	[Fact]
-	public void AddXDataRepository_Should_Register_Scoped()
+	public void AddXDataRepository_Should_Register_Transient()
 	{
 		var services = new ServiceCollection();
 
 		services.AddXDataRepository<DiEntity>();
 
 		ServiceDescriptor descriptor = Assert.Single(services, s => s.ServiceType == typeof(IDataRepository<DiEntity>));
-		Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
+		Assert.Equal(ServiceLifetime.Transient, descriptor.Lifetime);
 	}
 
 	[Fact]

@@ -483,7 +483,7 @@ public static class IEventExtensions
 				new ServiceDescriptor(
 					typeof(IEventConsumer<TEvent>),
 					factory,
-					ServiceLifetime.Scoped));
+					ServiceLifetime.Transient));
 		}
 		else
 		{
@@ -491,7 +491,7 @@ public static class IEventExtensions
 				new ServiceDescriptor(
 					typeof(IEventConsumer<TEvent>),
 					typeof(TEventConsumer),
-					ServiceLifetime.Scoped));
+					ServiceLifetime.Transient));
 		}
 
 		return services.AddXEventConsumerWrapper<TEvent>();
@@ -554,7 +554,7 @@ public static class IEventExtensions
 					new ServiceDescriptor(
 						typeof(IEventConsumer<>),
 						type,
-						ServiceLifetime.Scoped));
+						ServiceLifetime.Transient));
 
 				continue;
 			}

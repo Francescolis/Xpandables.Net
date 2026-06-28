@@ -128,18 +128,18 @@ public sealed partial class AggregateStore<TAggregate>(
 						.ConfigureAwait(false);
 				}
 
+				foreach (IDomainEvent enrichedEvent in enriched)
+				{
+					await _publisher
+						.PublishAsync(enrichedEvent, cancellationToken)
+						.ConfigureAwait(false);
+				}
+
 				IReadOnlyCollection<IIntegrationEvent> pendingIntegrationEventsList = [.. _pendingIntegrationEvents.Drain()];
 				if (pendingIntegrationEventsList.Count > 0)
 				{
 					await _outboxStore
 						.EnqueueAsync(pendingIntegrationEventsList, cancellationToken)
-						.ConfigureAwait(false);
-				}
-
-				foreach (IDomainEvent enrichedEvent in enriched)
-				{
-					await _publisher
-						.PublishAsync(enrichedEvent, cancellationToken)
 						.ConfigureAwait(false);
 				}
 
