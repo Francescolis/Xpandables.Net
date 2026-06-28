@@ -145,7 +145,7 @@ public sealed class PipelineIntegrationTests
         var services = new ServiceCollection();
 
         services.AddXMediator();
-        services.AddXHandler<FullPipelineRequest, string, FullPipelineHandler>();
+        services.AddXRequestHandler<FullPipelineRequest, string, FullPipelineHandler>();
         services.AddXCachingBehavior();
         services.AddXAuthorizationBehavior();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
@@ -183,11 +183,11 @@ public sealed class PipelineIntegrationTests
             ]
         });
 
-        services.AddXHandler<FullPipelineRequest, string, FullPipelineHandler>();
+        services.AddXRequestHandler<FullPipelineRequest, string, FullPipelineHandler>();
         services.AddXExceptionBehavior();
         services.AddXCachingBehavior();
         services.AddXAuthorizationBehavior();
-        services.AddXHandlerException<FullPipelineRequest, string, TestExceptionHandler>();
+        services.AddXRequestHandlerException<FullPipelineRequest, string, TestExceptionHandler>();
         services.AddXPipelinePreBehavior<FullPipelineRequest, TestPreBehavior>();
         services.AddXPipelinePostBehavior<FullPipelineRequest, string, TestPostBehavior>();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
@@ -206,7 +206,7 @@ public sealed class PipelineIntegrationTests
         var services = new ServiceCollection();
 
         services.AddXMediator();
-        services.AddXHandler<CacheOnlyRequest, string, CacheOnlyHandler>();
+        services.AddXRequestHandler<CacheOnlyRequest, string, CacheOnlyHandler>();
         services.AddXCachingBehavior();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
         services.AddSingleton(new HandlerOptions
@@ -227,7 +227,7 @@ public sealed class PipelineIntegrationTests
         var services = new ServiceCollection();
 
         services.AddXMediator();
-        services.AddXHandler<FullPipelineRequest, string, CancellationHandler>();
+        services.AddXRequestHandler<FullPipelineRequest, string, CancellationHandler>();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
         services.AddSingleton<IPipelinePrincipalAccessor>(
             new TestPrincipalAccessor(new ClaimsPrincipal(new ClaimsIdentity("test"))));

@@ -184,7 +184,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="THandler">The handler implementation type that implements <see cref="IRequestHandler{TRequest}"/>.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXHandler<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+	public static IServiceCollection AddXRequestHandler<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
 		where TRequest : class, IRequest
 		where THandler : class, IRequestHandler<TRequest>
 	{
@@ -203,7 +203,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="THandler">The handler implementation type that implements <see cref="IRequestHandler{TRequest, TResponse}"/>.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+	public static IServiceCollection AddXRequestHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
 		where TRequest : class, IRequest<TResponse>
 		where THandler : class, IRequestHandler<TRequest, TResponse>
 	{
@@ -222,7 +222,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXHandlerException<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
+	public static IServiceCollection AddXRequestHandlerException<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
 		where TRequest : class, IRequest
 		where TExceptionHandler : class, IRequestHandlerException<TRequest>
 	{
@@ -240,7 +240,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
+	public static IServiceCollection AddXRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
 		where TRequest : class, IRequest<TResponse>
 		where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
 	{
@@ -304,7 +304,9 @@ public static class HandlerServiceCollectionExtensions
 	/// <returns>The service collection for chaining.</returns>
 	[RequiresUnreferencedCode("This method uses reflection to discover handler types, which may be trimmed.")]
 	[RequiresDynamicCode("This method uses reflection to discover handler types, which may not be supported in AOT scenarios.")]
-	public static IServiceCollection AddXHandlers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
+	public static IServiceCollection AddXRequestHandlers(
+		this IServiceCollection services,
+		params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
@@ -373,7 +375,7 @@ public static class HandlerServiceCollectionExtensions
 		{
 			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
 				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXHandler) && m.GetGenericArguments().Length == 3);
+				.First(m => m.Name == nameof(AddXRequestHandler) && m.GetGenericArguments().Length == 3);
 
 			method
 				.MakeGenericMethod(requestType, responseType, handlerType)
@@ -384,7 +386,7 @@ public static class HandlerServiceCollectionExtensions
 		{
 			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
 				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXHandler) && m.GetGenericArguments().Length == 2);
+				.First(m => m.Name == nameof(AddXRequestHandler) && m.GetGenericArguments().Length == 2);
 
 			method
 				.MakeGenericMethod(requestType, handlerType)
@@ -395,9 +397,24 @@ public static class HandlerServiceCollectionExtensions
 	}
 
 	/// <summary>
+	/// Adds exception handling pipeline behaviors to the service collection.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for method chaining.</returns>
+	public static IServiceCollection AddXPipelineBehaviors(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ExceptionBehavior<,>));
+		services.AddScoped(typeof(IPipelineBehavior<>), typeof(ExceptionBehavior<>));
+		services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(StreamExceptionBehavior<,>));
+		services.AddScoped(typeof(IStreamPagedPipelineBehavior<,>), typeof(PagedExceptionBehavior<,>));
+		return services;
+	}
+
+	/// <summary>
 	/// Registers a stream request handler in the dependency injection container.
 	/// </summary>
-	public static IServiceCollection AddXStreamHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+	public static IServiceCollection AddXStreamRequestHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
 		where TRequest : class, IStreamRequest<TResponse>
 		where THandler : class, IStreamRequestHandler<TRequest, TResponse>
 	{
@@ -410,7 +427,7 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a paged stream request handler in the dependency injection container.
 	/// </summary>
-	public static IServiceCollection AddXStreamPagedHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+	public static IServiceCollection AddXStreamPagedRequestHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 		where THandler : class, IStreamPagedRequestHandler<TRequest, TResponse>
 	{

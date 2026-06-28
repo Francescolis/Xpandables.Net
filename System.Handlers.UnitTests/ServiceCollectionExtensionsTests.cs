@@ -24,14 +24,14 @@ public sealed class ServiceCollectionExtensionsTests
 	public void AddXHandler_WhenServicesNull_ThrowsArgumentNullException()
 	{
 		Assert.Throws<ArgumentNullException>(() =>
-			((IServiceCollection)null!).AddXHandler<SvcTestRequest, string, SvcTestHandler>());
+			((IServiceCollection)null!).AddXRequestHandler<SvcTestRequest, string, SvcTestHandler>());
 	}
 
 	[Fact]
 	public void AddXHandler_RegistersDispatcherAsSingletonAndHandlerAsScoped()
 	{
 		var services = new ServiceCollection();
-		services.AddXHandler<SvcTestRequest, string, SvcTestHandler>();
+		services.AddXRequestHandler<SvcTestRequest, string, SvcTestHandler>();
 
 		ServiceDescriptor handlerDescriptor = Assert.Single(services, d => d.ServiceType == typeof(IRequestHandler<SvcTestRequest, string>));
 		Assert.Equal(ServiceLifetime.Scoped, handlerDescriptor.Lifetime);
@@ -96,14 +96,14 @@ public sealed class ServiceCollectionExtensionsTests
 	public void AddXHandlerException_WhenServicesNull_ThrowsArgumentNullException()
 	{
 		Assert.Throws<ArgumentNullException>(() =>
-			((IServiceCollection)null!).AddXHandlerException<SvcTestRequest, string, DummyExceptionHandler>());
+			((IServiceCollection)null!).AddXRequestHandlerException<SvcTestRequest, string, DummyExceptionHandler>());
 	}
 
 	[Fact]
 	public void AddXHandlerException_RegistersScopedExceptionHandler()
 	{
 		var services = new ServiceCollection();
-		services.AddXHandlerException<SvcTestRequest, string, DummyExceptionHandler>();
+		services.AddXRequestHandlerException<SvcTestRequest, string, DummyExceptionHandler>();
 
 		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IRequestHandlerException<SvcTestRequest, string>));
 		Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
@@ -164,14 +164,14 @@ public sealed class ServiceCollectionExtensionsTests
 	[Fact]
 	public void AddXHandlers_WhenServicesNull_ThrowsArgumentNullException()
 	{
-		Assert.Throws<ArgumentNullException>(() => ((IServiceCollection)null!).AddXHandlers());
+		Assert.Throws<ArgumentNullException>(() => ((IServiceCollection)null!).AddXRequestHandlers());
 	}
 
 	[Fact]
 	public void AddXHandlers_WithAssembly_ScansAndRegistersHandlers()
 	{
 		var services = new ServiceCollection();
-		services.AddXHandlers(typeof(ServiceCollectionExtensionsTests).Assembly);
+		services.AddXRequestHandlers(typeof(ServiceCollectionExtensionsTests).Assembly);
 
 		Assert.Contains(services, d => d.ServiceType == typeof(IRequestHandler<SvcTestRequest, string>));
 	}

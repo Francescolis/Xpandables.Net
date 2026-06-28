@@ -10,7 +10,7 @@ public sealed class RequestPipelineCacheTests
         ServiceProvider provider = BuildServiceProvider(cfg =>
         {
             cfg.AddXMediator();
-            cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
 
@@ -36,7 +36,7 @@ public sealed class RequestPipelineCacheTests
                 PreBehaviorOrders = [],
                 PostBehaviorOrders = []
             });
-            cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
             cfg.AddXPipelineBehavior<PipelineRequest, string, FirstBehavior>();
             cfg.AddXPipelineBehavior<PipelineRequest, string, SecondBehavior>();
         });
@@ -63,7 +63,7 @@ public sealed class RequestPipelineCacheTests
                 ],
                 PostBehaviorOrders = []
             });
-            cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
             cfg.AddXPipelinePreBehavior<PipelineRequest, PreLogBehavior>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
@@ -92,7 +92,7 @@ public sealed class RequestPipelineCacheTests
                     new() { PipelineName = nameof(PostLogBehavior), Order = 0 },
                 ]
             });
-            cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
             cfg.AddXPipelinePostBehavior<PipelineRequest, string, PostLogBehavior>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
@@ -118,7 +118,7 @@ public sealed class RequestPipelineCacheTests
                 ],
                 PostBehaviorOrders = []
             });
-            cfg.AddXHandler<PipelineMutableRequest, string, PipelineMutableHandler>();
+            cfg.AddXRequestHandler<PipelineMutableRequest, string, PipelineMutableHandler>();
             cfg.AddXPipelinePreBehavior<PipelineMutableRequest, PreModifyBehavior>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
@@ -145,7 +145,7 @@ public sealed class RequestPipelineCacheTests
                     new() { PipelineName = nameof(PostAppendBehavior), Order = 0 },
                 ]
             });
-            cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
             cfg.AddXPipelinePostBehavior<PipelineRequest, string, PostAppendBehavior>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
@@ -162,7 +162,7 @@ public sealed class RequestPipelineCacheTests
         ServiceProvider provider = BuildServiceProvider(cfg =>
         {
             cfg.AddXMediator();
-            cfg.AddXHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
         });
         IMediator mediator = provider.GetRequiredService<IMediator>();
 

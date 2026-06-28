@@ -50,7 +50,7 @@ public sealed class MediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXHandler<MediatorTestRequest, string, MediatorTestHandler>();
+        services.AddXRequestHandler<MediatorTestRequest, string, MediatorTestHandler>();
         return services.BuildServiceProvider();
     }
 
@@ -58,7 +58,7 @@ public sealed class MediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXHandler<VoidTestRequest, VoidTestHandler>();
+        services.AddXRequestHandler<VoidTestRequest, VoidTestHandler>();
         return services.BuildServiceProvider();
     }
 }

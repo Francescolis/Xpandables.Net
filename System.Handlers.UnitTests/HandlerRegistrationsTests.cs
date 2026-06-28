@@ -35,7 +35,7 @@ public sealed class HandlerRegistrationsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXHandler<Ping, string, PingHandler>();
+		services.AddXRequestHandler<Ping, string, PingHandler>();
 		ServiceProvider provider = services.BuildServiceProvider();
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 		TestExecutionLog.Clear();
@@ -51,9 +51,9 @@ public sealed class HandlerRegistrationsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXHandler<Ping, string, ThrowingPingHandler>();
+		services.AddXRequestHandler<Ping, string, ThrowingPingHandler>();
 		services.AddXExceptionBehavior();
-		services.AddXHandlerException<Ping, string, PingExceptionHandler>();
+		services.AddXRequestHandlerException<Ping, string, PingExceptionHandler>();
 		ServiceProvider provider = services.BuildServiceProvider();
 		IMediator mediator = provider.GetRequiredService<IMediator>();
 
@@ -67,7 +67,7 @@ public sealed class HandlerRegistrationsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXHandler<CacheablePing, string, CacheablePingHandler>();
+		services.AddXRequestHandler<CacheablePing, string, CacheablePingHandler>();
 		services.AddXCachingBehavior();
 		services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
 		ServiceProvider provider = services.BuildServiceProvider();
@@ -87,7 +87,7 @@ public sealed class HandlerRegistrationsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXHandlers(typeof(HandlerRegistrationsTests).Assembly);
+		services.AddXRequestHandlers(typeof(HandlerRegistrationsTests).Assembly);
 
 		Assert.Contains(services, d => d.ServiceType == typeof(IRequestHandler<Ping, string>));
 	}
@@ -232,12 +232,12 @@ public static class TestServiceProvider
 			]
 		});
 
-		services.AddXHandler<Ping, string, PingHandler>();
+		services.AddXRequestHandler<Ping, string, PingHandler>();
 		services.AddXPipelineBehavior<Ping, string, BehaviorB>();
 		services.AddXPipelineBehavior<Ping, string, BehaviorA>();
 		services.AddXPipelinePreBehavior<Ping, PreLogBehavior>();
 		services.AddXPipelinePostBehavior<Ping, string, PostBehavior>();
-		services.AddXHandlerException<Ping, string, PingExceptionHandler>();
+		services.AddXRequestHandlerException<Ping, string, PingExceptionHandler>();
 
 		return services.BuildServiceProvider();
 	}

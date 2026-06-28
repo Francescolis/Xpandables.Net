@@ -155,7 +155,7 @@ public sealed class MediatorConvenienceOverloadsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXHandler<ConvenienceTestRequest, string, ConvenienceTestHandler>();
+		services.AddXRequestHandler<ConvenienceTestRequest, string, ConvenienceTestHandler>();
 		return services.BuildServiceProvider();
 	}
 
@@ -163,7 +163,7 @@ public sealed class MediatorConvenienceOverloadsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXStreamHandler<ConvenienceStreamTestRequest, int, ConvenienceStreamTestHandler>();
+		services.AddXStreamRequestHandler<ConvenienceStreamTestRequest, int, ConvenienceStreamTestHandler>();
 		return services.BuildServiceProvider();
 	}
 
@@ -171,7 +171,7 @@ public sealed class MediatorConvenienceOverloadsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXStreamPagedHandler<ConveniencePagedStreamTestRequest, string, ConveniencePagedStreamTestHandler>();
+		services.AddXStreamPagedRequestHandler<ConveniencePagedStreamTestRequest, string, ConveniencePagedStreamTestHandler>();
 		return services.BuildServiceProvider();
 	}
 
@@ -179,8 +179,8 @@ public sealed class MediatorConvenienceOverloadsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXHandler<ConvenienceTestRequest, string, ConvenienceTestHandler>();
-		services.AddXHandler<ConvenienceIntTestRequest, int, ConvenienceIntTestHandler>();
+		services.AddXRequestHandler<ConvenienceTestRequest, string, ConvenienceTestHandler>();
+		services.AddXRequestHandler<ConvenienceIntTestRequest, int, ConvenienceIntTestHandler>();
 		return services.BuildServiceProvider();
 	}
 }

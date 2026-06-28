@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -223,7 +223,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamHandler<StreamRequest, string, StreamHandler>();
+        services.AddXStreamRequestHandler<StreamRequest, string, StreamHandler>();
         return services.BuildServiceProvider();
     }
 
@@ -231,7 +231,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamHandler<StreamIntRequest, int, StreamIntHandler>();
+        services.AddXStreamRequestHandler<StreamIntRequest, int, StreamIntHandler>();
         return services.BuildServiceProvider();
     }
 
@@ -239,7 +239,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamPagedHandler<PagedRequest, string, PagedHandler>();
+        services.AddXStreamPagedRequestHandler<PagedRequest, string, PagedHandler>();
         return services.BuildServiceProvider();
     }
 
@@ -247,7 +247,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamHandler<StreamRequest, string, StreamHandler>();
+        services.AddXStreamRequestHandler<StreamRequest, string, StreamHandler>();
         services.AddXStreamPipelineBehavior<StreamRequest, string, TestStreamBehavior>();
         return services.BuildServiceProvider();
     }
@@ -256,7 +256,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamPagedHandler<PagedRequest, string, PagedHandler>();
+        services.AddXStreamPagedRequestHandler<PagedRequest, string, PagedHandler>();
         services.AddXStreamPagedPipelineBehavior<PagedRequest, string, TestPagedBehavior>();
         return services.BuildServiceProvider();
     }
@@ -265,7 +265,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamHandler<StreamRequest, string, StreamHandler>();
+        services.AddXStreamRequestHandler<StreamRequest, string, StreamHandler>();
         services.AddXStreamPipelinePostBehavior<StreamRequest, string, TestStreamPostBehavior>();
         return services.BuildServiceProvider();
     }
@@ -274,7 +274,7 @@ public sealed class StreamMediatorTests
     {
         var services = new ServiceCollection();
         services.AddXMediator();
-        services.AddXStreamPagedHandler<PagedRequest, string, PagedHandler>();
+        services.AddXStreamPagedRequestHandler<PagedRequest, string, PagedHandler>();
         services.AddXStreamPagedPipelinePostBehavior<PagedRequest, string, TestPagedPostBehavior>();
         return services.BuildServiceProvider();
     }

@@ -77,7 +77,7 @@ public sealed class MediatorTests
     {
         ServiceCollection services = new();
         services.AddXMediator();
-        services.AddXHandler<MediatorRequest, string, MediatorHandler>();
+        services.AddXRequestHandler<MediatorRequest, string, MediatorHandler>();
         return services.BuildServiceProvider();
     }
 
@@ -85,7 +85,7 @@ public sealed class MediatorTests
     {
         ServiceCollection services = new();
         services.AddXMediator();
-        services.AddXHandler<MediatorCancellationRequest, string, MediatorCancellationHandler>();
+        services.AddXRequestHandler<MediatorCancellationRequest, string, MediatorCancellationHandler>();
         return services.BuildServiceProvider();
     }
 
@@ -93,7 +93,7 @@ public sealed class MediatorTests
     {
         ServiceCollection services = new();
         services.AddXMediator();
-        services.AddXHandler<VoidRequest, VoidHandler>();
+        services.AddXRequestHandler<VoidRequest, VoidHandler>();
         return services.BuildServiceProvider();
     }
 }
