@@ -7,13 +7,22 @@
 
 **Lightweight mediator/CQRS implementation with pipeline behaviors, authorization, caching, and exception handling**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Requests & Handlers](#-requests--handlers) • [Pipeline Behaviors](#-pipeline-behaviors) • [Mediator](#-mediator) • [DI Registration](#-di-registration) • [Source Generator](#-source-generator)
+[Features](#-key-features) • [Getting Started](#-getting-started) • [Requests & Handlers](#-requests--handlers) • [Pipeline Behaviors](#-pipeline-behaviors) • [Mediator](#-mediator) • [DI Registration](#-di-registration) • [Source Generator](#-source-generator) • [Stream & Paged](#-stream--paged-requests)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.Handlers** provides a lightweight mediator/CQRS implementation for .NET 10. It defines `IRequest<TResponse>`, `IRequestHandler<TRequest, TResponse>`, and `IMediator` abstractions with an extensible pipeline system via `IPipelineBehavior`, `IPipelinePreBehavior`, and `IPipelinePostBehavior`. Includes built-in behaviors for authorization (`AuthorizationBehavior`), caching (`CachingBehavior`), and exception handling (`ExceptionBehavior`). A companion source generator (`Xpandables.Handlers.Generators`) can auto-register all handlers at compile time.
+**Xpandables.Handlers** provides a lightweight mediator/CQRS implementation for .NET 10 supporting four request shapes:
+
+| Shape | Interface | Handler |
+|-------|-----------|---------|
+| Void | `IRequest` | `IRequestHandler<TRequest>` |
+| Response | `IRequest<TResponse>` | `IRequestHandler<TRequest, TResponse>` |
+| Stream | `IStreamRequest<TResponse>` | `IStreamRequestHandler<TRequest, TResponse>` |
+| Paged Stream | `IStreamPagedRequest<TResponse>` | `IStreamPagedRequestHandler<TRequest, TResponse>` |
+
+The library includes an extensible pipeline system (`IPipelineBehavior`, `IPipelinePreBehavior`, `IPipelinePostBehavior`) with built-in behaviors for authorization, caching, and exception handling. A companion source generator (`Xpandables.Handlers.Generators`) eliminates runtime reflection — it generates a complete AOT-safe `IMediator` implementation and handler registrations at compile time.
 
 ---
 
@@ -27,13 +36,26 @@ dotnet add package Xpandables.Handlers
 
 ## 📨 Requests & Handlers
 
-```csharp
-using System.Handlers;
+### Void request
 
-// Define a request
+```csharp
+public sealed record SendEmailCommand(string To, string Body) : IRequest;
+
+public sealed class SendEmailHandler : IRequestHandler<SendEmailCommand>
+{
+    public ValueTask HandleAsync(SendEmailCommand request, CancellationToken ct)
+    {
+        // send email...
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+### Response request
+
+```csharp
 public sealed record GetOrderQuery(Guid OrderId) : IRequest<Order>;
 
-// Define a handler
 public sealed class GetOrderHandler : IRequestHandler<GetOrderQuery, Order>
 {
     private readonly IOrderRepository _repository;
@@ -137,9 +159,17 @@ public class OrderController
 
     public OrderController(IMediator mediator) => _mediator = mediator;
 
+    // Typed dispatch (preferred — fully AOT-safe)
     public async Task<Order> GetOrder(Guid orderId, CancellationToken ct)
     {
         return await _mediator.SendAsync<GetOrderQuery, Order>(
+            new GetOrderQuery(orderId), ct);
+    }
+
+    // Convenience dispatch (TResponse inferred from request type)
+    public async Task<Order> GetOrderConvenience(Guid orderId, CancellationToken ct)
+    {
+        return await _mediator.SendAsync<Order>(
             new GetOrderQuery(orderId), ct);
     }
 }
@@ -174,7 +204,18 @@ builder.Services.Configure<HandlerOptions>(options =>
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 
-// Register mediator
+// === AOT-safe registration (requires source generator) ===
+
+// Registers the compile-time generated mediator — zero reflection
+builder.Services.AddMediator();
+
+// Registers all handlers and behaviors discovered by the source generator
+builder.Services.AddXHandlersGenerated();
+
+
+// === Manual registration (works without the source generator) ===
+
+// Register mediator (uses MakeGenericMethod for convenience overloads — non-AOT fallback)
 builder.Services.AddXMediator();
 
 // Register handler
@@ -197,19 +238,183 @@ builder.Services.AddXHandlers(typeof(GetOrderHandler).Assembly);
 
 ---
 
-## ⚡ Source Generator
+## 🌊 Stream & Paged Requests
 
-The companion package `Xpandables.Handlers.Generators` (added as a `<PackageReference>` with `OutputItemType="Analyzer"`) generates compile-time registration code:
+### Stream request
 
 ```csharp
-// Instead of AddXHandlers (reflection-based), use the generated method:
-builder.Services.AddXHandlersGenerated();
+public sealed record OrderStreamRequest(int CustomerId) : IStreamRequest<Order>;
+
+public sealed class OrderStreamHandler : IStreamRequestHandler<OrderStreamRequest, Order>
+{
+    public async IAsyncEnumerable<Order> HandleAsync(
+        OrderStreamRequest request, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (Order order in GetOrdersAsync(request.CustomerId, ct))
+            yield return order;
+    }
+}
 ```
 
-This eliminates runtime reflection and enables full AOT/trimming compatibility. The generator scans for all types implementing `IRequestHandler<,>`, `IPipelineBehavior<,>`, `IPipelinePreBehavior<,>`, `IPipelinePostBehavior<,>`, and `IRequestHandlerException<,>`, and emits the corresponding `AddXHandler<>`, `AddXPipelineBehavior<>`, etc. calls at compile time.
+### Stream pipeline behavior
+
+```csharp
+public sealed class StreamLoggingBehavior<TRequest, TResponse>
+    : IStreamPipelineBehavior<TRequest, TResponse>
+    where TRequest : class, IStreamRequest<TResponse>
+{
+    public IAsyncEnumerable<TResponse> HandleAsync(
+        TRequest context,
+        Func<IAsyncEnumerable<TResponse>> nextHandler,
+        CancellationToken cancellationToken)
+    {
+        return Transform(nextHandler());
+    }
+
+    private static async IAsyncEnumerable<TResponse> Transform(
+        IAsyncEnumerable<TResponse> inner)
+    {
+        await foreach (var item in inner)
+        {
+            yield return item;
+        }
+    }
+}
+```
+
+### Paged stream request
+
+```csharp
+public sealed record PagedProductRequest(int CategoryId)
+    : IStreamPagedRequest<Product>;
+
+public sealed class PagedProductHandler
+    : IStreamPagedRequestHandler<PagedProductRequest, Product>
+{
+    public IAsyncPagedEnumerable<Product> HandleAsync(
+        PagedProductRequest request, CancellationToken ct)
+    {
+        return AsyncPagedEnumerable.Create(GetProductsAsync(request.CategoryId, ct));
+    }
+
+    private static async IAsyncEnumerable<Product> GetProductsAsync(
+        int categoryId, [EnumeratorCancellation] CancellationToken ct)
+    {
+        // yield return products...
+    }
+}
+```
+
+### Stream DI registration
+
+```csharp
+// Stream handler
+builder.Services.AddXStreamHandler<OrderStreamRequest, Order, OrderStreamHandler>();
+
+// Stream pipeline behavior
+builder.Services.AddXStreamPipelineBehavior<OrderStreamRequest, Order, StreamLoggingBehavior<OrderStreamRequest, Order>>();
+
+// Stream pipeline post-behavior
+builder.Services.AddXStreamPipelinePostBehavior<OrderStreamRequest, Order, MyStreamPostBehavior>();
+
+// Paged stream handler
+builder.Services.AddXStreamPagedHandler<PagedProductRequest, Product, PagedProductHandler>();
+
+// Paged stream pipeline behavior
+builder.Services.AddXStreamPagedPipelineBehavior<PagedProductRequest, Product, MyPagedBehavior>();
+
+// Paged stream pipeline post-behavior
+builder.Services.AddXStreamPagedPipelinePostBehavior<PagedProductRequest, Product, MyPagedPostBehavior>();
+```
+
+### Sending stream requests through the mediator
+
+```csharp
+// Typed (AOT-safe)
+await foreach (Order order in mediator.CreateStreamAsync<OrderStreamRequest, Order>(request))
+    Process(order);
+
+// Convenience (TResponse inferred)
+await foreach (Order order in mediator.CreateStreamAsync<Order>(request))
+    Process(order);
+
+// Paged — typed
+IAsyncPagedEnumerable<Product> page = mediator.CreateStreamPagedAsync<PagedProductRequest, Product>(request);
+
+// Paged — convenience
+IAsyncPagedEnumerable<Product> page = mediator.CreateStreamPagedAsync<Product>(request);
+```
+
+---
+
+## ⚡ Source Generator
+
+The companion package `Xpandables.Handlers.Generators` generates AOT-safe mediator and registration code at compile time. It eliminates all runtime reflection, `MakeGenericMethod`, and `ConcurrentDictionary` dispatch — every call becomes a direct typed invocation through the pipeline caches.
 
 ```bash
 dotnet add package Xpandables.Handlers.Generators
+```
+
+### How it works
+
+When added as an analyzer, the generator scans your project's types and produces two source files:
+
+1. **`Handlers.GeneratedMediator.g.cs`** — A full `GeneratedMediator` class implementing `IMediator` with all 7 methods:
+   - **Typed overloads** (`SendAsync<TRequest>`, `SendAsync<TRequest, TResponse>`, `CreateStreamAsync<TRequest, TResponse>`, `CreateStreamPagedAsync<TRequest, TResponse>`) — delegate directly to the static pipeline caches. Zero allocation, zero reflection.
+   - **Convenience overloads** (`SendAsync<TResponse>`, `CreateStreamAsync<TResponse>`, `CreateStreamPagedAsync<TResponse>`) — use a compile-time-generated if-else chain. The generator knows every `(TRequest, TResponse)` pair in your project and emits a direct cast per pair. No `MakeGenericMethod`, no `[RequiresDynamicCode]` — fully AOT-safe.
+
+2. **`Handlers.GeneratedRegistration.g.cs`** — A `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method that registers every discovered handler, behavior, pre/post-behavior, and exception handler using the typed `AddXHandler<>`, `AddXPipelineBehavior<>`, etc. methods.
+
+### Registration methods generated
+
+| Method | Purpose |
+|--------|---------|
+| `services.AddMediator()` | Registers `GeneratedMediator` as `IMediator` (scoped) |
+| `services.AddXHandlersGenerated()` | Registers all handlers and behaviors discovered at compile time |
+
+### Supported interfaces (all 4 shapes)
+
+The generator automatically detects classes implementing any of:
+
+- `IRequestHandler<TRequest>` _(void)_
+- `IRequestHandler<TRequest, TResponse>` _(response)_
+- `IStreamRequestHandler<TRequest, TResponse>` _(stream)_
+- `IStreamPagedRequestHandler<TRequest, TResponse>` _(paged)_
+- `IPipelineBehavior<TRequest>` _(void behavior)_
+- `IPipelineBehavior<TRequest, TResponse>` _(response behavior)_
+- `IStreamPipelineBehavior<TRequest, TResponse>` _(stream behavior)_
+- `IStreamPagedPipelineBehavior<TRequest, TResponse>` _(paged behavior)_
+- `IPipelinePreBehavior<TRequest>` _(shared pre-behavior)_
+- `IPipelinePostBehavior<TRequest>` _(void post-behavior)_
+- `IPipelinePostBehavior<TRequest, TResponse>` _(response post-behavior)_
+- `IStreamPipelinePostBehavior<TRequest, TResponse>` _(stream post-behavior)_
+- `IStreamPagedPipelinePostBehavior<TRequest, TResponse>` _(paged post-behavior)_
+- `IRequestHandlerException<TRequest>` _(void exception handler)_
+- `IRequestHandlerException<TRequest, TResponse>` _(response exception handler)_
+
+### AOT compatibility
+
+With the source generator, no `[RequiresDynamicCode]` or `[RequiresUnreferencedCode]` attributes are needed anywhere in your pipeline. The generated `AddMediator()` and `AddXHandlersGenerated()` methods are fully compatible with Native AOT and trimming.
+
+Without the generator, the library's built-in `AddXMediator()` still works (it uses `MakeGenericMethod` as a non-AOT fallback) and the reflection-based `AddXHandlers(assemblies)` assembly scanner is available but annotated with trimming warnings.
+
+### Usage
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+// 1. Register the generated AOT-safe mediator
+builder.Services.AddMediator();
+
+// 2. Register all handlers and behaviors (compile-time discovered)
+builder.Services.AddXHandlersGenerated();
+
+// 3. Built-in behaviors still need explicit registration
+builder.Services.AddXAuthorizationBehavior();
+builder.Services.AddXCachingBehavior();
+builder.Services.AddXExceptionBehavior();
+
+// Done — all dispatch is now zero-reflection, fully AOT-safe.
 ```
 
 ---
@@ -218,8 +423,9 @@ dotnet add package Xpandables.Handlers.Generators
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Handlers` | `IRequest<TResponse>`, `IRequestHandler<TRequest, TResponse>`, `IMediator`, `IPipelineBehavior<TRequest, TResponse>`, `IPipelinePreBehavior<TRequest, TResponse>`, `IPipelinePostBehavior<TRequest, TResponse>`, `IRequestHandlerException<TRequest, TResponse>`, `IAuthorizedRequest`, `ICacheableRequest`, `IPipelinePrincipalAccessor`, `HandlerOptions`, `AuthorizationBehavior<TRequest, TResponse>`, `CachingBehavior<TRequest, TResponse>`, `ExceptionBehavior<TRequest, TResponse>` |
+| `System.Handlers` | `IRequestBase`, `IRequest`, `IRequest<TResponse>`, `IStreamRequest<TResponse>`, `IStreamPagedRequest<TResponse>`, `IRequestHandler<TRequest>`, `IRequestHandler<TRequest, TResponse>`, `IStreamRequestHandler<TRequest, TResponse>`, `IStreamPagedRequestHandler<TRequest, TResponse>`, `IMediator`, `IPipelineBehavior<TRequest>`, `IPipelineBehavior<TRequest, TResponse>`, `IStreamPipelineBehavior<TRequest, TResponse>`, `IStreamPagedPipelineBehavior<TRequest, TResponse>`, `IPipelinePreBehavior<TRequest>`, `IPipelinePostBehavior<TRequest>`, `IPipelinePostBehavior<TRequest, TResponse>`, `IStreamPipelinePostBehavior<TRequest, TResponse>`, `IStreamPagedPipelinePostBehavior<TRequest, TResponse>`, `IRequestHandlerException<TRequest>`, `IRequestHandlerException<TRequest, TResponse>`, `IAuthorizedRequest`, `ICacheableRequest`, `IPipelinePrincipalAccessor`, `HandlerOptions`, `AuthorizationBehavior<TRequest, TResponse>`, `CachingBehavior<TRequest, TResponse>`, `ExceptionBehavior<TRequest, TResponse>` |
 | `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
+| `System.Handlers.Generated` *(generated)* | `GeneratedMediator`, `GeneratedMediatorRegistration`, `ServiceCollectionGeneratedHandlerExtensions` |
 
 ---
 
