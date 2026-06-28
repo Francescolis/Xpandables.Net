@@ -397,17 +397,217 @@ public static class HandlerServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds exception handling pipeline behaviors to the service collection.
+	/// Registers pipeline behaviors from the specified assemblies into the dependency injection container.
 	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXPipelineBehaviors(this IServiceCollection services)
+	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IPipelineBehavior{TRequest}"/>,
+	/// <see cref="IPipelineBehavior{TRequest, TResponse}"/>, <see cref="IPipelinePreBehavior{TRequest}"/>,
+	/// <see cref="IPipelinePostBehavior{TRequest}"/>, <see cref="IPipelinePostBehavior{TRequest, TResponse}"/>,
+	/// <see cref="IStreamPipelineBehavior{TRequest, TResponse}"/>, <see cref="IStreamPagedPipelineBehavior{TRequest, TResponse}"/>,
+	/// <see cref="IStreamPipelinePostBehavior{TRequest, TResponse}"/>, or <see cref="IStreamPagedPipelinePostBehavior{TRequest, TResponse}"/>
+	/// and registers them as scoped services.
+	/// </remarks>
+	/// <param name="services">The service collection to add the behaviors to.</param>
+	/// <param name="assemblies">The assemblies to scan for behavior types. If empty or null, uses the calling assembly.</param>
+	/// <returns>The service collection for chaining.</returns>
+	[RequiresUnreferencedCode("This method uses reflection to discover behavior types, which may be trimmed.")]
+	[RequiresDynamicCode("This method uses reflection to discover behavior types, which may not be supported in AOT scenarios.")]
+	public static IServiceCollection AddXPipelineBehaviors(
+		this IServiceCollection services,
+		params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ExceptionBehavior<,>));
-		services.AddScoped(typeof(IPipelineBehavior<>), typeof(ExceptionBehavior<>));
-		services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(StreamExceptionBehavior<,>));
-		services.AddScoped(typeof(IStreamPagedPipelineBehavior<,>), typeof(PagedExceptionBehavior<,>));
+		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
+		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
+
+		var voidBehaviors = new List<(Type Behavior, Type Request)>(128);
+		var responseBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+		var preBehaviors = new List<(Type Behavior, Type Request)>(128);
+		var voidPostBehaviors = new List<(Type Behavior, Type Request)>(128);
+		var responsePostBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+		var streamBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+		var pagedBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+		var streamPostBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+		var pagedPostBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+
+		foreach (Assembly assembly in assembliesArray)
+		{
+			Type[] types;
+
+			try
+			{
+				types = assembly.GetTypes();
+			}
+			catch (ReflectionTypeLoadException ex)
+			{
+				types = ex.Types!;
+			}
+
+			for (int i = 0; i < types.Length; i++)
+			{
+				Type? type = types[i];
+				if (type is null)
+				{
+					continue;
+				}
+
+				if (!type.IsClass || type.IsAbstract || !type.IsSealed)
+				{
+					continue;
+				}
+
+				Type[] interfaces = type.GetInterfaces();
+
+				for (int j = 0; j < interfaces.Length; j++)
+				{
+					Type iface = interfaces[j];
+
+					if (!iface.IsGenericType)
+					{
+						continue;
+					}
+
+					Type genericDef = iface.GetGenericTypeDefinition();
+					Type[] args = iface.GetGenericArguments();
+
+					if (genericDef == typeof(IPipelineBehavior<,>))
+					{
+						responseBehaviors.Add((type, args[0], args[1]));
+					}
+					else if (genericDef == typeof(IPipelineBehavior<>))
+					{
+						voidBehaviors.Add((type, args[0]));
+					}
+					else if (genericDef == typeof(IPipelinePreBehavior<>))
+					{
+						preBehaviors.Add((type, args[0]));
+					}
+					else if (genericDef == typeof(IPipelinePostBehavior<,>))
+					{
+						responsePostBehaviors.Add((type, args[0], args[1]));
+					}
+					else if (genericDef == typeof(IPipelinePostBehavior<>))
+					{
+						voidPostBehaviors.Add((type, args[0]));
+					}
+					else if (genericDef == typeof(IStreamPipelineBehavior<,>))
+					{
+						streamBehaviors.Add((type, args[0], args[1]));
+					}
+					else if (genericDef == typeof(IStreamPagedPipelineBehavior<,>))
+					{
+						pagedBehaviors.Add((type, args[0], args[1]));
+					}
+					else if (genericDef == typeof(IStreamPipelinePostBehavior<,>))
+					{
+						streamPostBehaviors.Add((type, args[0], args[1]));
+					}
+					else if (genericDef == typeof(IStreamPagedPipelinePostBehavior<,>))
+					{
+						pagedPostBehaviors.Add((type, args[0], args[1]));
+					}
+				}
+			}
+		}
+
+		foreach ((Type behaviorType, Type requestType, Type responseType) in responseBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXPipelineBehavior) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType) in voidBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXPipelineBehavior) && m.GetGenericArguments().Length == 2);
+
+			method
+				.MakeGenericMethod(requestType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType) in preBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXPipelinePreBehavior) && m.GetGenericArguments().Length == 2);
+
+			method
+				.MakeGenericMethod(requestType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType) in voidPostBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXPipelinePostBehavior) && m.GetGenericArguments().Length == 2);
+
+			method
+				.MakeGenericMethod(requestType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType, Type responseType) in responsePostBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXPipelinePostBehavior) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType, Type responseType) in streamBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXStreamPipelineBehavior) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType, Type responseType) in pagedBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXStreamPagedPipelineBehavior) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType, Type responseType) in streamPostBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXStreamPipelinePostBehavior) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type behaviorType, Type requestType, Type responseType) in pagedPostBehaviors)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXStreamPagedPipelinePostBehavior) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, behaviorType)
+				.Invoke(null, [services]);
+		}
+
 		return services;
 	}
 

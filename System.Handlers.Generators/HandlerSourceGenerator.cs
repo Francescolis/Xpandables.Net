@@ -365,7 +365,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			hasAny = true;
 			section.AppendLine($"""
         // ===== {request} -> {response} =====
-        services.AddXHandler<{request}, {response}, {responseHandler.TypeName}>();
+        services.AddXRequestHandler<{request}, {response}, {responseHandler.TypeName}>();
 """);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Pre)], request, response, "AddXPipelinePreBehavior", Kind.Pre);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Behavior)], request, response, "AddXPipelineBehavior", Kind.Behavior);
@@ -374,7 +374,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.Exception))
 			{
 				section.AppendLine($"""
-        services.AddXHandlerException<{request}, {response}, {ex.TypeName}>();
+        services.AddXRequestHandlerException<{request}, {response}, {ex.TypeName}>();
 """);
 			}
 		}
@@ -386,7 +386,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			hasAny = true;
 			section.AppendLine($"""
         // ===== {request} (void) =====
-        services.AddXHandler<{request}, {voidHandler.TypeName}>();
+        services.AddXRequestHandler<{request}, {voidHandler.TypeName}>();
 """);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Pre)], request, response, "AddXPipelinePreBehavior", Kind.Pre);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.VoidBehavior)], request, response, "AddXPipelineBehavior", Kind.VoidBehavior);
@@ -395,7 +395,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.VoidException))
 			{
 				section.AppendLine($"""
-        services.AddXHandlerException<{request}, {ex.TypeName}>();
+        services.AddXRequestHandlerException<{request}, {ex.TypeName}>();
 """);
 			}
 		}
@@ -407,7 +407,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			hasAny = true;
 			section.AppendLine($"""
         // ===== {request} -> {response} (stream) =====
-        services.AddXStreamHandler<{request}, {response}, {streamHandler.TypeName}>();
+        services.AddXStreamRequestHandler<{request}, {response}, {streamHandler.TypeName}>();
 """);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamBehavior)], request, response, "AddXStreamPipelineBehavior", Kind.StreamBehavior);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPost)], request, response, "AddXStreamPipelinePostBehavior", Kind.StreamPost);
@@ -420,7 +420,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			hasAny = true;
 			section.AppendLine($"""
         // ===== {request} -> {response} (paged) =====
-        services.AddXStreamPagedHandler<{request}, {response}, {pagedHandler.TypeName}>();
+        services.AddXStreamPagedRequestHandler<{request}, {response}, {pagedHandler.TypeName}>();
 """);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPagedBehavior)], request, response, "AddXStreamPagedPipelineBehavior", Kind.StreamPagedBehavior);
 			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPagedPost)], request, response, "AddXStreamPagedPipelinePostBehavior", Kind.StreamPagedPost);

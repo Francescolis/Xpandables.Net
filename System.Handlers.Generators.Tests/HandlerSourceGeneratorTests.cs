@@ -31,7 +31,7 @@ public sealed class HandlerSourceGeneratorTests
 
         var output = GetGeneratedOutput(source);
 
-        Assert.Contains("AddXHandler<", output);
+        Assert.Contains("AddXRequestHandler<", output);
         Assert.Contains("global::TestNamespace.MyRequest", output);
         Assert.Contains("global::TestNamespace.MyHandler", output);
     }
@@ -157,7 +157,7 @@ public sealed class HandlerSourceGeneratorTests
 
         var output = GetGeneratedOutput(source);
 
-        Assert.Contains("AddXHandlerException", output);
+        Assert.Contains("AddXRequestHandlerException", output);
         Assert.Contains("global::TestNamespace.MyExceptionHandler", output);
     }
 
