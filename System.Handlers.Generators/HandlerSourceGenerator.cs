@@ -1,20 +1,4 @@
-﻿/*******************************************************************************
- * Copyright (C) 2025-2026 Kamersoft
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
-********************************************************************************/
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -24,10 +8,8 @@ namespace System.Handlers;
 
 /// <summary>
 /// Incremental source generator that creates handler dispatcher registrations for classes implementing
-/// IRequestHandler{TRequest, TResponse}.
+/// handler-related interfaces.
 /// </summary>
-/// <remarks>Generates a static extension method that registers singleton request dispatchers for each unique
-/// request type during compilation.</remarks>
 [Generator]
 public sealed class HandlerSourceGenerator : IIncrementalGenerator
 {
@@ -49,13 +31,29 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 	{
 		Compilation compilation = ctx.SemanticModel.Compilation;
 
+		// Response interfaces
 		INamedTypeSymbol? requestHandler = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`2");
-		INamedTypeSymbol? requestGeneric = compilation.GetTypeByMetadataName("System.Handlers.IRequest`1");
+		INamedTypeSymbol? requestVoidHandler = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`1");
+		INamedTypeSymbol? responseGeneric = compilation.GetTypeByMetadataName("System.Handlers.IRequest`1");
 		INamedTypeSymbol? behavior = compilation.GetTypeByMetadataName("System.Handlers.IPipelineBehavior`2");
+		INamedTypeSymbol? voidBehavior = compilation.GetTypeByMetadataName("System.Handlers.IPipelineBehavior`1");
 		INamedTypeSymbol? pre = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePreBehavior`1");
 		INamedTypeSymbol? post = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePostBehavior`2");
+		INamedTypeSymbol? voidPost = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePostBehavior`1");
 		INamedTypeSymbol? exception = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandlerException`2");
+		INamedTypeSymbol? voidException = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandlerException`1");
 
+		// Stream interfaces
+		INamedTypeSymbol? streamHandler = compilation.GetTypeByMetadataName("System.Handlers.IStreamRequestHandler`2");
+		INamedTypeSymbol? streamBehavior = compilation.GetTypeByMetadataName("System.Handlers.IStreamPipelineBehavior`2");
+		INamedTypeSymbol? streamPost = compilation.GetTypeByMetadataName("System.Handlers.IStreamPipelinePostBehavior`2");
+
+		// Paged stream interfaces
+		INamedTypeSymbol? pagedHandler = compilation.GetTypeByMetadataName("System.Handlers.IStreamPagedRequestHandler`2");
+		INamedTypeSymbol? pagedBehavior = compilation.GetTypeByMetadataName("System.Handlers.IStreamPagedPipelineBehavior`2");
+		INamedTypeSymbol? pagedPost = compilation.GetTypeByMetadataName("System.Handlers.IStreamPagedPipelinePostBehavior`2");
+
+		// Built-in behavior definitions
 		INamedTypeSymbol? exceptionBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.ExceptionBehavior`2");
 		INamedTypeSymbol? cachingBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.CachingBehavior`2");
 		INamedTypeSymbol? authorizationBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.AuthorizationBehavior`2");
@@ -77,6 +75,7 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 
 			INamedTypeSymbol def = iface.OriginalDefinition;
 
+			// Response handler
 			if (requestHandler is not null && SymbolEqualityComparer.Default.Equals(def, requestHandler))
 			{
 				builder.Add(new RegistrationInfo
@@ -87,21 +86,21 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 					Kind = Kind.Handler
 				});
 			}
+			// Void handler
+			else if (requestVoidHandler is not null && SymbolEqualityComparer.Default.Equals(def, requestVoidHandler))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = "",
+					Kind = Kind.VoidHandler
+				});
+			}
+			// Response pipeline behavior
 			else if (behavior is not null && SymbolEqualityComparer.Default.Equals(def, behavior))
 			{
-				BuiltInKind builtIn = BuiltInKind.None;
-				if (exceptionBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, exceptionBehaviorDef))
-				{
-					builtIn = BuiltInKind.ExceptionBehavior;
-				}
-				else if (cachingBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, cachingBehaviorDef))
-				{
-					builtIn = BuiltInKind.CachingBehavior;
-				}
-				else if (authorizationBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, authorizationBehaviorDef))
-				{
-					builtIn = BuiltInKind.AuthorizationBehavior;
-				}
+				BuiltInKind builtIn = GetBuiltInKind(type.OriginalDefinition, exceptionBehaviorDef, cachingBehaviorDef, authorizationBehaviorDef);
 
 				builder.Add(new RegistrationInfo
 				{
@@ -112,14 +111,29 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 					BuiltInKind = builtIn
 				});
 			}
+			// Void pipeline behavior
+			else if (voidBehavior is not null && SymbolEqualityComparer.Default.Equals(def, voidBehavior))
+			{
+				BuiltInKind builtIn = GetBuiltInKind(type.OriginalDefinition, exceptionBehaviorDef, cachingBehaviorDef, authorizationBehaviorDef);
+
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = "",
+					Kind = Kind.VoidBehavior,
+					BuiltInKind = builtIn
+				});
+			}
+			// Pre-behavior (shared: void, response, stream, paged)
 			else if (pre is not null && SymbolEqualityComparer.Default.Equals(def, pre))
 			{
 				string responseName = "";
-				if (requestGeneric is not null && iface.TypeArguments[0] is INamedTypeSymbol requestType)
+				if (responseGeneric is not null && iface.TypeArguments[0] is INamedTypeSymbol requestType)
 				{
 					foreach (INamedTypeSymbol ri in requestType.AllInterfaces)
 					{
-						if (ri.IsGenericType && SymbolEqualityComparer.Default.Equals(ri.OriginalDefinition, requestGeneric))
+						if (ri.IsGenericType && SymbolEqualityComparer.Default.Equals(ri.OriginalDefinition, responseGeneric))
 						{
 							responseName = ri.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 							break;
@@ -135,6 +149,7 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 					Kind = Kind.Pre
 				});
 			}
+			// Response pipeline post-behavior
 			else if (post is not null && SymbolEqualityComparer.Default.Equals(def, post))
 			{
 				builder.Add(new RegistrationInfo
@@ -145,6 +160,18 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 					Kind = Kind.Post
 				});
 			}
+			// Void pipeline post-behavior
+			else if (voidPost is not null && SymbolEqualityComparer.Default.Equals(def, voidPost))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = "",
+					Kind = Kind.VoidPost
+				});
+			}
+			// Response exception handler
 			else if (exception is not null && SymbolEqualityComparer.Default.Equals(def, exception))
 			{
 				builder.Add(new RegistrationInfo
@@ -155,9 +182,110 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 					Kind = Kind.Exception
 				});
 			}
+			// Void exception handler
+			else if (voidException is not null && SymbolEqualityComparer.Default.Equals(def, voidException))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = "",
+					Kind = Kind.VoidException
+				});
+			}
+			// Stream handler
+			else if (streamHandler is not null && SymbolEqualityComparer.Default.Equals(def, streamHandler))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.StreamHandler
+				});
+			}
+			// Stream pipeline behavior
+			else if (streamBehavior is not null && SymbolEqualityComparer.Default.Equals(def, streamBehavior))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.StreamBehavior
+				});
+			}
+			// Stream pipeline post-behavior
+			else if (streamPost is not null && SymbolEqualityComparer.Default.Equals(def, streamPost))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.StreamPost
+				});
+			}
+			// Paged stream handler
+			else if (pagedHandler is not null && SymbolEqualityComparer.Default.Equals(def, pagedHandler))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.StreamPagedHandler
+				});
+			}
+			// Paged stream pipeline behavior
+			else if (pagedBehavior is not null && SymbolEqualityComparer.Default.Equals(def, pagedBehavior))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.StreamPagedBehavior
+				});
+			}
+			// Paged stream pipeline post-behavior
+			else if (pagedPost is not null && SymbolEqualityComparer.Default.Equals(def, pagedPost))
+			{
+				builder.Add(new RegistrationInfo
+				{
+					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Kind = Kind.StreamPagedPost
+				});
+			}
 		}
 
 		return builder.ToImmutable();
+	}
+
+	private static BuiltInKind GetBuiltInKind(
+		INamedTypeSymbol typeDef,
+		INamedTypeSymbol? exceptionBehaviorDef,
+		INamedTypeSymbol? cachingBehaviorDef,
+		INamedTypeSymbol? authorizationBehaviorDef)
+	{
+		if (exceptionBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(typeDef, exceptionBehaviorDef))
+		{
+			return BuiltInKind.ExceptionBehavior;
+		}
+
+		if (cachingBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(typeDef, cachingBehaviorDef))
+		{
+			return BuiltInKind.CachingBehavior;
+		}
+
+		if (authorizationBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(typeDef, authorizationBehaviorDef))
+		{
+			return BuiltInKind.AuthorizationBehavior;
+		}
+
+		return BuiltInKind.None;
 	}
 
 	private static void Execute(
@@ -224,40 +352,80 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 		string request = group.Key.RequestName;
 		string response = group.Key.ResponseName;
 
-		RegistrationInfo handler = group.FirstOrDefault(x => x.Kind == Kind.Handler);
-		if (handler is null)
-		{
-			return;
-		}
+		bool hasAny = false;
+		StringBuilder section = new();
 
-		sb.AppendLine($"""
+		// Response handler (with response type)
+		RegistrationInfo? responseHandler = group.FirstOrDefault(x => x.Kind == Kind.Handler);
+		if (responseHandler is not null)
+		{
+			hasAny = true;
+			section.AppendLine($"""
         // ===== {request} -> {response} =====
-        services.AddXHandler<{request}, {response}, {handler.TypeName}>();
+        services.AddXHandler<{request}, {response}, {responseHandler.TypeName}>();
 """);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Pre)], request, response, "AddXPipelinePreBehavior", Kind.Pre);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Behavior)], request, response, "AddXPipelineBehavior", Kind.Behavior);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Post)], request, response, "AddXPipelinePostBehavior", Kind.Post);
 
-		GenerateOrdered(sb,
-			[.. group.Where(x => x.Kind == Kind.Pre)],
-			request,
-			response,
-			"AddXPipelinePreBehavior");
-
-		GenerateOrdered(sb,
-			[.. group.Where(x => x.Kind == Kind.Behavior)],
-			request,
-			response,
-			"AddXPipelineBehavior");
-
-		GenerateOrdered(sb,
-			[.. group.Where(x => x.Kind == Kind.Post)],
-			request,
-			response,
-			"AddXPipelinePostBehavior");
-
-		foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.Exception))
-		{
-			sb.AppendLine($"""
+			foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.Exception))
+			{
+				section.AppendLine($"""
         services.AddXHandlerException<{request}, {response}, {ex.TypeName}>();
 """);
+			}
+		}
+
+		// Void handler
+		RegistrationInfo? voidHandler = group.FirstOrDefault(x => x.Kind == Kind.VoidHandler);
+		if (voidHandler is not null)
+		{
+			hasAny = true;
+			section.AppendLine($"""
+        // ===== {request} (void) =====
+        services.AddXHandler<{request}, {voidHandler.TypeName}>();
+""");
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Pre)], request, response, "AddXPipelinePreBehavior", Kind.Pre);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.VoidBehavior)], request, response, "AddXPipelineBehavior", Kind.VoidBehavior);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.VoidPost)], request, response, "AddXPipelinePostBehavior", Kind.VoidPost);
+
+			foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.VoidException))
+			{
+				section.AppendLine($"""
+        services.AddXHandlerException<{request}, {ex.TypeName}>();
+""");
+			}
+		}
+
+		// Stream handler
+		RegistrationInfo? streamHandler = group.FirstOrDefault(x => x.Kind == Kind.StreamHandler);
+		if (streamHandler is not null)
+		{
+			hasAny = true;
+			section.AppendLine($"""
+        // ===== {request} -> {response} (stream) =====
+        services.AddXStreamHandler<{request}, {response}, {streamHandler.TypeName}>();
+""");
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamBehavior)], request, response, "AddXStreamPipelineBehavior", Kind.StreamBehavior);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPost)], request, response, "AddXStreamPipelinePostBehavior", Kind.StreamPost);
+		}
+
+		// Paged stream handler
+		RegistrationInfo? pagedHandler = group.FirstOrDefault(x => x.Kind == Kind.StreamPagedHandler);
+		if (pagedHandler is not null)
+		{
+			hasAny = true;
+			section.AppendLine($"""
+        // ===== {request} -> {response} (paged) =====
+        services.AddXStreamPagedHandler<{request}, {response}, {pagedHandler.TypeName}>();
+""");
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPagedBehavior)], request, response, "AddXStreamPagedPipelineBehavior", Kind.StreamPagedBehavior);
+			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPagedPost)], request, response, "AddXStreamPagedPipelinePostBehavior", Kind.StreamPagedPost);
+		}
+
+		if (hasAny)
+		{
+			sb.Append(section);
 		}
 	}
 
@@ -266,7 +434,8 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 		RegistrationInfo[] items,
 		string request,
 		string response,
-		string method)
+		string method,
+		Kind kind)
 	{
 		if (items.Length == 0)
 		{
@@ -275,7 +444,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 
 		foreach (RegistrationInfo item in items)
 		{
-			Emit(sb, item, request, response, method);
+			Emit(sb, item, request, response, method, kind);
 		}
 	}
 
@@ -284,7 +453,8 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 		RegistrationInfo item,
 		string request,
 		string response,
-		string method)
+		string method,
+		Kind kind)
 	{
 		switch (item.BuiltInKind)
 		{
@@ -298,9 +468,29 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 				sb.AppendLine("            services.AddXAuthorizationBehavior();");
 				break;
 			default:
-				string args = item.Kind == Kind.Pre
-					? $"<{request}, {item.TypeName}>"
-					: $"<{request}, {response}, {item.TypeName}>";
+				// Pre-behaviors use 2 type args; void registrations have empty response; others use 3
+				string args;
+				if (kind == Kind.Pre)
+				{
+					args = $"<{request}, {item.TypeName}>";
+				}
+				else if (string.IsNullOrEmpty(response))
+				{
+					// Void handler/behavior — only 2 type args for handler, 2 for behavior
+					if (kind is Kind.VoidHandler or Kind.VoidException)
+					{
+						args = $"<{request}, {item.TypeName}>";
+					}
+					else
+					{
+						args = $"<{request}, {item.TypeName}>";
+					}
+				}
+				else
+				{
+					args = $"<{request}, {response}, {item.TypeName}>";
+				}
+
 				sb.AppendLine($"""
             services.{method}{args}();
 """);
@@ -320,10 +510,20 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 	private enum Kind
 	{
 		Handler,
+		VoidHandler,
 		Behavior,
+		VoidBehavior,
 		Pre,
 		Post,
-		Exception
+		VoidPost,
+		Exception,
+		VoidException,
+		StreamHandler,
+		StreamBehavior,
+		StreamPost,
+		StreamPagedHandler,
+		StreamPagedBehavior,
+		StreamPagedPost
 	}
 
 	private enum BuiltInKind

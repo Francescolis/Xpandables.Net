@@ -1,4 +1,4 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,6 +94,20 @@ public sealed class PipelineIntegrationTests
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             mediator.SendAsync<FullPipelineRequest, string>(request).AsTask());
+    }
+
+    [Fact]
+    public async Task FullPipeline_ViaGenericSendAsync_ExecutesCorrectly()
+    {
+        PipelineLog.Clear();
+
+        ServiceProvider provider = BuildFullPipelineProvider();
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+        var request = new FullPipelineRequest("nongen");
+
+        string result = await mediator.SendAsync<FullPipelineRequest, string>(request);
+
+        Assert.Equal("Handler:nongen|POST", result);
     }
 
     [Fact]

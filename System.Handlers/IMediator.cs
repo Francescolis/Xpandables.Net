@@ -1,43 +1,54 @@
-﻿/*******************************************************************************
- * Copyright (C) 2025-2026 Kamersoft
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
- ********************************************************************************/
+﻿using System.Diagnostics.CodeAnalysis;
 
 namespace System.Handlers;
 
 /// <summary>
 /// Defines a contract for sending requests to handlers and receiving execution results asynchronously.
 /// </summary>
-/// <remarks>Implementations of this interface coordinate the dispatch of request objects to their corresponding
-/// handlers. This abstraction enables decoupling between request senders and handlers, supporting patterns such as CQRS
-/// and request/response messaging.
-/// <para>Ensure that <c>PipelineExceptionDecorator</c> is registered in the pipeline to handle
-/// unhandled exceptions. Without it, exceptions will propagate to the caller.</para></remarks>
 public interface IMediator
 {
 	/// <summary>
-	/// Sends a request asynchronously and returns the response.
+	/// Sends a void request asynchronously.
 	/// </summary>
-	/// <typeparam name="TRequest">The type of the request.</typeparam>
-	/// <typeparam name="TResponse">The type of the response.</typeparam>
-	/// <param name="request">The request to send.</param>
-	/// <param name="cancellationToken">A token to cancel the asynchronous operation.</param>
-	/// <returns>A task that represents the asynchronous operation. The task result contains the response.</returns>
-	/// <exception cref="ArgumentNullException">Thrown when the <paramref name="request"/> is null.</exception>
-	ValueTask<TResponse> SendAsync<TRequest, TResponse>(
-		TRequest request,
-		CancellationToken cancellationToken = default)
+	ValueTask SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
+		where TRequest : class, IRequest;
+
+	/// <summary>
+	/// Sends a request asynchronously and returns the response. Both type parameters are specified explicitly.
+	/// </summary>
+	ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest<TResponse>;
+
+	/// <summary>
+	/// Sends a request asynchronously and returns the response with only <typeparamref name="TResponse"/> specified.
+	/// </summary>
+	[RequiresDynamicCode("The convenience overload uses MakeGenericMethod to create typed pipeline calls.")]
+	[RequiresUnreferencedCode("The convenience overload uses reflection to resolve request types.")]
+	ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Creates an asynchronous stream from a stream request with both type parameters specified explicitly.
+	/// </summary>
+	Collections.Generic.IAsyncEnumerable<TResponse> CreateStreamAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+		where TRequest : class, IStreamRequest<TResponse>;
+
+	/// <summary>
+	/// Creates an asynchronous stream from a stream request with only <typeparamref name="TResponse"/> specified.
+	/// </summary>
+	[RequiresDynamicCode("The convenience overload uses MakeGenericMethod to create typed pipeline calls.")]
+	[RequiresUnreferencedCode("The convenience overload uses reflection to resolve request types.")]
+	Collections.Generic.IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Creates an asynchronous paged stream from a paged stream request with both type parameters specified explicitly.
+	/// </summary>
+	Collections.Generic.IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+		where TRequest : class, IStreamPagedRequest<TResponse>;
+
+	/// <summary>
+	/// Creates an asynchronous paged stream from a paged stream request with only <typeparamref name="TResponse"/> specified.
+	/// </summary>
+	[RequiresDynamicCode("The convenience overload uses MakeGenericMethod to create typed pipeline calls.")]
+	[RequiresUnreferencedCode("The convenience overload uses reflection to resolve request types.")]
+	Collections.Generic.IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TResponse>(IStreamPagedRequest<TResponse> request, CancellationToken cancellationToken = default);
 }

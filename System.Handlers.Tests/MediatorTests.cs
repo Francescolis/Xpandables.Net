@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.Tests;
 
@@ -52,6 +52,27 @@ public sealed class MediatorTests
         Assert.Equal("Processed:test", second);
     }
 
+    [Fact]
+    public async Task SendAsync_Void_NullRequest_ThrowsArgumentNullException()
+    {
+        IServiceProvider provider = BuildVoidProvider();
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            mediator.SendAsync((VoidRequest)null!).AsTask());
+    }
+
+    [Fact]
+    public async Task SendAsync_Void_DispatchesToHandler()
+    {
+        IServiceProvider provider = BuildVoidProvider();
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        await mediator.SendAsync(new VoidRequest("executed"));
+
+        Assert.True(VoidHandler.LastValue is "executed");
+    }
+
     private static ServiceProvider BuildProvider()
     {
         ServiceCollection services = new();
@@ -65,6 +86,14 @@ public sealed class MediatorTests
         ServiceCollection services = new();
         services.AddXMediator();
         services.AddXHandler<MediatorCancellationRequest, string, MediatorCancellationHandler>();
+        return services.BuildServiceProvider();
+    }
+
+    private static ServiceProvider BuildVoidProvider()
+    {
+        ServiceCollection services = new();
+        services.AddXMediator();
+        services.AddXHandler<VoidRequest, VoidHandler>();
         return services.BuildServiceProvider();
     }
 }
@@ -85,5 +114,18 @@ public sealed class MediatorCancellationHandler : IRequestHandler<MediatorCancel
     {
         ct.ThrowIfCancellationRequested();
         return ValueTask.FromResult("ok");
+    }
+}
+
+public sealed record VoidRequest(string Value) : IRequest;
+
+public sealed class VoidHandler : IRequestHandler<VoidRequest>
+{
+    public static string? LastValue { get; private set; }
+
+    public ValueTask HandleAsync(VoidRequest request, CancellationToken ct)
+    {
+        LastValue = request?.Value;
+        return ValueTask.CompletedTask;
     }
 }

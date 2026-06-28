@@ -18,10 +18,35 @@
 namespace System.Handlers;
 
 /// <summary>
-/// Represents the next delegate to be executed on a pipeline.
+/// Represents the next delegate to be executed on a void-returning pipeline.
+/// </summary>
+public delegate ValueTask RequestHandler();
+
+/// <summary>
+/// Represents the next delegate to be executed on a response-returning pipeline.
 /// </summary>
 /// <typeparam name="TResponse">The type of the response produced by the request.</typeparam>
 public delegate ValueTask<TResponse> RequestHandler<TResponse>();
+
+/// <summary>
+/// Defines a contract for decorating a void-returning pipeline handler.
+/// </summary>
+/// <typeparam name="TRequest">The type of the request being handled by the pipeline.</typeparam>
+public interface IPipelineBehavior<TRequest>
+	where TRequest : class, IRequest
+{
+	/// <summary>
+	/// Handles the pipeline request and invokes the next handler in the pipeline.
+	/// </summary>
+	/// <param name="context">The request context to process with.</param>
+	/// <param name="nextHandler">The next handler in the pipeline to be executed.</param>
+	/// <param name="cancellationToken">A token to observe for cancellation requests.</param>
+	/// <returns>A task that represents the asynchronous operation.</returns>
+	ValueTask HandleAsync(
+		TRequest context,
+		RequestHandler nextHandler,
+		CancellationToken cancellationToken);
+}
 
 /// <summary>
 /// Defines a contract for decorating a pipeline handler, allowing pre- or post-processing

@@ -75,6 +75,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>

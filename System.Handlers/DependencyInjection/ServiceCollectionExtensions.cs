@@ -1,20 +1,4 @@
-﻿/*******************************************************************************
- * Copyright (C) 2025-2026 Kamersoft
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
- ********************************************************************************/
-#pragma warning disable IDE0130 // Namespace does not match folder structure
+﻿#pragma warning disable IDE0130 // Namespace does not match folder structure
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 using System.Reflection;
@@ -23,234 +7,386 @@ namespace Microsoft.Extensions.DependencyInjection;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
-/// Provides extension methods for <see cref="IServiceCollection"/> to register request handlers, dispatchers, and
-/// pipeline behaviors.
+/// Provides extension methods for <see cref="IServiceCollection"/> to register request handlers and pipeline behaviors.
 /// </summary>
 public static class ServiceCollectionExtensions
 {
-	private static readonly MethodInfo s_addXHandlerMethod =
-		typeof(ServiceCollectionExtensions)
-		.GetMethod(nameof(AddXHandler), BindingFlags.Public | BindingFlags.Static)!;
+    /// <summary>
+    /// Registers the <see cref="IMediator"/> implementation in the dependency injection container as a scoped service.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXMediator(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IMediator, Mediator>();
+        return services;
+    }
 
-	/// <summary>
-	/// Registers the <see cref="IMediator"/> implementation in the dependency injection container as a singleton service.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXMediator(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IMediator, Mediator>();
-		return services;
-	}
+    /// <summary>
+    /// Registers a scoped pipeline behavior for a void request.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type.</typeparam>
+    /// <typeparam name="TBehavior">The pipeline behavior implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXPipelineBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IRequest
+        where TBehavior : class, IPipelineBehavior<TRequest>
+    {
+        ArgumentNullException.ThrowIfNull(services);
 
-	/// <summary>
-	/// Registers a scoped pipeline behavior for the specified request and response types.
-	/// </summary>
-	/// <typeparam name="TRequest">The request type.</typeparam>
-	/// <typeparam name="TResponse">The response type.</typeparam>
-	/// <typeparam name="TBehavior">The pipeline behavior implementation type.</typeparam>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
-		where TRequest : class, IRequest<TResponse>
-		where TBehavior : class, IPipelineBehavior<TRequest, TResponse>
-	{
-		ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IPipelineBehavior<TRequest>, TBehavior>();
+        return services;
+    }
 
-		services.AddScoped<IPipelineBehavior<TRequest, TResponse>, TBehavior>();
-		return services;
-	}
+    /// <summary>
+    /// Registers a scoped pipeline behavior for the specified request and response types.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type.</typeparam>
+    /// <typeparam name="TResponse">The response type.</typeparam>
+    /// <typeparam name="TBehavior">The pipeline behavior implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IRequest<TResponse>
+        where TBehavior : class, IPipelineBehavior<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
 
-	/// <summary>
-	/// Registers a scoped pipeline pre-behavior for the specified request type.
-	/// </summary>
-	/// <typeparam name="TRequest">The request type.</typeparam>
-	/// <typeparam name="TBehavior">The pipeline pre-behavior implementation type.</typeparam>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXPipelinePreBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
-		where TRequest : class, IRequest
-		where TBehavior : class, IPipelinePreBehavior<TRequest>
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IPipelinePreBehavior<TRequest>, TBehavior>();
-		return services;
-	}
+        services.AddScoped<IPipelineBehavior<TRequest, TResponse>, TBehavior>();
+        return services;
+    }
 
-	/// <summary>
-	/// Registers a scoped pipeline post behavior for the specified request and response types.
-	/// </summary>
-	/// <typeparam name="TRequest">The request type.</typeparam>
-	/// <typeparam name="TResponse">The response type.</typeparam>
-	/// <typeparam name="TBehavior">The pipeline post behavior implementation type.</typeparam>
-	/// <param name="services">The service collection to enable method chaining.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
-		where TRequest : class, IRequest<TResponse>
-		where TBehavior : class, IPipelinePostBehavior<TRequest, TResponse>
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
-		return services;
-	}
+    /// <summary>
+    /// Registers a scoped pipeline pre-behavior for the specified request type.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type.</typeparam>
+    /// <typeparam name="TBehavior">The pipeline pre-behavior implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXPipelinePreBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IRequestBase
+        where TBehavior : class, IPipelinePreBehavior<TRequest>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IPipelinePreBehavior<TRequest>, TBehavior>();
+        return services;
+    }
 
-	/// <summary>
-	/// Registers a request handler in the dependency injection container.
-	/// </summary>
-	/// <typeparam name="TRequest">The request type that implements <see cref="IRequest{TResponse}"/>.</typeparam>
-	/// <typeparam name="TResponse">The response type returned by the handler.</typeparam>
-	/// <typeparam name="THandler">The handler implementation type that implements <see cref="IRequestHandler{TRequest, TResponse}"/>.</typeparam>
-	/// <param name="services">The service collection to add the services to.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
-		where TRequest : class, IRequest<TResponse>
-		where THandler : class, IRequestHandler<TRequest, TResponse>
-	{
-		ArgumentNullException.ThrowIfNull(services);
+    /// <summary>
+    /// Registers a scoped pipeline post behavior for a void request.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type.</typeparam>
+    /// <typeparam name="TBehavior">The pipeline post behavior implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXPipelinePostBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IRequest
+        where TBehavior : class, IPipelinePostBehavior<TRequest>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IPipelinePostBehavior<TRequest>, TBehavior>();
+        return services;
+    }
 
-		services.AddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
+    /// <summary>
+    /// Registers a scoped pipeline post behavior for the specified request and response types.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type.</typeparam>
+    /// <typeparam name="TResponse">The response type.</typeparam>
+    /// <typeparam name="TBehavior">The pipeline post behavior implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IRequest<TResponse>
+        where TBehavior : class, IPipelinePostBehavior<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
+        return services;
+    }
 
-		return services;
-	}
+    /// <summary>
+    /// Registers a void request handler in the dependency injection container.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type that implements <see cref="IRequest"/>.</typeparam>
+    /// <typeparam name="THandler">The handler implementation type that implements <see cref="IRequestHandler{TRequest}"/>.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXHandler<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+        where TRequest : class, IRequest
+        where THandler : class, IRequestHandler<TRequest>
+    {
+        ArgumentNullException.ThrowIfNull(services);
 
-	/// <summary>
-	/// Registers a scoped exception handler for requests of type <typeparamref name="TRequest"/> that produce responses of
-	/// type <typeparamref name="TResponse"/>.
-	/// </summary>
-	/// <typeparam name="TRequest">The request type the exception handler will handle.</typeparam>
-	/// <typeparam name="TResponse">The response type returned by the request handler.</typeparam>
-	/// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
-		where TRequest : class, IRequest<TResponse>
-		where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IRequestHandlerException<TRequest, TResponse>, TExceptionHandler>();
-		return services;
-	}
+        services.AddScoped<IRequestHandler<TRequest>, THandler>();
 
-	/// <summary>
-	/// Adds the authorization pipeline behavior to the service collection.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXAuthorizationBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped(typeof(IPipelineBehavior<,>), typeof(AuthorizationBehavior<,>));
-		return services;
-	}
+        return services;
+    }
 
-	/// <summary>
-	/// Adds the caching pipeline behavior to the service collection.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXCachingBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped(typeof(IPipelineBehavior<,>), typeof(CachingBehavior<,>));
-		return services;
-	}
+    /// <summary>
+    /// Registers a request handler in the dependency injection container.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type that implements <see cref="IRequest{TResponse}"/>.</typeparam>
+    /// <typeparam name="TResponse">The response type returned by the handler.</typeparam>
+    /// <typeparam name="THandler">The handler implementation type that implements <see cref="IRequestHandler{TRequest, TResponse}"/>.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+        where TRequest : class, IRequest<TResponse>
+        where THandler : class, IRequestHandler<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
 
-	/// <summary>
-	/// Adds exception handling pipeline behavior to the service collection.
-	/// </summary>
-	/// <param name="services">The service collection to add the exception behavior to.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXExceptionBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ExceptionBehavior<,>));
-		return services;
-	}
+        services.AddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
 
-	/// <summary>
-	/// Registers request handlers from the specified assemblies into the dependency injection container.
-	/// </summary>
-	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest, TResponse}"/>
-	/// and registers them as scoped services.
-	/// For better performance in production, consider using the <see langword="System.Handlers.SourceGenerator"/> to generate handler
-	/// registrations at compile time instead of using reflection at runtime.
-	/// </remarks>
-	/// <param name="services">The service collection to add the handlers to.</param>
-	/// <param name="assemblies">The assemblies to scan for handler types. If empty or null, uses the calling assembly.</param>
-	/// <returns>The service collection for chaining.</returns>
-	[RequiresUnreferencedCode("This method uses reflection to discover handler types, which may be trimmed.")]
-	[RequiresDynamicCode("This method uses reflection to discover handler types, which may not be supported in AOT scenarios.")]
-	public static IServiceCollection AddXHandlers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
+        return services;
+    }
 
-		// register IRequestHandler for each handler type found in the provided assemblies
-		var handlers = new List<(Type Handler, Type Request, Type Response)>(128);
+    /// <summary>
+    /// Registers a scoped exception handler for void requests.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type the exception handler will handle.</typeparam>
+    /// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXHandlerException<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
+        where TRequest : class, IRequest
+        where TExceptionHandler : class, IRequestHandlerException<TRequest>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IRequestHandlerException<TRequest>, TExceptionHandler>();
+        return services;
+    }
 
-		foreach (Assembly assembly in assembliesArray)
-		{
-			Type[] types;
+    /// <summary>
+    /// Registers a scoped exception handler for requests of type <typeparamref name="TRequest"/> that produce responses of
+    /// type <typeparamref name="TResponse"/>.
+    /// </summary>
+    /// <typeparam name="TRequest">The request type the exception handler will handle.</typeparam>
+    /// <typeparam name="TResponse">The response type returned by the request handler.</typeparam>
+    /// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
+        where TRequest : class, IRequest<TResponse>
+        where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IRequestHandlerException<TRequest, TResponse>, TExceptionHandler>();
+        return services;
+    }
 
-			try
-			{
-				types = assembly.GetTypes();
-			}
-			catch (ReflectionTypeLoadException ex)
-			{
-				types = ex.Types!;
-			}
+    /// <summary>
+    /// Adds the authorization pipeline behavior to the service collection for both void and response requests.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXAuthorizationBehavior(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(AuthorizationBehavior<,>));
+        services.AddScoped(typeof(IPipelineBehavior<>), typeof(AuthorizationBehavior<>));
+        return services;
+    }
 
-			for (int i = 0; i < types.Length; i++)
-			{
-				Type? type = types[i];
-				if (type is null)
-				{
-					continue;
-				}
+    /// <summary>
+    /// Adds the caching pipeline behavior to the service collection for both void and response requests.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXCachingBehavior(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(CachingBehavior<,>));
+        services.AddScoped(typeof(IPipelineBehavior<>), typeof(CachingBehavior<>));
+        return services;
+    }
 
-				if (!type.IsClass || type.IsAbstract || !type.IsSealed)
-				{
-					continue;
-				}
+    /// <summary>
+    /// Adds exception handling pipeline behavior to the service collection for both void and response requests.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The service collection for chaining.</returns>
+    public static IServiceCollection AddXExceptionBehavior(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ExceptionBehavior<,>));
+        services.AddScoped(typeof(IPipelineBehavior<>), typeof(ExceptionBehavior<>));
+        return services;
+    }
 
-				Type[] interfaces = type.GetInterfaces();
+    /// <summary>
+    /// Registers request handlers from the specified assemblies into the dependency injection container.
+    /// </summary>
+    /// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest}"/> or
+    /// <see cref="IRequestHandler{TRequest, TResponse}"/> and registers them as scoped services.
+    /// </remarks>
+    /// <param name="services">The service collection to add the handlers to.</param>
+    /// <param name="assemblies">The assemblies to scan for handler types. If empty or null, uses the calling assembly.</param>
+    /// <returns>The service collection for chaining.</returns>
+    [RequiresUnreferencedCode("This method uses reflection to discover handler types, which may be trimmed.")]
+    [RequiresDynamicCode("This method uses reflection to discover handler types, which may not be supported in AOT scenarios.")]
+    public static IServiceCollection AddXHandlers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
+        assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
 
-				for (int j = 0; j < interfaces.Length; j++)
-				{
-					Type iface = interfaces[j];
+        var responseHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
+        var voidHandlers = new List<(Type Handler, Type Request)>(128);
 
-					if (!iface.IsGenericType)
-					{
-						continue;
-					}
+        foreach (Assembly assembly in assembliesArray)
+        {
+            Type[] types;
 
-					if (iface.GetGenericTypeDefinition() != typeof(IRequestHandler<,>))
-					{
-						continue;
-					}
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types!;
+            }
 
-					Type[] args = iface.GetGenericArguments();
+            for (int i = 0; i < types.Length; i++)
+            {
+                Type? type = types[i];
+                if (type is null)
+                {
+                    continue;
+                }
 
-					Type requestType = args[0];
-					Type responseType = args[1];
+                if (!type.IsClass || type.IsAbstract || !type.IsSealed)
+                {
+                    continue;
+                }
 
-					handlers.Add((type, requestType, responseType));
+                Type[] interfaces = type.GetInterfaces();
 
-					break;
-				}
-			}
-		}
+                for (int j = 0; j < interfaces.Length; j++)
+                {
+                    Type iface = interfaces[j];
 
-		foreach ((Type handlerType, Type requestType, Type responseType) in handlers)
-		{
-			s_addXHandlerMethod
-				.MakeGenericMethod(requestType, responseType, handlerType)
-				.Invoke(null, [services]);
-		}
+                    if (!iface.IsGenericType)
+                    {
+                        continue;
+                    }
 
-		return services;
-	}
+                    Type genericDef = iface.GetGenericTypeDefinition();
+
+                    if (genericDef == typeof(IRequestHandler<,>))
+                    {
+                        Type[] args = iface.GetGenericArguments();
+                        responseHandlers.Add((type, args[0], args[1]));
+                        break;
+                    }
+
+                    if (genericDef == typeof(IRequestHandler<>))
+                    {
+                        Type[] args = iface.GetGenericArguments();
+                        voidHandlers.Add((type, args[0]));
+                        break;
+                    }
+                }
+            }
+        }
+
+        foreach ((Type handlerType, Type requestType, Type responseType) in responseHandlers)
+        {
+            MethodInfo method = typeof(ServiceCollectionExtensions)
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .First(m => m.Name == nameof(AddXHandler) && m.GetGenericArguments().Length == 3);
+
+            method
+                .MakeGenericMethod(requestType, responseType, handlerType)
+                .Invoke(null, [services]);
+        }
+
+        foreach ((Type handlerType, Type requestType) in voidHandlers)
+        {
+            MethodInfo method = typeof(ServiceCollectionExtensions)
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .First(m => m.Name == nameof(AddXHandler) && m.GetGenericArguments().Length == 2);
+
+            method
+                .MakeGenericMethod(requestType, handlerType)
+                .Invoke(null, [services]);
+        }
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a stream request handler in the dependency injection container.
+    /// </summary>
+    public static IServiceCollection AddXStreamHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+        where TRequest : class, IStreamRequest<TResponse>
+        where THandler : class, IStreamRequestHandler<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IStreamRequestHandler<TRequest, TResponse>, THandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a paged stream request handler in the dependency injection container.
+    /// </summary>
+    public static IServiceCollection AddXStreamPagedHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
+        where TRequest : class, IStreamPagedRequest<TResponse>
+        where THandler : class, IStreamPagedRequestHandler<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IStreamPagedRequestHandler<TRequest, TResponse>, THandler>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a scoped stream pipeline behavior.
+    /// </summary>
+    public static IServiceCollection AddXStreamPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IStreamRequest<TResponse>
+        where TBehavior : class, IStreamPipelineBehavior<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IStreamPipelineBehavior<TRequest, TResponse>, TBehavior>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a scoped paged stream pipeline behavior.
+    /// </summary>
+    public static IServiceCollection AddXStreamPagedPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IStreamPagedRequest<TResponse>
+        where TBehavior : class, IStreamPagedPipelineBehavior<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, TBehavior>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a scoped stream pipeline post-behavior.
+    /// </summary>
+    public static IServiceCollection AddXStreamPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IStreamRequest<TResponse>
+        where TBehavior : class, IStreamPipelinePostBehavior<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IStreamPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a scoped paged stream pipeline post-behavior.
+    /// </summary>
+    public static IServiceCollection AddXStreamPagedPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
+        where TRequest : class, IStreamPagedRequest<TResponse>
+        where TBehavior : class, IStreamPagedPipelinePostBehavior<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddScoped<IStreamPagedPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
+        return services;
+    }
 }

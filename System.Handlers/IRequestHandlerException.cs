@@ -17,6 +17,28 @@
 namespace System.Handlers;
 
 /// <summary>
+/// Defines a handler for managing exceptions that occur during the processing of a void request.
+/// </summary>
+/// <typeparam name="TRequest">The type of the request being processed. Must implement <see cref="IRequest"/>.</typeparam>
+[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+public interface IRequestHandlerException<TRequest>
+	where TRequest : class, IRequest
+{
+	/// <summary>
+	/// Handles exceptions that occur during the processing of the specified request.
+	/// </summary>
+	/// <param name="request">The request being processed.</param>
+	/// <param name="exception">The exception that occurred during processing.</param>
+	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
+	/// The default value is <see cref="CancellationToken.None"/>.</param>
+	/// <returns>A task representing the asynchronous operation.</returns>
+	ValueTask HandleAsync(
+		TRequest request,
+		Exception exception,
+		CancellationToken cancellationToken = default);
+}
+
+/// <summary>
 /// Defines a handler for managing exceptions that occur during the processing of a request.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request being processed. Must implement <see cref="IRequest{TResponse}"/>.</typeparam>

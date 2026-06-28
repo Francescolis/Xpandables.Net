@@ -21,7 +21,7 @@ namespace System.Handlers;
 /// </summary>
 /// <typeparam name="TRequest">The type of request to handle.</typeparam>
 public interface IPipelinePreBehavior<TRequest>
-	where TRequest : class, IRequest
+	where TRequest : class, IRequestBase
 {
 	/// <summary>
 	/// Handles the request asynchronously.
