@@ -70,7 +70,7 @@ public sealed class StreamMediatorTests
         var request = new StreamRequest("conv");
         List<string> items = [];
 
-        await foreach (string item in mediator.CreateStreamAsync<string>(request))
+        await foreach (string item in mediator.CreateStreamAsync<StreamRequest, string>(request))
         {
             items.Add(item);
         }
@@ -87,7 +87,7 @@ public sealed class StreamMediatorTests
         var request = new StreamIntRequest(42);
         List<int> items = [];
 
-        await foreach (int item in mediator.CreateStreamAsync<int>(request))
+        await foreach (int item in mediator.CreateStreamAsync<StreamIntRequest, int>(request))
         {
             items.Add(item);
         }
@@ -141,7 +141,7 @@ public sealed class StreamMediatorTests
         var request = new PagedRequest("cpaged");
         List<string> items = [];
 
-        await foreach (string item in mediator.CreateStreamPagedAsync<string>(request))
+        await foreach (string item in mediator.CreateStreamPagedAsync<PagedRequest, string>(request))
         {
             items.Add(item);
         }
@@ -314,7 +314,7 @@ public sealed class StreamIntHandler : IStreamRequestHandler<StreamIntRequest, i
 
 public sealed class TestStreamBehavior : IStreamPipelineBehavior<StreamRequest, string>
 {
-    public IAsyncEnumerable<string> HandleAsync(StreamRequest context, Func<IAsyncEnumerable<string>> nextHandler, CancellationToken cancellationToken)
+    public IAsyncEnumerable<string> HandleAsync(StreamRequest context, StreamRequestHandler<string> nextHandler, CancellationToken cancellationToken)
     {
         return Transform(nextHandler());
     }
@@ -368,7 +368,7 @@ public sealed class PagedHandler : IStreamPagedRequestHandler<PagedRequest, stri
 
 public sealed class TestPagedBehavior : IStreamPagedPipelineBehavior<PagedRequest, string>
 {
-    public IAsyncPagedEnumerable<string> HandleAsync(PagedRequest context, Func<IAsyncPagedEnumerable<string>> nextHandler, CancellationToken cancellationToken)
+    public IAsyncPagedEnumerable<string> HandleAsync(PagedRequest context, StreamPagedRequestHandler<string> nextHandler, CancellationToken cancellationToken)
     {
         return AsyncPagedEnumerable.Create(Transform(nextHandler()));
     }

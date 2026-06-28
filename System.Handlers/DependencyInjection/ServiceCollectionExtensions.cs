@@ -1,10 +1,29 @@
-﻿#pragma warning disable IDE0130 // Namespace does not match folder structure
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ********************************************************************************/
+
+#pragma warning disable IDE0130 // Namespace does not match folder structure
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 using System.Reflection;
 
 namespace Microsoft.Extensions.DependencyInjection;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
+
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 /// <summary>
 /// Provides extension methods for <see cref="IServiceCollection"/> to register request handlers and pipeline behaviors.
@@ -19,7 +38,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddXMediator(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IMediator, Mediator>();
+        services.TryAddScoped<IMediator, Mediator>();
         return services;
     }
 
@@ -120,7 +139,7 @@ public static class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddScoped<IRequestHandler<TRequest>, THandler>();
+        services.TryAddScoped<IRequestHandler<TRequest>, THandler>();
 
         return services;
     }
@@ -139,7 +158,7 @@ public static class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
+        services.TryAddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
 
         return services;
     }
@@ -156,7 +175,7 @@ public static class ServiceCollectionExtensions
         where TExceptionHandler : class, IRequestHandlerException<TRequest>
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IRequestHandlerException<TRequest>, TExceptionHandler>();
+        services.TryAddScoped<IRequestHandlerException<TRequest>, TExceptionHandler>();
         return services;
     }
 
@@ -174,12 +193,12 @@ public static class ServiceCollectionExtensions
         where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IRequestHandlerException<TRequest, TResponse>, TExceptionHandler>();
+        services.TryAddScoped<IRequestHandlerException<TRequest, TResponse>, TExceptionHandler>();
         return services;
     }
 
     /// <summary>
-    /// Adds the authorization pipeline behavior to the service collection for both void and response requests.
+    /// Adds the authorization pipeline behavior to the service collection for void, response, stream, and paged requests.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -188,11 +207,14 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(AuthorizationBehavior<,>));
         services.AddScoped(typeof(IPipelineBehavior<>), typeof(AuthorizationBehavior<>));
+        services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(StreamAuthorizationBehavior<,>));
+        services.AddScoped(typeof(IStreamPagedPipelineBehavior<,>), typeof(PagedAuthorizationBehavior<,>));
         return services;
     }
 
     /// <summary>
-    /// Adds the caching pipeline behavior to the service collection for both void and response requests.
+    /// Adds the caching pipeline behavior to the service collection for void and response requests.
+    /// Stream/paged shapes are intentionally skipped because caching conflicts with streaming semantics.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -205,7 +227,7 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Adds exception handling pipeline behavior to the service collection for both void and response requests.
+    /// Adds exception handling pipeline behavior to the service collection for void, response, stream, and paged requests.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection for chaining.</returns>
@@ -214,6 +236,8 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ExceptionBehavior<,>));
         services.AddScoped(typeof(IPipelineBehavior<>), typeof(ExceptionBehavior<>));
+        services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(StreamExceptionBehavior<,>));
+        services.AddScoped(typeof(IStreamPagedPipelineBehavior<,>), typeof(PagedExceptionBehavior<,>));
         return services;
     }
 
@@ -326,7 +350,7 @@ public static class ServiceCollectionExtensions
         where THandler : class, IStreamRequestHandler<TRequest, TResponse>
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IStreamRequestHandler<TRequest, TResponse>, THandler>();
+        services.TryAddScoped<IStreamRequestHandler<TRequest, TResponse>, THandler>();
         return services;
     }
 
@@ -338,7 +362,7 @@ public static class ServiceCollectionExtensions
         where THandler : class, IStreamPagedRequestHandler<TRequest, TResponse>
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<IStreamPagedRequestHandler<TRequest, TResponse>, THandler>();
+        services.TryAddScoped<IStreamPagedRequestHandler<TRequest, TResponse>, THandler>();
         return services;
     }
 

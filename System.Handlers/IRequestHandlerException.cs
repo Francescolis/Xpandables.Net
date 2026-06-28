@@ -45,7 +45,7 @@ public interface IRequestHandlerException<TRequest>
 /// <typeparam name="TResponse">The type of the response returned after processing the request.</typeparam>
 [Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
 public interface IRequestHandlerException<TRequest, TResponse>
-	where TRequest : class, IRequest<TResponse>
+	where TRequest : class, IRequestBase
 {
 	/// <summary>
 	/// Handles exceptions that occur during the processing of the specified request.

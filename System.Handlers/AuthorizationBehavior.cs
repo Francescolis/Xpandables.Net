@@ -1,4 +1,21 @@
-﻿using System.Net;
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ********************************************************************************/
+
+using System.Net;
 using System.Security.Claims;
 
 namespace System.Handlers;
@@ -87,6 +104,88 @@ public sealed class AuthorizationBehavior<TRequest, TResponse>(
     public ValueTask<TResponse> HandleAsync(
         TRequest request,
         RequestHandler<TResponse> nextHandler,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(nextHandler);
+
+        ClaimsPrincipal? principal = principalAccessor.Principal;
+
+        if (principal?.Identity is not { IsAuthenticated: true })
+        {
+            throw new UnauthorizedAccessException(
+                "The current user is not authenticated and cannot execute this request.");
+        }
+
+        string[] requiredRoles = [.. request.RequiredRoles];
+
+        if (requiredRoles is { Length: > 0 }
+            && !Array.Exists(requiredRoles, principal.IsInRole))
+        {
+            throw new UnauthorizedAccessException(
+                "The current user does not have the required role to execute this request.");
+        }
+
+        return nextHandler();
+    }
+}
+
+/// <summary>
+/// A pipeline behavior that enforces authorization before the stream request handler executes.
+/// </summary>
+/// <typeparam name="TRequest">The type of the request. Must implement <see cref="IAuthorizedRequest"/>.</typeparam>
+/// <typeparam name="TResponse">The type of items produced by the stream.</typeparam>
+/// <param name="principalAccessor">Provides the current user's <see cref="ClaimsPrincipal"/>.</param>
+public sealed class StreamAuthorizationBehavior<TRequest, TResponse>(
+    IPipelinePrincipalAccessor principalAccessor) :
+    IStreamPipelineBehavior<TRequest, TResponse>
+    where TRequest : class, IStreamRequest<TResponse>, IAuthorizedRequest
+{
+    /// <inheritdoc/>
+    public IAsyncEnumerable<TResponse> HandleAsync(
+        TRequest request,
+        StreamRequestHandler<TResponse> nextHandler,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(nextHandler);
+
+        ClaimsPrincipal? principal = principalAccessor.Principal;
+
+        if (principal?.Identity is not { IsAuthenticated: true })
+        {
+            throw new UnauthorizedAccessException(
+                "The current user is not authenticated and cannot execute this request.");
+        }
+
+        string[] requiredRoles = [.. request.RequiredRoles];
+
+        if (requiredRoles is { Length: > 0 }
+            && !Array.Exists(requiredRoles, principal.IsInRole))
+        {
+            throw new UnauthorizedAccessException(
+                "The current user does not have the required role to execute this request.");
+        }
+
+        return nextHandler();
+    }
+}
+
+/// <summary>
+/// A pipeline behavior that enforces authorization before the paged stream request handler executes.
+/// </summary>
+/// <typeparam name="TRequest">The type of the request. Must implement <see cref="IAuthorizedRequest"/>.</typeparam>
+/// <typeparam name="TResponse">The type of items produced by the paged stream.</typeparam>
+/// <param name="principalAccessor">Provides the current user's <see cref="ClaimsPrincipal"/>.</param>
+public sealed class PagedAuthorizationBehavior<TRequest, TResponse>(
+    IPipelinePrincipalAccessor principalAccessor) :
+    IStreamPagedPipelineBehavior<TRequest, TResponse>
+    where TRequest : class, IStreamPagedRequest<TResponse>, IAuthorizedRequest
+{
+    /// <inheritdoc/>
+    public IAsyncPagedEnumerable<TResponse> HandleAsync(
+        TRequest request,
+        StreamPagedRequestHandler<TResponse> nextHandler,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
