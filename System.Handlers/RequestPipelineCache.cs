@@ -2,7 +2,7 @@
 
 namespace System.Handlers;
 
-internal static class RequestPipelineCache<TRequest>
+public static class RequestPipelineCache<TRequest>
     where TRequest : class, IRequest
 {
     public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask> HandlerAsync = Build();
@@ -81,7 +81,7 @@ internal static class RequestPipelineCache<TRequest>
     }
 }
 
-internal static class RequestPipelineCache<TRequest, TResponse>
+public static class RequestPipelineCache<TRequest, TResponse>
     where TRequest : class, IRequest<TResponse>
 {
     public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> HandlerAsync = Build();

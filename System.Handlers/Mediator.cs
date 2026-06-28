@@ -1,6 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace System.Handlers;
@@ -25,8 +23,6 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 			.HandlerAsync(provider, request, cancellationToken);
 	}
 
-	[RequiresDynamicCode("The convenience overload uses MakeGenericMethod to create typed pipeline calls.")]
-	[RequiresUnreferencedCode("The convenience overload uses reflection to resolve request types.")]
 	public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
@@ -43,8 +39,6 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 			.HandlerAsync(provider, request, cancellationToken);
 	}
 
-	[RequiresDynamicCode("The convenience overload uses MakeGenericMethod to create typed pipeline calls.")]
-	[RequiresUnreferencedCode("The convenience overload uses reflection to resolve request types.")]
 	public IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
@@ -61,8 +55,6 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 			.HandlerAsync(provider, request, cancellationToken);
 	}
 
-	[RequiresDynamicCode("The convenience overload uses MakeGenericMethod to create typed pipeline calls.")]
-	[RequiresUnreferencedCode("The convenience overload uses reflection to resolve request types.")]
 	public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TResponse>(IStreamPagedRequest<TResponse> request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
@@ -73,9 +65,9 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 	// ---- Cached MakeGenericMethod dispatchers ----
 	// These use one ConcurrentDictionary per closed generic type (per TResponse),
 	// so after first call per (TRequest, TResponse) pair it's a direct delegate invocation.
+	// Suppressed: this fallback Mediator intentionally uses MakeGenericMethod for non-AOT scenarios.
+#pragma warning disable IL3050
 
-	[RequiresDynamicCode("Convenience dispatch uses MakeGenericMethod to create typed pipeline calls.")]
-	[RequiresUnreferencedCode("Convenience dispatch uses reflection to resolve request types.")]
 	private static class ResponseDispatcher<TResponse>
 	{
 		private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, object, CancellationToken, ValueTask<TResponse>>> _cache = new();
@@ -97,8 +89,6 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 		}
 	}
 
-	[RequiresDynamicCode("Convenience dispatch uses MakeGenericMethod to create typed pipeline calls.")]
-	[RequiresUnreferencedCode("Convenience dispatch uses reflection to resolve request types.")]
 	private static class StreamDispatcher<TResponse>
 	{
 		private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, object, CancellationToken, IAsyncEnumerable<TResponse>>> _cache = new();
@@ -120,8 +110,6 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 		}
 	}
 
-	[RequiresDynamicCode("Convenience dispatch uses MakeGenericMethod to create typed pipeline calls.")]
-	[RequiresUnreferencedCode("Convenience dispatch uses reflection to resolve request types.")]
 	private static class PagedDispatcher<TResponse>
 	{
 		private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, object, CancellationToken, IAsyncPagedEnumerable<TResponse>>> _cache = new();
@@ -163,3 +151,4 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 		return StreamPagedPipelineCache<TRequest, TResponse>.HandlerAsync(sp, (TRequest)request, ct);
 	}
 }
+#pragma warning restore IL3050

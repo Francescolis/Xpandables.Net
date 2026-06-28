@@ -395,6 +395,15 @@ public sealed class HandlerSourceGeneratorTests
         return (compilation, driver);
     }
 
+    private static string? GetAsyncPagedPath()
+    {
+        string? handlersDir = Path.GetDirectoryName(typeof(IRequestHandler<,>).Assembly.Location);
+        if (handlersDir is null) return null;
+
+        string path = Path.Combine(handlersDir, "Xpandables.AsyncPaged.dll");
+        return File.Exists(path) ? path : null;
+    }
+
     private static MetadataReference[] GetReferences(bool excludeHandlersAssembly = false)
     {
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -412,6 +421,7 @@ public sealed class HandlerSourceGeneratorTests
         if (!excludeHandlersAssembly)
         {
             Add(typeof(IRequestHandler<,>).Assembly.Location);
+            Add(GetAsyncPagedPath());
         }
 
         foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())

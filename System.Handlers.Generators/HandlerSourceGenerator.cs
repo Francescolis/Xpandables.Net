@@ -300,6 +300,8 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 			valid.AddRange(arr);
 		}
 
+		IEnumerable<IGrouping<(string RequestName, string ResponseName), RegistrationInfo>> grouped = valid.GroupBy(x => (x.RequestName, x.ResponseName));
+
 		if (valid.Count == 0)
 		{
 			context.ReportDiagnostic(
@@ -312,14 +314,12 @@ public sealed class HandlerSourceGenerator : IIncrementalGenerator
 						DiagnosticSeverity.Hidden,
 						isEnabledByDefault: true),
 					location: null));
-			return;
 		}
+		else
+		{
+			var sb = new StringBuilder();
 
-		IEnumerable<IGrouping<(string RequestName, string ResponseName), RegistrationInfo>> grouped = valid.GroupBy(x => (x.RequestName, x.ResponseName));
-
-		var sb = new StringBuilder();
-
-		sb.Append("""
+			sb.Append("""
 using Microsoft.Extensions.DependencyInjection;
 using System.Handlers;
 
@@ -331,18 +331,21 @@ public static class ServiceCollectionGeneratedHandlerExtensions
     {
 """);
 
-		foreach (IGrouping<(string RequestName, string ResponseName), RegistrationInfo> group in grouped)
-		{
-			GenerateGroup(sb, group);
-		}
+			foreach (IGrouping<(string RequestName, string ResponseName), RegistrationInfo> group in grouped)
+			{
+				GenerateGroup(sb, group);
+			}
 
-		sb.Append("""
+			sb.Append("""
         return services;
     }
 }
 """);
 
-		context.AddSource("Handlers.GeneratedRegistration.g.cs", sb.ToString());
+			context.AddSource("Handlers.GeneratedRegistration.g.cs", sb.ToString());
+		}
+
+		GenerateMediator(valid, context);
 	}
 
 	private static void GenerateGroup(
@@ -496,6 +499,190 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 """);
 				break;
 		}
+	}
+
+	private static void GenerateMediator(
+		List<RegistrationInfo> valid,
+		SourceProductionContext context)
+	{
+		var responsePairs = valid
+			.Where(x => x.Kind == Kind.Handler)
+			.Select(x => (x.RequestName, x.ResponseName))
+			.Distinct()
+			.ToList();
+
+		var streamPairs = valid
+			.Where(x => x.Kind == Kind.StreamHandler)
+			.Select(x => (x.RequestName, x.ResponseName))
+			.Distinct()
+			.ToList();
+
+		var pagedPairs = valid
+			.Where(x => x.Kind == Kind.StreamPagedHandler)
+			.Select(x => (x.RequestName, x.ResponseName))
+			.Distinct()
+			.ToList();
+
+		if (responsePairs.Count == 0 && streamPairs.Count == 0 && pagedPairs.Count == 0)
+			return;
+
+		var sb = new StringBuilder();
+
+		sb.Append("""
+using System;
+using System.Collections.Generic;
+using System.Handlers;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace System.Handlers.Generated;
+
+public sealed class GeneratedMediator : IMediator
+{
+    private readonly IServiceProvider _provider;
+
+    public GeneratedMediator(IServiceProvider provider)
+    {
+        _provider = provider;
+    }
+
+    public ValueTask SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : class, IRequest
+    {
+        return RequestPipelineCache<TRequest>.HandlerAsync(_provider, request, cancellationToken);
+    }
+
+    public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : class, IRequest<TResponse>
+    {
+        return RequestPipelineCache<TRequest, TResponse>.HandlerAsync(_provider, request, cancellationToken);
+    }
+
+""");
+
+		// Response convenience
+		EmitSendAsyncConvenience(sb, responsePairs);
+
+		sb.Append("""
+    public IAsyncEnumerable<TResponse> CreateStreamAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : class, IStreamRequest<TResponse>
+    {
+        return StreamPipelineCache<TRequest, TResponse>.HandlerAsync(_provider, request, cancellationToken);
+    }
+
+""");
+
+		// Stream convenience
+		EmitCreateStreamConvenience(sb, streamPairs);
+
+		sb.Append("""
+    public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
+        where TRequest : class, IStreamPagedRequest<TResponse>
+    {
+        return StreamPagedPipelineCache<TRequest, TResponse>.HandlerAsync(_provider, request, cancellationToken);
+    }
+
+""");
+
+		// Paged convenience
+		EmitCreateStreamPagedConvenience(sb, pagedPairs);
+
+		sb.Append("""
+}
+
+public static class GeneratedMediatorRegistration
+{
+    public static IServiceCollection AddMediator(this IServiceCollection services)
+    {
+        services.AddScoped<IMediator, GeneratedMediator>();
+        return services;
+    }
+}
+""");
+
+		context.AddSource("Handlers.GeneratedMediator.g.cs", sb.ToString());
+	}
+
+	private static void EmitSendAsyncConvenience(
+		StringBuilder sb,
+		List<(string RequestName, string ResponseName)> pairs)
+	{
+		sb.Append("""
+    public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+""");
+
+		for (int i = 0; i < pairs.Count; i++)
+		{
+			sb.Append($"""
+        if (request is {pairs[i].RequestName} r{i})
+            return (ValueTask<TResponse>)(object)RequestPipelineCache<{pairs[i].RequestName}, {pairs[i].ResponseName}>.HandlerAsync(_provider, r{i}, cancellationToken);
+
+""");
+		}
+
+		sb.Append("""
+        throw new InvalidOperationException($"No handler registered for request type '{request.GetType()}'.");
+    }
+
+""");
+	}
+
+	private static void EmitCreateStreamConvenience(
+		StringBuilder sb,
+		List<(string RequestName, string ResponseName)> pairs)
+	{
+		sb.Append("""
+    public IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+""");
+
+		for (int i = 0; i < pairs.Count; i++)
+		{
+			sb.Append($"""
+        if (request is {pairs[i].RequestName} s{i})
+            return (IAsyncEnumerable<TResponse>)(object)StreamPipelineCache<{pairs[i].RequestName}, {pairs[i].ResponseName}>.HandlerAsync(_provider, s{i}, cancellationToken);
+
+""");
+		}
+
+		sb.Append("""
+        throw new InvalidOperationException($"No handler registered for request type '{request.GetType()}'.");
+    }
+
+""");
+	}
+
+	private static void EmitCreateStreamPagedConvenience(
+		StringBuilder sb,
+		List<(string RequestName, string ResponseName)> pairs)
+	{
+		sb.Append("""
+    public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TResponse>(IStreamPagedRequest<TResponse> request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+""");
+
+		for (int i = 0; i < pairs.Count; i++)
+		{
+			sb.Append($"""
+        if (request is {pairs[i].RequestName} p{i})
+            return (IAsyncPagedEnumerable<TResponse>)(object)StreamPagedPipelineCache<{pairs[i].RequestName}, {pairs[i].ResponseName}>.HandlerAsync(_provider, p{i}, cancellationToken);
+
+""");
+		}
+
+		sb.Append("""
+        throw new InvalidOperationException($"No handler registered for request type '{request.GetType()}'.");
+    }
+
+""");
 	}
 
 	private sealed record RegistrationInfo

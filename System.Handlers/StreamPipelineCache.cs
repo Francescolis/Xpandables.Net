@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers;
 
-internal static class StreamPipelineCache<TRequest, TResponse>
+public static class StreamPipelineCache<TRequest, TResponse>
 	where TRequest : class, IStreamRequest<TResponse>
 {
 	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> HandlerAsync = Build();
@@ -76,7 +76,7 @@ internal static class StreamPipelineCache<TRequest, TResponse>
 	}
 }
 
-internal static class StreamPagedPipelineCache<TRequest, TResponse>
+public static class StreamPagedPipelineCache<TRequest, TResponse>
 	where TRequest : class, IStreamPagedRequest<TResponse>
 {
 	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncPagedEnumerable<TResponse>> HandlerAsync = Build();
