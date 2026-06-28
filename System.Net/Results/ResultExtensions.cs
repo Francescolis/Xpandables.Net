@@ -65,7 +65,9 @@ public static partial class ResultExtensions
 		ArgumentNullException.ThrowIfNull(exception);
 
 		if (exception is MultipleValidationException multiEx)
+		{
 			return multiEx.ValidationResults.ToResult();
+		}
 
 		ArgumentOutOfRangeException.ThrowIfEqual(exception.ValidationResult, ValidationResult.Success);
 

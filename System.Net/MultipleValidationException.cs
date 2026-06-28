@@ -95,7 +95,7 @@ public sealed class MultipleValidationException : ValidationException
 
 		IEnumerable<string> message = errors.SelectMany(e =>
 		{
-			var memberNames = e.MemberNames ?? [];
+			IEnumerable<string> memberNames = e.MemberNames ?? [];
 			return memberNames.Any()
 				? memberNames.Select(m => $"{m}: {e.ErrorMessage}")
 				: [$"{e.ErrorMessage}"];

@@ -19,12 +19,13 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 using System.Reflection;
-
-namespace Microsoft.Extensions.DependencyInjection;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
+#pragma warning disable IDE0130 // Namespace does not match folder structure
+namespace Microsoft.Extensions.DependencyInjection;
+#pragma warning restore IDE0130 // Namespace does not match folder structure
 /// <summary>
 /// Provides extension methods for <see cref="IServiceCollection"/> to register request handlers and pipeline behaviors.
 /// </summary>
@@ -39,6 +40,56 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IMediator, Mediator>();
+		services.TryAddScoped<IRequestProvider>(sp =>
+		{
+			IEnumerable<IRequestResolver> resolvers = sp.GetServices<IRequestResolver>();
+			return new RequestFactory(sp, resolvers);
+		});
+		return services;
+	}
+
+	/// <summary>
+	/// Registers a request resolver for the convenience overload methods in the mediator.
+	/// </summary>
+	/// <typeparam name="TRequest">The concrete request type that implements IRequest{TResponse}.</typeparam>
+	/// <typeparam name="TResponse">The response type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXRequestResolver<TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IRequest<TResponse>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddScoped<IRequestResolver, RequestResolver<TRequest, TResponse>>();
+		return services;
+	}
+
+	/// <summary>
+	/// Registers a stream request resolver for the convenience overload methods in the mediator.
+	/// </summary>
+	/// <typeparam name="TRequest">The concrete stream request type that implements IStreamRequest{TResponse}.</typeparam>
+	/// <typeparam name="TResponse">The response item type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXStreamRequestResolver<TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IStreamRequest<TResponse>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddScoped<IRequestResolver, StreamRequestResolver<TRequest, TResponse>>();
+		return services;
+	}
+
+	/// <summary>
+	/// Registers a paged stream request resolver for the convenience overload methods in the mediator.
+	/// </summary>
+	/// <typeparam name="TRequest">The concrete paged stream request type that implements IStreamPagedRequest{TResponse}.</typeparam>
+	/// <typeparam name="TResponse">The response item type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXStreamPagedRequestResolver<TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IStreamPagedRequest<TResponse>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.AddScoped<IRequestResolver, StreamPagedRequestResolver<TRequest, TResponse>>();
 		return services;
 	}
 
@@ -159,6 +210,7 @@ public static class HandlerServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		services.TryAddScoped<IRequestHandler<TRequest, TResponse>, THandler>();
+		services.AddXRequestResolver<TRequest, TResponse>();
 
 		return services;
 	}
@@ -351,6 +403,7 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IStreamRequestHandler<TRequest, TResponse>, THandler>();
+		services.AddXStreamRequestResolver<TRequest, TResponse>();
 		return services;
 	}
 
@@ -363,6 +416,7 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IStreamPagedRequestHandler<TRequest, TResponse>, THandler>();
+		services.AddXStreamPagedRequestResolver<TRequest, TResponse>();
 		return services;
 	}
 

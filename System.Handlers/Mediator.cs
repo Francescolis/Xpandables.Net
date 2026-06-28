@@ -17,7 +17,7 @@
 
 namespace System.Handlers;
 
-internal sealed class Mediator(IServiceProvider provider) : IMediator
+internal sealed class Mediator(IServiceProvider provider, IRequestProvider requestProvider) : IMediator
 {
 	public ValueTask SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
 		where TRequest : class, IRequest
@@ -47,9 +47,19 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 
 		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
 
-		throw new NotSupportedException(
-			"The convenience overload SendAsync<TResponse>(IRequest<TResponse>, ...) requires the source-generated mediator. " +
-			"Use AddMediator() instead of AddXMediator(), or specify both type parameters in the call.");
+		Type requestType = request.GetType();
+
+		Delegate? handler = requestProvider.TryGetHandler<TResponse>(requestType) ?? throw new InvalidOperationException(
+				$"No handler registered for request type '{requestType.FullName}'. " +
+				"Ensure the request handler is registered using AddXHandler<TRequest, TResponse, THandler>() or the source generator.");
+
+		if (handler is not Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>> typedHandler)
+		{
+			throw new InvalidOperationException(
+				$"Invalid handler type for request '{requestType.FullName}'. Handler must be a request handler.");
+		}
+
+		return typedHandler(provider, request, cancellationToken);
 	}
 
 	public IAsyncEnumerable<TResponse> CreateStreamAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
@@ -69,9 +79,19 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 
 		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
 
-		throw new NotSupportedException(
-			"The convenience overload CreateStreamAsync<TResponse>(IStreamRequest<TResponse>, ...) requires the source-generated mediator. " +
-			"Use AddMediator() instead of AddXMediator(), or specify both type parameters in the call.");
+		Type requestType = request.GetType();
+
+		Delegate? handler = requestProvider.TryGetStreamHandler<TResponse>(requestType) ?? throw new InvalidOperationException(
+				$"No stream handler registered for request type '{requestType.FullName}'. " +
+				"Ensure the stream request handler is registered using AddXHandler<TRequest, TResponse, THandler>() or the source generator.");
+
+		if (handler is not Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>> typedHandler)
+		{
+			throw new InvalidOperationException(
+				$"Invalid handler type for stream request '{requestType.FullName}'. Handler must be a stream request handler.");
+		}
+
+		return typedHandler(provider, request, cancellationToken);
 	}
 
 	public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
@@ -91,8 +111,19 @@ internal sealed class Mediator(IServiceProvider provider) : IMediator
 
 		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
 
-		throw new NotSupportedException(
-			"The convenience overload CreateStreamPagedAsync<TResponse>(IStreamPagedRequest<TResponse>, ...) requires the source-generated mediator. " +
-			"Use AddMediator() instead of AddXMediator(), or specify both type parameters in the call.");
+		Type requestType = request.GetType();
+
+		Delegate? handler = requestProvider.TryGetStreamPagedHandler<TResponse>(requestType) ?? throw new InvalidOperationException(
+				$"No paged stream handler registered for request type '{requestType.FullName}'. " +
+				"Ensure the paged stream request handler is registered using AddXHandler<TRequest, TResponse, THandler>() or the source generator.");
+
+		if (handler is not Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>> typedHandler)
+		{
+			throw new InvalidOperationException(
+				$"Invalid handler type for paged stream request '{requestType.FullName}'. Handler must be a paged stream request handler.");
+		}
+
+		return typedHandler(provider, request, cancellationToken);
 	}
 }
+
