@@ -296,8 +296,10 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers request handlers from the specified assemblies into the dependency injection container.
 	/// </summary>
-	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest}"/> or
-	/// <see cref="IRequestHandler{TRequest, TResponse}"/> and registers them as scoped services.
+	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest}"/>, 
+	/// <see cref="IRequestHandler{TRequest, TResponse}"/>, <see cref="IRequestHandlerException{TRequest}"/>,
+	/// <see cref="IRequestHandlerException{TRequest, TResponse}"/>, <see cref="IStreamRequestHandler{TRequest, TResponse}"/>,
+	/// or <see cref="IStreamPagedRequestHandler{TRequest, TResponse}"/> and registers them as scoped services.
 	/// </remarks>
 	/// <param name="services">The service collection to add the handlers to.</param>
 	/// <param name="assemblies">The assemblies to scan for handler types. If empty or null, uses the calling assembly.</param>
@@ -312,8 +314,12 @@ public static class HandlerServiceCollectionExtensions
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
 		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
 
-		var responseHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
 		var voidHandlers = new List<(Type Handler, Type Request)>(128);
+		var responseHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
+		var voidExceptionHandlers = new List<(Type Handler, Type Request)>(128);
+		var responseExceptionHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
+		var streamHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
+		var pagedStreamHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
 
 		foreach (Assembly assembly in assembliesArray)
 		{
@@ -367,6 +373,34 @@ public static class HandlerServiceCollectionExtensions
 						voidHandlers.Add((type, args[0]));
 						break;
 					}
+
+					if (genericDef == typeof(IRequestHandlerException<,>))
+					{
+						Type[] args = iface.GetGenericArguments();
+						responseExceptionHandlers.Add((type, args[0], args[1]));
+						break;
+					}
+
+					if (genericDef == typeof(IRequestHandlerException<>))
+					{
+						Type[] args = iface.GetGenericArguments();
+						voidExceptionHandlers.Add((type, args[0]));
+						break;
+					}
+
+					if (genericDef == typeof(IStreamRequestHandler<,>))
+					{
+						Type[] args = iface.GetGenericArguments();
+						streamHandlers.Add((type, args[0], args[1]));
+						break;
+					}
+
+					if (genericDef == typeof(IStreamPagedRequestHandler<,>))
+					{
+						Type[] args = iface.GetGenericArguments();
+						pagedStreamHandlers.Add((type, args[0], args[1]));
+						break;
+					}
 				}
 			}
 		}
@@ -390,6 +424,50 @@ public static class HandlerServiceCollectionExtensions
 
 			method
 				.MakeGenericMethod(requestType, handlerType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type handlerType, Type requestType, Type responseType) in responseExceptionHandlers)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXRequestHandlerException) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, handlerType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type handlerType, Type requestType) in voidExceptionHandlers)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXRequestHandlerException) && m.GetGenericArguments().Length == 2);
+
+			method
+				.MakeGenericMethod(requestType, handlerType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type handlerType, Type requestType, Type responseType) in streamHandlers)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXStreamRequestHandler) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, handlerType)
+				.Invoke(null, [services]);
+		}
+
+		foreach ((Type handlerType, Type requestType, Type responseType) in pagedStreamHandlers)
+		{
+			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
+				.GetMethods(BindingFlags.Public | BindingFlags.Static)
+				.First(m => m.Name == nameof(AddXStreamPagedRequestHandler) && m.GetGenericArguments().Length == 3);
+
+			method
+				.MakeGenericMethod(requestType, responseType, handlerType)
 				.Invoke(null, [services]);
 		}
 
