@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Results;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -57,13 +58,14 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 				.ReadAsStreamAsync(cancellationToken)
 				.ConfigureAwait(false);
 
-			return new RestResponse
+			return new RestResponse<Stream>
 			{
-				StatusCode = response.StatusCode,
 				ReasonPhrase = response.ReasonPhrase,
-				Headers = response.Headers.ToElementCollection(),
 				Version = response.Version,
-				Result = stream
+				Result = Result
+					.Success(stream, response.StatusCode)
+					.WithHeaders(response.Headers.ToElementCollection())
+					.ToResult<Stream>()
 			};
 		}
 
@@ -77,20 +79,19 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 			{
 				return new RestResponse
 				{
-					StatusCode = response.StatusCode,
 					ReasonPhrase = response.ReasonPhrase,
-					Headers = response.Headers.ToElementCollection(),
+					Result = Result.Success(response.StatusCode)
+						.WithHeaders(response.Headers.ToElementCollection()),
 					Version = response.Version
 				};
 			}
 
 			return new RestResponse
 			{
-				StatusCode = response.StatusCode,
 				ReasonPhrase = response.ReasonPhrase,
-				Headers = response.Headers.ToElementCollection(),
 				Version = response.Version,
-				Result = stringContent
+				Result = Result.Success(stringContent, response.StatusCode)
+					.WithHeaders(response.Headers.ToElementCollection())
 			};
 		}
 
@@ -100,11 +101,10 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 
 		return new RestResponse
 		{
-			StatusCode = response.StatusCode,
 			ReasonPhrase = response.ReasonPhrase,
-			Headers = response.Headers.ToElementCollection(),
 			Version = response.Version,
-			Result = generalContent
+			Result = Result.Success(generalContent, response.StatusCode)
+				.WithHeaders(response.Headers.ToElementCollection())
 		};
 	}
 

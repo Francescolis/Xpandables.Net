@@ -58,11 +58,14 @@ public class DataUnitOfWorkFactory : IDataUnitOfWorkFactory
 	}
 
 	/// <inheritdoc />
-	public Task<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default)
+	public ValueTask<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default)
 	{
 		// The DataUnitOfWork constructor creates its own connection scope from the factory.
-		// Connection pooling makes the synchronous open effectively non-blocking.
-		return Task.FromResult(Create());
+		// Connection pooling makes the synchronous creation effectively non-blocking.
+		// Returning synchronously via ValueTask<T> avoids heap allocation.
+#pragma warning disable CA2000 // Dispose objects before losing scope
+		return new(Create());
+#pragma warning restore CA2000 // Dispose objects before losing scope
 	}
 
 	/// <inheritdoc />

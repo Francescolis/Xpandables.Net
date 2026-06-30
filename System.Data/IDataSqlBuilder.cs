@@ -235,12 +235,11 @@ public interface IDataSqlBuilder : IDataSqlMetadata
 	/// identity value.
 	/// </summary>
 	/// <typeparam name="TData">The type of the data to insert. Must be a reference type with public properties.</typeparam>
-	/// <typeparam name="TIdentity">The type of the identity value to be returned. Must be non-nullable.</typeparam>
+	/// <typeparam name="TIdentity">The type of the identity value to be returned. Can be any type (struct or reference) supported by the backing data store.</typeparam>
 	/// <param name="data">The data instance to insert into the database. Cannot be null.</param>
 	/// <returns>A SqlQueryResult representing the insert statement and the retrieval of the generated identity value.</returns>
 	SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
-		where TData : class
-		where TIdentity : struct;
+		where TData : class;
 
 	/// <summary>
 	/// Builds an INSERT statement for multiple entities.

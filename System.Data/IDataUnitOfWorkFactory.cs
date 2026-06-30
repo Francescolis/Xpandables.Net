@@ -24,9 +24,14 @@ public interface IDataUnitOfWorkFactory
 	/// <summary>
 	/// Creates a new unit of work asynchronously with an open connection.
 	/// </summary>
+	/// <remarks>
+	/// This method returns a <see cref="ValueTask{TResult}"/> to optimize for the common synchronous case,
+	/// avoiding heap allocation when the unit of work is created synchronously (which is typical for
+	/// connection-pooled scenarios). The method completes synchronously in most cases.
+	/// </remarks>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
-	/// <returns>A new unit of work instance.</returns>
-	Task<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default);
+	/// <returns>A <see cref="ValueTask{TResult}"/> representing a new unit of work instance.</returns>
+	ValueTask<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Creates a new unit of work synchronously with an open connection.

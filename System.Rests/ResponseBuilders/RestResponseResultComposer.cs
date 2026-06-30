@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Results;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -59,9 +60,9 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		{
 			return new RestResponse
 			{
-				StatusCode = response.StatusCode,
 				ReasonPhrase = response.ReasonPhrase,
-				Headers = response.Headers.ToElementCollection(),
+				Result = Result.Success(response.StatusCode)
+					.WithHeaders(response.Headers.ToElementCollection()),
 				Version = response.Version
 			};
 		}
@@ -75,22 +76,21 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 
 			return new RestResponse
 			{
-				StatusCode = response.StatusCode,
 				ReasonPhrase = response.ReasonPhrase,
-				Headers = response.Headers.ToElementCollection(),
 				Version = response.Version,
-				Result = typedResult
+				Result = Result.Success(typedResult, response.StatusCode)
+					.WithHeaders(response.Headers.ToElementCollection())
 			};
 		}
 		catch (JsonException ex)
 		{
 			return new RestResponse
 			{
-				StatusCode = response.StatusCode,
 				ReasonPhrase = response.ReasonPhrase,
-				Headers = response.Headers.ToElementCollection(),
+				Result = Result.Failure(response.StatusCode)
+					.WithException(ex)
+					.WithHeaders(response.Headers.ToElementCollection()),
 				Version = response.Version,
-				Exception = ex
 			};
 		}
 	}

@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Results;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -23,35 +24,35 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 public sealed class RestResponseNoContentComposer : IRestResponseComposer
 {
-    /// <inheritdoc/>
-    public bool CanCompose(RestResponseContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
+	/// <inheritdoc/>
+	public bool CanCompose(RestResponseContext context)
+	{
+		ArgumentNullException.ThrowIfNull(context);
 
-        return context.Message.IsSuccessStatusCode
-        && (context.Message.Content is null || context.Message.Content.Headers.ContentLength == 0);
-    }
+		return context.Message.IsSuccessStatusCode
+		&& (context.Message.Content is null || context.Message.Content.Headers.ContentLength == 0);
+	}
 
-    /// <inheritdoc/>
-    [Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
-    public ValueTask<RestResponse> ComposeAsync(
-        RestResponseContext context, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(context);
+	/// <inheritdoc/>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
+	public ValueTask<RestResponse> ComposeAsync(
+		RestResponseContext context, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(context);
 
-        if (!CanCompose(context))
+		if (!CanCompose(context))
 		{
 			throw new InvalidOperationException(
-                $"{nameof(ComposeAsync)}: The response is not a success. " +
-                $"Status code: {context.Message.StatusCode} ({context.Message.ReasonPhrase}).");
+				$"{nameof(ComposeAsync)}: The response is not a success. " +
+				$"Status code: {context.Message.StatusCode} ({context.Message.ReasonPhrase}).");
 		}
 
 		return new(new RestResponse
-        {
-            StatusCode = context.Message.StatusCode,
-            ReasonPhrase = context.Message.ReasonPhrase,
-            Headers = context.Message.Headers.ToElementCollection(),
-            Version = context.Message.Version
-        });
-    }
+		{
+			ReasonPhrase = context.Message.ReasonPhrase,
+			Result = Result.Success(context.Message.StatusCode)
+				.WithHeaders(context.Message.Headers.ToElementCollection()),
+			Version = context.Message.Version
+		});
+	}
 }

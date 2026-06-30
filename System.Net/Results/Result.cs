@@ -23,9 +23,42 @@ using System.Text.Json.Serialization;
 namespace System.Results;
 
 /// <summary>
+/// Specifies the strategy for handling duplicate entries when merging Result collections.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This enumeration controls how duplicate keys in errors, headers, and extensions are handled during Result merge operations.
+/// </para>
+/// </remarks>
+public enum MergeStrategy
+{
+	/// <summary>
+	/// Concatenates values for duplicate keys (default behavior).
+	/// Both the existing and new values are preserved, combined into a single entry.
+	/// </summary>
+	Concat = 0,
+
+	/// <summary>
+	/// Keeps the existing value for duplicate keys, discarding the new value.
+	/// </summary>
+	KeepExisting = 1,
+
+	/// <summary>
+	/// Replaces the existing value with the new value for duplicate keys.
+	/// </summary>
+	Replace = 2,
+
+	/// <summary>
+	/// Throws an exception when duplicate keys are encountered.
+	/// Useful for strict validation scenarios where duplicates are not expected.
+	/// </summary>
+	Throw = 3
+}
+
+/// <summary>
 /// Represents the outcome of an operation, including HTTP status code, error details, headers, and optional metadata.
 /// </summary>
-public partial class Result
+public partial class Result : IEquatable<Result>
 {
 	/// <summary>
 	/// Indicates whether the operation was successful based on the HTTP status code.
@@ -97,8 +130,31 @@ public partial class Result
 	/// Gets the current value held by the instance.
 	/// </summary>
 	/// <returns>The value associated with the instance, or null if no value is set.</returns>
-	[SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "<Pending>")]
+	[SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "GetObjectValue is intentionally a method for consistency with non-generic access pattern.")]
 	public object? GetObjectValue() => Value;
+
+	/// <summary>
+	/// Attempts to get the typed value from the result at zero allocation cost in the common success case.
+	/// </summary>
+	/// <typeparam name="TValue">The expected value type.</typeparam>
+	/// <param name="value">The retrieved value, or default if not set or of incompatible type.</param>
+	/// <returns>True if a value of the expected type was retrieved; false if no value is set, or the value is not of the expected type.</returns>
+	/// <remarks>
+	/// This method avoids boxing/unboxing for value types when accessing stored results.
+	/// In hot paths that iterate result sequences with known value types, this is faster than the generic
+	/// Value property which performs type checks and default conversions.
+	/// </remarks>
+	public bool TryGetValue<TValue>(out TValue? value)
+	{
+		if (_isValueSet && _value is TValue typedValue)
+		{
+			value = typedValue;
+			return true;
+		}
+
+		value = default;
+		return false;
+	}
 
 	/// <summary>
 	/// Represents an exception associated with the operation result, if any.
@@ -143,6 +199,89 @@ public partial class Result
 		return result;
 	}
 
+	/// <summary>
+	/// Creates a new Result that combines the details of the current instance with those of the specified
+	/// Result, using the specified merge strategy for handling duplicate entries.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// This overload allows explicit control over how duplicate keys in errors, headers, and extensions
+	/// are handled during the merge operation.
+	/// </para>
+	/// <para>
+	/// If the specified Result provides non-empty Title or Detail values, they replace those in the result.
+	/// Exception information from both Results is combined. The merge strategy applies only to errors, headers,
+	/// and extensions collections.
+	/// </para>
+	/// </remarks>
+	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
+	/// <param name="strategy">The strategy for handling duplicate keys in collections.</param>
+	/// <returns>A new Result containing merged properties from both instances.</returns>
+	/// <exception cref="InvalidOperationException">
+	/// Thrown when <paramref name="strategy"/> is <see cref="MergeStrategy.Throw"/> and duplicate keys are found.
+	/// </exception>
+	public Result Merge(Result other, MergeStrategy strategy)
+	{
+		ArgumentNullException.ThrowIfNull(other);
+
+		Result result = new()
+		{
+			StatusCode = StatusCode,
+			Title = !string.IsNullOrEmpty(other.Title) ? other.Title : Title,
+			Detail = !string.IsNullOrEmpty(other.Detail) ? other.Detail : Detail,
+			Location = Location,
+			Value = Value,
+			Exception = Exception,
+		};
+
+		MergeCollection(result.Errors, Errors, strategy);
+		MergeCollection(result.Errors, other.Errors, strategy);
+		MergeCollection(result.Headers, Headers, strategy);
+		MergeCollection(result.Headers, other.Headers, strategy);
+		MergeCollection(result.Extensions, Extensions, strategy);
+		MergeCollection(result.Extensions, other.Extensions, strategy);
+
+		if (other.Exception is not null)
+		{
+			result.WithException(other.Exception);
+		}
+
+		return result;
+	}
+
+	private static void MergeCollection(ElementCollection target, ElementCollection source, MergeStrategy strategy)
+	{
+		foreach (var entry in source)
+		{
+			if (target.ContainsKey(entry.Key))
+			{
+				if (strategy is MergeStrategy.Throw)
+				{
+					throw new InvalidOperationException(
+						$"Duplicate key '{entry.Key}' encountered during merge with MergeStrategy.Throw.");
+				}
+				else if (strategy is MergeStrategy.Replace)
+				{
+					target.Remove(entry.Key);
+					target.Add(entry);
+				}
+				else if (strategy is MergeStrategy.KeepExisting)
+				{
+					// Do nothing, keep existing value
+				}
+				// MergeStrategy.Concat is the default; ElementCollection.Add handles merging automatically
+				else
+				{
+					target.Add(entry);
+				}
+			}
+			else
+			{
+				target.Add(entry);
+			}
+		}
+	}
+
 	/// <summary>Determines whether the specified Result is equal to the current Result.</summary>
 	public override bool Equals(object? obj) =>
 		obj is Result other
@@ -154,6 +293,23 @@ public partial class Result
 		&& Headers.Equals(other.Headers)
 		&& Extensions.Equals(other.Extensions)
 		&& EqualityComparer<object?>.Default.Equals(Value, other.Value);
+
+	/// <summary>Determines whether the specified Result is equal to the current Result (IEquatable implementation).</summary>
+	/// <remarks>This provides fast-path structural equality without boxing/type checks, suitable for high-performance scenarios.</remarks>
+	public bool Equals(Result? other)
+	{
+		if (other is null)
+			return false;
+
+		return StatusCode == other.StatusCode
+			&& Title == other.Title
+			&& Detail == other.Detail
+			&& Location == other.Location
+			&& Errors.Equals(other.Errors)
+			&& Headers.Equals(other.Headers)
+			&& Extensions.Equals(other.Extensions)
+			&& EqualityComparer<object?>.Default.Equals(Value, other.Value);
+	}
 
 	/// <inheritdoc/>
 	public override int GetHashCode() =>
@@ -201,7 +357,7 @@ public partial class Result
 /// Represents a result with a strongly-typed value.
 /// </summary>
 /// <typeparam name="TValue">The type of the result value.</typeparam>
-public class Result<TValue> : Result
+public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
 	/// <summary>
 	/// Gets or sets the value of the result.
@@ -218,10 +374,42 @@ public class Result<TValue> : Result
 	public static implicit operator Result<TValue>(TValue? value) =>
 		Result.Success(value);
 
-	/// <summary>Implicitly wraps an exception into a failed Result.</summary>
-	[SuppressMessage("Design", "CA2225", Justification = "Use exception.ToResult().ToResult<TValue>() as the named alternative.")]
-	public static implicit operator Result<TValue>(Exception exception) =>
-		exception.ToResult().ToResult<TValue>();
+	/// <summary>Determines whether the specified Result{TValue} is equal to the current Result{TValue} (IEquatable implementation).</summary>
+	/// <remarks>This provides fast-path structural equality without boxing/type checks, suitable for high-performance scenarios.</remarks>
+	public bool Equals(Result<TValue>? other)
+	{
+		if (other is null)
+			return false;
+
+		return StatusCode == other.StatusCode
+			&& Title == other.Title
+			&& Detail == other.Detail
+			&& Location == other.Location
+			&& Errors.Equals(other.Errors)
+			&& Headers.Equals(other.Headers)
+			&& Extensions.Equals(other.Extensions)
+			&& EqualityComparer<TValue>.Default.Equals(Value, other.Value);
+	}
+
+	/// <summary>Determines whether the specified object is equal to the current Result{TValue}.</summary>
+	public override bool Equals(object? obj) => Equals(obj as Result<TValue>);
+
+	/// <summary>Serves as the default hash function.</summary>
+	public override int GetHashCode()
+	{
+		unchecked
+		{
+			var hashCode = StatusCode.GetHashCode();
+			hashCode = (hashCode * 397) ^ (Title?.GetHashCode(StringComparison.Ordinal) ?? 0);
+			hashCode = (hashCode * 397) ^ (Detail?.GetHashCode(StringComparison.Ordinal) ?? 0);
+			hashCode = (hashCode * 397) ^ (Location?.GetHashCode() ?? 0);
+			hashCode = (hashCode * 397) ^ Errors.GetHashCode();
+			hashCode = (hashCode * 397) ^ Headers.GetHashCode();
+			hashCode = (hashCode * 397) ^ Extensions.GetHashCode();
+			hashCode = (hashCode * 397) ^ (Value != null ? EqualityComparer<TValue>.Default.GetHashCode(Value) : 0);
+			return hashCode;
+		}
+	}
 }
 
 /// <summary>

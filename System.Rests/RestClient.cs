@@ -14,12 +14,13 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections;
+using System.Net;
+using System.Results;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-
-using System.Collections;
-using System.Net;
 
 namespace System.Rests;
 
@@ -83,10 +84,10 @@ public partial class RestClient(
 				LogRequestFailed(_logger, new OperationCanceledException("Request was aborted by a request interceptor."), request.Name);
 				return new RestResponse
 				{
-					StatusCode = HttpStatusCode.RequestTimeout,
 					Version = httpClient.DefaultRequestVersion,
-					Headers = httpClient.DefaultRequestHeaders.ToElementCollection(),
-					Exception = new OperationCanceledException("Request was aborted by a request interceptor.")
+					Result = Result.Failure(HttpStatusCode.RequestTimeout)
+						.WithException(new OperationCanceledException("Request was aborted by a request interceptor."))
+						.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
 				};
 			}
 
@@ -115,7 +116,7 @@ public partial class RestClient(
 					.CreateResponseAsync(responseContext, timeoutCts.Token)
 					.ConfigureAwait(false);
 
-				LogReceivedResponse(_logger, restResponse.StatusCode, request.Name);
+				LogReceivedResponse(_logger, restResponse.Result.StatusCode, request.Name);
 
 				// For streaming requests with a successful response, the caller owns
 				// the HttpResponseMessage lifetime through the lazy enumerable.
@@ -142,10 +143,10 @@ public partial class RestClient(
 
 			return new RestResponse
 			{
-				StatusCode = HttpStatusCode.RequestTimeout,
 				Version = httpClient.DefaultRequestVersion,
-				Headers = httpClient.DefaultRequestHeaders.ToElementCollection(),
-				Exception = new TimeoutException($"Request timed out after {_options.Timeout}.")
+				Result = Result.Failure(HttpStatusCode.RequestTimeout)
+					.WithException(new TimeoutException($"Request timed out after {_options.Timeout}."))
+					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
 			};
 		}
 		catch (Exception exception)
@@ -155,10 +156,10 @@ public partial class RestClient(
 
 			return new RestResponse
 			{
-				StatusCode = exception.GetHttpStatusCode(),
 				Version = httpClient.DefaultRequestVersion,
-				Headers = httpClient.DefaultRequestHeaders.ToElementCollection(),
-				Exception = exception
+				Result = Result.Failure(exception.GetHttpStatusCode())
+					.WithException(exception)
+					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection())
 			};
 		}
 	}

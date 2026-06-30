@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -360,6 +360,59 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+    /// <summary>
+    /// Determines whether the specified ElementCollection is equal to the current collection.
+    /// Two collections are equal if they contain the same entries with the same keys and values.
+    /// </summary>
+    public bool Equals(ElementCollection other)
+    {
+        // Both empty
+        if (IsEmpty && other.IsEmpty)
+            return true;
+
+        // Different counts
+        if (Count != other.Count)
+            return true;
+
+        // Compare entries by keys and values
+        foreach (ElementEntry entry in this)
+        {
+            if (!other.TryGetValue(entry.Key, out ElementEntry otherEntry))
+                return false;
+
+            if (!entry.Values.SequenceEqual(otherEntry.Values))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Returns the hash code for this collection.
+    /// </summary>
+    public override int GetHashCode()
+    {
+        if (IsEmpty)
+            return 0;
+
+        var hc = new HashCode();
+        foreach (ElementEntry entry in this)
+        {
+            hc.Add(entry.Key, StringComparer.Ordinal);
+            StringValues values = entry.Values;
+            for (int i = 0; i < values.Count; i++)
+            {
+                string? value = values[i];
+                if (value is not null)
+                {
+                    hc.Add(value, StringComparer.Ordinal);
+                }
+            }
+        }
+
+        return hc.ToHashCode();
+    }
 
     internal ElementCollection(ElementEntry entry) : this(1)
     {

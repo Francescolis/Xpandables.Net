@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Results;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -64,11 +65,10 @@ public sealed class RestResponseStreamPagedComposer(
 
 		return new RestResponse
 		{
-			StatusCode = response.StatusCode,
 			ReasonPhrase = response.ReasonPhrase,
-			Headers = response.Headers.ToElementCollection(),
 			Version = response.Version,
-			Result = asyncPagedResult
+			Result = Result.Success(asyncPagedResult, response.StatusCode)
+				.WithHeaders(response.Headers.ToElementCollection())
 		};
 	}
 

@@ -53,22 +53,164 @@ public sealed class ResultTests
     }
 
     [Fact]
-    public void ImplicitOperator_FromException_ReturnsFailure()
+    public void ExplicitFailure_FromException_ReturnsFailure()
     {
-        Result<string> result = new InvalidOperationException("fail");
+        var ex = new InvalidOperationException("fail");
+        Result<string> result = Result.Failure<string>().WithException(ex);
 
         Assert.True(result.IsFailure);
-        Assert.Equal(HttpStatusCode.InternalServerError, result.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
         Assert.NotNull(result.Exception);
     }
 
     [Fact]
-    public void ImplicitOperator_FromException_SetsExceptionProperty()
+    public void ExplicitFailure_FromException_SetsExceptionProperty()
     {
         var ex = new InvalidOperationException("test error");
-        Result<int> result = ex;
+        Result<int> result = Result.Failure<int>().WithException(ex);
 
         Assert.Same(ex, result.Exception);
+    }
+
+    [Fact]
+    public void TryGetValue_WithTypedValue_ReturnsTrue()
+    {
+        Result<string> result = "hello";
+
+        bool success = result.TryGetValue(out string? value);
+
+        Assert.True(success);
+        Assert.Equal("hello", value);
+    }
+
+    [Fact]
+    public void TryGetValue_WithoutValue_ReturnsFalse()
+    {
+        var result = new Result<string>();
+
+        bool success = result.TryGetValue(out string? value);
+
+        Assert.False(success);
+        Assert.Null(value);
+    }
+
+    [Fact]
+    public void TryGetValue_WithIncompatibleType_ReturnsFalse()
+    {
+        Result<int> resultInt = 42;
+
+        // Try to get string from int Result - should fail
+        bool success = ((Result)resultInt).TryGetValue(out string? stringValue);
+
+        Assert.False(success);
+        Assert.Null(stringValue);
+    }
+
+    [Fact]
+    public void TryGetValue_WithValueType_AvoidBoxing()
+    {
+        Result<int> result = 42;
+
+        // Verify the typed value is retrieved correctly without boxing overhead
+        bool success = result.TryGetValue(out int value);
+
+        Assert.True(success);
+        Assert.Equal(42, value);
+    }
+
+    [Fact]
+    public void Equals_IEquatable_SameContent_ReturnsTrue()
+    {
+        Result result1 = new Result().WithStatusCode(HttpStatusCode.OK).WithTitle("test");
+        Result result2 = new Result().WithStatusCode(HttpStatusCode.OK).WithTitle("test");
+
+        Assert.True(result1.Equals(result2));
+    }
+
+    [Fact]
+    public void Equals_IEquatable_DifferentContent_ReturnsFalse()
+    {
+        Result result1 = new Result().WithStatusCode(HttpStatusCode.OK).WithTitle("test1");
+        Result result2 = new Result().WithStatusCode(HttpStatusCode.OK).WithTitle("test2");
+
+        Assert.False(result1.Equals(result2));
+    }
+
+    [Fact]
+    public void Equals_IEquatable_Generic_SameContent_ReturnsTrue()
+    {
+        Result<string> result1 = "value";
+        Result<string> result2 = "value";
+
+        Assert.True(result1.Equals(result2));
+    }
+
+    [Fact]
+    public void Equals_IEquatable_Generic_DifferentValues_ReturnsFalse()
+    {
+        Result<string> result1 = "value1";
+        Result<string> result2 = "value2";
+
+        Assert.False(result1.Equals(result2));
+    }
+
+    [Fact]
+    public void Equals_IEquatable_Generic_Null_ReturnsFalse()
+    {
+        Result<string> result = "value";
+
+        Assert.False(result.Equals(null));
+    }
+
+    [Fact]
+    public void Merge_WithMergeStrategyConcat_CombinesDuplicateKeys()
+    {
+        Result result1 = new Result().WithError("key1", "error1");
+        Result result2 = new Result().WithError("key1", "error2");
+
+        Result merged = result1.Merge(result2, MergeStrategy.Concat);
+
+        // Both errors should be present concatenated
+        var errors = merged.Errors.ToList();
+        Assert.Single(errors);
+        Assert.Contains("error1", errors[0].Values.ToArray());
+        Assert.Contains("error2", errors[0].Values.ToArray());
+    }
+
+    [Fact]
+    public void Merge_WithMergeStrategyReplace_ReplacesExisting()
+    {
+        Result result1 = new Result().WithError("key1", "error1");
+        Result result2 = new Result().WithError("key1", "error2");
+
+        Result merged = result1.Merge(result2, MergeStrategy.Replace);
+
+        var errors = merged.Errors.ToList();
+        Assert.Single(errors);
+        Assert.Equal("error2", errors[0].Values[0]);
+    }
+
+    [Fact]
+    public void Merge_WithMergeStrategyKeepExisting_KeepsOriginal()
+    {
+        Result result1 = new Result().WithError("key1", "error1");
+        Result result2 = new Result().WithError("key1", "error2");
+
+        Result merged = result1.Merge(result2, MergeStrategy.KeepExisting);
+
+        var errors = merged.Errors.ToList();
+        Assert.Single(errors);
+        Assert.Equal("error1", errors[0].Values[0]);
+    }
+
+    [Fact]
+    public void Merge_WithMergeStrategyThrow_ThrowsOnDuplicate()
+    {
+        Result result1 = new Result().WithError("key1", "error1");
+        Result result2 = new Result().WithError("key1", "error2");
+
+        Assert.Throws<InvalidOperationException>(
+            () => result1.Merge(result2, MergeStrategy.Throw));
     }
 
     [Fact]

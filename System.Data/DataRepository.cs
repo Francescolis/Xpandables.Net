@@ -470,7 +470,6 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	public virtual async Task<TIdentity> InsertAsync<TIdentity>(
 		TData entity,
 		CancellationToken cancellationToken = default)
-		where TIdentity : struct
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(entity);

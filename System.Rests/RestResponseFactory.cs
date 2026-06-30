@@ -94,7 +94,7 @@ public sealed partial class RestResponseFactory(
 
 			if (context.IsAborted)
 			{
-				LogShortCircuitedResponse(_logger, context.Request.Name, currentResponse.StatusCode);
+				LogShortCircuitedResponse(_logger, context.Request.Name, currentResponse.Result.StatusCode);
 			}
 		}
 

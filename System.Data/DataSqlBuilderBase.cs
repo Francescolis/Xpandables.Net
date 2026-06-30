@@ -300,7 +300,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <inheritdoc/>
 	public virtual SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
 		where TData : class
-		where TIdentity : struct
 	{
 		ArgumentNullException.ThrowIfNull(data);
 		ResetParameterIndex();

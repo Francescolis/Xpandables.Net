@@ -85,7 +85,6 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 
 	/// <inheritdoc />
 	public override SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
-		where TIdentity : struct
 	{
 		ArgumentNullException.ThrowIfNull(data);
 		ResetParameterIndex();

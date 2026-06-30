@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Results;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -63,11 +64,11 @@ public sealed class RestResponseFailureComposer(
 
 		return new RestResponse
 		{
-			StatusCode = response.StatusCode,
 			ReasonPhrase = response.ReasonPhrase,
-			Headers = response.Headers.ToElementCollection(),
-			Version = response.Version,
-			Exception = _statusCodeExtension.GetException(response.StatusCode, errorContent)
+			Result = Result.Failure(response.StatusCode)
+			.WithException(_statusCodeExtension.GetException(response.StatusCode, errorContent))
+			.WithHeaders(response.Headers.ToElementCollection()),
+			Version = response.Version
 		};
 	}
 }

@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Results;
 
 namespace System.Rests.ResponseBuilders;
 
@@ -64,11 +65,10 @@ public sealed class RestResponseStreamComposer(
 
 		return new RestResponse
 		{
-			StatusCode = response.StatusCode,
 			ReasonPhrase = response.ReasonPhrase,
-			Headers = response.Headers.ToElementCollection(),
 			Version = response.Version,
-			Result = asyncResult
+			Result = Result.Success(asyncResult, response.StatusCode)
+				.WithHeaders(response.Headers.ToElementCollection())
 		};
 	}
 

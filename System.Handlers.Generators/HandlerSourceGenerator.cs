@@ -524,7 +524,9 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 			.ToList();
 
 		if (responsePairs.Count == 0 && streamPairs.Count == 0 && pagedPairs.Count == 0)
+		{
 			return;
+		}
 
 		var sb = new StringBuilder();
 

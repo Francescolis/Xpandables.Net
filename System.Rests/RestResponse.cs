@@ -14,10 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
-using System.Net;
+using System.Results;
 
 namespace System.Rests;
 
@@ -31,45 +29,9 @@ namespace System.Rests;
 /// whether the response indicates success or failure, and supports proper resource cleanup through the IDisposable
 /// pattern. Instances of this class are typically created and initialized by HTTP client implementations or REST
 /// frameworks.</remarks>
-[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "<Pending>")]
-[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
 [EditorBrowsable(EditorBrowsableState.Never)]
-public abstract class Response : IDisposable
+public abstract class Response : Disposable
 {
-	/// <summary>
-	/// Gets or sets a value indicating whether this instance is disposed.
-	/// </summary>
-	/// <value>
-	///  <c>true</c> if this instance is disposed; otherwise, <c>false</c>.
-	/// </value>
-	/// <remarks>Default initialization for 
-	/// a <see cref="bool"/> is <c>false</c>.</remarks>
-	protected bool IsDisposed { get; set; }
-
-	/// <summary>
-	/// Represents the HTTP status code for a response. It is a required property that can only be set during
-	/// initialization.
-	/// </summary>
-	public required HttpStatusCode StatusCode { get; init; }
-
-	/// <summary>
-	/// Represents the HTTP headers associated with a request or response. It is a required property that must be
-	/// initialized.
-	/// </summary>
-	public required ElementCollection Headers { get; init; }
-
-	/// <summary>
-	/// Holds the result of an operation, which can be of any type or null. It is initialized at the time of object
-	/// creation.
-	/// </summary>
-	public object? Result { get; init; }
-
-	/// <summary>
-	/// Represents an optional exception that may have occurred. It can be null if no exception is present.
-	/// </summary>
-	// ReSharper disable once MemberCanBeProtected.Global
-	public Exception? Exception { get; init; }
-
 	/// <summary>
 	/// Represents the version of an assembly or application. It is a required property that can only be set during
 	/// initialization.
@@ -83,50 +45,9 @@ public abstract class Response : IDisposable
 	public string? ReasonPhrase { get; init; }
 
 	/// <summary>
-	/// Indicates whether the HTTP status code of the execution result signifies a successful outcome.
-	/// </summary>
-	[MemberNotNullWhen(true, nameof(Result))]
-	public virtual bool IsSuccess => StatusCode.IsSuccess;
-
-	/// <summary>
-	/// Indicates whether an operation has failed. It returns true if the operation was not successful.
-	/// </summary>
-	public virtual bool IsFailure => !StatusCode.IsSuccess;
-
-	/// <summary>
 	/// Indicates whether the response is generic (i.e., not tied to a specific type).
 	/// </summary>
 	public virtual bool IsGeneric => false;
-
-	///<inheritdoc/>
-	public void Dispose()
-	{
-		Dispose(true);
-		GC.SuppressFinalize(this);
-	}
-
-	/// <summary>
-	/// Releases the unmanaged resources used by the object and optionally releases the managed resources.
-	/// </summary>
-	/// <remarks>This method is called by both the public Dispose method and the finalizer. When disposing is
-	/// true, this method disposes managed resources in addition to unmanaged resources. Override this method to release
-	/// resources specific to the derived class.</remarks>
-	/// <param name="disposing">true to release both managed and unmanaged resources; false to release only unmanaged resources.</param>
-	protected virtual void Dispose(bool disposing)
-	{
-		if (IsDisposed)
-		{
-			return;
-		}
-
-		if (disposing)
-		{
-			(Result as IDisposable)?.Dispose();
-		}
-
-		// Dispose has been called.
-		IsDisposed = true;
-	}
 }
 
 
@@ -147,30 +68,14 @@ public sealed class RestResponse : Response
 	/// has an empty collection of headers and uses HTTP version 1.1.</remarks>
 	public static readonly RestResponse Empty = new()
 	{
-		StatusCode = HttpStatusCode.NoContent,
-		Headers = [],
+		Result = Result.NoContent(),
 		Version = new Version(1, 1)
 	};
 
+	public required Result Result { get; init; }
+
 	/// <inheritdoc/>
 	public sealed override bool IsGeneric => false;
-
-	/// <inheritdoc/>
-	[MemberNotNullWhen(false, nameof(Exception))]
-	public sealed override bool IsSuccess => StatusCode.IsSuccess;
-
-	/// <inheritdoc/>
-	[MemberNotNullWhen(true, nameof(Exception))]
-	public sealed override bool IsFailure => !StatusCode.IsSuccess;
-
-	/// <summary>
-	/// Allows for initialization of the Exception value.
-	/// </summary>
-	public new Exception? Exception
-	{
-		get => base.Exception;
-		init => base.Exception = value;
-	}
 
 	/// <summary>
 	/// Converts a non-generic RestResponse instance to a generic <see cref="RestResponse{TResult}"/> instance.
@@ -193,10 +98,7 @@ public sealed class RestResponse : Response
 	public RestResponse<TResult> ToRestResponse<TResult>() =>
 	   new()
 	   {
-		   StatusCode = StatusCode,
-		   Headers = Headers,
-		   Result = Result is TResult result ? result : default,
-		   Exception = Exception,
+		   Result = Result.ToResult<TResult>(),
 		   Version = Version,
 		   ReasonPhrase = ReasonPhrase
 	   };
@@ -209,13 +111,27 @@ public sealed class RestResponse : Response
 	public RestResponse<object> ToRestResponse() =>
 	   new()
 	   {
-		   StatusCode = StatusCode,
-		   Headers = Headers,
 		   Result = Result,
-		   Exception = Exception,
 		   Version = Version,
 		   ReasonPhrase = ReasonPhrase
 	   };
+
+	/// <inheritdoc/>
+	protected override void Dispose(bool disposing)
+	{
+		if (IsDisposed)
+		{
+			return;
+		}
+
+		if (disposing)
+		{
+			(Result.GetObjectValue() as IDisposable)?.Dispose();
+		}
+
+		base.Dispose(disposing);
+	}
+
 }
 
 /// <summary>
@@ -225,69 +141,26 @@ public sealed class RestResponse : Response
 /// generic parameter enables type-safe access to the response content, while also providing access to status code,
 /// headers, exceptions, and other response details. This class is typically used in scenarios where deserialization of
 /// the response body to a specific type is required.</remarks>
-/// <typeparam name="TResult">The type of the result value returned by the REST response.</typeparam>
-public sealed class RestResponse<TResult> : Response
+/// <typeparam name="TValue">The type of the result value returned by the REST response.</typeparam>
+public sealed class RestResponse<TValue> : Response
 {
 	/// <inheritdoc/>
 	public sealed override bool IsGeneric => true;
 
-	/// <inheritdoc/>
-	[MemberNotNullWhen(false, nameof(Exception))]
-	[MemberNotNullWhen(true, nameof(Result))]
-	public sealed override bool IsSuccess => StatusCode.IsSuccess;
-
-	/// <inheritdoc/>
-	[MemberNotNullWhen(true, nameof(Exception))]
-	[MemberNotNullWhen(false, nameof(Result))]
-	public sealed override bool IsFailure => !StatusCode.IsSuccess;
-
 	/// <summary>
-	/// Gets the result of type TResult or returns the default value if not available. Allows setting the result during
+	/// Gets the result of type TValue or returns the default value if not available. Allows setting the result during
 	/// initialization.
 	/// </summary>
-	public new required TResult? Result
-	{
-		get => base.Result is TResult value ? value : default;
-		init => base.Result = value;
-	}
-
-	/// <summary>
-	/// Gets or sets the Exception property from the base class. Allows for initialization of the Exception value.
-	/// </summary>
-	public new Exception? Exception
-	{
-		get => base.Exception;
-		init => base.Exception = value;
-	}
+	public required Result<TValue> Result { get; init; }
 
 	/// <summary>
 	/// Converts the current object into a RestResponse instance with its properties populated.
 	/// </summary>
 	/// <param name="response">The response to be converted.</param>
-	public static implicit operator RestResponse(RestResponse<TResult> response)
+	public static implicit operator RestResponse(RestResponse<TValue> response)
 	{
 		ArgumentNullException.ThrowIfNull(response);
 		return response.ToRestResponse();
-	}
-
-	/// <summary>
-	/// Converts a non-generic RestResponse to a generic <see cref="RestResponse{TResult}"/> instance.
-	/// </summary>
-	/// <remarks>If the Result property of the input response is not of type TResult, the Result property of
-	/// the returned <see cref="RestResponse{TResult}"/> will be set to the default value of TResult.</remarks>
-	/// <param name="response">The RestResponse to convert. Cannot be null.</param>
-	public static implicit operator RestResponse<TResult>(RestResponse response)
-	{
-		ArgumentNullException.ThrowIfNull(response);
-		return new()
-		{
-			StatusCode = response.StatusCode,
-			Headers = response.Headers,
-			Result = response.Result is TResult result ? result : default,
-			Exception = response.Exception,
-			Version = response.Version,
-			ReasonPhrase = response.ReasonPhrase
-		};
 	}
 
 	/// <summary>
@@ -300,12 +173,26 @@ public sealed class RestResponse<TResult> : Response
 	{
 		return new()
 		{
-			StatusCode = StatusCode,
-			Headers = Headers,
 			Result = Result,
-			Exception = Exception,
 			Version = Version,
 			ReasonPhrase = ReasonPhrase
 		};
 	}
+
+	/// <inheritdoc/>
+	protected override void Dispose(bool disposing)
+	{
+		if (IsDisposed)
+		{
+			return;
+		}
+
+		if (disposing)
+		{
+			(Result.Value as IDisposable)?.Dispose();
+		}
+
+		base.Dispose(disposing);
+	}
+
 }
