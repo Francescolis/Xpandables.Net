@@ -30,48 +30,48 @@ namespace System.Rests;
 /// </remarks>
 public abstract class RestAuthorizationHandler : HttpClientHandler
 {
-    private static readonly HttpRequestOptionsKey<bool?> IsSecuredKey = new(nameof(RestAttribute.IsSecured));
+	private static readonly HttpRequestOptionsKey<bool?> s_isSecuredKey = new(nameof(RestAttribute.IsSecured));
 
-    /// <summary>
-    /// Creates an instance of System.Net.Http.HttpResponseMessage 
-    /// based on the information
-    /// provided in the System.Net.Http.HttpRequestMessage 
-    /// as an operation that will not block.
-    /// </summary>
-    /// <param name="request">The HTTP request message.</param>
-    /// <param name="cancellationToken">A cancellation 
-    /// token to cancel the operation.</param>
-    /// <exception cref="ArgumentNullException">The 
-    /// <paramref name="request"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The token is not available. 
-    /// See inner exception.</exception>
-    protected sealed override async Task<HttpResponseMessage> SendAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
+	/// <summary>
+	/// Creates an instance of System.Net.Http.HttpResponseMessage 
+	/// based on the information
+	/// provided in the System.Net.Http.HttpRequestMessage 
+	/// as an operation that will not block.
+	/// </summary>
+	/// <param name="request">The HTTP request message.</param>
+	/// <param name="cancellationToken">A cancellation 
+	/// token to cancel the operation.</param>
+	/// <exception cref="ArgumentNullException">The 
+	/// <paramref name="request"/> is null.</exception>
+	/// <exception cref="InvalidOperationException">The token is not available. 
+	/// See inner exception.</exception>
+	protected sealed override async Task<HttpResponseMessage> SendAsync(
+		HttpRequestMessage request,
+		CancellationToken cancellationToken)
+	{
+		ArgumentNullException.ThrowIfNull(request);
 
-        if (request.Options.TryGetValue(IsSecuredKey, out bool? isSecured) == true
-            && isSecured == true)
-        {
-            await ApplySecurityAsync(request, cancellationToken)
-                .ConfigureAwait(false);
-        }
+		if (request.Options.TryGetValue(s_isSecuredKey, out bool? isSecured) == true
+			&& isSecured == true)
+		{
+			await ApplySecurityAsync(request, cancellationToken)
+				.ConfigureAwait(false);
+		}
 
-        return await base
-            .SendAsync(request, cancellationToken)
-            .ConfigureAwait(false);
-    }
+		return await base
+			.SendAsync(request, cancellationToken)
+			.ConfigureAwait(false);
+	}
 
-    /// <summary>
-    /// When overridden in a derived class, applies the security
-    /// on the request message.
-    /// </summary>
-    /// <remarks>The method get called only if the request is secured.
-    /// e.g. Adds an authorization header to the request.</remarks>
-    /// <param name="request">The request message to apply security.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    protected abstract Task ApplySecurityAsync(
-        HttpRequestMessage request,
-        CancellationToken cancellationToken);
+	/// <summary>
+	/// When overridden in a derived class, applies the security
+	/// on the request message.
+	/// </summary>
+	/// <remarks>The method get called only if the request is secured.
+	/// e.g. Adds an authorization header to the request.</remarks>
+	/// <param name="request">The request message to apply security.</param>
+	/// <param name="cancellationToken">The cancellation token.</param>
+	protected abstract Task ApplySecurityAsync(
+		HttpRequestMessage request,
+		CancellationToken cancellationToken);
 }

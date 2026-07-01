@@ -400,7 +400,7 @@ public sealed class ServiceCollectionExtensionsTests
 	public void AddXDataConnectionScope_With_Factory_Should_Register_Scoped()
 	{
 		var services = new ServiceCollection();
-		services.AddXDataConnectionScope(_ => new DataConnectionScope(new DiFakeConnection()));
+		services.AddXDataConnectionScope(_ => new DataConnectionScope(new DiFakeConnection(), SqlDialect.SqlServer));
 		ServiceDescriptor descriptor = Assert.Single(services, s => s.ServiceType == typeof(IDataConnectionScope));
 		Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
 	}
@@ -452,7 +452,7 @@ public sealed class ServiceCollectionExtensionsTests
 		{
 			var conn = new DiFakeConnection();
 			conn.Open();
-			return new DataConnectionScope(conn);
+			return new DataConnectionScope(conn, SqlDialect.SqlServer);
 		});
 
 		Assert.Contains(services, s => s.ServiceType == typeof(IDataRepository<DiEntity>));
@@ -505,7 +505,7 @@ public sealed class ServiceCollectionExtensionsTests
 		services.AddXDataRepositoryKeyed<DiEntity>("key", _ =>
 		{
 			var conn = new DiFakeConnection();
-			return new DataConnectionScope(conn);
+			return new DataConnectionScope(conn, SqlDialect.SqlServer);
 		});
 		Assert.Contains(services, s => s.ServiceType == typeof(IDataRepository<DiEntity>));
 	}

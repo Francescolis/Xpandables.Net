@@ -44,6 +44,11 @@ public interface IDataConnectionFactory
 	string ConnectionString { get; }
 
 	/// <summary>
+	/// Gets the SQL dialect for this connection factory.
+	/// </summary>
+	SqlDialect Dialect { get; }
+
+	/// <summary>
 	/// Creates a new database connection.
 	/// </summary>
 	/// <remarks>

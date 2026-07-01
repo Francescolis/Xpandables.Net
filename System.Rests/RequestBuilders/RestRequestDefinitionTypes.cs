@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,97 +17,120 @@
 using System.Collections;
 using System.Net.Http.Headers;
 
-namespace System.Rests;
+using static System.Rests.RestSettings;
 
-using static RestSettings;
+namespace System.Rests.RequestBuilders;
 
 internal class RestRequestDefinition :
-    IRestRequest, IRestAttributeBuilder,
-    IRestPathString, IRestQueryString, IRestHeader, IRestString, IRestBasicAuthentication, IRestCookie
+	IRestRequest, IRestAttributeBuilder,
+	IRestPathString, IRestQueryString, IRestHeader, IRestString, IRestBasicAuthentication, IRestCookie
 {
-    private readonly RestBuilderState _state;
-    private AuthenticationHeaderValue? _resolvedAuth;
-    private ElementCollection? _resolvedHeaders;
-    private string? _resolvedPath;
+	private readonly RestBuilderState _state;
+	private AuthenticationHeaderValue? _resolvedAuth;
+	private ElementCollection? _resolvedHeaders;
+	private string? _resolvedPath;
 
-    internal RestRequestDefinition(RestBuilderState state) => _state = state;
+	internal RestRequestDefinition(RestBuilderState state) => _state = state;
 
-    RestAttribute IRestAttributeBuilder.Build(IServiceProvider serviceProvider)
-    {
-        _resolvedPath = _state.Path ?? _state.PathFactory?.Invoke(serviceProvider) ?? "/";
-        _resolvedAuth = _state.AuthenticationHeader ?? _state.AuthenticationFactory?.Invoke(serviceProvider);
-        _resolvedHeaders = _state.Headers ?? _state.HeadersFactory?.Invoke(serviceProvider);
+	RestAttribute IRestAttributeBuilder.Build(IServiceProvider serviceProvider)
+	{
+		_resolvedPath = _state.Path ?? _state.PathFactory?.Invoke(serviceProvider) ?? "/";
+		_resolvedAuth = _state.AuthenticationHeader ?? _state.AuthenticationFactory?.Invoke(serviceProvider);
+		_resolvedHeaders = _state.Headers ?? _state.HeadersFactory?.Invoke(serviceProvider);
 
-        return new RestAttribute
-        {
-            Method = _state.Method!.Value,
-            Path = _resolvedPath,
-            IsSecured = _state.IsSecured,
-            Scheme = _state.Scheme,
-            ContentType = _state.ContentType,
-            Accept = _state.Accept,
-            DataFormat = _state.DataFormat,
-            BodyFormat = _state.BodyFormat,
-            Location = ComputeLocation()
-        };
-    }
+		return new RestAttribute
+		{
+			Method = _state.Method!.Value,
+			Path = _resolvedPath,
+			IsSecured = _state.IsSecured,
+			Scheme = _state.Scheme,
+			ContentType = _state.ContentType,
+			Accept = _state.Accept,
+			DataFormat = _state.DataFormat,
+			BodyFormat = _state.BodyFormat,
+			Location = ComputeLocation()
+		};
+	}
 
-    private Location ComputeLocation()
-    {
-        Location location = _state.Method switch
-        {
-            Method.GET or Method.DELETE or Method.HEAD or Method.OPTIONS or Method.TRACE => Location.Query,
-            _ => default
-        };
+	private Location ComputeLocation()
+	{
+		Location location = _state.Method switch
+		{
+			Method.GET or Method.DELETE or Method.HEAD or Method.OPTIONS or Method.TRACE => Location.Query,
+			_ => default
+		};
 
-        if (_state.Body is not null) location |= Location.Body;
-        if (_state.PathParameters is { Count: > 0 }) location |= Location.Path;
-        if (_state.QueryParameters is { Count: > 0 }) location |= Location.Query;
-        if (_resolvedHeaders is not null) location |= Location.Header;
-        if (_resolvedAuth is not null) location |= Location.BasicAuth;
-        if (_state.Cookies is { Count: > 0 }) location |= Location.Cookie;
+		if (_state.Body is not null)
+		{
+			location |= Location.Body;
+		}
 
-        return location == default ? Location.Query : location;
-    }
+		if (_state.PathParameters is { Count: > 0 })
+		{
+			location |= Location.Path;
+		}
 
-    IDictionary<string, string> IRestPathString.GetPathString() =>
-        _state.PathParameters ?? new Dictionary<string, string>();
+		if (_state.QueryParameters is { Count: > 0 })
+		{
+			location |= Location.Query;
+		}
 
-    IDictionary<string, string?>? IRestQueryString.GetQueryString() =>
-        _state.QueryParameters;
+		if (_resolvedHeaders is not null)
+		{
+			location |= Location.Header;
+		}
 
-    ElementCollection IRestHeader.GetHeaders() =>
-        _resolvedHeaders ?? _state.Headers ?? ElementCollection.Empty;
+		if (_resolvedAuth is not null)
+		{
+			location |= Location.BasicAuth;
+		}
 
-    string? IRestHeader.GetHeaderModelName() =>
-        _state.HeaderModelName;
+		if (_state.Cookies is { Count: > 0 })
+		{
+			location |= Location.Cookie;
+		}
 
-    object IRestString.GetStringContent() =>
-        _state.Body ?? this;
+		return location == default ? Location.Query : location;
+	}
 
-    AuthenticationHeaderValue IRestBasicAuthentication.GetAuthenticationHeaderValue() =>
-        _resolvedAuth ?? _state.AuthenticationHeader!;
+	IDictionary<string, string> IRestPathString.GetPathString() =>
+		_state.PathParameters ?? [];
 
-    IDictionary<string, object?> IRestCookie.GetCookieHeaderValue() =>
-        _state.Cookies ?? new Dictionary<string, object?>();
+	IDictionary<string, string?>? IRestQueryString.GetQueryString() =>
+		_state.QueryParameters;
+
+	ElementCollection IRestHeader.GetHeaders() =>
+		_resolvedHeaders ?? _state.Headers ?? ElementCollection.Empty;
+
+	string? IRestHeader.GetHeaderModelName() =>
+		_state.HeaderModelName;
+
+	object IRestString.GetStringContent() =>
+		_state.Body ?? this;
+
+	AuthenticationHeaderValue IRestBasicAuthentication.GetAuthenticationHeaderValue() =>
+		_resolvedAuth ?? _state.AuthenticationHeader!;
+
+	IDictionary<string, object?> IRestCookie.GetCookieHeaderValue() =>
+		_state.Cookies ?? new Dictionary<string, object?>();
 }
 
 internal sealed class RestRequestResultDefinition<TResult> : RestRequestDefinition, IRestRequestResult<TResult>
-    where TResult : notnull
+	where TResult : notnull
 {
-    internal RestRequestResultDefinition(RestBuilderState state) : base(state) { }
+	internal RestRequestResultDefinition(RestBuilderState state) : base(state) { }
 }
 
 internal sealed class RestRequestStreamDefinition<TResult> : RestRequestDefinition, IRestRequestStream<TResult>
-    where TResult : notnull
+	where TResult : notnull
 {
-    internal RestRequestStreamDefinition(RestBuilderState state) : base(state) { }
+	internal RestRequestStreamDefinition(RestBuilderState state) : base(state) { }
 }
 
 internal sealed class RestRequestStreamPagedDefinition<TResult> : RestRequestDefinition, IRestRequestStreamPaged<TResult>
-    where TResult : notnull
+	where TResult : notnull
 {
-    internal RestRequestStreamPagedDefinition(RestBuilderState state) : base(state) { }
+	internal RestRequestStreamPagedDefinition(RestBuilderState state) : base(state) { }
 
-    Type IRestRequestStreamPaged.ResultType => typeof(TResult);
+	Type IRestRequestStreamPaged.ResultType => typeof(TResult);
 }

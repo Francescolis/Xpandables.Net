@@ -56,7 +56,7 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 
 		if (context.Exception is not null)
 		{
-			Result result = context.Exception.ToResult();
+			var result = context.Exception.ToResult();
 			context.ProblemDetails = result.ToProblemDetails(context.HttpContext);
 		}
 		else

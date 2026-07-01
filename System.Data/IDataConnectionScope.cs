@@ -57,6 +57,11 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	DbConnection Connection { get; }
 
 	/// <summary>
+	/// Gets the SQL dialect used for query generation and parameter type mapping.
+	/// </summary>
+	SqlDialect Dialect { get; }
+
+	/// <summary>
 	/// Gets the current active transaction, if any.
 	/// </summary>
 	/// <remarks>

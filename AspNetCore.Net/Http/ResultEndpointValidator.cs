@@ -60,7 +60,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 	private static async Task<Result> ApplyValidationAsync(List<ValidatorDescriptor> validators)
 	{
-		Result failureResult = Result.Failure();
+		var failureResult = Result.Failure();
 
 		foreach (ValidatorDescriptor descriptor in validators)
 		{

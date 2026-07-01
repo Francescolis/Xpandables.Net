@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -145,7 +145,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 
 			columns.Add(QuoteIdentifier(columnName));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 		}
 
 		sql.Append("INSERT INTO ");
@@ -172,7 +172,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
 
@@ -189,7 +189,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
 
@@ -206,7 +206,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
 

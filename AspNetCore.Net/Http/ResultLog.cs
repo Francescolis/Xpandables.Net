@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -28,12 +28,12 @@ namespace Microsoft.AspNetCore.Http;
 /// All messages use the <c>"ResultMiddleware"</c> category name.</remarks>
 internal static partial class ResultLog
 {
-	internal const string CategoryName = "ResultMiddleware";
+	internal const string s_categoryName = "ResultMiddleware";
 
 	[LoggerMessage(
 		EventId = 1,
 		Level = LogLevel.Warning,
-		Message = "Request {Method} {Path} produced a failure result: {StatusCode} � {ErrorMessage}")]
+		Message = "Request {Method} {Path} produced a failure result: {StatusCode} — {ErrorMessage}")]
 	internal static partial void LogResultFailure(
 		ILogger logger,
 		string method,

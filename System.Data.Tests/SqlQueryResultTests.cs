@@ -25,7 +25,7 @@ public sealed class SqlQueryResultTests
 	[Fact]
 	public void Constructor_Should_Set_Properties()
 	{
-		SqlParameter[] parameters = new[] { new SqlParameter("p1", 42) };
+		SqlParameter[] parameters = new[] { new SqlParameter { Name = "p1", Value = 42 } };
 		var result = new SqlQueryResult("SELECT * FROM Test", parameters);
 
 		Assert.Equal("SELECT * FROM Test", result.Sql);
@@ -37,14 +37,14 @@ public sealed class SqlQueryResultTests
 	{
 		SqlParameter[] parameters = new[]
 		{
-			new SqlParameter("p1", 42),
-			new SqlParameter("p2", "hello"),
-			new SqlParameter("p3", null)
+			new SqlParameter { Name = "p1", Value = 42 },
+			new SqlParameter { Name = "p2", Value = "hello" },
+			new SqlParameter { Name = "p3", Value = null }
 		};
 		var result = new SqlQueryResult("SELECT * FROM Test WHERE Id = @p1", parameters);
 		using var command = new FakeDbCommand();
 
-		result.ApplyParameters(command);
+		result.ApplyParameters(command, SqlDialect.SqlServer);
 
 		Assert.Equal(3, command.Parameters.Count);
 		Assert.Equal("p1", command.Parameters[0]!.ParameterName);
@@ -59,13 +59,13 @@ public sealed class SqlQueryResultTests
 	public void ApplyParameters_Should_Throw_For_Null_Command()
 	{
 		SqlQueryResult result = SqlQueryResult.Empty;
-		Assert.Throws<ArgumentNullException>(() => result.ApplyParameters(null!));
+		Assert.Throws<ArgumentNullException>(() => result.ApplyParameters(null!, SqlDialect.SqlServer));
 	}
 
 	[Fact]
 	public void SqlParameter_Should_Store_Name_And_Value()
 	{
-		var param = new SqlParameter("myParam", 123);
+		var param = new SqlParameter { Name = "myParam", Value = 123 };
 		Assert.Equal("myParam", param.Name);
 		Assert.Equal(123, param.Value);
 	}
@@ -73,8 +73,8 @@ public sealed class SqlQueryResultTests
 	[Fact]
 	public void SqlParameter_Should_Be_ReadonlyRecordStruct()
 	{
-		var param1 = new SqlParameter("a", 1);
-		var param2 = new SqlParameter("a", 1);
+		var param1 = new SqlParameter { Name = "a", Value = 1 };
+		var param2 = new SqlParameter { Name = "a", Value = 1 };
 		Assert.Equal(param1, param2);
 		Assert.Equal(param1.GetHashCode(), param2.GetHashCode());
 	}

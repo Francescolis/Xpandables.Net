@@ -80,6 +80,6 @@ public sealed class RestResponseStreamComposer(
 		return deserializer
 			?? throw new InvalidOperationException(
 				$"{nameof(ComposeAsync)}: No stream deserializer registered for result type '{resultType.Name}'. " +
-				$"Implement {nameof(IRestStreamDeserializer<object>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
+				$"Implement {nameof(IRestStreamDeserializer<>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
 	}
 }

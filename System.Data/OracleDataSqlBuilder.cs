@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -129,7 +129,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 
 			columns.Add(QuoteIdentifier(columnName));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 		}
 
 		string returnParamName = NextParameterName();
@@ -142,7 +142,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		sql.Append(string.Join(", ", values));
 		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(columnKey)} INTO {ParameterPrefix}{returnParamName}");
 
-		parameters.Add(new SqlParameter(returnParamName, null));
+		parameters.Add(new SqlParameter { Name = returnParamName, Value = null });
 
 		return new SqlQueryResult(sql.ToString(), parameters);
 	}
@@ -160,7 +160,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
 
@@ -177,7 +177,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
 
@@ -194,7 +194,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
 

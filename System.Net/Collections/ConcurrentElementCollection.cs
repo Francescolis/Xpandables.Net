@@ -74,8 +74,10 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	public static ConcurrentElementCollection With(string key, params string[] values)
 	{
-		var collection = new ConcurrentElementCollection();
-		collection.Add(key, values);
+		var collection = new ConcurrentElementCollection
+		{
+			{ key, values }
+		};
 		return collection;
 	}
 
@@ -84,8 +86,10 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	public static ConcurrentElementCollection With(string key, string value)
 	{
-		var collection = new ConcurrentElementCollection();
-		collection.Add(key, value);
+		var collection = new ConcurrentElementCollection
+		{
+			{ key, value }
+		};
 		return collection;
 	}
 
@@ -94,8 +98,10 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	public static ConcurrentElementCollection With(ElementEntry entry)
 	{
-		var collection = new ConcurrentElementCollection();
-		collection.Add(entry);
+		var collection = new ConcurrentElementCollection
+		{
+			entry
+		};
 		return collection;
 	}
 
@@ -116,7 +122,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		ArgumentNullException.ThrowIfNull(dictionary);
 		var collection = new ConcurrentElementCollection();
-		foreach (var kvp in dictionary)
+		foreach (KeyValuePair<string, StringValues> kvp in dictionary)
 		{
 			collection.AddInternal(new ElementEntry { Key = kvp.Key, Values = kvp.Value });
 		}
@@ -139,7 +145,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	public ElementEntry? TryGet(string key)
 	{
 		ArgumentException.ThrowIfNullOrEmpty(key);
-		return _entries.TryGetValue(key, out var entry) ? entry : null;
+		return _entries.TryGetValue(key, out ElementEntry entry) ? entry : null;
 	}
 
 	/// <summary>
@@ -195,7 +201,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		ArgumentNullException.ThrowIfNull(values);
 
-		foreach (var kvp in values)
+		foreach (KeyValuePair<string, string> kvp in values)
 		{
 			Add(kvp.Key, kvp.Value);
 		}
@@ -209,7 +215,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		ArgumentNullException.ThrowIfNull(values);
 
-		foreach (var kvp in values)
+		foreach (KeyValuePair<string, StringValues> kvp in values)
 		{
 			Add(new ElementEntry { Key = kvp.Key, Values = kvp.Value });
 		}
@@ -223,7 +229,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		ArgumentNullException.ThrowIfNull(entries);
 
-		foreach (var entry in entries)
+		foreach (ElementEntry entry in entries)
 		{
 			Add(entry);
 		}
@@ -262,7 +268,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		ArgumentNullException.ThrowIfNull(other);
 
-		foreach (var entry in other)
+		foreach (ElementEntry entry in other)
 		{
 			Add(entry);
 		}
@@ -273,7 +279,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	public void Merge(ElementCollection other)
 	{
-		foreach (var entry in other)
+		foreach (ElementEntry entry in other)
 		{
 			Add(entry);
 		}
@@ -298,10 +304,14 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	public override bool Equals(object? obj)
 	{
 		if (obj is not ConcurrentElementCollection other)
+		{
 			return false;
+		}
 
 		if (Count != other.Count)
+		{
 			return false;
+		}
 
 		return _entries.SequenceEqual(other._entries);
 	}

@@ -369,21 +369,29 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
     {
         // Both empty
         if (IsEmpty && other.IsEmpty)
-            return true;
+		{
+			return true;
+		}
 
-        // Different counts
-        if (Count != other.Count)
-            return true;
+		// Different counts
+		if (Count != other.Count)
+		{
+			return true;
+		}
 
-        // Compare entries by keys and values
-        foreach (ElementEntry entry in this)
+		// Compare entries by keys and values
+		foreach (ElementEntry entry in this)
         {
             if (!other.TryGetValue(entry.Key, out ElementEntry otherEntry))
-                return false;
+			{
+				return false;
+			}
 
-            if (!entry.Values.SequenceEqual(otherEntry.Values))
-                return false;
-        }
+			if (!entry.Values.SequenceEqual(otherEntry.Values))
+			{
+				return false;
+			}
+		}
 
         return true;
     }
@@ -394,9 +402,11 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
     public override int GetHashCode()
     {
         if (IsEmpty)
-            return 0;
+		{
+			return 0;
+		}
 
-        var hc = new HashCode();
+		var hc = new HashCode();
         foreach (ElementEntry entry in this)
         {
             hc.Add(entry.Key, StringComparer.Ordinal);

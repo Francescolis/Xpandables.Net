@@ -196,6 +196,154 @@ var b = Result.Success(42);
 bool equal = a == b; // true — same StatusCode and Value
 ```
 
+### Safe Value Extraction with TryGetValue
+
+Extract values safely with automatic type checking:
+
+```csharp
+Result<Product> result = FetchProduct(id);
+
+// ✅ Type-safe extraction without casting
+if (result.TryGetValue(out Product? product))
+{
+    Console.WriteLine($"Found: {product.Name}");
+}
+else
+{
+    Console.WriteLine("No product or type mismatch");
+}
+```
+
+**Benefits:**
+- No casting or `as` operators
+- Type checking built-in
+- Avoids exceptions on type mismatch
+- High-performance for hot paths
+
+### Advanced Merging with Strategies
+
+Combine results with explicit duplicate key handling:
+
+```csharp
+Result first = Result.Failure().WithError("code", "error1");
+Result second = new Result().WithError("code", "error2");
+
+// Concatenate (default): "code" has ["error1", "error2"]
+var merged = first.Merge(second, MergeStrategy.Concat);
+
+// Replace: "code" has ["error2"]
+var replaced = first.Merge(second, MergeStrategy.Replace);
+
+// KeepExisting: "code" has ["error1"]
+var kept = first.Merge(second, MergeStrategy.KeepExisting);
+
+// Throw: Raises InvalidOperationException on duplicate
+var strict = first.Merge(second, MergeStrategy.Throw);
+```
+
+---
+
+## ✨ What's New in v2.0
+
+### 🔒 Explicit Failure Construction
+
+All failures now require explicit construction, eliminating implicit exception conversions:
+
+```csharp
+// ✅ RECOMMENDED: Explicit and clear
+Result.Failure<Product>(HttpStatusCode.BadRequest, "Invalid input");
+
+// ❌ NO LONGER WORKS: Implicit exception conversion removed for safety
+// Result<Product> result = new ValidationException();
+```
+
+**Why?** Explicit APIs are:
+- Safer (no silent conversions)
+- More debuggable (clear intent in code)
+- Better for AOT (no runtime type assumptions)
+- Trim-friendly (explicit dependencies visible to tooling)
+
+### 🎯 Validated RestResponse Conversion
+
+Type-safe conversion with validation, no implicit conversions:
+
+```csharp
+RestResponse response = await httpClient.GetAsync(url);
+
+// ✅ Explicit validated conversion
+var typed = response.ToRestResponseValidated<Product>(throwOnMismatch: true);
+
+// Safe fallback without throwing
+var silent = response.ToRestResponseValidated<Product>(throwOnMismatch: false);
+```
+
+### ⚡ ValueTask Factory Allocation Efficiency
+
+The unit-of-work factory now returns `ValueTask` to eliminate allocations when result is synchronous:
+
+```csharp
+// Faster for synchronous completion (no Task heap allocation)
+IDataUnitOfWork unitOfWork = await factory.CreateAsync(ct);
+// Same API as before, better performance under the hood
+```
+
+### 🧹 Relaxed Repository Identity Typing
+
+Repositories now support both value type and reference type identities:
+
+```csharp
+// ✅ Value types: still works
+long id = await repo.InsertAsync<long>(entity, ct);
+
+// ✅ Reference types: now works too!
+string customId = await repo.InsertAsync<string>(entity, ct);
+ProductId typed = await repo.InsertAsync<ProductId>(entity, ct);
+```
+
+### 🧵 Thread-Safe Metadata Collections
+
+Use `ConcurrentElementCollection` for multi-threaded scenarios:
+
+```csharp
+// ⚠️ ElementCollection is NOT thread-safe
+Result result = new();
+// Don't use result.Errors/Headers from multiple threads
+
+// ✅ Use this for concurrent access
+ConcurrentElementCollection concurrent = 
+    ConcurrentElementCollection.With("key", "value");
+
+// Now multiple threads can safely add/read
+Task.Run(() => concurrent.Add("thread1-key", "value"));
+```
+
+**See:** [Architectural Highlights](#-architectural-highlights)
+
+---
+
+## 📖 Architectural Highlights
+
+**v2.0 introduces significant improvements while maintaining backward compatibility:**
+
+| Aspect | Improvement | Impact |
+|--------|-------------|--------|
+| **Safety** | Explicit APIs, validated conversions, no implicit ops | Code is self-documenting and AOT-friendly |
+| **Performance** | `ValueTask` factories, `TryGetValue` optimization | Zero-allocation paths for fast completion |
+| **Flexibility** | Reference type identities, configurable merge strategies | Supports modern domain-driven design patterns |
+| **Concurrency** | Documented ElementCollection limitations, ConcurrentElementCollection option | Safe async/multi-threaded scenarios |
+| **Observability** | Exception preservation, structured metadata, merge tracking | Better diagnostics and error correlation |
+
+**Key Breaking Changes:**
+- ❌ Implicit exception-to-result conversion removed
+- ❌ Implicit RestResponse-to-RestResponse<T> conversion removed
+- ✅ All APIs have explicit replacement methods
+- ✅ See [MIGRATION.md](../MIGRATION.md) for detailed upgrade guide
+
+**For Complete API Documentation:**
+- See [RESULT_PATTERN.md](../RESULT_PATTERN.md) for Result/Result<T> API reference
+- See [SECURITY.md](../SECURITY.md) for SQL safety and parameterized query guidance
+- See [MIGRATION.md](../MIGRATION.md) for migration steps and replacement patterns
+
 ---
 
 ## 🔗 Element Collections

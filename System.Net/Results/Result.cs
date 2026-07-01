@@ -251,7 +251,7 @@ public partial class Result : IEquatable<Result>
 
 	private static void MergeCollection(ElementCollection target, ElementCollection source, MergeStrategy strategy)
 	{
-		foreach (var entry in source)
+		foreach (ElementEntry entry in source)
 		{
 			if (target.ContainsKey(entry.Key))
 			{
@@ -299,7 +299,9 @@ public partial class Result : IEquatable<Result>
 	public bool Equals(Result? other)
 	{
 		if (other is null)
+		{
 			return false;
+		}
 
 		return StatusCode == other.StatusCode
 			&& Title == other.Title
@@ -379,7 +381,9 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 	public bool Equals(Result<TValue>? other)
 	{
 		if (other is null)
+		{
 			return false;
+		}
 
 		return StatusCode == other.StatusCode
 			&& Title == other.Title
@@ -399,7 +403,7 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 	{
 		unchecked
 		{
-			var hashCode = StatusCode.GetHashCode();
+			int hashCode = StatusCode.GetHashCode();
 			hashCode = (hashCode * 397) ^ (Title?.GetHashCode(StringComparison.Ordinal) ?? 0);
 			hashCode = (hashCode * 397) ^ (Detail?.GetHashCode(StringComparison.Ordinal) ?? 0);
 			hashCode = (hashCode * 397) ^ (Location?.GetHashCode() ?? 0);

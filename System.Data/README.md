@@ -156,7 +156,111 @@ catch
 
 ---
 
-## 🔧 DI Registration
+## ✨ What's New in v2.0: ADO.NET Enhancements
+
+### 🚀 ValueTask Factory for Zero-Allocation Fast Path
+
+The unit-of-work factory now returns `ValueTask` to eliminate heap allocations on synchronous completion:
+
+```csharp
+// Before: Always allocates a Task object
+// Now: No allocation if result is synchronous
+IDataUnitOfWork uow = await unitOfWorkFactory.CreateAsync(ct);
+```
+
+**Impact:**
+- Reduced GC pressure in high-throughput scenarios
+- Faster factory completion for typical sync paths
+- Same API — no code changes required
+
+### 🎯 Reference Type Identities
+
+Repositories now support both value and reference type identities:
+
+```csharp
+// ✅ Value types: Still works
+long id = await repo.InsertAsync<long>(entity, ct);
+
+// ✅ Reference types: Now works!
+string customId = await repo.InsertAsync<string>(entity, ct);
+
+// ✅ Custom identity types
+ProductId typed = await repo.InsertAsync<ProductId>(entity, ct);
+```
+
+### 🔒 Parameterized Query Enforcement
+
+All dynamic SQL queries use `SqlParameter` to prevent SQL injection:
+
+```csharp
+// ✅ SAFE: Parameterized
+var search = "Apple%";
+var params = new[] { new SqlParameter("@search", search) };
+var result = await repo.QueryRawAsync<Product>(
+    "SELECT * FROM Products WHERE Name LIKE @search",
+    parameters: params,
+    cancellationToken: ct);
+
+// ❌ UNSAFE: String interpolation excluded (would throw)
+// string sql = $"SELECT * FROM Products WHERE Name LIKE '{search}'";
+```
+
+**See:** [SECURITY.md](../SECURITY.md) for comprehensive SQL injection prevention guide.
+
+### 📋 Builder-Based Queries
+
+Fluent specification builder with safe dialect-specific SQL generation:
+
+```csharp
+// Type-safe, expression-based specification
+var spec = DataSpecification.For<Order>()
+    .Where(o => o.Status == "Active")
+    .OrderByDescending(o => o.CreatedOn)
+    .Skip(0).Take(20)
+    .Select(o => new { o.Id, o.Total });
+
+// Generates dialect-correct SQL with parameters
+var result = builder.BuildSelect(spec);
+// SQL Server:  ...OFFSET 0 ROWS FETCH NEXT 20 ROWS ONLY
+// PostgreSQL:   ...LIMIT 20 OFFSET 0
+// MySQL:        ...LIMIT 20 OFFSET 0
+```
+
+### 🧬 Result Integration
+
+Repository methods return integrated `Result<T>` when appropriate:
+
+```csharp
+// Operations integrate with the Result pattern
+var result = await repo.QueryAsync(spec);
+// Returns Result<IEnumerable<T>> with proper error handling
+```
+
+---
+
+## 📖 Security & Architecture
+
+**v2.0 Enhancements:**
+
+| Area | Improvement | Benefit |
+|------|-------------|---------|
+| **SQL Safety** | All dynamic values parameterized | SQL injection prevention guaranteed |
+| **Allocation** | `ValueTask` factory | Reduced GC pressure, faster sync paths |
+| **Flexibility** | Reference type identities | Supports typed/domain identities |
+| **Dialects** | Consistent builder interface | Single API for 5+ database platforms |
+| **Transactions** | Explicit completion tracking | Clear success/rollback semantics |
+
+**Security Checklist:**
+✅ All direct SQL uses `SqlParameter`  
+✅ Column/table names validated or whitelisted  
+✅ Connection strings from secure config  
+✅ Transaction isolation levels explicit  
+
+**For Complete Security Guidance:**
+- See [SECURITY.md](../SECURITY.md) for detailed SQL injection prevention
+- See [MIGRATION.md](../MIGRATION.md) for API breaking changes and migration steps
+
+---
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;

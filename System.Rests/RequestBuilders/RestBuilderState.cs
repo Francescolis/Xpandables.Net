@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,26 +17,26 @@
 using System.Collections;
 using System.Net.Http.Headers;
 
-namespace System.Rests;
+namespace System.Rests.RequestBuilders;
 
 internal sealed class RestBuilderState
 {
-    internal RestSettings.Method? Method { get; set; }
-    internal string? Path { get; set; }
-    internal Func<IServiceProvider, string>? PathFactory { get; set; }
-    internal AuthenticationHeaderValue? AuthenticationHeader { get; set; }
-    internal Func<IServiceProvider, AuthenticationHeaderValue>? AuthenticationFactory { get; set; }
-    internal ElementCollection? Headers { get; set; }
-    internal string? HeaderModelName { get; set; }
-    internal Func<IServiceProvider, ElementCollection>? HeadersFactory { get; set; }
-    internal Dictionary<string, string>? PathParameters { get; set; }
-    internal Dictionary<string, string?>? QueryParameters { get; set; }
-    internal IDictionary<string, object?>? Cookies { get; set; }
-    internal object? Body { get; set; }
-    internal RestSettings.BodyFormat BodyFormat { get; set; } = RestSettings.BodyFormat.String;
-    internal RestSettings.DataFormat DataFormat { get; set; } = RestSettings.DataFormat.Json;
-    internal string ContentType { get; set; } = RestSettings.ContentType.Json;
-    internal string Accept { get; set; } = RestSettings.ContentType.Json;
-    internal bool IsSecured { get; set; }
-    internal string Scheme { get; set; } = "Bearer";
+	internal RestSettings.Method? Method { get; set; }
+	internal string? Path { get; set; }
+	internal Func<IServiceProvider, string>? PathFactory { get; set; }
+	internal AuthenticationHeaderValue? AuthenticationHeader { get; set; }
+	internal Func<IServiceProvider, AuthenticationHeaderValue>? AuthenticationFactory { get; set; }
+	internal ElementCollection? Headers { get; set; }
+	internal string? HeaderModelName { get; set; }
+	internal Func<IServiceProvider, ElementCollection>? HeadersFactory { get; set; }
+	internal Dictionary<string, string>? PathParameters { get; set; }
+	internal Dictionary<string, string?>? QueryParameters { get; set; }
+	internal IDictionary<string, object?>? Cookies { get; set; }
+	internal object? Body { get; set; }
+	internal RestSettings.BodyFormat BodyFormat { get; set; } = RestSettings.BodyFormat.String;
+	internal RestSettings.DataFormat DataFormat { get; set; } = RestSettings.DataFormat.Json;
+	internal string ContentType { get; set; } = RestSettings.ContentType.Json;
+	internal string Accept { get; set; } = RestSettings.ContentType.Json;
+	internal bool IsSecured { get; set; }
+	internal string Scheme { get; set; } = "Bearer";
 }

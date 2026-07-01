@@ -9,7 +9,7 @@ public sealed class DataConnectionScopeTests
 	public void Constructor_Should_Wrap_Connection()
 	{
 		using var connection = new FakeConnection();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		Assert.Same(connection, scope.Connection);
 		Assert.Null(scope.CurrentTransaction);
@@ -19,14 +19,14 @@ public sealed class DataConnectionScopeTests
 	[Fact]
 	public void Constructor_Should_Throw_For_Null()
 	{
-		Assert.Throws<ArgumentNullException>(() => new DataConnectionScope(null!));
+		Assert.Throws<ArgumentNullException>(() => new DataConnectionScope(null!, SqlDialect.SqlServer));
 	}
 
 	[Fact]
 	public void CreateCommand_Should_Return_Command_With_Connection()
 	{
 		using var connection = new FakeConnection();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		DbCommand command = scope.CreateCommand();
 
@@ -40,7 +40,7 @@ public sealed class DataConnectionScopeTests
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 		IDataTransaction transaction = scope.BeginTransaction();
 
 		DbCommand command = scope.CreateCommand();
@@ -53,8 +53,8 @@ public sealed class DataConnectionScopeTests
 	public void CreateCommand_With_QueryResult_Should_Set_CommandText_And_Parameters()
 	{
 		using var connection = new FakeConnection();
-		using var scope = new DataConnectionScope(connection);
-		var queryResult = new SqlQueryResult("SELECT 1", [new SqlParameter("p1", 42)]);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
+		var queryResult = new SqlQueryResult("SELECT 1", [new SqlParameter { Name = "p1", Value = 42 }]);
 
 		DbCommand command = scope.CreateCommand(queryResult);
 
@@ -67,7 +67,7 @@ public sealed class DataConnectionScopeTests
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		IDataTransaction transaction = scope.BeginTransaction();
 
@@ -81,7 +81,7 @@ public sealed class DataConnectionScopeTests
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		scope.BeginTransaction();
 
@@ -91,7 +91,7 @@ public sealed class DataConnectionScopeTests
 	[Fact]
 	public void BeginTransaction_Should_Throw_If_Disposed()
 	{
-		var scope = new DataConnectionScope(new FakeConnection());
+		var scope = new DataConnectionScope(new FakeConnection(), SqlDialect.SqlServer);
 		scope.Dispose();
 
 		Assert.Throws<ObjectDisposedException>(() => scope.BeginTransaction());
@@ -102,7 +102,7 @@ public sealed class DataConnectionScopeTests
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		scope.BeginTransaction();
 
@@ -115,7 +115,7 @@ public sealed class DataConnectionScopeTests
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		IDataTransaction transaction = await scope.BeginTransactionAsync();
 
@@ -128,7 +128,7 @@ public sealed class DataConnectionScopeTests
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 		IDataTransaction transaction = scope.BeginTransaction();
 
 		transaction.Commit();
@@ -141,7 +141,7 @@ public sealed class DataConnectionScopeTests
 	public void EnsureOpenAsync_Should_Open_Connection()
 	{
 		using var connection = new FakeConnection();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		Assert.Equal(ConnectionState.Closed, connection.State);
 
@@ -154,7 +154,7 @@ public sealed class DataConnectionScopeTests
 	public async Task EnsureOpenAsync_Should_Open_Connection_Async()
 	{
 		using var connection = new FakeConnection();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		await scope.EnsureOpenAsync();
 
@@ -165,7 +165,7 @@ public sealed class DataConnectionScopeTests
 	public void EnsureOpen_Should_Be_Idempotent()
 	{
 		using var connection = new FakeConnection();
-		using var scope = new DataConnectionScope(connection);
+		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		scope.EnsureOpen();
 		scope.EnsureOpen();
@@ -177,7 +177,7 @@ public sealed class DataConnectionScopeTests
 	public void Dispose_Should_Dispose_Connection()
 	{
 		var connection = new FakeConnection();
-		var scope = new DataConnectionScope(connection);
+		var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
 		scope.Dispose();
 
@@ -187,7 +187,7 @@ public sealed class DataConnectionScopeTests
 	[Fact]
 	public void Dispose_Should_Throw_ObjectDisposedException_On_Use()
 	{
-		var scope = new DataConnectionScope(new FakeConnection());
+		var scope = new DataConnectionScope(new FakeConnection(), SqlDialect.SqlServer);
 		scope.Dispose();
 
 		Assert.Throws<ObjectDisposedException>(() => scope.Connection);

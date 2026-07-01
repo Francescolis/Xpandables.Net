@@ -48,6 +48,27 @@ public sealed class DataConnectionFactory(string providerInvariantName, string c
 		: throw new ArgumentException("Connection string cannot be null or empty.", nameof(connectionString));
 
 	/// <inheritdoc />
+	public SqlDialect Dialect => MapProviderToDialect(ProviderInvariantName);
+
+	/// <summary>
+	/// Maps a provider invariant name to the corresponding SQL dialect.
+	/// </summary>
+	/// <param name="providerInvariantName">The provider invariant name.</param>
+	/// <returns>The corresponding SQL dialect, or SqlServer if not recognized.</returns>
+	private static SqlDialect MapProviderToDialect(string providerInvariantName)
+	{
+		return providerInvariantName switch
+		{
+			DbProviders.MsSqlServer.InvariantName => SqlDialect.SqlServer,
+			DbProviders.PostgreSql.InvariantName => SqlDialect.PostgreSql,
+			DbProviders.MySql.InvariantName => SqlDialect.MySql,
+			DbProviders.Oracle.InvariantName => SqlDialect.Oracle,
+			DbProviders.SQLite.InvariantName => SqlDialect.SQLite,
+			_ => SqlDialect.SqlServer, // Default to SQL Server
+		};
+	}
+
+	/// <inheritdoc />
 	public DbConnection CreateConnection()
 	{
 		DbConnection connection = _providerFactory.CreateConnection()

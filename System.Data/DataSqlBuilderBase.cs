@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -283,7 +283,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 			columns.Add(QuoteIdentifier(columnName));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 		}
 
 		sql.Append("INSERT INTO ");
@@ -336,7 +336,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 			columns.Add(QuoteIdentifier(columnName));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 		}
 
 		sql.Append("INSERT INTO ");
@@ -401,7 +401,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				string paramName = NextParameterName();
 
 				values.Add($"{ParameterPrefix}{paramName}");
-				parameters.Add(new SqlParameter(paramName, value));
+				parameters.Add(new SqlParameter { Name = paramName, Value = value });
 			}
 			valuesClauses.Add($"({string.Join(", ", values)})");
 		}
@@ -980,7 +980,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			// Constant value - extract and parameterize
 			object? value = ExtractConstantValue(update.ValueExpression);
 			string paramName = NextParameterName();
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 			return $"{quotedColumn} = {ParameterPrefix}{paramName}";
 		}
 		else
@@ -1211,7 +1211,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return TranslateExpression(nullableValueMember, bindings, parameters);
 		}
 
-		// Handle string.Length → LEN(column)
+		// Handle string.Length ? LEN(column)
 		if (member.Member.Name == "Length" && member.Expression?.Type == typeof(string))
 		{
 			string column = TranslateExpression(member.Expression, bindings, parameters);
@@ -1230,7 +1230,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, value));
+		parameters.Add(new SqlParameter { Name = paramName, Value = value });
 		return $"{ParameterPrefix}{paramName}";
 	}
 
@@ -1331,7 +1331,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		foreach (object? value in values)
 		{
 			string paramName = NextParameterName();
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 			placeholders.Add($"{ParameterPrefix}{paramName}");
 		}
 
@@ -1352,7 +1352,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{value}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{value}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
 		return caseInsensitive
@@ -1374,7 +1374,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"{value}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"{value}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
 		return caseInsensitive
@@ -1396,7 +1396,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{value}"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{value}" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
 		return caseInsensitive
@@ -1575,7 +1575,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, constant.Value));
+		parameters.Add(new SqlParameter { Name = paramName, Value = constant.Value });
 		return $"{ParameterPrefix}{paramName}";
 	}
 

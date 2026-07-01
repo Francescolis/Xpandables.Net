@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -97,7 +97,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
 		return caseInsensitive
@@ -119,7 +119,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
 		return caseInsensitive
@@ -141,7 +141,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
 		return caseInsensitive

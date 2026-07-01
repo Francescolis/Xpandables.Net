@@ -44,7 +44,7 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 			.CreateConnectionAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		return new DataConnectionScope(connection);
+		return new DataConnectionScope(connection, _connectionFactory.Dialect);
 	}
 
 	/// <inheritdoc/>
@@ -54,7 +54,7 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 			.CreateOpenConnectionAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		return new DataConnectionScope(connection);
+		return new DataConnectionScope(connection, _connectionFactory.Dialect);
 	}
 
 	/// <inheritdoc />
@@ -66,13 +66,13 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 	public IDataConnectionScope CreateScope()
 	{
 		DbConnection connection = _connectionFactory.CreateConnection();
-		return new DataConnectionScope(connection);
+		return new DataConnectionScope(connection, _connectionFactory.Dialect);
 	}
 
 	/// <inheritdoc />
 	public IDataConnectionScope CreateOpenScope()
 	{
 		DbConnection connection = _connectionFactory.CreateOpenConnection();
-		return new DataConnectionScope(connection);
+		return new DataConnectionScope(connection, _connectionFactory.Dialect);
 	}
 }

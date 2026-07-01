@@ -33,8 +33,8 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 	/// <inheritdoc/>
 	public int Order => 100;
 
-	private static readonly Lock _lock = new();
-	private static bool _patchContextAdded;
+	private static readonly Lock s_lock = new();
+	private static bool s_patchContextAdded;
 
 	/// <inheritdoc/>
 	public bool CanCompose(RestRequestContext context)
@@ -58,14 +58,14 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			throw new InvalidOperationException("The current composer cannot compose the given request context.");
 		}
 
-		if (!_patchContextAdded)
+		if (!s_patchContextAdded)
 		{
-			lock (_lock)
+			lock (s_lock)
 			{
-				if (!_patchContextAdded)
+				if (!s_patchContextAdded)
 				{
 					jsonSerializerContext.SerializerOptions.TypeInfoResolverChain.Add(PatchOperationJsonContext.Default);
-					_patchContextAdded = true;
+					s_patchContextAdded = true;
 				}
 			}
 		}

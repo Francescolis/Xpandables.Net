@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,7 +14,7 @@
  * limitations under the License.
  *
  ********************************************************************************/
-namespace System.Rests;
+namespace System.Rests.RequestBuilders;
 
 /// <summary>
 /// Provides a base class for REST request builders, offering common state management and validation for
@@ -25,21 +25,21 @@ namespace System.Rests;
 /// methods and validates that required fields (HTTP method and URL) are set before building.</remarks>
 public abstract class RestRequestBuilderBase
 {
-    internal RestBuilderState State { get; } = new();
+	internal RestBuilderState State { get; } = new();
 
-    internal RestRequestBuilderBase() { }
+	internal RestRequestBuilderBase() { }
 
-    internal void Validate()
-    {
-        if (State.Method is null)
-        {
-            throw new InvalidOperationException(
-                "HTTP method must be specified. Call one of: Get, Post, Put, Delete, Patch, Head, Options, Trace, Connect.");
-        }
+	internal void Validate()
+	{
+		if (State.Method is null)
+		{
+			throw new InvalidOperationException(
+				"HTTP method must be specified. Call one of: Get, Post, Put, Delete, Patch, Head, Options, Trace, Connect.");
+		}
 
-        if (State.Path is null && State.PathFactory is null)
-        {
-            throw new InvalidOperationException("Request URL must be specified.");
-        }
-    }
+		if (State.Path is null && State.PathFactory is null)
+		{
+			throw new InvalidOperationException("Request URL must be specified.");
+		}
+	}
 }

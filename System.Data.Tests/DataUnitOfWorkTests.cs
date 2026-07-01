@@ -176,16 +176,16 @@ public sealed class UoWEntity
 public sealed class UoWScopeFactory : IDataConnectionScopeFactory
 {
 	public Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default)
-		=> Task.FromResult<IDataConnectionScope>(new DataConnectionScope(new UoWConnection()));
+		=> Task.FromResult<IDataConnectionScope>(new DataConnectionScope(new UoWConnection(), SqlDialect.SqlServer));
 
 	public Task<IDataConnectionScope> CreateOpenScopeAsync(CancellationToken cancellationToken = default)
-		=> Task.FromResult<IDataConnectionScope>(new DataConnectionScope(new UoWConnection()));
+		=> Task.FromResult<IDataConnectionScope>(new DataConnectionScope(new UoWConnection(), SqlDialect.SqlServer));
 
 	public IDataConnectionScope CreateScope()
-		=> new DataConnectionScope(new UoWConnection());
+		=> new DataConnectionScope(new UoWConnection(), SqlDialect.SqlServer);
 
 	public IDataConnectionScope CreateOpenScope()
-		=> new DataConnectionScope(new UoWConnection());
+		=> new DataConnectionScope(new UoWConnection(), SqlDialect.SqlServer);
 }
 
 public sealed class UoWConnection : DbConnection

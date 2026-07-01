@@ -16,6 +16,7 @@
  ********************************************************************************/
 using System.Collections;
 using System.Net.Http.Headers;
+using System.Rests.RequestBuilders;
 
 using static System.Rests.RestSettings;
 
@@ -286,7 +287,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithPathParameter<TBuilder>(this TBuilder builder, string key, string value)
 		where TBuilder : RestRequestBuilderBase
-	{ (builder.State.PathParameters ??= new()).Add(key, value); return builder; }
+	{ (builder.State.PathParameters ??= []).Add(key, value); return builder; }
 
 	/// <summary>Adds multiple path parameters to the request URL template.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -296,7 +297,7 @@ public static partial class RestRequestBuilder
 	public static TBuilder WithPathParameters<TBuilder>(this TBuilder builder, IDictionary<string, string> parameters)
 		where TBuilder : RestRequestBuilderBase
 	{
-		builder.State.PathParameters ??= new();
+		builder.State.PathParameters ??= [];
 		foreach (KeyValuePair<string, string> kvp in parameters)
 		{
 			builder.State.PathParameters[kvp.Key] = kvp.Value;
@@ -312,7 +313,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithQueryParameter<TBuilder>(this TBuilder builder, string key, string? value)
 		where TBuilder : RestRequestBuilderBase
-	{ (builder.State.QueryParameters ??= new()).Add(key, value); return builder; }
+	{ (builder.State.QueryParameters ??= []).Add(key, value); return builder; }
 
 	/// <summary>Adds multiple query parameters to the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -322,7 +323,7 @@ public static partial class RestRequestBuilder
 	public static TBuilder WithQueryParameters<TBuilder>(this TBuilder builder, IDictionary<string, string?> parameters)
 		where TBuilder : RestRequestBuilderBase
 	{
-		builder.State.QueryParameters ??= new();
+		builder.State.QueryParameters ??= [];
 		foreach (KeyValuePair<string, string?> kvp in parameters)
 		{
 			builder.State.QueryParameters[kvp.Key] = kvp.Value;

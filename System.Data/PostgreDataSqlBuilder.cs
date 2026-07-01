@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -118,7 +118,7 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 
 			columns.Add(QuoteIdentifier(columnName));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter(paramName, value));
+			parameters.Add(new SqlParameter { Name = paramName, Value = value });
 		}
 
 		sql.Append("INSERT INTO ");
@@ -146,7 +146,7 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		string op = caseInsensitive ? "ILIKE" : "LIKE";
 		return $"({column} {op} {ParameterPrefix}{paramName})";
 	}
@@ -165,7 +165,7 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"{escapedValue}%"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		string op = caseInsensitive ? "ILIKE" : "LIKE";
 		return $"({column} {op} {ParameterPrefix}{paramName})";
 	}
@@ -184,7 +184,7 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter(paramName, $"%{escapedValue}"));
+		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		string op = caseInsensitive ? "ILIKE" : "LIKE";
 		return $"({column} {op} {ParameterPrefix}{paramName})";
 	}

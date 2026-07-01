@@ -30,8 +30,9 @@ namespace System.Data;
 /// </remarks>
 /// <param name="connection">The database connection to manage. May be open or closed;
 /// if closed, it will be opened lazily on first use via <see cref="EnsureOpenAsync"/>.</param>
+/// <param name="dialect">The SQL dialect used for query generation and parameter type mapping.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connection"/> is null.</exception>
-public sealed class DataConnectionScope(DbConnection connection) : IDataConnectionScope
+public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect) : IDataConnectionScope
 {
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
 	private DataTransaction? _currentTransaction;
@@ -47,6 +48,9 @@ public sealed class DataConnectionScope(DbConnection connection) : IDataConnecti
 			return _connection;
 		}
 	}
+
+	/// <inheritdoc />
+	public SqlDialect Dialect { get; } = dialect;
 
 	/// <inheritdoc />
 	/// <remarks>
@@ -174,7 +178,7 @@ public sealed class DataConnectionScope(DbConnection connection) : IDataConnecti
 	{
 		DbCommand command = CreateCommand();
 		command.CommandText = queryResult.Sql;
-		queryResult.ApplyParameters(command);
+		queryResult.ApplyParameters(command, Dialect);
 		return command;
 	}
 

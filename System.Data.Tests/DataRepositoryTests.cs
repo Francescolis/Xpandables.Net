@@ -15,7 +15,7 @@ public sealed class DataRepositoryTests
 	[Fact]
 	public void Constructor_Should_Throw_For_Null_SqlService()
 	{
-		using var scope = new DataConnectionScope(new FakeRepoConnection());
+		using var scope = new DataConnectionScope(new FakeRepoConnection(), SqlDialect.SqlServer);
 
 		Assert.Throws<NullReferenceException>(() =>
 			new DataRepository<RepoEntity>(scope, null!));
@@ -181,7 +181,7 @@ public sealed class DataRepositoryTests
 		DataTableReader reader = table.CreateDataReader();
 
 		connection.SetNextReader(reader);
-		var scope = new DataConnectionScope(connection);
+		var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
 		return (repo, connection);
 	}
@@ -196,7 +196,7 @@ public sealed class DataRepositoryTests
 			table.Rows.Add(row);
 
 		connection.SetNextReader(table.CreateDataReader());
-		var scope = new DataConnectionScope(connection);
+		var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
 		return (repo, connection);
 	}
@@ -205,7 +205,7 @@ public sealed class DataRepositoryTests
 	{
 		var connection = new FakeRepoConnection();
 		connection.SetNextScalar(scalarValue);
-		var scope = new DataConnectionScope(connection);
+		var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
 		return (repo, connection);
 	}
@@ -214,7 +214,7 @@ public sealed class DataRepositoryTests
 	{
 		var connection = new FakeRepoConnection();
 		connection.SetNextNonQuery(affectedRows);
-		var scope = new DataConnectionScope(connection);
+		var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
 		return (repo, connection);
 	}
