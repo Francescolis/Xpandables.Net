@@ -164,6 +164,16 @@ public sealed class RestResponse<TValue> : Response
 	}
 
 	/// <summary>
+	/// Converts a <see cref="RestResponse"/> to a <see cref="RestResponse{TValue}"/>.
+	/// </summary>
+	/// <param name="response">The response to convert.</param>
+	public static implicit operator RestResponse<TValue>(RestResponse response)
+	{
+		ArgumentNullException.ThrowIfNull(response);
+		return response.ToRestResponse<TValue>();
+	}
+
+	/// <summary>
 	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="RestResponse"/> with the specified result
 	/// type.
 	/// </summary>

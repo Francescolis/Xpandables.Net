@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -26,26 +26,26 @@ namespace System.Collections;
 /// </summary>
 public sealed class ElementEntryJsonConverterFactory : JsonConverterFactory
 {
-    /// <inheritdoc/>
-    public override bool CanConvert(Type typeToConvert)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
-        return typeToConvert == typeof(ElementEntry) || typeToConvert == typeof(ElementEntry?);
-    }
+	/// <inheritdoc/>
+	public override bool CanConvert(Type typeToConvert)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
+		return typeToConvert == typeof(ElementEntry);
+	}
 
-    /// <inheritdoc/>
-    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
-        ArgumentNullException.ThrowIfNull(options);
+	/// <inheritdoc/>
+	public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
+		ArgumentNullException.ThrowIfNull(options);
 
-        if (options.TypeInfoResolverChain.FirstOrDefault(resolver => resolver is ElementEntryContext) is null)
-        {
-            options.TypeInfoResolverChain.Add(ElementEntryContext.Default);
-        }
+		if (options.TypeInfoResolverChain.FirstOrDefault(resolver => resolver is ElementEntryContext) is null)
+		{
+			options.TypeInfoResolverChain.Add(ElementEntryContext.Default);
+		}
 
-        return new ElementEntryJsonConverter();
-    }
+		return new ElementEntryJsonConverter();
+	}
 }
 
 /// <summary>
@@ -53,97 +53,98 @@ public sealed class ElementEntryJsonConverterFactory : JsonConverterFactory
 /// </summary>
 public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 {
-    /// <inheritdoc/>
-    public override ElementEntry Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        if (reader.TokenType != JsonTokenType.StartObject)
-        {
-            throw new JsonException("ElementEntry must be a JSON object.");
-        }
+	/// <inheritdoc/>
+	public override ElementEntry Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+	{
+		if (reader.TokenType != JsonTokenType.StartObject)
+		{
+			throw new JsonException("ElementEntry must be a JSON object.");
+		}
 
-        string? key = null;
-        StringValues values = default;
+		string? key = null;
+		StringValues values = default;
 
-        while (reader.Read())
-        {
-            if (reader.TokenType == JsonTokenType.EndObject)
+		while (reader.Read())
+		{
+			if (reader.TokenType == JsonTokenType.EndObject)
 			{
 				break;
 			}
 
 			if (reader.TokenType == JsonTokenType.PropertyName)
-            {
+			{
 				string? propertyName = reader.GetString();
-                reader.Read();
+				reader.Read();
 
-                switch (propertyName?.ToUpperInvariant())
-                {
-                    case "KEY":
-                        key = reader.GetString();
-                        break;
-                    case "VALUES":
-                        if (reader.TokenType == JsonTokenType.StartArray)
-                        {
-                            var valuesList = new List<string>();
-                            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-                            {
-                                if (reader.TokenType == JsonTokenType.String)
-                                {
+				switch (propertyName?.ToUpperInvariant())
+				{
+					case "KEY":
+						key = reader.GetString();
+						break;
+					case "VALUES":
+						if (reader.TokenType == JsonTokenType.StartArray)
+						{
+							var valuesList = new List<string>();
+							while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+							{
+								if (reader.TokenType == JsonTokenType.String)
+								{
 									string? value = reader.GetString();
-                                    if (value is not null)
+									if (value is not null)
 									{
 										valuesList.Add(value);
 									}
 								}
-                            }
-                            values = new StringValues([.. valuesList]);
-                        }
-                        else if (reader.TokenType == JsonTokenType.String)
-                        {
+							}
+							values = new StringValues([.. valuesList]);
+						}
+						else if (reader.TokenType == JsonTokenType.String)
+						{
 							string? singleValue = reader.GetString();
-                            values = singleValue is not null ? new StringValues(singleValue) : StringValues.Empty;
-                        }
-                        break;
-                }
-            }
-        }
+							values = singleValue is not null ? new StringValues(singleValue) : StringValues.Empty;
+						}
+						break;
+				}
+			}
+		}
 
-        if (string.IsNullOrEmpty(key))
-        {
-            throw new JsonException("ElementEntry requires a non-null key.");
-        }
+		if (string.IsNullOrEmpty(key))
+		{
+			throw new JsonException("ElementEntry requires a non-null key.");
+		}
 
-        return new ElementEntry { Key = key, Values = values };
-    }
+		return new ElementEntry(key, values);
+	}
 
-    /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, ElementEntry value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
+	/// <inheritdoc/>
+	public override void Write(Utf8JsonWriter writer, ElementEntry value, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		ArgumentNullException.ThrowIfNull(writer);
 
-        writer.WriteStartObject();
-        writer.WriteString("key", value.Key);
+		writer.WriteStartObject();
+		writer.WriteString("key", value.Key);
 
-        writer.WritePropertyName("values");
-        if (value.Values.Count == 0)
-        {
-            writer.WriteStartArray();
-            writer.WriteEndArray();
-        }
-        else if (value.Values.Count == 1)
-        {
-            writer.WriteStringValue(value.Values[0]);
-        }
-        else
-        {
-            writer.WriteStartArray();
-            foreach (string? val in value.Values)
-            {
-                writer.WriteStringValue(val);
-            }
-            writer.WriteEndArray();
-        }
+		writer.WritePropertyName("values");
+		if (value.Values.Count == 0)
+		{
+			writer.WriteStartArray();
+			writer.WriteEndArray();
+		}
+		else if (value.Values.Count == 1)
+		{
+			writer.WriteStringValue(value.Values[0]);
+		}
+		else
+		{
+			writer.WriteStartArray();
+			foreach (string? val in value.Values)
+			{
+				writer.WriteStringValue(val);
+			}
+			writer.WriteEndArray();
+		}
 
-        writer.WriteEndObject();
-    }
+		writer.WriteEndObject();
+	}
 }

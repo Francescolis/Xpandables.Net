@@ -22,13 +22,8 @@ namespace System.Rests.ResponseBuilders;
 /// <summary>
 /// Composes a failure RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
-/// <param name="statusCodeExtension">An optional implementation of <see cref="IHttpStatusCodeExtension"/> used to map
-/// HTTP status codes to exceptions. If null, the default <see cref="HttpStatusCodeExtension"/> is used.</param>
-public sealed class RestResponseFailureComposer(
-	IHttpStatusCodeExtension? statusCodeExtension = null) : IRestResponseComposer
+public sealed class RestResponseFailureComposer : IRestResponseComposer
 {
-	private readonly IHttpStatusCodeExtension _statusCodeExtension =
-		statusCodeExtension ?? new HttpStatusCodeExtension();
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
 	{
@@ -59,15 +54,22 @@ public sealed class RestResponseFailureComposer(
 				.ConfigureAwait(false);
 		}
 
+		Result result = errorContent switch
+		{
+			null or "" => Result.Failure(response.StatusCode)
+				.WithHeaders(response.Headers.ToElementCollection()),
+			_ => errorContent.ToResult()
+				.WithStatusCode(response.StatusCode)
+				.WithHeaders(response.Headers.ToElementCollection())
+		};
+
 		errorContent = $"Response status code does not indicate success: " +
 			$"{(int)response.StatusCode} ({response.ReasonPhrase}). {errorContent}";
 
 		return new RestResponse
 		{
 			ReasonPhrase = response.ReasonPhrase,
-			Result = Result.Failure(response.StatusCode)
-			.WithException(_statusCodeExtension.GetException(response.StatusCode, errorContent))
-			.WithHeaders(response.Headers.ToElementCollection()),
+			Result = result,
 			Version = response.Version
 		};
 	}

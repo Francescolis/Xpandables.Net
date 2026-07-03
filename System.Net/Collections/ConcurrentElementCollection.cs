@@ -15,6 +15,7 @@
  *
  ********************************************************************************/
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 
@@ -124,7 +125,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 		var collection = new ConcurrentElementCollection();
 		foreach (KeyValuePair<string, StringValues> kvp in dictionary)
 		{
-			collection.AddInternal(new ElementEntry { Key = kvp.Key, Values = kvp.Value });
+			collection.AddInternal(new ElementEntry(kvp.Key, kvp.Value));
 		}
 		return collection;
 	}
@@ -140,21 +141,23 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	public IEnumerable<StringValues> Values => _entries.Values.Select(e => e.Values);
 
 	/// <summary>
-	/// Gets the value associated with the specified key, or null if not found.
-	/// </summary>
-	public ElementEntry? TryGet(string key)
-	{
-		ArgumentException.ThrowIfNullOrEmpty(key);
-		return _entries.TryGetValue(key, out ElementEntry entry) ? entry : null;
-	}
-
-	/// <summary>
 	/// Attempts to get the value associated with the specified key.
 	/// </summary>
-	public bool TryGetValue(string key, out ElementEntry entry)
+	public bool TryGetValue(string key, [NotNullWhen(true)] out ElementEntry? entry)
 	{
 		ArgumentException.ThrowIfNullOrEmpty(key);
 		return _entries.TryGetValue(key, out entry);
+	}
+
+	/// <summary>
+	/// Attempts to retrieve the element entry associated with the specified key.
+	/// </summary>
+	/// <param name="key">The key of the element entry to retrieve.</param>
+	/// <returns>The element entry if found; otherwise, <see langword="null"/>.</returns>
+	public ElementEntry? TryGetValue(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		return _entries.TryGetValue(key, out ElementEntry? entry) ? entry : null;
 	}
 
 	/// <summary>
@@ -163,6 +166,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	public void Add(ElementEntry entry)
 	{
+		ArgumentNullException.ThrowIfNull(entry);
 		ArgumentException.ThrowIfNullOrEmpty(entry.Key);
 
 		_entries.AddOrUpdate(
@@ -217,7 +221,7 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 
 		foreach (KeyValuePair<string, StringValues> kvp in values)
 		{
-			Add(new ElementEntry { Key = kvp.Key, Values = kvp.Value });
+			Add(new ElementEntry(kvp.Key, kvp.Value));
 		}
 	}
 

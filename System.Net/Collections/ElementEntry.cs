@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,8 +16,8 @@
  ********************************************************************************/
 
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
+
 using Microsoft.Extensions.Primitives;
 
 namespace System.Collections;
@@ -31,25 +31,17 @@ namespace System.Collections;
 /// <para>For serialization and deserialization of <see cref="ElementEntry"/> instances, it is recommended to use the
 /// <see cref="ElementEntryContext"/> source generation context. This approach provides better performance</para>
 /// </remarks>
-[StructLayout(LayoutKind.Auto)]
-[JsonConverter(typeof(ElementEntryJsonConverterFactory))]
-public readonly record struct ElementEntry
+public sealed record ElementEntry
 {
 	/// <summary>
 	/// Gets the key of the entry.
 	/// </summary>
-	public readonly required string Key { get; init; }
+	public required string Key { get; init; }
 
 	/// <summary>
 	/// Gets the values associated with the key.
 	/// </summary>
-	public readonly required StringValues Values { get; init; }
-
-	/// <summary>
-	/// Gets a value indicating whether the current instance contains no key and no values.
-	/// </summary>
-	[JsonIgnore]
-	public readonly bool IsEmpty => string.IsNullOrEmpty(Key) && Values.Count == 0;
+	public required StringValues Values { get; init; }
 
 	/// <summary>
 	/// Initializes a new instance of the ElementEntry class with the specified key and associated values.
@@ -70,7 +62,17 @@ public readonly record struct ElementEntry
 	/// Returns a string representation of the <see cref="ElementEntry"/> instance.
 	/// </summary>
 	/// <returns> A string that represents the current <see cref="ElementEntry"/>.</returns>
-	public override readonly string ToString() => $"{Key}: {Values}";
+	public override string ToString() => $"{Key}: {Values}";
+
+	/// <summary>
+	/// Implicitly converts an <see cref="ElementEntry"/> to a <see cref="string"/>.
+	/// </summary>
+	/// <param name="entry">The ElementEntry to convert.</param>
+	public static implicit operator string(ElementEntry entry)
+	{
+		ArgumentNullException.ThrowIfNull(entry);
+		return entry.ToString();
+	}
 }
 
 /// <summary>
