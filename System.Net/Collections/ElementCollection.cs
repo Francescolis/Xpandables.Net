@@ -130,7 +130,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 		get
 		{
 			ArgumentException.ThrowIfNullOrEmpty(key);
-			return TryGetValue(key, out ElementEntry? entry) ? entry : null;
+			return TryGetEntry(key, out ElementEntry? entry) ? entry : null;
 		}
 	}
 
@@ -141,7 +141,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	/// <param name="entry">When this method returns, contains the entry associated with the specified key, if the key is found; otherwise, the default value.</param>
 	/// <returns><c>true</c> if the collection contains an entry with the specified key; otherwise, <c>false</c>.</returns>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	public bool TryGetValue(string key, [NotNullWhen(true)] out ElementEntry? entry)
+	public bool TryGetEntry(string key, [NotNullWhen(true)] out ElementEntry? entry)
 	{
 		if (_keyIndex?.TryGetValue(key, out int index) == true && index < _entries.Count)
 		{
@@ -158,8 +158,169 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	/// <param name="key">The key of the element entry to get.</param>
 	/// <returns>The element entry if found; otherwise, <see langword="null"/>.</returns>
-	public ElementEntry? TryGetValue(string key) =>
-		TryGetValue(key, out ElementEntry? entry) ? entry : null;
+	public ElementEntry? TryGetEntry(string key) =>
+		TryGetEntry(key, out ElementEntry? entry) ? entry : null;
+
+	/// <summary>
+	/// Gets the element entry associated with the specified key.
+	/// </summary>
+	/// <param name="key">The key of the entry to retrieve.</param>
+	/// <returns>The element entry associated with the specified key.</returns>
+	/// <exception cref="KeyNotFoundException">The specified key was not found in the collection.</exception>
+	public ElementEntry GetEntry(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+
+		if (TryGetEntry(key, out ElementEntry? entry))
+		{
+			return entry;
+		}
+
+		throw new KeyNotFoundException($"The specified key '{key}' was not found in the collection.");
+	}
+
+	/// <summary>
+	/// Attempts to retrieve the string value associated with the specified key.
+	/// </summary>
+	/// <param name="key">The key to look up.</param>
+	/// <returns>The string value if found and available; otherwise, <see langword="null"/>.</returns>
+	public string? TryGetStringEntry(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		return TryGetEntry(key, out ElementEntry? entry) && entry.Values.Count > 0 ? entry.Values.ToString() : null;
+	}
+
+	/// <summary>
+	/// Gets the string values associated with the specified key.
+	/// </summary>
+	/// <param name="key">The key of the values to get.</param>
+	/// <returns>The string values associated with the key, or <see cref="StringValues.Empty"/> if the key is not found.</returns>
+	public StringValues TryGetStringValues(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		return TryGetEntry(key, out ElementEntry? entry) ? entry.Values : StringValues.Empty;
+	}
+
+	/// <summary>
+	/// Gets the string values associated with the specified key.
+	/// </summary>
+	/// <param name="key">The key to retrieve values for.</param>
+	/// <returns>The string values associated with the key.</returns>
+	/// <exception cref="KeyNotFoundException">The specified key was not found in the collection.</exception>
+	public StringValues GetStringValues(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+
+		if (TryGetEntry(key, out ElementEntry? entry))
+		{
+			return entry.Values;
+		}
+
+		throw new KeyNotFoundException($"The specified key '{key}' was not found in the collection.");
+	}
+
+	/// <summary>
+	/// Gets the string representation of the values associated with the specified key.
+	/// </summary>
+	/// <param name="key">The key of the entry to retrieve.</param>
+	/// <returns>The string representation of the values associated with the key.</returns>
+	/// <exception cref="KeyNotFoundException">The key was not found in the collection.</exception>
+	public string GetStringEntry(string key)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+
+		if (TryGetEntry(key, out ElementEntry? entry) && entry.Values.Count > 0)
+		{
+			return entry.Values.ToString();
+		}
+
+		throw new KeyNotFoundException($"The specified key '{key}' was not found in the collection.");
+	}
+
+	/// <summary>
+	/// Attempts to retrieve the value associated with the specified key and converts it to the specified type.
+	/// </summary>
+	/// <typeparam name="TValue">The type to convert the value to.</typeparam>
+	/// <param name="key">The key of the value to retrieve.</param>
+	/// <param name="converter">The function used to convert the string value to <typeparamref name="TValue"/>.</param>
+	/// <returns>The converted value if the key exists; otherwise, the default value of <typeparamref name="TValue"/>.</returns>
+	[return: MaybeNull]
+	public TValue TryGetValue<TValue>(string key, Converter<string, TValue> converter)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		ArgumentNullException.ThrowIfNull(converter);
+
+		if (TryGetStringEntry(key) is string value)
+		{
+			return converter(value);
+		}
+
+		return default;
+	}
+
+	/// <summary>
+	/// Gets the value associated with the specified key and converts it using the provided converter.
+	/// </summary>
+	/// <typeparam name="TValue">The type to convert the value to.</typeparam>
+	/// <param name="key">The key of the value to retrieve.</param>
+	/// <param name="converter">The converter function to transform the string value.</param>
+	/// <returns>The converted value of type <typeparamref name="TValue"/>.</returns>
+	/// <exception cref="KeyNotFoundException">The key was not found in the collection.</exception>
+	public TValue GetValue<TValue>(string key, Converter<string, TValue> converter)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		ArgumentNullException.ThrowIfNull(converter);
+
+		if (TryGetStringEntry(key) is string value)
+		{
+			return converter(value);
+		}
+
+		throw new KeyNotFoundException($"The specified key '{key}' was not found in the collection.");
+	}
+
+	/// <summary>
+	/// Attempts to retrieve the value associated with the specified key and convert it using the provided converter.
+	/// </summary>
+	/// <typeparam name="TValue">The type of the value to convert to.</typeparam>
+	/// <param name="key">The key to retrieve the value for.</param>
+	/// <param name="converter">The function to convert the string values to the target type.</param>
+	/// <returns>The converted value if the key exists and has values; otherwise, the default value of <typeparamref
+	/// name="TValue"/>.</returns>
+	[return: MaybeNull]
+	public TValue TryGetValue<TValue>(string key, Converter<StringValues, TValue> converter)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		ArgumentNullException.ThrowIfNull(converter);
+
+		if (TryGetStringValues(key) is StringValues values && values.Count > 0)
+		{
+			return converter(values);
+		}
+
+		return default;
+	}
+
+	/// <summary>
+	/// Retrieves the value associated with the specified key and converts it using the provided converter.
+	/// </summary>
+	/// <typeparam name="TValue">The type of the value to return.</typeparam>
+	/// <param name="key">The key of the value to retrieve.</param>
+	/// <param name="converter">The function used to convert the string values to the desired type.</param>
+	/// <returns>The converted value associated with the specified key.</returns>
+	/// <exception cref="KeyNotFoundException">The key was not found in the collection.</exception>
+	public TValue GetValue<TValue>(string key, Converter<StringValues, TValue> converter)
+	{
+		ArgumentException.ThrowIfNullOrEmpty(key);
+		ArgumentNullException.ThrowIfNull(converter);
+
+		if (TryGetStringValues(key) is StringValues values && values.Count > 0)
+		{
+			return converter(values);
+		}
+
+		throw new KeyNotFoundException($"The specified key '{key}' was not found in the collection.");
+	}
 
 	/// <summary>
 	/// Determines whether the collection contains an entry with the specified key.
@@ -397,7 +558,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 		// Compare entries by keys and values
 		foreach (ElementEntry entry in this)
 		{
-			if (!other.TryGetValue(entry.Key, out ElementEntry? otherEntry))
+			if (!other.TryGetEntry(entry.Key, out ElementEntry? otherEntry))
 			{
 				return false;
 			}

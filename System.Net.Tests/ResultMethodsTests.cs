@@ -147,7 +147,7 @@ public sealed class ResultMethodsTests
         var result = Result.NotFound("user", "user not found");
 
         Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
-        Assert.True(result.Errors.TryGetValue("user", out ElementEntry entry));
+        Assert.True(result.Errors.TryGetEntry("user", out ElementEntry entry));
         Assert.Equal("user not found", entry.Values.ToString());
     }
 
@@ -190,7 +190,7 @@ public sealed class ResultMethodsTests
         var result = Result.Conflict("item", "conflict occurred");
 
         Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
-        Assert.True(result.Errors.TryGetValue("item", out ElementEntry entry));
+        Assert.True(result.Errors.TryGetEntry("item", out ElementEntry entry));
         Assert.Equal("conflict occurred", entry.Values.ToString());
     }
 

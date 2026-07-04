@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <Platforms>x64</Platforms>
+    <NoWarn>$(NoWarn);CS8600</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

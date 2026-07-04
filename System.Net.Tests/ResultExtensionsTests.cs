@@ -151,7 +151,7 @@ public sealed class ResultExtensionsTests
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
         Assert.Equal("Bad Request", result.Title);
         Assert.Equal("Invalid input", result.Detail);
-        Assert.True(result.Errors.TryGetValue("field1", out ElementEntry entry));
+        Assert.True(result.Errors.TryGetEntry("field1", out ElementEntry entry));
         Assert.Equal("error1", entry.Values.ToString());
     }
 
@@ -178,9 +178,9 @@ public sealed class ResultExtensionsTests
         var json = """{"errors":{"name":"Name is required","age":"Must be 18+"}}""";
 		ElementCollection errors = json.ToErrors();
 
-        Assert.True(errors.TryGetValue("name", out ElementEntry nameEntry));
+        Assert.True(errors.TryGetEntry("name", out ElementEntry nameEntry));
         Assert.Equal("Name is required", nameEntry.Values.ToString());
-        Assert.True(errors.TryGetValue("age", out ElementEntry ageEntry));
+        Assert.True(errors.TryGetEntry("age", out ElementEntry ageEntry));
         Assert.Equal("Must be 18+", ageEntry.Values.ToString());
     }
 

@@ -58,7 +58,7 @@ public sealed class ExceptionExtensionsTests
 
 		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("field1", out ElementEntry entry));
+        Assert.True(entries.TryGetEntry("field1", out ElementEntry entry));
         Assert.Equal("Invalid field", entry.Values.ToString());
     }
 
@@ -87,7 +87,7 @@ public sealed class ExceptionExtensionsTests
 
 		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("name", out ElementEntry entry));
+        Assert.True(entries.TryGetEntry("name", out ElementEntry entry));
         Assert.Equal("Name required", entry.Values.ToString());
     }
 
@@ -110,8 +110,8 @@ public sealed class ExceptionExtensionsTests
 
 		ElementCollection entries = aggregate.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("field1", out _));
-        Assert.True(entries.TryGetValue("field2", out _));
+        Assert.True(entries.TryGetEntry("field1", out _));
+        Assert.True(entries.TryGetEntry("field2", out _));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class ExceptionExtensionsTests
 
 		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("roles", out ElementEntry entry));
+        Assert.True(entries.TryGetEntry("roles", out ElementEntry entry));
         Assert.Equal(2, entry.Values.Count);
     }
 
@@ -138,9 +138,9 @@ public sealed class ExceptionExtensionsTests
 
         ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.TryGetValue("email", out ElementEntry emailEntry));
+        Assert.True(entries.TryGetEntry("email", out ElementEntry emailEntry));
         Assert.Equal("Invalid email", emailEntry.Values.ToString());
-        Assert.True(entries.TryGetValue("name", out ElementEntry nameEntry));
+        Assert.True(entries.TryGetEntry("name", out ElementEntry nameEntry));
         Assert.Equal("Required", nameEntry.Values.ToString());
     }
 

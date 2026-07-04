@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
-********************************************************************************/
+ ********************************************************************************/
 using System.Collections;
 using System.Results;
 
@@ -63,13 +63,19 @@ public sealed class RestResponseFailureComposer : IRestResponseComposer
 				.WithHeaders(response.Headers.ToElementCollection())
 		};
 
-		errorContent = $"Response status code does not indicate success: " +
-			$"{(int)response.StatusCode} ({response.ReasonPhrase}). {errorContent}";
+		var exceptionMessage = $"Response status code does not indicate success: " +
+			$"{(int)response.StatusCode} ({response.ReasonPhrase}).";
+		if (!string.IsNullOrEmpty(errorContent))
+		{
+			exceptionMessage += $" {errorContent}";
+		}
+
+		var exception = new HttpRequestException(exceptionMessage, inner: null, statusCode: response.StatusCode);
 
 		return new RestResponse
 		{
 			ReasonPhrase = response.ReasonPhrase,
-			Result = result,
+			Result = result.WithException(exception),
 			Version = response.Version
 		};
 	}

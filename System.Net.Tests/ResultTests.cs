@@ -312,7 +312,7 @@ public sealed class ResultTests
 	{
 		Result result = new Result().WithHeader("X-Custom", "value1");
 
-		Assert.True(result.Headers.TryGetValue("X-Custom", out ElementEntry entry));
+		Assert.True(result.Headers.TryGetEntry("X-Custom", out ElementEntry entry));
 		Assert.Equal("value1", entry.Values.ToString());
 	}
 
@@ -336,7 +336,7 @@ public sealed class ResultTests
 	{
 		Result result = new Result().WithExtension("trace-id", "abc123");
 
-		Assert.True(result.Extensions.TryGetValue("trace-id", out ElementEntry entry));
+		Assert.True(result.Extensions.TryGetEntry("trace-id", out ElementEntry entry));
 		Assert.Equal("abc123", entry.Values.ToString());
 	}
 
@@ -360,7 +360,7 @@ public sealed class ResultTests
 	{
 		Result result = Result.Failure().WithError("field1", "error message");
 
-		Assert.True(result.Errors.TryGetValue("field1", out ElementEntry entry));
+		Assert.True(result.Errors.TryGetEntry("field1", out ElementEntry entry));
 		Assert.Equal("error message", entry.Values.ToString());
 	}
 

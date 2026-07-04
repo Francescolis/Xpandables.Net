@@ -267,11 +267,12 @@ public static partial class ResultExtensions
 			out _,
 			out _,
 			out _,
-			out ElementCollection errors)
+			out ElementCollection errors,
+			out _,
+			out _)
 			? errors
 			: ElementCollection.Empty;
 	}
-
 	/// <summary>
 	/// Creates a <see cref="Result"/> from a plain message or an embedded problem-details JSON payload.
 	/// </summary>
@@ -286,16 +287,30 @@ public static partial class ResultExtensions
 			out HttpStatusCode statusCode,
 			out string title,
 			out string detail,
-			out ElementCollection errors))
+			out ElementCollection errors,
+			out Uri? location,
+			out ElementCollection extensions))
 		{
 			return CreateDefaultFailure(message);
 		}
 
-		return Result
+		Result result = Result
 			.Failure(statusCode)
 			.WithTitle(title)
 			.WithDetail(detail)
 			.WithErrors(errors);
+
+		if (location is not null)
+		{
+			result = result.WithLocation(location);
+		}
+
+		if (!extensions.IsEmpty)
+		{
+			result = result.WithExtensions(extensions);
+		}
+
+		return result;
 	}
 
 	private static bool TryParseProblemDetails(
@@ -303,12 +318,16 @@ public static partial class ResultExtensions
 		out HttpStatusCode statusCode,
 		out string title,
 		out string detail,
-		out ElementCollection errors)
+		out ElementCollection errors,
+		out Uri? location,
+		out ElementCollection extensions)
 	{
 		statusCode = HttpStatusCode.BadRequest;
 		title = string.Empty;
 		detail = string.Empty;
 		errors = ElementCollection.Empty;
+		location = null;
+		extensions = ElementCollection.Empty;
 
 		if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
 		{
@@ -337,6 +356,8 @@ public static partial class ResultExtensions
 				? parsedDetail
 				: statusCode.Detail;
 			errors = GetErrors(root);
+			location = TryGetInstance(root);
+			extensions = GetExtensions(root);
 			return true;
 		}
 		catch
@@ -351,6 +372,81 @@ public static partial class ResultExtensions
 			.Failure()
 			.WithTitle(message)
 			.WithDetail(HttpStatusCode.BadRequest.Detail);
+
+	private static Uri? TryGetInstance(JsonElement root)
+	{
+		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "instance", out JsonElement element)
+			|| element.ValueKind != JsonValueKind.String)
+		{
+			return null;
+		}
+
+		string? value = element.GetString();
+		if (string.IsNullOrWhiteSpace(value))
+		{
+			return null;
+		}
+
+		return Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri) ? uri : null;
+	}
+
+	private static ElementCollection GetExtensions(JsonElement root)
+	{
+		HashSet<string> standardFields = new(StringComparer.OrdinalIgnoreCase)
+		{
+			"type", "title", "status", "detail", "instance", "errors"
+		};
+
+		var entries = new List<ElementEntry>();
+		foreach (JsonProperty property in root.EnumerateObject())
+		{
+			if (string.IsNullOrWhiteSpace(property.Name) || standardFields.Contains(property.Name))
+			{
+				continue;
+			}
+
+			string key = property.Name;
+			switch (property.Value.ValueKind)
+			{
+				case JsonValueKind.String:
+				{
+					string? value = property.Value.GetString();
+					if (!string.IsNullOrWhiteSpace(value))
+					{
+						entries.Add(new ElementEntry(key, value));
+					}
+					break;
+				}
+				case JsonValueKind.Number:
+				case JsonValueKind.True:
+				case JsonValueKind.False:
+					entries.Add(new ElementEntry(key, property.Value.GetRawText()));
+					break;
+				case JsonValueKind.Array:
+				{
+					var values = new List<string>();
+					foreach (JsonElement item in property.Value.EnumerateArray())
+					{
+						values.Add(item.ValueKind == JsonValueKind.String
+							? item.GetString() ?? string.Empty
+							: item.GetRawText());
+					}
+
+					values.RemoveAll(static s => string.IsNullOrWhiteSpace(s));
+					if (values.Count > 0)
+					{
+						entries.Add(new ElementEntry(key, values.ToArray()));
+					}
+					break;
+				}
+				case JsonValueKind.Object:
+					entries.Add(new ElementEntry(key, property.Value.GetRawText()));
+					break;
+			}
+		}
+
+		return entries.Count == 0 ? ElementCollection.Empty : ElementCollection.With(entries);
+	}
 
 	private static bool TryGetStatusCode(JsonElement root, out HttpStatusCode statusCode)
 	{

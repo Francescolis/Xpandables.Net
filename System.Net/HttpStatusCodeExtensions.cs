@@ -204,6 +204,11 @@ public static class HttpStatusCodeExtensions
 		public bool IsUpgradeRequired => statusCode == HttpStatusCode.UpgradeRequired;
 
 		/// <summary>
+		/// Indicates whether the status code is UnprocessableContent (422).
+		/// </summary>
+		public bool IsUnprocessableContent => statusCode == HttpStatusCode.UnprocessableContent;
+
+		/// <summary>
 		/// Determines whether the specified HTTP status code is Precondition Required (428).
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code is Precondition Required; otherwise, <see langword="false"/>.</returns>

@@ -41,6 +41,18 @@ public sealed class IRestResponseComposerTests
 		Assert.True(response.Result.IsFailure);
 		Assert.Equal(HttpStatusCode.NotFound, response.Result.StatusCode);
 		Assert.NotNull(response.Result.Exception);
+		Assert.IsType<HttpRequestException>(response.Result.Exception);
+
+		// ProblemDetails parsing assertions
+		Assert.Equal("Resource Not Found", response.Result.Title);
+		Assert.Equal("The requested resource was not found.", response.Result.Detail);
+		Assert.Equal("/api/users/42", response.Result.Location?.ToString());
+
+		// Extensions assertions
+		Assert.NotNull(response.Result.Extensions["traceId"]);
+		Assert.Equal("abc-123-def", (string?)response.Result.Extensions["traceId"]!.Values);
+		Assert.NotNull(response.Result.Extensions["customField"]);
+		Assert.Equal("some value", (string?)response.Result.Extensions["customField"]!.Values);
 	}
 
 	[Fact]
@@ -176,7 +188,17 @@ public sealed class IRestResponseComposerTests
 	{
 		var message = new HttpResponseMessage(HttpStatusCode.NotFound)
 		{
-			Content = new StringContent("Not Found"),
+			Content = new StringContent("""
+				{
+					"type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+					"title": "Resource Not Found",
+					"status": 404,
+					"detail": "The requested resource was not found.",
+					"instance": "/api/users/42",
+					"traceId": "abc-123-def",
+					"customField": "some value"
+				}
+				"""),
 			Version = new Version(1, 1)
 		};
 		return new RestResponseContext
