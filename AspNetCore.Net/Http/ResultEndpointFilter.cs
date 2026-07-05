@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Reflection;
 using System.Results;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -55,89 +54,52 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		try
+		object? objectResult = await next(context).ConfigureAwait(false);
+
+		if (objectResult is Result result)
 		{
-			object? objectResult = await next(context).ConfigureAwait(false);
+			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices
+				.GetRequiredService<IResultHeaderWriter>();
 
-			if (objectResult is Result result)
+			await headerWriter
+				.WriteAsync(context.HttpContext, result)
+				.ConfigureAwait(false);
+
+			if (!result.IsSuccess)
 			{
-				IResultHeaderWriter headerWriter = context.HttpContext.RequestServices
-					.GetRequiredService<IResultHeaderWriter>();
-
-				await headerWriter
-					.WriteAsync(context.HttpContext, result)
-					.ConfigureAwait(false);
-
-				if (!result.IsSuccess)
-				{
-					ResultLog.LogResultFailure(
-						_logger,
-						context.HttpContext.Request.Method,
-						context.HttpContext.Request.Path,
-						result.StatusCode,
-						result.Exception?.ToString() ?? result.Errors.ToString());
-
-					await _problemDetailsService.WriteAsync(new ProblemDetailsContext
-					{
-						HttpContext = context.HttpContext,
-						ProblemDetails = result.ToProblemDetails(context.HttpContext),
-						Exception = result.Exception
-					}).ConfigureAwait(false);
-
-					return Results.Empty;
-				}
-
-				ResultLog.LogResultCompleted(
+				ResultLog.LogResultFailure(
 					_logger,
 					context.HttpContext.Request.Method,
 					context.HttpContext.Request.Path,
-					result.StatusCode);
+					result.StatusCode,
+					result.Exception?.ToString() ?? result.Errors.ToString());
 
-				if (result.GetObjectValue() is not null)
+				await _problemDetailsService.WriteAsync(new ProblemDetailsContext
 				{
-					objectResult = result.GetObjectValue();
-				}
-				else
-				{
-					return Results.Empty;
-				}
+					HttpContext = context.HttpContext,
+					ProblemDetails = result.ToProblemDetails(context.HttpContext),
+					Exception = result.Exception
+				}).ConfigureAwait(false);
+
+				return Results.Empty;
 			}
 
-			return objectResult;
-		}
-		catch (OperationCanceledException)
-		{
-			throw;
-		}
-		catch (Exception exception)
-			when (!context.HttpContext.Response.HasStarted)
-		{
-			if (exception is TargetInvocationException targetInvocation)
-			{
-				exception = targetInvocation.InnerException ?? targetInvocation;
-			}
-
-			ResultLog.LogUnhandledException(
+			ResultLog.LogResultCompleted(
 				_logger,
 				context.HttpContext.Request.Method,
 				context.HttpContext.Request.Path,
-				exception);
+				result.StatusCode);
 
-			Result result = exception switch
+			if (result.GetObjectValue() is not null)
 			{
-				BadHttpRequestException badHttpRequestException => badHttpRequestException.ToResult(context.HttpContext),
-				ResultException executionResultException => executionResultException.Result,
-				_ => exception.ToResult()
-			};
-
-			await _problemDetailsService.WriteAsync(new ProblemDetailsContext
+				objectResult = result.GetObjectValue();
+			}
+			else
 			{
-				HttpContext = context.HttpContext,
-				ProblemDetails = result.ToProblemDetails(context.HttpContext),
-				Exception = exception
-			}).ConfigureAwait(false);
-
-			return Results.Empty;
+				return Results.Empty;
+			}
 		}
+
+		return objectResult;
 	}
 }

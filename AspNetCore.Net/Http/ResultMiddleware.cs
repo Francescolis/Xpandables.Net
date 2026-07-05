@@ -14,9 +14,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Results;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -79,15 +81,25 @@ public sealed class ResultMiddleware : IMiddleware
 			Result result = exception switch
 			{
 				BadHttpRequestException badHttpRequestException => badHttpRequestException.ToResult(context),
+				ResultException resultException => resultException.Result,
 				_ => exception.ToResult()
 			};
 
-			await _problemDetailsService.WriteAsync(new ProblemDetailsContext
-			{
-				HttpContext = context,
-				ProblemDetails = result.ToProblemDetails(context),
-				Exception = exception
-			}).ConfigureAwait(false);
+			IResultHeaderWriter headerWriter = context.RequestServices
+				.GetRequiredService<IResultHeaderWriter>();
+
+			await headerWriter
+				.WriteAsync(context, result)
+				.ConfigureAwait(false);
+
+			await _problemDetailsService
+				.WriteAsync(new ProblemDetailsContext
+				{
+					HttpContext = context,
+					ProblemDetails = result.ToProblemDetails(context),
+					Exception = exception
+				})
+				.ConfigureAwait(false);
 		}
 	}
 }
