@@ -331,7 +331,7 @@ public partial class Result : IEquatable<Result>
 	/// <typeparam name="TValue">The type of the value to include in the result.</typeparam>
 	/// <param name="value">The value to include in the result.</param>
 	/// <returns>A Result containing the specified value and copied properties from the current instance.</returns>
-	public Result<TValue> ToResult<TValue>(TValue? value = default)
+	public Result<TValue> ToResult<TValue>(object? value = null)
 	{
 		return new Result<TValue>
 		{
@@ -343,9 +343,8 @@ public partial class Result : IEquatable<Result>
 			Errors = Errors,
 			Exception = Exception,
 			Extensions = Extensions,
-			Value = value ?? (Value is TValue val ? val : default)
-		}
-		;
+			Value = value is TValue typedValue ? typedValue : default
+		};
 	}
 
 	/// <summary>
