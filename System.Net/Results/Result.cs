@@ -343,7 +343,7 @@ public partial class Result : IEquatable<Result>
 			Errors = Errors,
 			Exception = Exception,
 			Extensions = Extensions,
-			Value = value is TValue typedValue ? typedValue : default
+			Value = value is TValue typedValue ? typedValue : Value is TValue existingValue ? existingValue : default
 		};
 	}
 
@@ -360,6 +360,12 @@ public partial class Result : IEquatable<Result>
 /// <typeparam name="TValue">The type of the result value.</typeparam>
 public class Result<TValue> : Result, IEquatable<Result<TValue>>
 {
+	/// <summary>
+	/// Indicates whether the operation was successful based on the HTTP status code.
+	/// </summary>
+	[MemberNotNullWhen(true, nameof(Value))]
+	public new bool IsSuccess => StatusCode.IsSuccess;
+
 	/// <summary>
 	/// Gets or sets the value of the result.
 	/// </summary>

@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
-
 namespace Microsoft.EntityFramework;
 
 /// <summary>
@@ -25,23 +23,34 @@ namespace Microsoft.EntityFramework;
 /// in a relational database. It uses <see cref="DataContext"/> to interact with the database and supports all standard
 /// repository operations including querying, adding, updating, and deleting entities asynchronously.</remarks>
 /// <remarks>
-/// Initializes a new instance of the <see cref="EntityRepository{TEntity}"/> class.
+/// Initializes a new instance of the <see cref="EntityRepository"/> class.
 /// </remarks>
-/// <param name="context">The Entity Framework DbContext to use for database operations.</param>
 /// <exception cref="ArgumentNullException">Thrown when context is null.</exception>
-/// <typeparam name="TEntity">The type of the entity to query from the data source. Must be a reference type.</typeparam>
-public abstract class EntityRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TEntity>(DataContext context) :
-	IEntityRepository, IDataContextContextReceiver<DataContext>
-	where TEntity : class
+public abstract class EntityRepository : IEntityRepository, IDataContextContextReceiver<DataContext>
 {
-	private DataContext _context = context ?? throw new ArgumentNullException(nameof(context));
+	private DataContext? _context;
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="EntityRepository"/> class.
+	/// </summary>
+	protected EntityRepository() { }
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="EntityRepository"/> class.
+	/// </summary>
+	/// <param name="context">The data context.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
+	protected EntityRepository(DataContext context)
+	{
+		_context = context ?? throw new ArgumentNullException(nameof(context));
+	}
 
 	/// <summary>
 	/// Gets the data context used for database operations.
 	/// </summary>
 	/// <remarks>The context must be provided and cannot be null. It is used to manage the database connection
 	/// and track changes to entities.</remarks>
-	protected DataContext Context => _context;
+	protected DataContext Context => _context ?? throw new InvalidOperationException("Data context has not been initialized.");
 
 	/// <inheritdoc />
 	public void Receive(DataContext context)
@@ -53,6 +62,6 @@ public abstract class EntityRepository<[DynamicallyAccessedMembers(DynamicallyAc
 	/// <inheritdoc />
 	public Task SaveChangesAsync(CancellationToken cancellationToken = default)
 	{
-		return _context.SaveChangesAsync(cancellationToken);
+		return Context.SaveChangesAsync(cancellationToken);
 	}
 }

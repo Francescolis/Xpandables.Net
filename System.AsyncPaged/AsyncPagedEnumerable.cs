@@ -239,7 +239,14 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 }
 
-internal sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, IDisposable
+/// <summary>
+/// Provides an asynchronously paged enumerable that uses a factory function to lazily initialize the underlying
+/// enumerable sequence.
+/// </summary>
+/// <remarks>The factory function is invoked once when enumeration begins or when pagination information is first
+/// requested. Initialization is thread-safe and the result is cached for subsequent operations.</remarks>
+/// <typeparam name="T">The type of elements in the enumerable sequence.</typeparam>
+public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, IDisposable
 {
 	private readonly Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> _factory;
 	private readonly PaginationStrategy _strategy;
