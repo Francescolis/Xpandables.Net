@@ -26,7 +26,9 @@
   <Project Path="System.Data/System.Data.csproj" Id="b0fbf088-3523-47f9-92ed-1965c52f1c21">
     <Platform Project="x64" />
   </Project>
-  <Project Path="System.EntityFramework/System.EntityFramework.csproj" Id="9272260f-21cd-4ad5-8d0c-005c066ecd42" />
+  <Project Path="System.EntityFramework/System.EntityFramework.csproj" Id="9272260f-21cd-4ad5-8d0c-005c066ecd42">
+	<Platform Project="x64" />
+  </Project>
   <Project Path="System.Events.Tests/System.Events.Tests.csproj">
     <Platform Project="x64" />
   </Project>

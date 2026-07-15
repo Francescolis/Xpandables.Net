@@ -21,7 +21,7 @@ namespace Microsoft.EntityFramework;
 /// enabling them to participate in coordinated data operations managed by a unit of work.
 /// </summary>
 /// <typeparam name="TDataContext">The type of the context to receive.</typeparam>
-public interface IDataContextContextReceiver<in TDataContext>
+public interface IDataContextReceiver<in TDataContext>
 	where TDataContext : DataContext
 {
 	/// <summary>

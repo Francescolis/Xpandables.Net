@@ -61,7 +61,11 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 			if (repositoryType.IsInterface)
 			{
 				TRepository service = ActivatorUtilities.GetServiceOrCreateInstance<TRepository>(serviceProvider);
-				service.InjectAmbientContext(_context);
+				if (service is IDataContextReceiver<TContext> receiver)
+				{
+					receiver.Receive(_context);
+				}
+
 				return service;
 			}
 			else
@@ -81,7 +85,7 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	}
 
 	/// <inheritdoc />
-	public virtual async Task<IEntityUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
+	public virtual async Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
 
@@ -89,20 +93,20 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 			.BeginTransactionAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		return new EntityUnitOfWorkTransaction(transaction);
+		return transaction;
 	}
 
 	/// <inheritdoc />
-	public virtual IEntityUnitOfWorkTransaction BeginTransaction()
+	public virtual IDbContextTransaction BeginTransaction()
 	{
 		ThrowIfDisposed();
 
 		IDbContextTransaction transaction = _context.Database.BeginTransaction();
-		return new EntityUnitOfWorkTransaction(transaction);
+		return transaction;
 	}
 
 	/// <inheritdoc />
-	public virtual async Task<IEntityUnitOfWorkTransaction> UseTransactionAsync(
+	public virtual async Task<IDbContextTransaction> UseTransactionAsync(
 		DbTransaction transaction,
 		CancellationToken cancellationToken = default)
 	{
@@ -114,11 +118,11 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 			.ConfigureAwait(false)
 			?? throw new InvalidOperationException("Failed to use transaction.");
 
-		return new EntityUnitOfWorkTransaction(efTransaction);
+		return efTransaction;
 	}
 
 	/// <inheritdoc />
-	public virtual IEntityUnitOfWorkTransaction UseTransaction(DbTransaction transaction)
+	public virtual IDbContextTransaction UseTransaction(DbTransaction transaction)
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(transaction);
@@ -126,7 +130,7 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 		IDbContextTransaction efTransaction = _context.Database.UseTransaction(transaction)
 			?? throw new InvalidOperationException("Failed to use transaction.");
 
-		return new EntityUnitOfWorkTransaction(efTransaction);
+		return efTransaction;
 	}
 
 	/// <inheritdoc />

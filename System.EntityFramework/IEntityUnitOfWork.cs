@@ -18,6 +18,8 @@ using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
+using Microsoft.EntityFrameworkCore.Storage;
+
 namespace Microsoft.EntityFramework;
 
 /// <summary>
@@ -43,19 +45,19 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// <remarks>The transaction must be disposed of using the returned <see cref="IAsyncDisposable"/> object
 	/// to ensure that resources are released properly. This method is typically used to group a series of operations
 	/// that should be executed as a single unit of work.</remarks>
-	/// <returns>An <see cref="IEntityUnitOfWorkTransaction"/> that represents the transaction. 
+	/// <returns>An <see cref="IDbTransaction"/> that represents the transaction. 
 	/// Dispose of this object to commit or roll back the transaction.</returns>
-	Task<IEntityUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
+	Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Begins a new transaction within the current unit of work.
 	/// </summary>
 	/// <remarks>The returned transaction must be disposed to either commit or roll back the changes.  Ensure
 	/// that only one transaction is active at a time within the same unit of work.</remarks>
-	/// <returns>An <see cref="IEntityUnitOfWorkTransaction"/> instance representing the transaction.
+	/// <returns>An <see cref="IDbTransaction"/> instance representing the transaction.
 	/// Use this object to manage the transaction's lifecycle.
 	/// Dispose of this object to commit or roll back the transaction.</returns>
-	IEntityUnitOfWorkTransaction BeginTransaction();
+	IDbContextTransaction BeginTransaction();
 
 	/// <summary>
 	/// Associates the specified transaction with the current database context for asynchronous operations.
@@ -66,9 +68,9 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// <param name="transaction">The <see cref="IDbTransaction"/> to be used for database operations.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
 	/// The default value is <see cref="CancellationToken.None"/>.</param>
-	/// <returns>An <see cref="IEntityUnitOfWorkTransaction"/> that represents the transaction. 
+	/// <returns>An <see cref="IDbTransaction"/> that represents the transaction. 
 	/// Dispose of this object to commit or roll back the transaction.</returns>
-	Task<IEntityUnitOfWorkTransaction> UseTransactionAsync(
+	Task<IDbContextTransaction> UseTransactionAsync(
 		DbTransaction transaction,
 		CancellationToken cancellationToken = default);
 
@@ -79,9 +81,9 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// transaction. The caller is responsible for managing the lifecycle of the provided transaction, including
 	/// committing or rolling it back.</remarks>
 	/// <param name="transaction">The <see cref="DbTransaction"/> to be used by the unit of work. Cannot be <see langword="null"/>.</param>
-	/// <returns>An <see cref="IEntityUnitOfWorkTransaction"/> instance that represents the scope of the transaction.
+	/// <returns>An <see cref="IDbTransaction"/> instance that represents the scope of the transaction.
 	/// Dispose of this object to commit or roll back the transaction.</returns>
-	IEntityUnitOfWorkTransaction UseTransaction(DbTransaction transaction);
+	IDbContextTransaction UseTransaction(DbTransaction transaction);
 
 	/// <summary>
 	/// Saves all changes made in this unit of work.

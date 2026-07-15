@@ -26,7 +26,7 @@ namespace Microsoft.EntityFramework;
 /// Initializes a new instance of the <see cref="EntityRepository"/> class.
 /// </remarks>
 /// <exception cref="ArgumentNullException">Thrown when context is null.</exception>
-public abstract class EntityRepository : IEntityRepository, IDataContextContextReceiver<DataContext>
+public abstract class EntityRepository : IEntityRepository, IDataContextReceiver<DataContext>
 {
 	private DataContext? _context;
 
@@ -64,4 +64,32 @@ public abstract class EntityRepository : IEntityRepository, IDataContextContextR
 	{
 		return Context.SaveChangesAsync(cancellationToken);
 	}
+}
+
+/// <summary>
+/// Provides a generic base class for entity repositories with strongly-typed data context access.
+/// </summary>
+/// <typeparam name="TContext">The type of data context. Must derive from <see cref="DataContext"/>.</typeparam>
+public abstract class EntityRepository<TContext> : EntityRepository, IDataContextReceiver<TContext>
+	where TContext : DataContext
+{
+	/// <summary>
+	/// Initializes a new instance of the <see cref="EntityRepository{TContext}"/> class.
+	/// </summary>
+	protected EntityRepository() { }
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="EntityRepository{TContext}"/> class.
+	/// </summary>
+	/// <param name="context">The data context.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
+	protected EntityRepository(TContext context) : base(context) { }
+
+	/// <summary>
+	/// Gets the data context used for database operations.
+	/// </summary>
+	protected new TContext Context => (TContext)base.Context;
+
+	/// <inheritdoc />
+	public void Receive(TContext context) => base.Receive(context);
 }
