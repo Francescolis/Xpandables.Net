@@ -13,7 +13,7 @@
 
 ## 📋 Overview
 
-**Xpandables.Handlers.Generators** is a Roslyn incremental source generator (implementing `IIncrementalGenerator`) that scans your compilation at build time for all types implementing `IRequestHandler<,>`, `IPipelineBehavior<,>`, `IPipelinePreBehavior<,>`, `IPipelinePostBehavior<,>`, and `IRequestHandlerException<,>`, and emits a `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method. This replaces the runtime reflection-based `AddXHandlers()` call, enabling full Native AOT and trimming compatibility.
+**Xpandables.Handlers.Generators** is a Roslyn incremental source generator (implementing `IIncrementalGenerator`) that scans your compilation at build time for request handlers and pipeline behaviors, and emits a `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method. This replaces the runtime reflection-based `AddXRequestHandlers()` call, enabling full Native AOT and trimming compatibility.
 
 ---
 
@@ -29,7 +29,7 @@ The generator runs automatically at compile time — no configuration needed.
 using Microsoft.Extensions.DependencyInjection;
 
 // Instead of reflection-based assembly scanning:
-// builder.Services.AddXHandlers(typeof(GetOrderHandler).Assembly);
+// builder.Services.AddXRequestHandlers(typeof(GetOrderHandler).Assembly);
 
 // Use the generator-emitted method instead:
 builder.Services.AddXHandlersGenerated();
@@ -51,7 +51,7 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 {
     public static IServiceCollection AddXHandlersGenerated(this IServiceCollection services)
     {
-        services.AddXHandler<GetOrderQuery, Order, GetOrderHandler>();
+        services.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>();
         services.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>();
         // ... all discovered handlers and behaviors
         return services;

@@ -2,8 +2,8 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/download)
-[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.AspNetCore.svg)](https://www.nuget.org/packages/Xpandables.AspNetCore)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.AspNetCore.svg)](https://www.nuget.org/packages/Xpandables.AspNetCore)
+[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.AspNetCore.Net.svg)](https://www.nuget.org/packages/Xpandables.AspNetCore.Net)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.AspNetCore.Net.svg)](https://www.nuget.org/packages/Xpandables.AspNetCore.Net)
 
 **ASP.NET Core integration layer — middleware, filters, pipeline behaviors, routing abstractions, and DI extensions for the Xpandables ecosystem**
 
@@ -13,14 +13,14 @@
 
 ## 📋 Overview
 
-**Xpandables.AspNetCore** bridges the Xpandables ecosystem (Result pattern, Event sourcing, Handlers) into ASP.NET Core minimal APIs and MVC. Provides `ResultMiddleware` for standardized problem-details error handling, `ResultEndpointFilter` for endpoint result processing, `EventContextMiddleware` for W3C trace context propagation, `IMinimalEndpointRoute` for self-registering route modules, `IUseService` for application startup hooks, and MVC filters (`ControllerResultFilter`, `ControllerResultValidationFilterAttribute`).
+**Xpandables.AspNetCore.Net** bridges the Xpandables ecosystem (Result pattern, Event sourcing, Handlers) into ASP.NET Core minimal APIs and MVC. Provides `ResultMiddleware` for standardized problem-details error handling, `ResultEndpointFilter` for endpoint result processing, `EventContextMiddleware` for W3C trace context propagation, `IMinimalEndpointRoute` for self-registering route modules, `IUseService` for application startup hooks, and MVC filters (`ControllerResultFilter`, `ControllerResultValidationFilterAttribute`).
 
 ---
 
 ## 🚀 Getting Started
 
 ```bash
-dotnet add package Xpandables.AspNetCore
+dotnet add package Xpandables.AspNetCore.Net
 ```
 
 ---

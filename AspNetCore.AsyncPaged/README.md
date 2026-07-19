@@ -94,9 +94,12 @@ app.MapGet("/api/events", handler)
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 
-builder.Services.AddXJsonSerializerOptions(); // Required: registers JSON options
-// All IJsonSerializerContext implementations are resolved from DI automatically
+// The package has no service registrations. Add the typed endpoint filter per route.
+app.MapGet("/api/events", handler)
+   .WithXAsyncPagedSupport<Event>();
 ```
+
+`AsyncPagedResult<TResult>` serializes through the application's configured `System.Text.Json` options. Configure source-generated type metadata in the host application when publishing with Native AOT.
 
 ---
 

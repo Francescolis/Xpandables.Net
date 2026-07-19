@@ -181,6 +181,22 @@ builder.Services.AddXValidatorProvider();
 builder.Services.AddXCompositeValidator<CreateUserRequest>();
 ```
 
+`AddXValidators` is the complete registration shortcut. It registers the default validator, provider, factory, composite validator, validators discovered in the supplied assemblies, and resolvers for `IRequiresValidation` request types.
+
+```csharp
+builder.Services.AddXValidators(typeof(CreateUserValidator).Assembly);
+```
+
+For explicit registration, use:
+
+```csharp
+builder.Services.AddXCompositeValidator();
+builder.Services.AddXValidatorFactory();
+builder.Services.AddXValidatorProvider();
+```
+
+Assembly scanning uses reflection; explicit registration is preferred for trimmed or Native AOT applications.
+
 ---
 
 ## 📦 Package Contents

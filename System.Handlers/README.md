@@ -219,7 +219,7 @@ builder.Services.AddXHandlersGenerated();
 builder.Services.AddXMediator();
 
 // Register handler
-builder.Services.AddXHandler<GetOrderQuery, Order, GetOrderHandler>();
+builder.Services.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>();
 
 // Register pipeline behaviors
 builder.Services.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>();
@@ -230,10 +230,10 @@ builder.Services.AddXCachingBehavior();
 builder.Services.AddXExceptionBehavior();
 
 // Register exception handler
-builder.Services.AddXHandlerException<GetOrderQuery, Order, GetOrderExceptionHandler>();
+builder.Services.AddXRequestHandlerException<GetOrderQuery, Order, GetOrderExceptionHandler>();
 
 // Or scan all handlers from assemblies (requires reflection)
-builder.Services.AddXHandlers(typeof(GetOrderHandler).Assembly);
+builder.Services.AddXRequestHandlers(typeof(GetOrderHandler).Assembly);
 ```
 
 ---
@@ -363,7 +363,7 @@ When added as an analyzer, the generator scans your project's types and produces
    - **Typed overloads** (`SendAsync<TRequest>`, `SendAsync<TRequest, TResponse>`, `CreateStreamAsync<TRequest, TResponse>`, `CreateStreamPagedAsync<TRequest, TResponse>`) — delegate directly to the static pipeline caches. Zero allocation, zero reflection.
    - **Convenience overloads** (`SendAsync<TResponse>`, `CreateStreamAsync<TResponse>`, `CreateStreamPagedAsync<TResponse>`) — use a compile-time-generated if-else chain. The generator knows every `(TRequest, TResponse)` pair in your project and emits a direct cast per pair. No `MakeGenericMethod`, no `[RequiresDynamicCode]` — fully AOT-safe.
 
-2. **`Handlers.GeneratedRegistration.g.cs`** — A `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method that registers every discovered handler, behavior, pre/post-behavior, and exception handler using the typed `AddXHandler<>`, `AddXPipelineBehavior<>`, etc. methods.
+2. **`Handlers.GeneratedRegistration.g.cs`** — A `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method that registers every discovered handler, behavior, pre/post-behavior, and exception handler using the typed `AddXRequestHandler<>`, `AddXPipelineBehavior<>`, etc. methods.
 
 ### Registration methods generated
 
@@ -396,7 +396,7 @@ The generator automatically detects classes implementing any of:
 
 With the source generator, no `[RequiresDynamicCode]` or `[RequiresUnreferencedCode]` attributes are needed anywhere in your pipeline. The generated `AddMediator()` and `AddXHandlersGenerated()` methods are fully compatible with Native AOT and trimming.
 
-Without the generator, the library's built-in `AddXMediator()` still works (it uses `MakeGenericMethod` as a non-AOT fallback) and the reflection-based `AddXHandlers(assemblies)` assembly scanner is available but annotated with trimming warnings.
+Without the generator, the library's built-in `AddXMediator()` still works (it uses `MakeGenericMethod` as a non-AOT fallback) and the reflection-based `AddXRequestHandlers(assemblies)` assembly scanner is available but annotated with trimming warnings.
 
 ### Usage
 

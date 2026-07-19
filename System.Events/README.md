@@ -69,7 +69,7 @@ public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedEvent>
 }
 
 // Register in DI
-services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>();
+services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: null);
 ```
 
 ---
@@ -217,7 +217,8 @@ public sealed class OrderSubmittedHandler :
 }
 
 // Register with inbox idempotency
-services.AddXInboxEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>();
+services.AddXEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>(factory: null);
+services.AddXEventConsumerInboxBehavior();
 ```
 
 ---
@@ -237,7 +238,7 @@ builder.Services.Configure<SchedulerOptions>(options =>
     options.CircuitBreakerTimeout = TimeSpan.FromSeconds(30);
 });
 
-// Auto-registered via AddXEventScheduler
+// Register through AddXHostedScheduler
 ```
 
 ---
@@ -246,18 +247,41 @@ builder.Services.Configure<SchedulerOptions>(options =>
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
+using System.Data;
 
 builder.Services
-    .AddXEventPublisherSubscriber()
-    .AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>()
-    .AddXDomainEventStore<DataEventDomain, DataEventSnapshot>(connectionString, SqlDialect.PostgreSql)
-    .AddXOutboxStore<DataEventOutbox>(connectionString, SqlDialect.PostgreSql)
-    .AddXInboxStore<DataEventInbox>(connectionString, SqlDialect.PostgreSql)
+    .AddXEventContextAccessor()
+    .AddXEventPublisher()
+    .AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: null)
     .AddXAggregateStore<OrderAggregate>()
-    .AddXEventScheduler()
+    .AddXPendingIntegrationEvents()
+    .AddXAllEventStores()
+    .AddXHostedScheduler()
     .AddXIntegrationEventEnricher()
     .AddXDomainEventEnricher();
 ```
+
+`AddXAllEventStores()` registers the event store, inbox store, and outbox store. Those ADO.NET stores require an `IDataUnitOfWork`; configure `Xpandables.Data` first when using the default registrations:
+
+```csharp
+services.AddXDataConnectionPostgreSql(connectionString);
+services.AddXDataConnectionScopeFactory();
+services.AddXDataConnectionScope();
+services.AddXDataSqlServiceAccessorFor(SqlDialect.PostgreSql);
+services.AddXDataUnitOfWork();
+```
+
+For explicit consumers use `AddXEventConsumer<TEvent, TConsumer>(factory: null)`. `AddXEventConsumers(assemblies)` discovers sealed consumers through reflection. Call `AddXEventConsumerInboxBehavior()` after consumer registrations to wrap integration consumers that implement `IInboxConsumer` with inbox idempotency.
+
+| Method | Purpose |
+|---|---|
+| `AddXEventContextAccessor` | Registers correlation/causation context access |
+| `AddXEventPublisher` | Registers the in-process publisher, subscriber, and consumer registry |
+| `AddXEventConsumer<TEvent, TConsumer>` | Registers one event consumer and its wrapper |
+| `AddXEventConsumers(assemblies)` | Reflection-scans sealed consumers |
+| `AddXAllEventStores` | Registers ADO.NET event, inbox, and outbox stores |
+| `AddXAggregateStore<TAggregate>` | Registers an aggregate store |
+| `AddXHostedScheduler` | Starts the hosted integration-event scheduler |
 
 ---
 

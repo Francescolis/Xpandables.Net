@@ -1,11 +1,11 @@
-﻿# 📦 System.Net
+﻿# System.Net
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/download)
 [![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Net.svg)](https://www.nuget.org/packages/Xpandables.Net)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Net.svg)](https://www.nuget.org/packages/Xpandables.Net)
 
-**Base implementation package providing Result pattern, Element collections, Disposable base class, and HTTP/exception utilities**
+**Shared foundation package providing Result types, optionals, collections, JSON contexts, caching, correlation state, and general utilities**
 
 [Features](#-key-features) • [Getting Started](#-getting-started) • [Result Pattern](#-result-pattern) • [Collections](#-element-collections) • [Utilities](#-utilities) • [AOT Compatibility](#-aot-compatibility)
 
@@ -13,7 +13,7 @@
 
 ## 📋 Overview
 
-**Xpandables.Net** is the foundation package for the Xpandables ecosystem. It provides the core **Result pattern** implementation for railway-oriented programming, a **key-value collection** system (`ElementCollection`), and essential utilities including HTTP status code extensions and exception handling. Built with **.NET 10** and **Native AOT** compatibility.
+**Xpandables.Net** is the shared foundation package for the Xpandables ecosystem. It contains the `System.Results`, `System.Collections`, `System.Optionals`, `System.States`, and shared JSON, cache, correlation, cryptography, and HTTP utilities used by the other packages. It targets .NET 10 and is AOT-compatible.
 
 ---
 
@@ -37,6 +37,28 @@
 ```bash
 dotnet add package Xpandables.Net
 ```
+
+## 🔧 Dependency Injection
+
+The package is usable without dependency injection. Register the optional infrastructure services only when the application needs them:
+
+```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+services.AddXJsonSerializerContext();
+services.AddXHttpStatusCodeExtension();
+services.AddXCacheTypeResolver();
+services.AddXLazyResolved();
+```
+
+Use a custom JSON context or cache type resolver when required:
+
+```csharp
+services.AddXJsonSerializerContext<MyJsonContext>();
+services.AddXCacheTypeResolver(typeof(MyDomainType).Assembly);
+```
+
+`AddXServices(configuration, assemblies)` discovers sealed `IAddService` implementations. `AddXServiceExports` uses MEF and is reflection/dynamic-code based, so it is not suitable for trimmed or Native AOT deployments.
 
 ---
 
@@ -243,9 +265,9 @@ var strict = first.Merge(second, MergeStrategy.Throw);
 
 ---
 
-## ✨ What's New in v2.0
+## Current API Notes
 
-### 🔒 Explicit Failure Construction
+### Explicit Result Construction
 
 All failures now require explicit construction, eliminating implicit exception conversions:
 
@@ -263,7 +285,7 @@ Result.Failure<Product>(HttpStatusCode.BadRequest, "Invalid input");
 - Better for AOT (no runtime type assumptions)
 - Trim-friendly (explicit dependencies visible to tooling)
 
-### 🎯 Validated RestResponse Conversion
+### Validated REST response conversion
 
 Type-safe conversion with validation, no implicit conversions:
 
@@ -277,7 +299,7 @@ var typed = response.ToRestResponseValidated<Product>(throwOnMismatch: true);
 var silent = response.ToRestResponseValidated<Product>(throwOnMismatch: false);
 ```
 
-### ⚡ ValueTask Factory Allocation Efficiency
+### ValueTask-based factories
 
 The unit-of-work factory now returns `ValueTask` to eliminate allocations when result is synchronous:
 
@@ -287,7 +309,7 @@ IDataUnitOfWork unitOfWork = await factory.CreateAsync(ct);
 // Same API as before, better performance under the hood
 ```
 
-### 🧹 Relaxed Repository Identity Typing
+### Reference-type identities
 
 Repositories now support both value type and reference type identities:
 
@@ -300,7 +322,7 @@ string customId = await repo.InsertAsync<string>(entity, ct);
 ProductId typed = await repo.InsertAsync<ProductId>(entity, ct);
 ```
 
-### 🧵 Thread-Safe Metadata Collections
+### Thread-safe metadata collections
 
 Use `ConcurrentElementCollection` for multi-threaded scenarios:
 

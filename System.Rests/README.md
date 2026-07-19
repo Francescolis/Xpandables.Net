@@ -35,17 +35,17 @@ using System.Rests;
 // POST with JSON body
 [RestPost("/api/users")]
 public sealed record CreateUserRequest(string Name, string Email)
-    : IRestRequest<User>, IRestString;
+    : IRestRequestResult<User>, IRestString;
 
 // GET with query string
 [RestGet("/api/users")]
 public sealed record GetUsersRequest(int? Page = null, int? PageSize = null)
-    : IRestRequest<PagedResult<User>>, IRestQueryString;
+    : IRestRequestResult<User[]>, IRestQueryString;
 
 // GET with path parameters
 [RestGet("/api/users/{userId}")]
 public sealed record GetUserRequest(Guid UserId)
-    : IRestRequest<User>, IRestPathString;
+    : IRestRequestResult<User>, IRestPathString;
 
 // DELETE
 [RestDelete("/api/users/{userId}")]
@@ -55,12 +55,12 @@ public sealed record DeleteUserRequest(Guid UserId)
 // PATCH with JSON Patch (RFC 6902)
 [RestPatch("/api/users/{userId}")]
 public sealed record PatchUserRequest(Guid UserId)
-    : IRestRequest<User>, IRestPathString, IRestPatch;
+    : IRestRequestResult<User>, IRestPathString, IRestPatch;
 
 // Authentication
 [RestGet("/api/admin/users")]
 public sealed record GetAdminUsersRequest()
-    : IRestRequest<User[]>, IRestBasicAuthentication;
+    : IRestRequestResult<User[]>, IRestBasicAuthentication;
 ```
 
 ### Available attributes
@@ -103,7 +103,7 @@ using System.Rests;
 IRestClient client = ...;
 
 // Send and get typed response
-RestResponse<User> response = await client.SendAsync(
+RestResponse<User> response = (RestResponse<User>)await client.SendAsync(
     new CreateUserRequest("John", "john@example.com"));
 
 if (response.IsSuccess)
@@ -124,11 +124,12 @@ else
 ## 📋 Response Handling
 
 ```csharp
-// Strongly-typed response
-RestResponse<User> response = await client.SendAsync(request);
+// The client returns RestResponse. Convert it after sending a typed request.
+RestResponse response = await client.SendAsync(request);
+RestResponse<User> typed = response.ToRestResponse<User>();
 
 // Access result (only available for typed responses)
-User? user = response.Result;
+User? user = typed.Result.Value;
 
 // Check success/failure
 bool ok = response.IsSuccess;
@@ -185,7 +186,7 @@ using System.Rests;
 // Define a patch request
 [RestPatch("/api/users/{userId}")]
 public sealed record PatchUserRequest(Guid UserId)
-    : RestContentPatch<PatchUserRequest>, IRestRequest<User>, IRestPathString
+    : RestContentPatch<PatchUserRequest>, IRestRequestResult<User>, IRestPathString
 {
     protected override Collection<IPatchOperation> BuildPatchOperations() =>
     [
@@ -290,8 +291,8 @@ builder.Services.AddXRestResponseComposers();
 builder.Services.AddXRestAttributeProvider();
 
 // Register request/response builders
-builder.Services.AddXRestRequestBuilder();
-builder.Services.AddXRestResponseBuilder();
+builder.Services.AddXRestRequestFactory();
+builder.Services.AddXRestResponseFactory();
 
 // Register interceptors
 builder.Services.AddXRestRequestInterceptor<MyRequestInterceptor>();
@@ -300,6 +301,21 @@ builder.Services.AddXRestResponseInterceptor<MyResponseInterceptor>();
 // Register stream deserializers (with assembly scanning)
 builder.Services.AddXRestStreamDeserializers(typeof(MyDeserializer).Assembly);
 ```
+
+The one-line default registration is also available when no custom client service is required:
+
+```csharp
+builder.Services
+    .AddXRestAttributeProvider()
+    .AddXRestRequestComposers()
+    .AddXRestResponseComposers()
+    .AddXRestClient((_, client) =>
+        client.BaseAddress = new Uri("https://api.example.com"));
+```
+
+Use `AddXRestClientWithResilience(...)` instead of `AddXRestClient(...)` when retry, circuit-breaker, and timeout policies should be added. Configure those policies with `ConfigureXRestClientOptions` before registering the client.
+
+`AddXRestStreamDeserializers(assemblies)` discovers stream and paged-stream request result types through reflection; use it only when those response shapes are used.
 
 ---
 

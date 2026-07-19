@@ -33,7 +33,7 @@ using System.Collections.Generic;
 // Create a paginated enumerable from any IAsyncEnumerable<T>
 IAsyncEnumerable<Order> source = GetOrdersAsync();
 IAsyncPagedEnumerable<Order> paged = source.ToAsyncPagedEnumerable(
-    pagination: new Pagination(pageSize: 20, page: 1));
+    Pagination.Create(pageSize: 20, currentPage: 1));
 
 // Iterate with pagination context
 var enumerator = paged.GetAsyncEnumerator();
@@ -44,7 +44,7 @@ while (await enumerator.MoveNextAsync())
 
 // Access pagination state
 var pagination = paged.Pagination;
-Console.WriteLine($"Page {pagination.Page} of {pagination.TotalPages} ({pagination.TotalCount} items)");
+Console.WriteLine($"Page {pagination.CurrentPage} ({pagination.TotalCount} items)");
 
 // Use extension methods
 var orders = await source.ToListAsync();
@@ -54,9 +54,9 @@ var firstPage = await source.ToArrayAsync();
 ### Pagination Strategies
 
 ```csharp
-var manual = new Pagination(strategy: PaginationStrategy.Manual);
-var pageAware = new Pagination(pageSize: 20, page: 1, strategy: PaginationStrategy.PageAware);
-var itemAware = new Pagination(pageSize: 20, page: 1, totalCount: 500, strategy: PaginationStrategy.ItemAware);
+var manual = Pagination.Create(pageSize: 20, currentPage: 1);
+var pageAware = source.ToAsyncPagedEnumerable(PaginationStrategy.PageAware);
+var itemAware = source.ToAsyncPagedEnumerable(PaginationStrategy.ItemAware);
 
 // Aliases
 var perPage = PaginationStrategy.PerPage;   // same as PageAware
@@ -134,8 +134,9 @@ var items = await httpContent.ReadFromPagedJsonAsync<T>(jsonTypeInfo);
 using System.Collections.Generic;
 
 // Define cursor options
-var cursor = CursorOptions<Order>
-    .OrderBy(o => o.Id)
+var cursor = CursorOptions
+    .For<Order>()
+    .WithKey(order => order.Id)
     .Take(20)
     .Forward()
     .Build();
@@ -144,7 +145,7 @@ var cursor = CursorOptions<Order>
 IAsyncPagedEnumerable<Order> paged = source.ToAsyncPagedEnumerable(cursor);
 
 // Navigate pages
-while (enumerator.MoveNext())
+while (await enumerator.MoveNextAsync())
 {
     // each page uses cursor-based keyset navigation
 }
@@ -155,8 +156,7 @@ while (enumerator.MoveNext())
 ```csharp
 // Fluent builder
 var options = CursorOptions<Order>
-    .OrderBy(o => o.Id)           // cursor field
-    .ThenByDescending(o => o.CreatedOn)
+    .WithKey(o => o.Id)           // cursor field
     .Take(20)                     // page size
     .Forward()                    // CursorDirection.Forward
     .Build();                     // → CursorOptions<Order>
@@ -172,7 +172,7 @@ using System.Collections.Generic;
 // Normalize query pagination with total count
 IQueryable<Order> query = dbContext.Orders.Where(o => o.Status == "Active");
 var (pagination, items) = await query.ToAsyncPagedEnumerableAsync(
-    pagination: new Pagination(pageSize: 20, page: 1));
+    pagination: Pagination.Create(pageSize: 20, currentPage: 1));
 // Automatically computes total count
 ```
 
