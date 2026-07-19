@@ -50,6 +50,12 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	protected override bool LimitBeforeColumns => true;
 
 	/// <inheritdoc />
+	protected override string TrueBooleanLiteral => "1";
+
+	/// <inheritdoc />
+	protected override string FalseBooleanLiteral => "0";
+
+	/// <inheritdoc />
 	public override string QuoteIdentifier(string identifier)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);

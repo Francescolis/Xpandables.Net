@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -53,6 +53,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	[ThreadStatic]
 	private static int _parameterIndex;
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, string>> _columnMappingsCache = new();
+	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, ColumnBinding>> _columnBindingsCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
 
 	/// <inheritdoc />
@@ -74,6 +75,16 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	protected abstract bool LimitBeforeColumns { get; }
 
+	/// <summary>
+	/// Gets the SQL literal used for a true boolean value.
+	/// </summary>
+	protected virtual string TrueBooleanLiteral => "1";
+
+	/// <summary>
+	/// Gets the SQL literal used for a false boolean value.
+	/// </summary>
+	protected virtual string FalseBooleanLiteral => "0";
+
 	/// <inheritdoc />
 	public virtual IReadOnlyDictionary<string, string> GetColumnMappings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
 		where TEntity : class
@@ -81,13 +92,30 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return _columnMappingsCache.GetOrAdd(typeof(TEntity), _ => BuildColumnMappings<TEntity>());
 	}
 
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Return type must match cache value type.")]
-	private static IReadOnlyDictionary<string, string> BuildColumnMappings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	private static Dictionary<string, string> BuildColumnMappings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
 		where TEntity : class
 	{
-		Type type = typeof(TEntity);
-		PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 		var mappings = new Dictionary<string, string>();
+		foreach (PropertyInfo property in typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+		{
+			if (property.GetCustomAttribute<NotMappedAttribute>() is not null)
+			{
+				continue;
+			}
+
+			ColumnAttribute? column = property.GetCustomAttribute<ColumnAttribute>();
+			mappings[property.Name] = column?.Name ?? property.Name;
+		}
+
+		return mappings;
+	}
+
+	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties",
+		Justification = "Mapped entity types expose public properties for column resolution.")]
+	private static IReadOnlyDictionary<string, ColumnBinding> BuildColumnBindingsFromType(Type type)
+	{
+		PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+		var mappings = new Dictionary<string, ColumnBinding>();
 
 		foreach (PropertyInfo property in properties)
 		{
@@ -99,11 +127,21 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 			ColumnAttribute? columnAttr = property.GetCustomAttribute<ColumnAttribute>();
 			string columnName = columnAttr?.Name ?? property.Name;
-			mappings[property.Name] = columnName;
+			mappings[property.Name] = new(columnName, property.PropertyType, columnAttr?.TypeName);
 		}
 
 		return mappings;
 	}
+
+	/// <summary>
+	/// Resolves mapped column metadata for a runtime entity type.
+	/// </summary>
+	[UnconditionalSuppressMessage("Trimming", "IL2075:Requires unreferenced code",
+		Justification = "Runtime join binding requires reflection to resolve column metadata.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2060:Requires unreferenced code",
+		Justification = "Runtime join binding requires reflection to resolve column metadata.")]
+	protected virtual IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(Type entityType)
+		=> _columnBindingsCache.GetOrAdd(entityType, BuildColumnBindingsFromType);
 
 	/// <inheritdoc />
 	public virtual SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
@@ -117,7 +155,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, string> baseColumns = GetColumnMappings<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
 		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(specification, baseColumns);
 		IReadOnlyDictionary<ParameterExpression, TableBinding> selectorParameters = BuildParameterBindings(specification.Selector, bindings);
 		string columns = BuildSelectColumns(specification.Selector, selectorParameters, parameters, specification.SelectorEvaluation);
@@ -136,8 +174,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {specification.Take.Value} ");
 		}
 
-		sql.Append(columns);
-		sql.Append(" FROM ");
+		sql.Append(FormatColumnList(columns));
+		sql.Append("\nFROM ");
 		AppendFromSource(sql, specification.Source, tableName, bindings[0].Alias);
 
 		AppendJoins(sql, specification.Joins, bindings, parameters);
@@ -145,15 +183,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		// WHERE
 		if (specification.Predicate != null)
 		{
-			sql.Append(" WHERE ");
 			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
 			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
-			sql.Append(whereClause);
+			if (whereClause != "(1 = 1)")
+			{
+				sql.Append("\nWHERE ");
+				sql.Append(whereClause);
+			}
 		}
 
 		if (specification.GroupBy.Count > 0)
 		{
-			sql.Append(" GROUP BY ");
+			sql.Append("\nGROUP BY ");
 			IEnumerable<string> groupClauses = specification.GroupBy.SelectMany(group =>
 			{
 				IReadOnlyDictionary<ParameterExpression, TableBinding> groupBindings = BuildParameterBindings(group, bindings);
@@ -164,7 +205,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		if (specification.Having != null)
 		{
-			sql.Append(" HAVING ");
+			sql.Append("\nHAVING ");
 			IReadOnlyDictionary<ParameterExpression, TableBinding> havingBindings = BuildParameterBindings(specification.Having, bindings);
 			string havingClause = TranslateBooleanOperand(specification.Having.Body, havingBindings, parameters);
 			sql.Append(havingClause);
@@ -173,7 +214,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		// ORDER BY
 		if (specification.OrderBy.Count > 0)
 		{
-			sql.Append(" ORDER BY ");
+			sql.Append("\nORDER BY ");
 			IEnumerable<string> orderClauses = specification.OrderBy.Select(o => BuildOrderClause(o, bindings, parameters));
 			sql.Append(string.Join(", ", orderClauses));
 		}
@@ -196,7 +237,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, string> baseColumns = GetColumnMappings<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
 		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(specification, baseColumns);
 
 		bool requiresSubquery = specification.GroupBy.Count > 0 || specification.IsDistinct;
@@ -208,21 +249,24 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		sql.Append("SELECT ");
 		sql.Append(requiresSubquery ? "1" : "COUNT(*)");
-		sql.Append(" FROM ");
+		sql.Append("\nFROM ");
 		AppendFromSource(sql, specification.Source, tableName, bindings[0].Alias);
 		AppendJoins(sql, specification.Joins, bindings, parameters);
 
 		if (specification.Predicate != null)
 		{
-			sql.Append(" WHERE ");
 			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
 			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
-			sql.Append(whereClause);
+			if (whereClause != "(1 = 1)")
+			{
+				sql.Append("\nWHERE ");
+				sql.Append(whereClause);
+			}
 		}
 
 		if (specification.GroupBy.Count > 0)
 		{
-			sql.Append(" GROUP BY ");
+			sql.Append("\nGROUP BY ");
 			IEnumerable<string> groupClauses = specification.GroupBy.SelectMany(group =>
 			{
 				IReadOnlyDictionary<ParameterExpression, TableBinding> groupBindings = BuildParameterBindings(group, bindings);
@@ -233,7 +277,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		if (specification.Having != null)
 		{
-			sql.Append(" HAVING ");
+			sql.Append("\nHAVING ");
 			IReadOnlyDictionary<ParameterExpression, TableBinding> havingBindings = BuildParameterBindings(specification.Having, bindings);
 			string havingClause = TranslateBooleanOperand(specification.Having.Body, havingBindings, parameters);
 			sql.Append(havingClause);
@@ -259,13 +303,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
 		Type type = typeof(TEntity);
 
 		var columns = new List<string>();
 		var values = new List<string>();
 
-		foreach ((string? propertyName, string? columnName) in columnMappings)
+		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
 		{
 			PropertyInfo? property = type.GetProperty(propertyName);
 			if (property == null || !property.CanRead)
@@ -281,9 +325,9 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			object? value = property.GetValue(entity);
 			string paramName = NextParameterName();
 
-			columns.Add(QuoteIdentifier(columnName));
+			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter { Name = paramName, Value = value });
+			parameters.Add(CreateSqlParameter(paramName, value, column));
 		}
 
 		sql.Append("INSERT INTO ");
@@ -308,17 +352,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TData>();
-		string columnKey = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)?.Name
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
+		PropertyInfo identityProperty = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+			.FirstOrDefault(IsDatabaseGeneratedIdentity)
 			?? throw new InvalidOperationException("No identity property found on data.");
+		string columnKey = columnMappings[identityProperty.Name].Name;
 
 		Type type = typeof(TData);
 
 		var columns = new List<string>();
 		var values = new List<string>();
 
-		foreach ((string? propertyName, string? columnName) in columnMappings)
+		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
 		{
 			PropertyInfo? property = type.GetProperty(propertyName);
 			if (property == null || !property.CanRead)
@@ -334,16 +379,16 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			object? value = property.GetValue(data);
 			string paramName = NextParameterName();
 
-			columns.Add(QuoteIdentifier(columnName));
+			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter { Name = paramName, Value = value });
+			parameters.Add(CreateSqlParameter(paramName, value, column));
 		}
 
 		sql.Append("INSERT INTO ");
 		sql.Append(tableName);
 		sql.Append(" (");
 		sql.Append(string.Join(", ", columns));
-		sql.Append(CultureInfo.InvariantCulture, $") OUTPUT INSERTED.{columnKey}");
+		sql.Append(CultureInfo.InvariantCulture, $") OUTPUT INSERTED.{QuoteIdentifier(columnKey)}");
 		sql.Append(" VALUES (");
 		sql.Append(string.Join(", ", values));
 		sql.Append("); ");
@@ -374,7 +419,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
 		Type type = typeof(TEntity);
 
 		// Get property info once
@@ -383,7 +428,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			.Where(p => p.Property?.CanRead == true && !IsDatabaseGeneratedIdentity(p.Property))
 			.ToList();
 
-		IEnumerable<string> columns = properties.Select(p => QuoteIdentifier(p.Mapping.Value));
+		IEnumerable<string> columns = properties.Select(p => QuoteIdentifier(p.Mapping.Value.Name));
 
 		sql.Append("INSERT INTO ");
 		sql.Append(tableName);
@@ -395,13 +440,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		foreach (TEntity? entity in entityList)
 		{
 			var values = new List<string>();
-			foreach ((KeyValuePair<string, string> mapping, PropertyInfo? property) in properties)
+			foreach ((KeyValuePair<string, ColumnBinding> mapping, PropertyInfo? property) in properties)
 			{
 				object? value = property!.GetValue(entity);
 				string paramName = NextParameterName();
 
 				values.Add($"{ParameterPrefix}{paramName}");
-				parameters.Add(new SqlParameter { Name = paramName, Value = value });
+				parameters.Add(CreateSqlParameter(paramName, value, mapping.Value));
 			}
 			valuesClauses.Add($"({string.Join(", ", values)})");
 		}
@@ -435,7 +480,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", columnMappings) };
 
 		sql.Append("UPDATE ");
@@ -448,14 +493,17 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			string setClause = BuildSetClause(update, bindings, parameters);
 			setClauses.Add(setClause);
 		}
-		sql.Append(string.Join(", ", setClauses));
+		sql.Append(string.Join(",\n    ", setClauses));
 
 		if (specification.Predicate != null)
 		{
-			sql.Append(" WHERE ");
 			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
 			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
-			sql.Append(whereClause);
+			if (whereClause != "(1 = 1)")
+			{
+				sql.Append("\nWHERE ");
+				sql.Append(whereClause);
+			}
 		}
 
 		return new SqlQueryResult(sql.ToString(), parameters);
@@ -478,7 +526,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", columnMappings) };
 
 		sql.Append("DELETE FROM ");
@@ -486,10 +534,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		if (specification.Predicate != null)
 		{
-			sql.Append(" WHERE ");
 			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
 			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
-			sql.Append(whereClause);
+			if (whereClause != "(1 = 1)")
+			{
+				sql.Append("\nWHERE ");
+				sql.Append(whereClause);
+			}
 		}
 
 		return new SqlQueryResult(sql.ToString(), parameters);
@@ -542,7 +593,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		else
 		{
 			sql.Append(tableName);
-			sql.Append(' ');
+			sql.Append('\n');
 		}
 
 		sql.Append(alias);
@@ -556,7 +607,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		/// <summary>
 		/// Initializes a new instance of the <see cref="TableBinding"/> record.
 		/// </summary>
-		public TableBinding(Type entityType, string alias, IReadOnlyDictionary<string, string> columns)
+		public TableBinding(Type entityType, string alias, IReadOnlyDictionary<string, ColumnBinding> columns)
 		{
 			EntityType = entityType;
 			Alias = alias;
@@ -576,15 +627,20 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		/// <summary>
 		/// Gets the column mappings for the bound type.
 		/// </summary>
-		public IReadOnlyDictionary<string, string> Columns { get; }
+		public IReadOnlyDictionary<string, ColumnBinding> Columns { get; }
 	}
+
+	/// <summary>
+	/// Stores CLR and database metadata for a mapped property.
+	/// </summary>
+	protected sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName);
 
 	/// <summary>
 	/// Builds table bindings for the base entity and joined entities.
 	/// </summary>
 	protected virtual List<TableBinding> BuildTableBindings<TEntity, TResult>(
 		IDataSpecification<TEntity, TResult> specification,
-		IReadOnlyDictionary<string, string> baseColumns)
+		IReadOnlyDictionary<string, ColumnBinding> baseColumns)
 		where TEntity : class
 	{
 		var bindings = new List<TableBinding>
@@ -596,7 +652,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		{
 			IJoinSpecification join = specification.Joins[i];
 			string alias = join.TableAlias ?? $"t{i + 1}";
-			IReadOnlyDictionary<string, string> columns = GetColumnMappingsForType(join.RightType);
+			IReadOnlyDictionary<string, ColumnBinding> columns = GetColumnBindingsForType(join.RightType);
 			bindings.Add(new TableBinding(join.RightType, alias, columns));
 		}
 
@@ -698,7 +754,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				}
 
 				IReadOnlyDictionary<ParameterExpression, TableBinding> onBindings = BuildParameterBindings(join.OnExpression, bindings, join);
-				string onClause = TranslateExpression(join.OnExpression.Body, onBindings, parameters);
+				string onClause = TranslateBooleanOperand(join.OnExpression.Body, onBindings, parameters);
 				sql.Append(" ON ");
 				sql.Append(onClause);
 			}
@@ -723,14 +779,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		string propertyName = member.Member.Name;
-		if (!binding.Columns.TryGetValue(propertyName, out string? columnName))
+		if (!binding.Columns.TryGetValue(propertyName, out ColumnBinding? column))
 		{
 			throw new InvalidOperationException($"Property '{propertyName}' is not mapped to a column.");
 		}
 
 		return string.IsNullOrEmpty(binding.Alias)
-			? QuoteIdentifier(columnName)
-			: $"{binding.Alias}.{QuoteIdentifier(columnName)}";
+			? QuoteIdentifier(column.Name)
+			: $"{binding.Alias}.{QuoteIdentifier(column.Name)}";
 	}
 
 	/// <summary>
@@ -782,42 +838,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>
-	/// Resolves column mappings for a runtime type.
-	/// </summary>
-	[UnconditionalSuppressMessage("Trimming", "IL2075:Requires unreferenced code",
-		Justification = "Runtime join binding requires reflection to resolve column mappings.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2060:Requires unreferenced code",
-		Justification = "Runtime join binding requires reflection to resolve column mappings.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties",
-		Justification = "Join entity types are expected to have public properties for column resolution.")]
-	protected virtual IReadOnlyDictionary<string, string> GetColumnMappingsForType(Type entityType)
-	{
-		return _columnMappingsCache.GetOrAdd(entityType, BuildColumnMappingsFromType);
-	}
-
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties",
-		Justification = "Join entity types are expected to have public properties for column resolution.")]
-	private static IReadOnlyDictionary<string, string> BuildColumnMappingsFromType(Type type)
-	{
-		PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-		var mappings = new Dictionary<string, string>();
-
-		foreach (PropertyInfo property in properties)
-		{
-			if (property.GetCustomAttribute<NotMappedAttribute>() != null)
-			{
-				continue;
-			}
-
-			ColumnAttribute? columnAttr = property.GetCustomAttribute<ColumnAttribute>();
-			string columnName = columnAttr?.Name ?? property.Name;
-			mappings[property.Name] = columnName;
-		}
-
-		return mappings;
-	}
-
-	/// <summary>
 	/// Builds the SELECT column list from a selector expression.
 	/// </summary>
 	protected virtual string BuildSelectColumns(
@@ -836,7 +856,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		if (selector.Body is ParameterExpression parameter && bindings.TryGetValue(parameter, out TableBinding? binding))
 		{
 			return string.Join(", ", binding.Columns.Values.Select(column =>
-				$"{binding.Alias}.{QuoteIdentifier(column)}"));
+				$"{binding.Alias}.{QuoteIdentifier(column.Name)}"));
 		}
 
 		if (selector.Body is MemberExpression memberExpr && memberExpr.Expression is ParameterExpression)
@@ -877,9 +897,9 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				if (bindingInfo.Expression is ParameterExpression param && bindings.TryGetValue(param, out TableBinding? tb))
 				{
 					// Expand all columns for this entity parameter
-					foreach (string col in tb.Columns.Values)
+					foreach (ColumnBinding col in tb.Columns.Values)
 					{
-						selectedColumns.Add($"{tb.Alias}.{QuoteIdentifier(col)}");
+						selectedColumns.Add($"{tb.Alias}.{QuoteIdentifier(col.Name)}");
 					}
 				}
 				else
@@ -906,13 +926,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var columns = new List<string>();
 		foreach (TableBinding binding in bindings.Values)
 		{
-			foreach (string column in binding.Columns.Values)
+			foreach (ColumnBinding column in binding.Columns.Values)
 			{
-				columns.Add($"{binding.Alias}.{QuoteIdentifier(column)}");
+				columns.Add($"{binding.Alias}.{QuoteIdentifier(column.Name)}");
 			}
 		}
 		return string.Join(", ", columns);
 	}
+
+	private static string FormatColumnList(string columns)
+		=> columns.Contains(", ", StringComparison.Ordinal)
+			? columns.Replace(", ", ",\n    ", StringComparison.Ordinal)
+			: columns;
 
 	/// <summary>
 	/// Expands an expression into one or more SQL column references.
@@ -974,13 +999,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		IReadOnlyDictionary<ParameterExpression, TableBinding> propBindings = BuildParameterBindings(update.PropertyExpression, bindings);
 		string quotedColumn = ResolveMemberColumn(memberExpr, propBindings);
+		ColumnBinding targetColumn = propBindings.First(pair => pair.Key == update.PropertyExpression.Parameters[0]).Value.Columns[memberExpr.Member.Name];
 
 		if (update.IsConstant)
 		{
 			// Constant value - extract and parameterize
 			object? value = ExtractConstantValue(update.ValueExpression);
 			string paramName = NextParameterName();
-			parameters.Add(new SqlParameter { Name = paramName, Value = value });
+			parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 			return $"{quotedColumn} = {ParameterPrefix}{paramName}";
 		}
 		else
@@ -1006,16 +1032,22 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected virtual string TranslateExpression(
 		Expression expression,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
+		List<SqlParameter> parameters,
+		ColumnBinding? targetColumn = null)
 	{
+		if (TryEvaluateConstant(expression, out object? evaluated))
+		{
+			return TranslateConstantValue(evaluated, parameters, targetColumn);
+		}
+
 		return expression switch
 		{
 			BinaryExpression binary => TranslateBinaryExpression(binary, bindings, parameters),
 			UnaryExpression unary => TranslateUnaryExpression(unary, bindings, parameters),
-			MemberExpression member => TranslateMemberExpression(member, bindings, parameters),
-			ConstantExpression constant => TranslateConstantExpression(constant, parameters),
+			MemberExpression member => TranslateMemberExpression(member, bindings, parameters, targetColumn),
+			ConstantExpression constant => TranslateConstantExpression(constant, parameters, targetColumn),
 			ConditionalExpression conditional => TranslateConditionalExpression(conditional, bindings, parameters),
-			MethodCallExpression methodCall => TranslateMethodCallExpression(methodCall, bindings, parameters),
+			MethodCallExpression methodCall => TranslateMethodCallExpression(methodCall, bindings, parameters, targetColumn),
 			ParameterExpression => throw new NotSupportedException("Parameter expressions must be accessed through member expressions."),
 			_ => throw new NotSupportedException($"Expression type '{expression.NodeType}' is not supported.")
 		};
@@ -1039,14 +1071,17 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		// For logical operators, ensure bare boolean members are wrapped as SQL conditions
 		if (binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse)
 		{
-			string logicalLeft = TranslateBooleanOperand(binary.Left, bindings, parameters);
-			string logicalRight = TranslateBooleanOperand(binary.Right, bindings, parameters);
-			string logicalOp = binary.NodeType == ExpressionType.AndAlso ? "AND" : "OR";
-			return $"({logicalLeft} {logicalOp} {logicalRight})";
+			return TranslateLogicalExpression(binary, bindings, parameters);
+		}
+
+		if (TryEvaluateConstant(binary, out object? evaluated))
+		{
+			return evaluated is bool boolean ? (boolean ? "(1 = 1)" : "(1 = 0)") : TranslateConstantValue(evaluated, parameters, null);
 		}
 
 		string left = TranslateExpression(binary.Left, bindings, parameters);
-		string right = TranslateExpression(binary.Right, bindings, parameters);
+		ColumnBinding? targetColumn = TryGetColumnBinding(binary.Left, bindings);
+		string right = TranslateExpression(binary.Right, bindings, parameters, targetColumn);
 
 		string op = binary.NodeType switch
 		{
@@ -1087,6 +1122,144 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		return $"({left} {op} {right})";
+	}
+
+	private string TranslateLogicalExpression(
+		BinaryExpression binary,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters)
+	{
+		var operands = new List<Expression>();
+		CollectLogicalOperands(binary, binary.NodeType, operands);
+		var translated = new List<string>(operands.Count);
+		foreach (Expression operand in operands)
+		{
+			if (TryEvaluateConstant(operand, out object? evaluated) && evaluated is bool boolean)
+			{
+				if (binary.NodeType == ExpressionType.AndAlso && !boolean)
+				{
+					return "(1 = 0)";
+				}
+
+				if (binary.NodeType == ExpressionType.OrElse && boolean)
+				{
+					return "(1 = 1)";
+				}
+
+				continue;
+			}
+
+			string translatedOperand = TranslateBooleanOperand(operand, bindings, parameters);
+			if (binary.NodeType == ExpressionType.AndAlso)
+			{
+				if (translatedOperand == "(1 = 0)")
+				{
+					return "(1 = 0)";
+				}
+
+				if (translatedOperand == "(1 = 1)")
+				{
+					continue;
+				}
+			}
+			else
+			{
+				if (translatedOperand == "(1 = 1)")
+				{
+					return "(1 = 1)";
+				}
+
+				if (translatedOperand == "(1 = 0)")
+				{
+					continue;
+				}
+			}
+
+			translated.Add(translatedOperand);
+		}
+
+		if (translated.Count == 0)
+		{
+			return binary.NodeType == ExpressionType.AndAlso ? "(1 = 1)" : "(1 = 0)";
+		}
+
+		string op = binary.NodeType == ExpressionType.AndAlso ? " AND " : " OR ";
+		return translated.Count == 1 ? translated[0] : $"({string.Join(op, translated)})";
+	}
+
+	private static void CollectLogicalOperands(
+		Expression expression,
+		ExpressionType nodeType,
+		List<Expression> operands)
+	{
+		if (expression is BinaryExpression binary && binary.NodeType == nodeType)
+		{
+			CollectLogicalOperands(binary.Left, nodeType, operands);
+			CollectLogicalOperands(binary.Right, nodeType, operands);
+			return;
+		}
+
+		operands.Add(expression);
+	}
+
+	private static bool TryEvaluateConstant(Expression expression, out object? value)
+	{
+		value = null;
+		if (ContainsParameter(expression))
+		{
+			return false;
+		}
+
+		try
+		{
+			value = Expression.Lambda<Func<object?>>(
+				Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)();
+			return true;
+		}
+		catch (InvalidOperationException)
+		{
+			return false;
+		}
+	}
+
+	private static bool ContainsParameter(Expression expression)
+		=> new ConstantParameterExpressionVisitor().HasParameter(expression);
+
+	private sealed class ConstantParameterExpressionVisitor : ExpressionVisitor
+	{
+		private bool _hasParameter;
+
+		public bool HasParameter(Expression expression)
+		{
+			_hasParameter = false;
+			Visit(expression);
+			return _hasParameter;
+		}
+
+		public override Expression? Visit(Expression? node)
+		{
+			if (node is ParameterExpression)
+			{
+				_hasParameter = true;
+			}
+
+			return base.Visit(node);
+		}
+	}
+
+	private static ColumnBinding? TryGetColumnBinding(
+		Expression expression,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
+	{
+		Expression unwrapped = UnwrapConversion(expression);
+		if (unwrapped is MemberExpression { Expression: ParameterExpression parameter } member
+			&& bindings.TryGetValue(parameter, out TableBinding? binding)
+			&& binding.Columns.TryGetValue(member.Member.Name, out ColumnBinding? column))
+		{
+			return column;
+		}
+
+		return null;
 	}
 
 	/// <summary>
@@ -1138,11 +1311,16 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			unwrapped = conv.Operand;
 		}
 
+		if (TryEvaluateConstant(unwrapped, out object? evaluated) && evaluated is bool boolean)
+		{
+			return boolean ? "(1 = 1)" : "(1 = 0)";
+		}
+
 		if (unwrapped is MemberExpression { Expression: ParameterExpression } member
 			&& member.Type == typeof(bool))
 		{
 			string column = ResolveMemberColumn(member, bindings);
-			return $"({column} = 1)";
+			return $"({column} = {TrueBooleanLiteral})";
 		}
 
 		return TranslateExpression(expression, bindings, parameters);
@@ -1172,7 +1350,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			&& boolMember.Type == typeof(bool))
 		{
 			string column = ResolveMemberColumn(boolMember, bindings);
-			return $"({column} = 0)";
+			return $"({column} = {FalseBooleanLiteral})";
 		}
 
 		string operand = TranslateExpression(unary.Operand, bindings, parameters);
@@ -1192,7 +1370,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected virtual string TranslateMemberExpression(
 		MemberExpression member,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
+		List<SqlParameter> parameters,
+		ColumnBinding? targetColumn = null)
 	{
 		// Handle Nullable<T>.HasValue ? column IS NOT NULL
 		if (member.Member.Name == "HasValue"
@@ -1230,8 +1409,55 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter { Name = paramName, Value = value });
+		parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 		return $"{ParameterPrefix}{paramName}";
+	}
+
+	/// <summary>
+	/// Creates a parameter while respecting the mapped SQL type of an entity column.
+	/// </summary>
+	protected virtual SqlParameter CreateSqlParameter(string name, object? value, ColumnBinding? column)
+	{
+		if (value is not null && column is not null && column.ClrType.IsEnum)
+		{
+			if (IsStringSqlType(column.SqlTypeName))
+			{
+				if (value is string enumText && Enum.TryParse(column.ClrType, enumText, ignoreCase: true, out object? parsed))
+				{
+					value = parsed;
+				}
+
+				Type enumType = value.GetType().IsEnum ? value.GetType() : column.ClrType;
+				object enumValue = value.GetType().IsEnum ? value : Enum.ToObject(enumType, value);
+				Type underlyingType = Enum.GetUnderlyingType(enumType);
+				value = Convert.ChangeType(enumValue, underlyingType, CultureInfo.InvariantCulture)?.ToString();
+			}
+			else if (value is string enumText && Enum.TryParse(column.ClrType, enumText, ignoreCase: true, out object? parsed))
+			{
+				value = parsed;
+			}
+		}
+
+		return new SqlParameter
+		{
+			Name = name,
+			Value = value,
+			Type = value?.GetType().IsEnum == true ? value.GetType() : null
+		};
+	}
+
+	private static bool IsStringSqlType(string? sqlTypeName)
+	{
+		if (string.IsNullOrWhiteSpace(sqlTypeName))
+		{
+			return false;
+		}
+
+		string type = sqlTypeName.Trim().ToUpperInvariant();
+		return type.Contains("CHAR", StringComparison.Ordinal)
+			|| type.Contains("TEXT", StringComparison.Ordinal)
+			|| type.Contains("CLOB", StringComparison.Ordinal)
+			|| type.Contains("STRING", StringComparison.Ordinal);
 	}
 
 	/// <summary>
@@ -1240,7 +1466,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected virtual string TranslateMethodCallExpression(
 		MethodCallExpression methodCall,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
+		List<SqlParameter> parameters,
+		ColumnBinding? targetColumn = null)
 	{
 		string methodName = methodCall.Method.Name;
 
@@ -1300,6 +1527,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return TranslateSqlAggregate(methodCall, bindings, parameters);
 		}
 
+		// Handle ToString() on enum types - convert to underlying integer value
+		if (methodName == "ToString"
+			&& methodCall.Object != null
+			&& methodCall.Arguments.Count == 0
+			&& methodCall.Object.Type is { } objectType
+			&& (Nullable.GetUnderlyingType(objectType) ?? objectType).IsEnum)
+		{
+			// Enum.ToString() returns the enum name, but in SQL we compare against the underlying integer
+			// Translate the enum value directly (which will be converted to its underlying integer)
+			return TranslateExpression(methodCall.Object, bindings, parameters, targetColumn);
+		}
+
 		throw new NotSupportedException($"Method '{methodCall.Method.DeclaringType?.Name}.{methodName}' is not supported.");
 	}
 
@@ -1320,6 +1559,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		string column = TranslateExpression(unwrappedItem, bindings, parameters);
+		ColumnBinding? targetColumn = TryGetColumnBinding(unwrappedItem, bindings);
 		IReadOnlyList<object?> values = ExtractCollectionValues(collectionExpr);
 
 		if (values.Count == 0)
@@ -1331,7 +1571,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		foreach (object? value in values)
 		{
 			string paramName = NextParameterName();
-			parameters.Add(new SqlParameter { Name = paramName, Value = value });
+			parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 			placeholders.Add($"{ParameterPrefix}{paramName}");
 		}
 
@@ -1567,15 +1807,21 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	protected virtual string TranslateConstantExpression(
 		ConstantExpression constant,
-		List<SqlParameter> parameters)
+		List<SqlParameter> parameters,
+		ColumnBinding? targetColumn = null)
 	{
-		if (constant.Value == null)
+		return TranslateConstantValue(constant.Value, parameters, targetColumn);
+	}
+
+	private string TranslateConstantValue(object? value, List<SqlParameter> parameters, ColumnBinding? targetColumn)
+	{
+		if (value is null)
 		{
 			return "NULL";
 		}
 
 		string paramName = NextParameterName();
-		parameters.Add(new SqlParameter { Name = paramName, Value = constant.Value });
+		parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 		return $"{ParameterPrefix}{paramName}";
 	}
 

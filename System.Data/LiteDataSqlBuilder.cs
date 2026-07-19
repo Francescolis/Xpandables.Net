@@ -112,22 +112,22 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, string> columnMappings = GetColumnMappings<TData>();
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
 
 		PropertyInfo identityProperty = typeof(TData)
 			.GetProperties(BindingFlags.Public | BindingFlags.Instance)
 			.FirstOrDefault(IsDatabaseGeneratedIdentity)
 			?? throw new InvalidOperationException("No identity property found on data.");
 
-		string identityColumnName = columnMappings.TryGetValue(identityProperty.Name, out string? mapped)
-			? mapped
+		string identityColumnName = columnMappings.TryGetValue(identityProperty.Name, out ColumnBinding? mapped)
+			? mapped.Name
 			: identityProperty.Name;
 
 		Type type = typeof(TData);
 		var columns = new List<string>();
 		var values = new List<string>();
 
-		foreach ((string? propertyName, string? columnName) in columnMappings)
+		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
 		{
 			PropertyInfo? property = type.GetProperty(propertyName);
 			if (property == null || !property.CanRead)
@@ -143,9 +143,9 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 			object? value = property.GetValue(data);
 			string paramName = NextParameterName();
 
-			columns.Add(QuoteIdentifier(columnName));
+			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(new SqlParameter { Name = paramName, Value = value });
+			parameters.Add(CreateSqlParameter(paramName, value, column));
 		}
 
 		sql.Append("INSERT INTO ");

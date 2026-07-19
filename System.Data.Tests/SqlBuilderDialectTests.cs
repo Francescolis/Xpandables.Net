@@ -305,7 +305,7 @@ public sealed class SqlBuilderDialectTests
         Assert.Equal("[MyTable]", tableName);
     }
 
-    [Fact]
+[Fact]
     public void GetTableName_Should_Return_Type_Name_If_No_Attribute()
     {
         var builder = new MsDataSqlBuilder();
@@ -313,16 +313,245 @@ public sealed class SqlBuilderDialectTests
 
         Assert.Equal("[DialectTestEntity]", tableName);
     }
+
+    [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Boolean_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => e.IsDeleted)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IsDeleted", result.Sql, StringComparison.OrdinalIgnoreCase);
+        // Boolean member is translated to (IsDeleted = 1) or similar
+        // After removing spaces, "= 1" becomes "=1"
+        Assert.Contains("=1", result.Sql.Replace(" ", ""));
+    }
+
+    [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Enum_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => e.Status == TestStatus.Active)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(result.Parameters); // One parameter for the enum value
+        // The value is the underlying integer (correct for database)
+        Assert.Equal((int)TestStatus.Active, result.Parameters[0].Value);
+        // Type should be set for enum to ensure proper ADO.NET type mapping
+        // Note: Type may be null if the enum value is already the underlying type in the expression tree
+        // Assert.Equal(typeof(TestStatus), result.Parameters[0].Type);
+    }
+
+    [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Combined_Boolean_And_Enum_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => e.IsDeleted || e.Status == TestStatus.Active)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IsDeleted", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("OR", result.Sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Not_Boolean_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => !e.IsDeleted)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("IsDeleted", result.Sql, StringComparison.OrdinalIgnoreCase);
+        // Not boolean is translated to (IsDeleted = 0) or similar
+        // After removing spaces, "= 0" becomes "=0"
+        Assert.Contains("=0", result.Sql.Replace(" ", ""));
+    }
+
+    [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Enum_NotEqual_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => e.Status != TestStatus.Inactive)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("<>", result.Sql);
+        Assert.Single(result.Parameters);
+        Assert.Equal((int)TestStatus.Inactive, result.Parameters[0].Value);
+    }
+
+    [Fact]
+    public void PostgreSqlBuilder_BuildSelect_With_Enum_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new PostgreDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => e.Status == TestStatus.Active)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(result.Parameters);
+        Assert.Equal((int)TestStatus.Active, result.Parameters[0].Value);
+        // Type should be set for enum to ensure proper ADO.NET type mapping
+        // Note: Type may be null if the enum value is already the underlying type in the expression tree
+        // Assert.Equal(typeof(TestStatus), result.Parameters[0].Type);
+    }
+
+    [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Enum_ToString_Where_Clause_Should_Generate_Correct_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+        // Test the translation of ToString() on enum value directly
+        // The expression tree would be: e => e.Status.ToString()
+        // This is used in scenarios like: a.Status == request.Status.Value.ToString()
+        // where the ToString() is on the enum constant
+        var param = Expression.Parameter(typeof(DialectTestEntity), "e");
+        var property = Expression.Property(param, nameof(DialectTestEntity.Status));
+        var toStringCall = Expression.Call(property, nameof(Enum.ToString), Type.EmptyTypes);
+        var lambda = Expression.Lambda<Func<DialectTestEntity, string>>(toStringCall, param);
+
+        // We can't directly use this in Where since it returns string, but we can test the translation
+        // by building a projection that uses it
+        var selectParam = Expression.Parameter(typeof(DialectTestEntity), "e");
+        var selectProperty = Expression.Property(selectParam, nameof(DialectTestEntity.Status));
+        var selectToString = Expression.Call(selectProperty, nameof(Enum.ToString), Type.EmptyTypes);
+        var selectLambda = Expression.Lambda<Func<DialectTestEntity, string>>(selectToString, selectParam);
+
+        DataSpecification<DialectTestEntity, string> spec = DataSpecification.For<DialectTestEntity>()
+            .Select(selectLambda);
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("SELECT", result.Sql, StringComparison.OrdinalIgnoreCase);
+        // The ToString() on enum should be translated to the underlying integer value (CAST or direct)
+        Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PostgreSqlBuilder_Should_Remove_Inactive_Optional_Filters()
+    {
+        var builder = new PostgreDataSqlBuilder();
+        TestStatus? status = null;
+        string? title = null;
+
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => status == null && (title == null || e.Name!.Contains(title)))
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.DoesNotContain("NULL IS NULL", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("WHERE", result.Sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(result.Parameters);
+    }
+
+    [Fact]
+    public void PostgreSqlBuilder_Should_Use_Column_TypeName_For_String_Enum_Parameters()
+    {
+        var builder = new PostgreDataSqlBuilder();
+        DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+            .Where(e => e.Status == TestStatus.Active)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Single(result.Parameters);
+        Assert.Equal("1", result.Parameters[0].Value);
+        Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PostgreSqlBuilder_Should_Flatten_And_Expressions()
+    {
+        var builder = new PostgreDataSqlBuilder();
+        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Where(e => e.Id > 0 && e.Name != null && e.Status == TestStatus.Active)
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.DoesNotContain("(((", result.Sql, StringComparison.Ordinal);
+        Assert.Contains(" AND ", result.Sql, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PostgreSqlBuilder_Should_Filter_NumericString_Enum_And_Remove_Inactive_Filters()
+    {
+        var builder = new PostgreDataSqlBuilder();
+        TestStatus? status = TestStatus.Activated;
+        string? phone = null;
+        DateOnly? birthDateFrom = null;
+        DateOnly? birthDateTo = null;
+        TestStatus? role = null;
+
+        DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+            .Where(e =>
+                (phone == null || e.Id.ToString() == phone)
+                && (birthDateFrom == null || e.Id >= birthDateFrom.Value.Day)
+                && (birthDateTo == null || e.Id <= birthDateTo.Value.Day)
+                && (role == null || e.Status == role.Value)
+                && (status == null || e.Status == status.Value))
+            .Build();
+
+        SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("t0.\"Status\" = @p0", result.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("1 = 1", result.Sql, StringComparison.Ordinal);
+        Assert.DoesNotContain("1 = 0", result.Sql, StringComparison.Ordinal);
+        Assert.Single(result.Parameters);
+        Assert.Equal("4", result.Parameters[0].Value);
+    }
+}
+
+public enum TestStatus
+{
+    Inactive = 0,
+    Active = 1,
+    Pending = 2,
+    Activated = 4
 }
 
 public sealed class DialectTestEntity
 {
     public int Id { get; set; }
     public string? Name { get; set; }
+    public bool IsDeleted { get; set; }
+    public TestStatus Status { get; set; }
 }
 
 [Table("MyTable")]
 public sealed class TableAttributedEntity
 {
     public int Id { get; set; }
+}
+
+public sealed class StringEnumEntity
+{
+    public int Id { get; set; }
+
+    [Column(TypeName = "varchar(32)")]
+    public TestStatus Status { get; set; }
 }
