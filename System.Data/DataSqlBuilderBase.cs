@@ -149,7 +149,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(specification);
-
 		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
@@ -169,9 +168,9 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		// Handle TOP for SQL Server
-		if (LimitBeforeColumns && specification.Take.HasValue && !specification.Skip.HasValue)
+		if (LimitBeforeColumns && (specification.Top.HasValue || specification.Take.HasValue && !specification.Skip.HasValue))
 		{
-			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {specification.Take.Value} ");
+			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {specification.Top ?? specification.Take!.Value} ");
 		}
 
 		sql.Append(FormatColumnList(columns));
@@ -220,7 +219,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		// OFFSET/FETCH or LIMIT/OFFSET (depending on dialect)
-		AppendPaging(sql, specification.Skip, specification.Take);
+		AppendPaging(sql, specification.Skip, specification.Take ?? specification.Top);
 
 		return new SqlQueryResult(sql.ToString(), parameters);
 	}

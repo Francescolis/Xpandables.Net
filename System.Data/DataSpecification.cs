@@ -54,6 +54,7 @@ public static class DataSpecification
 			orderBy: [],
 			skip: null,
 			take: null,
+			top: null,
 			isDistinct: false);
 
 	/// <summary>
@@ -87,6 +88,7 @@ public static class DataSpecification
 			orderBy: [],
 			skip: null,
 			take: null,
+			top: null,
 			isDistinct: false);
 	}
 }
@@ -95,28 +97,30 @@ public static class DataSpecification
 /// A fluent builder for constructing query specifications.
 /// </summary>
 /// <typeparam name="TData">The type of entity to query.</typeparam>
-public readonly record struct DataSpecificationBuilder<TData>
+public sealed class DataSpecificationBuilder<TData>
 	where TData : class
 {
 	private readonly string? _source;
-	private readonly LambdaExpression? _predicate;
-	private readonly ImmutableArray<IJoinSpecification> _joins;
-	private readonly ImmutableArray<LambdaExpression> _groupBy;
-	private readonly LambdaExpression? _having;
-	private readonly ImmutableArray<OrderSpecification> _orderBy;
-	private readonly int? _skip;
-	private readonly int? _take;
-	private readonly bool _isDistinct;
+	private LambdaExpression? _predicate;
+	private readonly List<IJoinSpecification> _joins;
+	private readonly List<LambdaExpression> _groupBy;
+	private LambdaExpression? _having;
+	private readonly List<OrderSpecification> _orderBy;
+	private int? _skip;
+	private int? _take;
+	private int? _top;
+	private bool _isDistinct;
 
 	internal DataSpecificationBuilder(
 		string? source,
 		LambdaExpression? predicate,
-		ImmutableArray<IJoinSpecification> joins,
-		ImmutableArray<LambdaExpression> groupBy,
+		List<IJoinSpecification> joins,
+		List<LambdaExpression> groupBy,
 		LambdaExpression? having,
-		ImmutableArray<OrderSpecification> orderBy,
+		List<OrderSpecification> orderBy,
 		int? skip,
 		int? take,
+		int? top,
 		bool isDistinct)
 	{
 		_source = source;
@@ -127,6 +131,7 @@ public readonly record struct DataSpecificationBuilder<TData>
 		_orderBy = orderBy;
 		_skip = skip;
 		_take = take;
+		_top = top;
 		_isDistinct = isDistinct;
 	}
 
@@ -143,7 +148,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 			? predicate
 			: CombinePredicates((Expression<Func<TData, bool>>)_predicate, predicate);
 
-		return new(_source, combined, _joins, _groupBy, _having, _orderBy, _skip, _take, _isDistinct);
+		_predicate = combined;
+		return this;
 	}
 
 	/// <summary>
@@ -156,7 +162,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
 		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Inner, onExpression, tableAlias);
-		return new(_source, _predicate, _joins.Add(join), _groupBy, _having, _orderBy, _skip, _take, _isDistinct);
+		_joins.Add(join);
+		return this;
 	}
 
 	/// <summary>
@@ -169,7 +176,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
 		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Left, onExpression, tableAlias);
-		return new(_source, _predicate, _joins.Add(join), _groupBy, _having, _orderBy, _skip, _take, _isDistinct);
+		_joins.Add(join);
+		return this;
 	}
 
 	/// <summary>
@@ -182,7 +190,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
 		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Right, onExpression, tableAlias);
-		return new(_source, _predicate, _joins.Add(join), _groupBy, _having, _orderBy, _skip, _take, _isDistinct);
+		_joins.Add(join);
+		return this;
 	}
 
 	/// <summary>
@@ -195,7 +204,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
 		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Full, onExpression, tableAlias);
-		return new(_source, _predicate, _joins.Add(join), _groupBy, _having, _orderBy, _skip, _take, _isDistinct);
+		_joins.Add(join);
+		return this;
 	}
 
 	/// <summary>
@@ -205,7 +215,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		where TJoin : class
 	{
 		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Cross, null, tableAlias);
-		return new(_source, _predicate, _joins.Add(join), _groupBy, _having, _orderBy, _skip, _take, _isDistinct);
+		_joins.Add(join);
+		return this;
 	}
 
 	/// <summary>
@@ -219,7 +230,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderSpecification(keySelector, Descending: false);
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy.Add(order), _skip, _take, _isDistinct);
+		_orderBy.Add(order);
+		return this;
 	}
 
 	/// <summary>
@@ -231,7 +243,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderSpecification(keySelector, Descending: false);
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy.Add(order), _skip, _take, _isDistinct);
+		_orderBy.Add(order);
+		return this;
 	}
 
 	/// <summary>
@@ -245,7 +258,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderSpecification(keySelector, Descending: true);
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy.Add(order), _skip, _take, _isDistinct);
+		_orderBy.Add(order);
+		return this;
 	}
 
 	/// <summary>
@@ -257,7 +271,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderSpecification(keySelector, Descending: true);
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy.Add(order), _skip, _take, _isDistinct);
+		_orderBy.Add(order);
+		return this;
 	}
 
 	/// <summary>
@@ -286,7 +301,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 	public DataSpecificationBuilder<TData> Skip(int count)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy, count, _take, _isDistinct);
+		if (_top.HasValue)
+		{
+			throw new InvalidOperationException("TOP cannot be combined with Skip.");
+		}
+
+		_skip = count;
+		return this;
 	}
 
 	/// <summary>
@@ -297,7 +318,30 @@ public readonly record struct DataSpecificationBuilder<TData>
 	public DataSpecificationBuilder<TData> Take(int count)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy, _skip, count, _isDistinct);
+		if (_top.HasValue)
+		{
+			throw new InvalidOperationException("TOP cannot be combined with Take.");
+		}
+
+		_take = count;
+		return this;
+	}
+
+	/// <summary>
+	/// Applies a maximum row count using the dialect-specific limit clause.
+	/// </summary>
+	/// <param name="count">The maximum number of entities to return.</param>
+	/// <returns>A new builder with TOP applied.</returns>
+	public DataSpecificationBuilder<TData> Top(int count)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegative(count);
+		if (_skip.HasValue || _take.HasValue)
+		{
+			throw new InvalidOperationException("TOP cannot be combined with Skip, Take, or Page.");
+		}
+
+		_top = count;
+		return this;
 	}
 
 	/// <summary>
@@ -310,8 +354,14 @@ public readonly record struct DataSpecificationBuilder<TData>
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
 		ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
+		if (_top.HasValue)
+		{
+			throw new InvalidOperationException("TOP cannot be combined with Page.");
+		}
 
-		return new(_source, _predicate, _joins, _groupBy, _having, _orderBy, pageIndex * pageSize, pageSize, _isDistinct);
+		_skip = pageIndex * pageSize;
+		_take = pageSize;
+		return this;
 	}
 
 	/// <summary>
@@ -319,7 +369,10 @@ public readonly record struct DataSpecificationBuilder<TData>
 	/// </summary>
 	/// <returns>A new builder with distinct applied.</returns>
 	public DataSpecificationBuilder<TData> Distinct()
-		=> new(_source, _predicate, _joins, _groupBy, _having, _orderBy, _skip, _take, isDistinct: true);
+	{
+		_isDistinct = true;
+		return this;
+	}
 
 	/// <summary>
 	/// Adds a grouping expression to the query.
@@ -328,7 +381,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 	public DataSpecificationBuilder<TData> GroupBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
-		return new(_source, _predicate, _joins, _groupBy.Add(keySelector), _having, _orderBy, _skip, _take, _isDistinct);
+		_groupBy.Add(keySelector);
+		return this;
 	}
 
 	/// <summary>
@@ -339,7 +393,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
-		return new(_source, _predicate, _joins, _groupBy.Add(keySelector), _having, _orderBy, _skip, _take, _isDistinct);
+		_groupBy.Add(keySelector);
+		return this;
 	}
 
 	/// <summary>
@@ -349,7 +404,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 	public DataSpecificationBuilder<TData> Having(Expression<Func<TData, bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
-		return new(_source, _predicate, _joins, _groupBy, predicate, _orderBy, _skip, _take, _isDistinct);
+		_having = predicate;
+		return this;
 	}
 
 	/// <summary>
@@ -360,7 +416,8 @@ public readonly record struct DataSpecificationBuilder<TData>
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
-		return new(_source, _predicate, _joins, _groupBy, predicate, _orderBy, _skip, _take, _isDistinct);
+		_having = predicate;
+		return this;
 	}
 
 	/// <summary>
@@ -377,12 +434,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -399,12 +457,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -423,12 +482,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -448,12 +508,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -474,12 +535,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -501,12 +563,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -529,12 +592,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -558,12 +622,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -588,12 +653,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -619,12 +685,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -651,12 +718,13 @@ public readonly record struct DataSpecificationBuilder<TData>
 			_source,
 			_predicate,
 			selector,
-			_joins,
-			_groupBy,
+			[.. _joins],
+			[.. _groupBy],
 			_having,
-			_orderBy,
+			[.. _orderBy],
 			_skip,
 			_take,
+			_top,
 			_isDistinct,
 			SelectorTranslatabilityVisitor.Classify(selector));
 	}
@@ -700,7 +768,7 @@ public readonly record struct DataSpecificationBuilder<TData>
 /// </summary>
 /// <typeparam name="TData">The type of data to query.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public readonly record struct DataSpecification<TData, TResult> : IDataSpecification<TData, TResult>
+public sealed record DataSpecification<TData, TResult> : IDataSpecification<TData, TResult>
 	where TData : class
 {
 	/// <inheritdoc />
@@ -728,6 +796,9 @@ public readonly record struct DataSpecification<TData, TResult> : IDataSpecifica
 	public int? Take { get; }
 
 	/// <inheritdoc />
+	public int? Top { get; }
+
+	/// <inheritdoc />
 	public bool IsDistinct { get; }
 
 	/// <inheritdoc />
@@ -746,6 +817,7 @@ public readonly record struct DataSpecification<TData, TResult> : IDataSpecifica
 		ImmutableArray<OrderSpecification> orderBy,
 		int? skip,
 		int? take,
+		int? top,
 		bool isDistinct,
 		SelectorEvaluation selectorEvaluation)
 	{
@@ -758,6 +830,7 @@ public readonly record struct DataSpecification<TData, TResult> : IDataSpecifica
 		OrderBy = orderBy;
 		Skip = skip;
 		Take = take;
+		Top = top;
 		IsDistinct = isDistinct;
 		SelectorEvaluation = selectorEvaluation;
 	}

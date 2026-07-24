@@ -73,6 +73,12 @@ public interface IDataSpecification<TData, TResult>
 	int? Take { get; }
 
 	/// <summary>
+	/// Gets the maximum number of rows to return.
+	/// </summary>
+	/// <remarks>When <see langword="null"/>, no limit is applied.</remarks>
+	int? Top { get; }
+
+	/// <summary>
 	/// Gets a value indicating whether to apply distinct to the result.
 	/// </summary>
 	bool IsDistinct { get; }

@@ -190,6 +190,38 @@ public sealed class SqlBuilderDialectTests
     }
 
     [Fact]
+    public void MsSqlBuilder_BuildSelect_With_Top_Should_Generate_Top_SQL()
+    {
+        var builder = new MsDataSqlBuilder();
+		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Top(10)
+            .Build();
+
+		SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.Contains("TOP 10", result.Sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(SqlDialect.PostgreSql)]
+    [InlineData(SqlDialect.MySql)]
+    [InlineData(SqlDialect.Oracle)]
+    [InlineData(SqlDialect.SQLite)]
+    public void NonSqlServerBuilder_BuildSelect_With_Top_Should_Use_Dialect_Limit(SqlDialect dialect)
+    {
+        IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
+		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            .Top(10)
+            .Build();
+
+		SqlQueryResult result = builder.BuildSelect(spec);
+
+        Assert.True(
+            result.Sql.Contains("LIMIT 10", StringComparison.OrdinalIgnoreCase)
+            || result.Sql.Contains("FETCH NEXT 10 ROWS ONLY", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void PostgreSqlBuilder_BuildInsert_Should_Generate_Insert_SQL()
     {
         var builder = new PostgreDataSqlBuilder();

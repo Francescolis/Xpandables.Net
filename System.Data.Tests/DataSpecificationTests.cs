@@ -13,6 +13,7 @@ public sealed class DataSpecificationTests
         Assert.Empty(spec.OrderBy);
         Assert.Null(spec.Skip);
         Assert.Null(spec.Take);
+		Assert.Null(spec.Top);
         Assert.Empty(spec.Joins);
         Assert.Empty(spec.GroupBy);
         Assert.False(spec.IsDistinct);
@@ -130,6 +131,42 @@ public sealed class DataSpecificationTests
     public void Take_Should_Throw_For_Negative()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => DataSpecification.For<TestEntity>().Take(-5));
+    }
+
+    [Fact]
+    public void Top_Should_Set_Top()
+    {
+		DataSpecification<TestEntity, TestEntity> spec = DataSpecification.For<TestEntity>()
+            .Top(20)
+            .Build();
+
+        Assert.Equal(20, spec.Top);
+    }
+
+    [Fact]
+    public void Top_Should_Throw_For_Negative()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => DataSpecification.For<TestEntity>().Top(-1));
+    }
+
+    [Fact]
+    public void Top_Should_Not_Combine_With_Paging()
+    {
+        Assert.Throws<InvalidOperationException>(() => DataSpecification.For<TestEntity>().Top(10).Skip(1));
+        Assert.Throws<InvalidOperationException>(() => DataSpecification.For<TestEntity>().Top(10).Take(1));
+        Assert.Throws<InvalidOperationException>(() => DataSpecification.For<TestEntity>().Top(10).Page(1, 1));
+    }
+
+    [Fact]
+    public void Build_Should_Snapshot_Builder_Collections()
+    {
+        DataSpecificationBuilder<TestEntity> builder = DataSpecification.For<TestEntity>()
+            .OrderBy(e => e.Id);
+        DataSpecification<TestEntity, TestEntity> spec = builder.Build();
+
+        builder.OrderBy(e => e.Name);
+
+        Assert.Single(spec.OrderBy);
     }
 
     [Fact]
