@@ -123,6 +123,16 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 			&& entry.TryGetValue(out value);
 	}
 
+	/// <summary>
+	/// Removes all entries from the cache.
+	/// </summary>
+	/// <remarks>Throws ObjectDisposedException if the instance has been disposed.</remarks>
+	public void Clear()
+	{
+		ObjectDisposedException.ThrowIf(_disposed, this);
+		_cache.Clear();
+	}
+
 	private void Cleanup(object? state)
 	{
 		if (_disposed)
