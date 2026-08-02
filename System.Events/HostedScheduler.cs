@@ -152,6 +152,14 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 		int consecutiveErrors = 0;
 
+		// Kept across both inner- and outer-loop iterations (including timer recreation on a
+		// frequency change): SemaphoreSlim.WaitAsync has no "one outstanding call" restriction like
+		// PeriodicTimer does, but abandoning a losing wait here would leave it registered as a queued
+		// waiter forever. The next Signal() would then satisfy that orphaned wait instead of waking
+		// the loop, silently discarding the signal. Reusing the same pending task everywhere avoids
+		// ever having more than one outstanding wait on the trigger at a time.
+		Task? pendingTriggerTask = null;
+
 		// Outer loop handles Timer recreation when configuration changes
 		while (!stoppingToken.IsCancellationRequested)
 		{
@@ -182,9 +190,9 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 					{
 						// 2. Wait for next tick, or an immediate wake-up signal — whichever comes first.
 						pendingTimerTask ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
-						Task triggerTask = _schedulerTrigger.WaitAsync(stoppingToken);
+						pendingTriggerTask ??= _schedulerTrigger.WaitAsync(stoppingToken);
 
-						Task winner = await Task.WhenAny(pendingTimerTask, triggerTask).ConfigureAwait(false);
+						Task winner = await Task.WhenAny(pendingTimerTask, pendingTriggerTask).ConfigureAwait(false);
 
 						if (winner == pendingTimerTask)
 						{
@@ -199,10 +207,12 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 						}
 						else
 						{
-							// Signaled ahead of the timer — observe the task (propagates cancellation),
-							// and deliberately leave pendingTimerTask outstanding so the pending tick
-							// isn't lost; it will be awaited again on a future iteration.
-							await triggerTask.ConfigureAwait(false);
+							// Signaled ahead of the timer — observe the task (propagates cancellation)
+							// and clear it so a fresh wait is registered next iteration. pendingTimerTask
+							// is deliberately left outstanding so the pending tick isn't lost; it will be
+							// awaited again on a future iteration.
+							await pendingTriggerTask.ConfigureAwait(false);
+							pendingTriggerTask = null;
 
 							s_logWokenBySignal(_logger, null);
 						}
