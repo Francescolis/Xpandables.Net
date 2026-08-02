@@ -17,29 +17,25 @@
 
 using System.Collections.Frozen;
 
-namespace System.Rests;
-
-/// <summary>
-/// Provides with a method to retrieve the MIME type of a file path.
-/// </summary>
-public interface IRestMime
-{
-	/// <summary>
-	/// Returns the MIME type of the given file path.
-	/// </summary>
-	/// <param name="filePath">The file path to act on.</param>
-	/// <returns>A string that represents the MIME type of the 
-	/// specified file path or null if not found.</returns>
-	string? GetMimeType(string filePath);
-}
+namespace System;
 
 /// <summary>
 /// Provides a mapping between file extensions and MIME types.
 /// </summary>
 /// <remarks>From <see langword="FileExtensionContentTypeProvider"/>
 /// of <see langword="AspNetCore"/>.</remarks>
-public sealed class RestMime : IRestMime
+public sealed class MimeTypes
 {
+	/// <summary>
+	/// Gets a singleton instance of the <see cref="MimeTypes"/> class.
+	/// </summary>
+	public static readonly MimeTypes Instance = new();
+
+	/// <summary>
+	/// Gets a read-only mapping of file extensions to MIME types.
+	/// </summary>
+	public static FrozenDictionary<string, string> Mappings => s_mimeTypes;
+
 	private static readonly FrozenDictionary<string, string> s_mimeTypes =
 		new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 		{
@@ -426,8 +422,13 @@ public sealed class RestMime : IRestMime
 				{ ".zip", "application/x-zip-compressed" },
 		}.ToFrozenDictionary();
 
-	///<inheritdoc/>
-	public string? GetMimeType(string filePath)
+	/// <summary>
+	/// Returns the MIME type of the given file path.
+	/// </summary>
+	/// <param name="filePath">The file path to act on.</param>
+	/// <returns>A string that represents the MIME type of the 
+	/// specified file path or null if not found.</returns>
+	public static string? GetMimeType(string filePath)
 	{
 		string? extension = GetExtension(filePath);
 		return extension switch
@@ -458,5 +459,4 @@ public sealed class RestMime : IRestMime
 
 		return path[index..];
 	}
-
 }
