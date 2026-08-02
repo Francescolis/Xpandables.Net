@@ -40,6 +40,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	#region Private Fields
 
 	private readonly IScheduler _scheduler;
+	private readonly IEventSchedulerTrigger _schedulerTrigger;
 	private readonly ILogger<HostedScheduler> _logger;
 	private readonly IDisposable? _optionsMonitor;
 	private volatile SchedulerOptions _options;
@@ -86,6 +87,18 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 			LogLevel.Warning,
 			new EventId(1013, nameof(s_logBackoffActive)),
 			"Error occurred. Backing off for {Delay}ms before next retry");
+
+	private static readonly Action<ILogger, Exception?> s_logWokenBySignal =
+		LoggerMessage.Define(
+			LogLevel.Debug,
+			new EventId(1030, nameof(s_logWokenBySignal)),
+			"HostedScheduler woken by immediate signal (ahead of the next timer tick)");
+
+	private static readonly Action<ILogger, Exception?> s_logWokenByTimer =
+		LoggerMessage.Define(
+			LogLevel.Debug,
+			new EventId(1031, nameof(s_logWokenByTimer)),
+			"HostedScheduler woken by periodic timer tick");
 	#endregion
 
 	#region Constructor and Initialization
@@ -97,16 +110,20 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	/// configuration dynamically when options change. This allows runtime adjustment of scheduling frequency
 	/// without restarting the application.</remarks>
 	/// <param name="scheduler">The scheduler instance that performs the actual event processing. Cannot be null.</param>
+	/// <param name="schedulerTrigger">Wake signal that lets a writer (e.g. <see cref="System.Events.Domain.AggregateStore{TAggregate}"/>) shortcut the
+	/// polling interval by requesting immediate processing right after committing new outbox rows. Cannot be null.</param>
 	/// <param name="options">The options monitor that provides configuration settings for the scheduler and notifies of changes at runtime.
 	/// Cannot be null.</param>
 	/// <param name="logger">The logger used to record scheduler events and diagnostic information. Cannot be null.</param>
-	/// <exception cref="ArgumentNullException">Thrown if scheduler, options, or logger is null.</exception>
+	/// <exception cref="ArgumentNullException">Thrown if scheduler, schedulerTrigger, options, or logger is null.</exception>
 	public HostedScheduler(
 		IScheduler scheduler,
+		IEventSchedulerTrigger schedulerTrigger,
 		IOptionsMonitor<SchedulerOptions> options,
 		ILogger<HostedScheduler> logger)
 	{
 		_scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+		_schedulerTrigger = schedulerTrigger ?? throw new ArgumentNullException(nameof(schedulerTrigger));
 		_logger = logger ?? throw new ArgumentNullException(nameof(logger));
 		_options = options?.CurrentValue ?? throw new ArgumentNullException(nameof(options));
 
@@ -147,6 +164,11 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 			{
 				using var timer = new PeriodicTimer(period);
 
+				// Kept across iterations: PeriodicTimer supports only one outstanding
+				// WaitForNextTickAsync call at a time, so when the trigger wins the race below we must
+				// keep awaiting this same task next iteration rather than starting a new one.
+				Task<bool>? pendingTimerTask = null;
+
 				while (!stoppingToken.IsCancellationRequested)
 				{
 					// 1. Check for configuration changes
@@ -158,10 +180,31 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 					try
 					{
-						// 2. Wait for next tick
-						if (!await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+						// 2. Wait for next tick, or an immediate wake-up signal — whichever comes first.
+						pendingTimerTask ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
+						Task triggerTask = _schedulerTrigger.WaitAsync(stoppingToken);
+
+						Task winner = await Task.WhenAny(pendingTimerTask, triggerTask).ConfigureAwait(false);
+
+						if (winner == pendingTimerTask)
 						{
-							break;
+							bool tickReceived = await pendingTimerTask.ConfigureAwait(false);
+							pendingTimerTask = null;
+							if (!tickReceived)
+							{
+								break;
+							}
+
+							s_logWokenByTimer(_logger, null);
+						}
+						else
+						{
+							// Signaled ahead of the timer — observe the task (propagates cancellation),
+							// and deliberately leave pendingTimerTask outstanding so the pending tick
+							// isn't lost; it will be awaited again on a future iteration.
+							await triggerTask.ConfigureAwait(false);
+
+							s_logWokenBySignal(_logger, null);
 						}
 
 						// 3. Execute Task

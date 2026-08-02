@@ -217,6 +217,7 @@ public static class IEventExtensions
 		where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IEventSchedulerTrigger, EventSchedulerTrigger>();
 		services.TryAddScoped<IAggregateStore<TAggregate>, AggregateStore<TAggregate>>();
 		return services;
 	}
@@ -235,6 +236,7 @@ public static class IEventExtensions
 	public static IServiceCollection AddXAggregateStore(this IServiceCollection services, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type aggregateStoreType)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IEventSchedulerTrigger, EventSchedulerTrigger>();
 		services.TryAddScoped(typeof(IAggregateStore<>), aggregateStoreType);
 		return services;
 	}
@@ -319,11 +321,15 @@ public static class IEventExtensions
 	/// <typeparam name="THostedScheduler">The type of scheduler to register. Must be a class that implements IHostedScheduler and has a public constructor.</typeparam>
 	/// <returns>The IServiceCollection instance with the scheduler and hosted service registered.</returns>
 	public static IServiceCollection AddXHostedScheduler<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THostedScheduler>(this IServiceCollection services)
-		where THostedScheduler : class, IHostedScheduler =>
-		services
+		where THostedScheduler : class, IHostedScheduler
+	{
+		services.TryAddSingleton<IEventSchedulerTrigger, EventSchedulerTrigger>();
+
+		return services
 			.AddSingleton<IHostedScheduler, THostedScheduler>()
 			.AddHostedService(provider =>
 				provider.GetRequiredService<IHostedScheduler>());
+	}
 
 	/// <summary>
 	/// Adds the default hosted Scheduler service to the dependency injection container.

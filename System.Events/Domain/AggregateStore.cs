@@ -45,7 +45,8 @@ public sealed partial class AggregateStore<TAggregate>(
 	IOutboxStore outboxStore,
 	IEventPublisher publisher,
 	IDataUnitOfWork unitOfWork,
-	IPendingIntegrationEvents pendingIntegrationEvents) : IAggregateStore<TAggregate>
+	IPendingIntegrationEvents pendingIntegrationEvents,
+	IEventSchedulerTrigger schedulerTrigger) : IAggregateStore<TAggregate>
 	where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
 {
 	private readonly IEventStore _eventStore = eventStore;
@@ -55,6 +56,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	private readonly IEventPublisher _publisher = publisher;
 	private readonly IDataUnitOfWork _unitOfWork = unitOfWork;
 	private readonly IPendingIntegrationEvents _pendingIntegrationEvents = pendingIntegrationEvents;
+	private readonly IEventSchedulerTrigger _schedulerTrigger = schedulerTrigger;
 
 	/// <inheritdoc />
 	public async Task<TAggregate> ReadAsync(
@@ -148,6 +150,11 @@ public sealed partial class AggregateStore<TAggregate>(
 					.ConfigureAwait(false);
 
 				aggregate.MarkEventsAsCommitted();
+
+				if (pendingIntegrationEventsList.Count > 0)
+				{
+					_schedulerTrigger.Signal();
+				}
 
 				return result;
 			}
@@ -247,6 +254,8 @@ public sealed partial class AggregateStore<TAggregate>(
 					.ConfigureAwait(false);
 
 				aggregate.MarkEventsAsCommitted();
+
+				_schedulerTrigger.Signal();
 
 				return result;
 			}
