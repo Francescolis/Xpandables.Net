@@ -24,13 +24,8 @@ namespace System;
 /// </summary>
 /// <remarks>From <see langword="FileExtensionContentTypeProvider"/>
 /// of <see langword="AspNetCore"/>.</remarks>
-public sealed class MimeTypes
+public static class MimeTypes
 {
-	/// <summary>
-	/// Gets a singleton instance of the <see cref="MimeTypes"/> class.
-	/// </summary>
-	public static readonly MimeTypes Instance = new();
-
 	/// <summary>
 	/// Gets a read-only mapping of file extensions to MIME types.
 	/// </summary>
