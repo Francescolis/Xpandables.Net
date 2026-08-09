@@ -19,17 +19,29 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers;
 
+/// <summary>
+/// Dispatches a request with no response through its pre-behaviors, behavior chain and
+/// post-behaviors to <see cref="IRequestHandler{TRequest}"/>.
+/// </summary>
+/// <remarks>
+/// This type is public because the source generator emits calls to it into the consuming
+/// assembly. It is not part of the surface an application is expected to call directly —
+/// use <see cref="IMediator"/>.
+/// </remarks>
+/// <typeparam name="TRequest">The concrete request type.</typeparam>
 public static class RequestPipelineCache<TRequest>
     where TRequest : class, IRequest
 {
+    /// <summary>
+    /// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
+    /// and runs them in configured order.
+    /// </summary>
     public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask> HandlerAsync = Build();
 
     private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask> Build()
     {
         return static async (provider, request, ct) =>
         {
-            HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
-
             IRequestHandler<TRequest> handler =
                 provider.GetRequiredService<IRequestHandler<TRequest>>();
 
@@ -45,33 +57,33 @@ public static class RequestPipelineCache<TRequest>
                 provider.GetServices<IPipelinePostBehavior<TRequest>>() as IPipelinePostBehavior<TRequest>[]
                   ?? [.. provider.GetServices<IPipelinePostBehavior<TRequest>>()];
 
-            Array.Sort(pre, (a, b) =>
-                GetOrder(options.PreBehaviorOrders, a.GetType())
-                .CompareTo(GetOrder(options.PreBehaviorOrders, b.GetType())));
+            // Nothing can be reordered unless some kind has two or more behaviors, so the
+            // options lookup is skipped entirely for the common pipeline.
+            if (behaviors.Length > 1 || pre.Length > 1 || post.Length > 1)
+            {
+                HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
-            Array.Sort(behaviors, (a, b) =>
-                GetOrder(options.BehaviorOrders, a.GetType())
-                .CompareTo(GetOrder(options.BehaviorOrders, b.GetType())));
-
-            Array.Sort(post, (a, b) =>
-                GetOrder(options.PostBehaviorOrders, a.GetType())
-                .CompareTo(GetOrder(options.PostBehaviorOrders, b.GetType())));
+                PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
+                PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+                PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+            }
 
             for (int i = 0; i < pre.Length; i++)
             {
                 await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
             }
 
-            RequestHandler pipeline = () => handler.HandleAsync(request, ct);
-
-            for (int i = behaviors.Length - 1; i >= 0; i--)
+            // Building the chain captures the handler, request and token in a closure per link.
+            // With no behaviors there is no chain, and the call goes straight to the handler —
+            // the closure lives in InvokeChain so that this path allocates none of it.
+            if (behaviors.Length == 0)
             {
-                IPipelineBehavior<TRequest> b = behaviors[i];
-                RequestHandler next = pipeline;
-                pipeline = () => b.HandleAsync(request, next, ct);
+                await handler.HandleAsync(request, ct).ConfigureAwait(false);
             }
-
-            await pipeline().ConfigureAwait(false);
+            else
+            {
+                await InvokeChain(handler, behaviors, request, ct).ConfigureAwait(false);
+            }
 
             for (int i = 0; i < post.Length; i++)
             {
@@ -80,35 +92,49 @@ public static class RequestPipelineCache<TRequest>
         };
     }
 
-    private static int GetOrder(
-        IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
-        Type type)
+    private static ValueTask InvokeChain(
+        IRequestHandler<TRequest> handler,
+        IPipelineBehavior<TRequest>[] behaviors,
+        TRequest request,
+        CancellationToken ct)
     {
-        string name = type.Name.Split('`')[0];
+        RequestHandler pipeline = () => handler.HandleAsync(request, ct);
 
-        foreach (HandlerOptions.PipelineOrder o in orders)
+        for (int i = behaviors.Length - 1; i >= 0; i--)
         {
-            if (o.PipelineName == name)
-            {
-                return o.Order;
-            }
+            IPipelineBehavior<TRequest> behavior = behaviors[i];
+            RequestHandler next = pipeline;
+            pipeline = () => behavior.HandleAsync(request, next, ct);
         }
 
-        return int.MaxValue;
+        return pipeline();
     }
 }
 
+/// <summary>
+/// Dispatches a request through its pre-behaviors, behavior chain and post-behaviors to
+/// <see cref="IRequestHandler{TRequest, TResponse}"/> and returns the response.
+/// </summary>
+/// <remarks>
+/// This type is public because the source generator emits calls to it into the consuming
+/// assembly. It is not part of the surface an application is expected to call directly —
+/// use <see cref="IMediator"/>.
+/// </remarks>
+/// <typeparam name="TRequest">The concrete request type.</typeparam>
+/// <typeparam name="TResponse">The response type.</typeparam>
 public static class RequestPipelineCache<TRequest, TResponse>
     where TRequest : class, IRequest<TResponse>
 {
+    /// <summary>
+    /// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
+    /// and runs them in configured order.
+    /// </summary>
     public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> HandlerAsync = Build();
 
     private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> Build()
     {
         return static async (provider, request, ct) =>
         {
-            HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
-
             IRequestHandler<TRequest, TResponse> handler =
                 provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
 
@@ -124,33 +150,28 @@ public static class RequestPipelineCache<TRequest, TResponse>
                 provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>() as IPipelinePostBehavior<TRequest, TResponse>[]
                   ?? [.. provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>()];
 
-            Array.Sort(pre, (a, b) =>
-                GetOrder(options.PreBehaviorOrders, a.GetType())
-                .CompareTo(GetOrder(options.PreBehaviorOrders, b.GetType())));
+            // Nothing can be reordered unless some kind has two or more behaviors, so the
+            // options lookup is skipped entirely for the common pipeline.
+            if (behaviors.Length > 1 || pre.Length > 1 || post.Length > 1)
+            {
+                HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
-            Array.Sort(behaviors, (a, b) =>
-                GetOrder(options.BehaviorOrders, a.GetType())
-                .CompareTo(GetOrder(options.BehaviorOrders, b.GetType())));
-
-            Array.Sort(post, (a, b) =>
-                GetOrder(options.PostBehaviorOrders, a.GetType())
-                .CompareTo(GetOrder(options.PostBehaviorOrders, b.GetType())));
+                PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
+                PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+                PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+            }
 
             for (int i = 0; i < pre.Length; i++)
             {
                 await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
             }
 
-            RequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
-
-            for (int i = behaviors.Length - 1; i >= 0; i--)
-            {
-                IPipelineBehavior<TRequest, TResponse> b = behaviors[i];
-                RequestHandler<TResponse> next = pipeline;
-                pipeline = () => b.HandleAsync(request, next, ct);
-            }
-
-            TResponse? response = await pipeline().ConfigureAwait(false);
+            // Building the chain captures the handler, request and token in a closure per link.
+            // With no behaviors there is no chain, and the call goes straight to the handler —
+            // the closure lives in InvokeChain so that this path allocates none of it.
+            TResponse? response = behaviors.Length == 0
+                ? await handler.HandleAsync(request, ct).ConfigureAwait(false)
+                : await InvokeChain(handler, behaviors, request, ct).ConfigureAwait(false);
 
             for (int i = 0; i < post.Length; i++)
             {
@@ -161,20 +182,21 @@ public static class RequestPipelineCache<TRequest, TResponse>
         };
     }
 
-    private static int GetOrder(
-        IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
-        Type type)
+    private static ValueTask<TResponse> InvokeChain(
+        IRequestHandler<TRequest, TResponse> handler,
+        IPipelineBehavior<TRequest, TResponse>[] behaviors,
+        TRequest request,
+        CancellationToken ct)
     {
-        string name = type.Name.Split('`')[0];
+        RequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
 
-        foreach (HandlerOptions.PipelineOrder o in orders)
+        for (int i = behaviors.Length - 1; i >= 0; i--)
         {
-            if (o.PipelineName == name)
-            {
-                return o.Order;
-            }
+            IPipelineBehavior<TRequest, TResponse> behavior = behaviors[i];
+            RequestHandler<TResponse> next = pipeline;
+            pipeline = () => behavior.HandleAsync(request, next, ct);
         }
 
-        return int.MaxValue;
+        return pipeline();
     }
 }

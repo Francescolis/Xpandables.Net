@@ -14,11 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
-using System.Reflection;
 
 namespace System.Data;
 
@@ -39,117 +37,8 @@ public readonly record struct SqlQueryResult(string Sql, IReadOnlyList<SqlParame
 	/// </summary>
 	/// <param name="command">The command to add parameters to.</param>
 	/// <param name="dialect">The SQL dialect used for type mapping.</param>
-	public void ApplyParameters(DbCommand command, SqlDialect dialect)
-	{
-		ArgumentNullException.ThrowIfNull(command);
-
-		ISqlParameterTypeMapper typeMapper = SqlParameterTypeMapperFactory.GetMapper(dialect);
-
-		foreach (SqlParameter param in Parameters)
-		{
-			DbParameter dbParam = command.CreateParameter();
-			dbParam.ParameterName = param.Name;
-			dbParam.Value = UnwrapParameterValue(param.Value) ?? DBNull.Value;
-
-			// Apply direction (Input, Output, InputOutput, ReturnValue)
-			dbParam.Direction = param.Direction;
-
-			// Determine DbType
-			if (param.Type is not null)
-			{
-				dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Type);
-			}
-			else if (param.Value is not null)
-			{
-				Type valueType = param.Value.GetType();
-				dbParam.DbType = typeMapper.MapClrTypeToDbType(valueType);
-			}
-
-			// Apply optional metadata only if explicitly set
-			if (param.Size > 0)
-			{
-				dbParam.Size = param.Size;
-			}
-
-			if (param.Precision > 0)
-			{
-				dbParam.Precision = param.Precision;
-			}
-
-			if (param.Scale > 0)
-			{
-				dbParam.Scale = param.Scale;
-			}
-
-			command.Parameters.Add(dbParam);
-		}
-	}
-
-	/// <summary>
-	/// Unwraps a parameter value to an ADO.NET-compatible type.
-	/// Handles enums (to underlying integer) and custom wrapper types
-	/// such as strongly-typed IDs that implement <c>IPrimitive</c>.
-	/// </summary>
-	private static object? UnwrapParameterValue(object? value)
-	{
-		if (value is null or DBNull)
-		{
-			return value;
-		}
-
-		Type type = value.GetType();
-
-		if (IsAdoNetCompatible(type))
-		{
-			return value;
-		}
-
-		Func<object, object>? unwrapper = s_unwrapperCache.GetOrAdd(type, static t => BuildUnwrapper(t));
-
-		return unwrapper?.Invoke(value) ?? value;
-	}
-
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetMethods",
-		Justification = "Parameter wrapper types are expected to have public implicit conversion operators.")]
-	private static Func<object, object>? BuildUnwrapper(Type t)
-	{
-		// Enum → underlying integer type
-		if (t.IsEnum)
-		{
-			Type underlyingType = Enum.GetUnderlyingType(t);
-			return v => Convert.ChangeType(v, underlyingType, CultureInfo.InvariantCulture);
-		}
-
-		// Implicit conversion to a known ADO.NET type (covers IPrimitive<T> types)
-		foreach (MethodInfo method in t.GetMethods(BindingFlags.Public | BindingFlags.Static))
-		{
-			if (method.Name == "op_Implicit"
-				&& method.GetParameters() is [{ ParameterType: var paramType }]
-				&& paramType == t
-				&& IsAdoNetCompatible(method.ReturnType))
-			{
-				return v => method.Invoke(null, [v])!;
-			}
-		}
-
-		// No unwrapping found
-		return null;
-	}
-
-	private static bool IsAdoNetCompatible(Type type)
-	{
-		Type t = Nullable.GetUnderlyingType(type) ?? type;
-		return t.IsPrimitive
-			|| t == typeof(string)
-			|| t == typeof(decimal)
-			|| t == typeof(Guid)
-			|| t == typeof(DateTime)
-			|| t == typeof(DateTimeOffset)
-			|| t == typeof(TimeSpan)
-			|| t == typeof(byte[]);
-	}
-
-	private static readonly ConcurrentDictionary<Type, Func<object, object>?> s_unwrapperCache = new();
+	public void ApplyParameters(DbCommand command, SqlDialect dialect) =>
+		SqlParameterBinder.Apply(command, Parameters, dialect);
 }
 
 /// <summary>
@@ -228,33 +117,16 @@ public interface ISqlParameterTypeMapper
 }
 
 /// <summary>
-/// Provides SQL Server (T-SQL) specific parameter type mapping.
+/// Maps CLR types to <see cref="DbType"/> values through a per-dialect table.
 /// </summary>
-internal sealed class SqlServerParameterTypeMapper : ISqlParameterTypeMapper
+/// <remarks>
+/// Each dialect used to be its own class carrying a byte-identical <see cref="MapClrTypeToDbType"/>
+/// over a different table. Only the table differs, so only the table varies here.
+/// </remarks>
+/// <param name="typeMap">The dialect's CLR type to <see cref="DbType"/> table.</param>
+internal sealed class SqlParameterTypeMapper(FrozenDictionary<Type, DbType> typeMap) : ISqlParameterTypeMapper
 {
-	private static readonly Dictionary<Type, DbType> s_typeMap = new()
-	{
-		{ typeof(bool), DbType.Boolean },
-		{ typeof(byte), DbType.Byte },
-		{ typeof(sbyte), DbType.SByte },
-		{ typeof(short), DbType.Int16 },
-		{ typeof(ushort), DbType.UInt16 },
-		{ typeof(int), DbType.Int32 },
-		{ typeof(uint), DbType.UInt32 },
-		{ typeof(long), DbType.Int64 },
-		{ typeof(ulong), DbType.UInt64 },
-		{ typeof(float), DbType.Single },
-		{ typeof(double), DbType.Double },
-		{ typeof(decimal), DbType.Decimal },
-		{ typeof(string), DbType.String },
-		{ typeof(char), DbType.StringFixedLength },
-		{ typeof(byte[]), DbType.Binary },
-		{ typeof(Guid), DbType.Guid },
-		{ typeof(DateTime), DbType.DateTime2 },
-		{ typeof(DateTimeOffset), DbType.DateTimeOffset },
-		{ typeof(TimeSpan), DbType.Time },
-	};
-
+	/// <inheritdoc/>
 	public DbType MapClrTypeToDbType(Type? clrType)
 	{
 		if (clrType is null)
@@ -262,229 +134,156 @@ internal sealed class SqlServerParameterTypeMapper : ISqlParameterTypeMapper
 			return DbType.Object;
 		}
 
-		Type t = Nullable.GetUnderlyingType(clrType) ?? clrType;
+		Type type = Nullable.GetUnderlyingType(clrType) ?? clrType;
 
-		if (t.IsEnum)
+		if (type.IsEnum)
 		{
-			t = Enum.GetUnderlyingType(t);
+			type = Enum.GetUnderlyingType(type);
 		}
 
-		return s_typeMap.TryGetValue(t, out DbType dbType) ? dbType : DbType.Object;
+		return typeMap.TryGetValue(type, out DbType dbType) ? dbType : DbType.Object;
 	}
 }
 
 /// <summary>
-/// Provides PostgreSQL specific parameter type mapping.
-/// </summary>
-internal sealed class PostgreSqlParameterTypeMapper : ISqlParameterTypeMapper
-{
-	private static readonly Dictionary<Type, DbType> s_typeMap = new()
-	{
-		{ typeof(bool), DbType.Boolean },
-		{ typeof(byte), DbType.Byte },
-		{ typeof(sbyte), DbType.SByte },
-		{ typeof(short), DbType.Int16 },
-		{ typeof(ushort), DbType.UInt16 },
-		{ typeof(int), DbType.Int32 },
-		{ typeof(uint), DbType.UInt32 },
-		{ typeof(long), DbType.Int64 },
-		{ typeof(ulong), DbType.UInt64 },
-		{ typeof(float), DbType.Single },
-		{ typeof(double), DbType.Double },
-		{ typeof(decimal), DbType.Decimal },
-		{ typeof(string), DbType.String },
-		{ typeof(char), DbType.StringFixedLength },
-		{ typeof(byte[]), DbType.Binary },
-		{ typeof(Guid), DbType.Guid },
-		{ typeof(DateTime), DbType.DateTime },
-		{ typeof(DateTimeOffset), DbType.DateTimeOffset },
-		{ typeof(TimeSpan), DbType.Time },
-	};
-
-	public DbType MapClrTypeToDbType(Type? clrType)
-	{
-		if (clrType is null)
-		{
-			return DbType.Object;
-		}
-
-		Type t = Nullable.GetUnderlyingType(clrType) ?? clrType;
-
-		if (t.IsEnum)
-		{
-			t = Enum.GetUnderlyingType(t);
-		}
-
-		return s_typeMap.TryGetValue(t, out DbType dbType) ? dbType : DbType.Object;
-	}
-}
-
-/// <summary>
-/// Provides MySQL specific parameter type mapping.
-/// </summary>
-internal sealed class MySqlParameterTypeMapper : ISqlParameterTypeMapper
-{
-	private static readonly Dictionary<Type, DbType> s_typeMap = new()
-	{
-		{ typeof(bool), DbType.Boolean },
-		{ typeof(byte), DbType.Byte },
-		{ typeof(sbyte), DbType.SByte },
-		{ typeof(short), DbType.Int16 },
-		{ typeof(ushort), DbType.UInt16 },
-		{ typeof(int), DbType.Int32 },
-		{ typeof(uint), DbType.UInt32 },
-		{ typeof(long), DbType.Int64 },
-		{ typeof(ulong), DbType.UInt64 },
-		{ typeof(float), DbType.Single },
-		{ typeof(double), DbType.Double },
-		{ typeof(decimal), DbType.Decimal },
-		{ typeof(string), DbType.String },
-		{ typeof(char), DbType.StringFixedLength },
-		{ typeof(byte[]), DbType.Binary },
-		{ typeof(Guid), DbType.Guid },
-		{ typeof(DateTime), DbType.DateTime },
-		{ typeof(DateTimeOffset), DbType.DateTime },
-		{ typeof(TimeSpan), DbType.Time },
-	};
-
-	public DbType MapClrTypeToDbType(Type? clrType)
-	{
-		if (clrType is null)
-		{
-			return DbType.Object;
-		}
-
-		Type t = Nullable.GetUnderlyingType(clrType) ?? clrType;
-
-		if (t.IsEnum)
-		{
-			t = Enum.GetUnderlyingType(t);
-		}
-
-		return s_typeMap.TryGetValue(t, out DbType dbType) ? dbType : DbType.Object;
-	}
-}
-
-/// <summary>
-/// Provides Oracle Database (PL/SQL) specific parameter type mapping.
-/// </summary>
-internal sealed class OracleParameterTypeMapper : ISqlParameterTypeMapper
-{
-	private static readonly Dictionary<Type, DbType> s_typeMap = new()
-	{
-		{ typeof(bool), DbType.Boolean },
-		{ typeof(byte), DbType.Byte },
-		{ typeof(sbyte), DbType.SByte },
-		{ typeof(short), DbType.Int16 },
-		{ typeof(ushort), DbType.UInt16 },
-		{ typeof(int), DbType.Int32 },
-		{ typeof(uint), DbType.UInt32 },
-		{ typeof(long), DbType.Int64 },
-		{ typeof(ulong), DbType.UInt64 },
-		{ typeof(float), DbType.Single },
-		{ typeof(double), DbType.Double },
-		{ typeof(decimal), DbType.Decimal },
-		{ typeof(string), DbType.String },
-		{ typeof(char), DbType.StringFixedLength },
-		{ typeof(byte[]), DbType.Binary },
-		{ typeof(Guid), DbType.String },
-		{ typeof(DateTime), DbType.DateTime },
-		{ typeof(DateTimeOffset), DbType.DateTimeOffset },
-		{ typeof(TimeSpan), DbType.Decimal },
-	};
-
-	public DbType MapClrTypeToDbType(Type? clrType)
-	{
-		if (clrType is null)
-		{
-			return DbType.Object;
-		}
-
-		Type t = Nullable.GetUnderlyingType(clrType) ?? clrType;
-
-		if (t.IsEnum)
-		{
-			t = Enum.GetUnderlyingType(t);
-		}
-
-		return s_typeMap.TryGetValue(t, out DbType dbType) ? dbType : DbType.Object;
-	}
-}
-
-/// <summary>
-/// Provides SQLite specific parameter type mapping.
-/// </summary>
-internal sealed class SQLiteParameterTypeMapper : ISqlParameterTypeMapper
-{
-	private static readonly Dictionary<Type, DbType> s_typeMap = new()
-	{
-		{ typeof(bool), DbType.Int32 },
-		{ typeof(byte), DbType.Int32 },
-		{ typeof(sbyte), DbType.Int32 },
-		{ typeof(short), DbType.Int32 },
-		{ typeof(ushort), DbType.Int32 },
-		{ typeof(int), DbType.Int32 },
-		{ typeof(uint), DbType.Int64 },
-		{ typeof(long), DbType.Int64 },
-		{ typeof(ulong), DbType.Decimal },
-		{ typeof(float), DbType.Double },
-		{ typeof(double), DbType.Double },
-		{ typeof(decimal), DbType.Decimal },
-		{ typeof(string), DbType.String },
-		{ typeof(char), DbType.String },
-		{ typeof(byte[]), DbType.Binary },
-		{ typeof(Guid), DbType.String },
-		{ typeof(DateTime), DbType.String },
-		{ typeof(DateTimeOffset), DbType.String },
-		{ typeof(TimeSpan), DbType.String },
-	};
-
-	public DbType MapClrTypeToDbType(Type? clrType)
-	{
-		if (clrType is null)
-		{
-			return DbType.Object;
-		}
-
-		Type t = Nullable.GetUnderlyingType(clrType) ?? clrType;
-
-		if (t.IsEnum)
-		{
-			t = Enum.GetUnderlyingType(t);
-		}
-
-		return s_typeMap.TryGetValue(t, out DbType dbType) ? dbType : DbType.Object;
-	}
-}
-
-/// <summary>
-/// Factory for creating dialect-specific <see cref="ISqlParameterTypeMapper"/> instances.
+/// Factory for the dialect-specific <see cref="ISqlParameterTypeMapper"/> instances.
 /// </summary>
 internal static class SqlParameterTypeMapperFactory
 {
-	private static readonly Dictionary<SqlDialect, ISqlParameterTypeMapper> s_mappers = new()
-	{
-		{ SqlDialect.SqlServer, new SqlServerParameterTypeMapper() },
-		{ SqlDialect.PostgreSql, new PostgreSqlParameterTypeMapper() },
-		{ SqlDialect.MySql, new MySqlParameterTypeMapper() },
-		{ SqlDialect.Oracle, new OracleParameterTypeMapper() },
-		{ SqlDialect.SQLite, new SQLiteParameterTypeMapper() },
-	};
+	/// <summary>SQL Server (T-SQL) parameter type mapping, and the fallback for an unknown dialect.</summary>
+	private static readonly SqlParameterTypeMapper _sqlServer = new(FrozenDictionary.ToFrozenDictionary(
+	[
+		KeyValuePair.Create(typeof(bool), DbType.Boolean),
+		KeyValuePair.Create(typeof(byte), DbType.Byte),
+		KeyValuePair.Create(typeof(sbyte), DbType.SByte),
+		KeyValuePair.Create(typeof(short), DbType.Int16),
+		KeyValuePair.Create(typeof(ushort), DbType.UInt16),
+		KeyValuePair.Create(typeof(int), DbType.Int32),
+		KeyValuePair.Create(typeof(uint), DbType.UInt32),
+		KeyValuePair.Create(typeof(long), DbType.Int64),
+		KeyValuePair.Create(typeof(ulong), DbType.UInt64),
+		KeyValuePair.Create(typeof(float), DbType.Single),
+		KeyValuePair.Create(typeof(double), DbType.Double),
+		KeyValuePair.Create(typeof(decimal), DbType.Decimal),
+		KeyValuePair.Create(typeof(string), DbType.String),
+		KeyValuePair.Create(typeof(char), DbType.StringFixedLength),
+		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
+		KeyValuePair.Create(typeof(Guid), DbType.Guid),
+		KeyValuePair.Create(typeof(DateTime), DbType.DateTime2),
+		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
+		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+	]));
+
+	/// <summary>PostgreSQL parameter type mapping.</summary>
+	private static readonly SqlParameterTypeMapper _postgreSql = new(FrozenDictionary.ToFrozenDictionary(
+	[
+		KeyValuePair.Create(typeof(bool), DbType.Boolean),
+		KeyValuePair.Create(typeof(byte), DbType.Byte),
+		KeyValuePair.Create(typeof(sbyte), DbType.SByte),
+		KeyValuePair.Create(typeof(short), DbType.Int16),
+		KeyValuePair.Create(typeof(ushort), DbType.UInt16),
+		KeyValuePair.Create(typeof(int), DbType.Int32),
+		KeyValuePair.Create(typeof(uint), DbType.UInt32),
+		KeyValuePair.Create(typeof(long), DbType.Int64),
+		KeyValuePair.Create(typeof(ulong), DbType.UInt64),
+		KeyValuePair.Create(typeof(float), DbType.Single),
+		KeyValuePair.Create(typeof(double), DbType.Double),
+		KeyValuePair.Create(typeof(decimal), DbType.Decimal),
+		KeyValuePair.Create(typeof(string), DbType.String),
+		KeyValuePair.Create(typeof(char), DbType.StringFixedLength),
+		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
+		KeyValuePair.Create(typeof(Guid), DbType.Guid),
+		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
+		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
+		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+	]));
+
+	/// <summary>MySQL parameter type mapping.</summary>
+	private static readonly SqlParameterTypeMapper _mySql = new(FrozenDictionary.ToFrozenDictionary(
+	[
+		KeyValuePair.Create(typeof(bool), DbType.Boolean),
+		KeyValuePair.Create(typeof(byte), DbType.Byte),
+		KeyValuePair.Create(typeof(sbyte), DbType.SByte),
+		KeyValuePair.Create(typeof(short), DbType.Int16),
+		KeyValuePair.Create(typeof(ushort), DbType.UInt16),
+		KeyValuePair.Create(typeof(int), DbType.Int32),
+		KeyValuePair.Create(typeof(uint), DbType.UInt32),
+		KeyValuePair.Create(typeof(long), DbType.Int64),
+		KeyValuePair.Create(typeof(ulong), DbType.UInt64),
+		KeyValuePair.Create(typeof(float), DbType.Single),
+		KeyValuePair.Create(typeof(double), DbType.Double),
+		KeyValuePair.Create(typeof(decimal), DbType.Decimal),
+		KeyValuePair.Create(typeof(string), DbType.String),
+		KeyValuePair.Create(typeof(char), DbType.StringFixedLength),
+		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
+		KeyValuePair.Create(typeof(Guid), DbType.Guid),
+		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
+		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTime),
+		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
+	]));
+
+	/// <summary>Oracle Database (PL/SQL) parameter type mapping.</summary>
+	private static readonly SqlParameterTypeMapper _oracle = new(FrozenDictionary.ToFrozenDictionary(
+	[
+		KeyValuePair.Create(typeof(bool), DbType.Boolean),
+		KeyValuePair.Create(typeof(byte), DbType.Byte),
+		KeyValuePair.Create(typeof(sbyte), DbType.SByte),
+		KeyValuePair.Create(typeof(short), DbType.Int16),
+		KeyValuePair.Create(typeof(ushort), DbType.UInt16),
+		KeyValuePair.Create(typeof(int), DbType.Int32),
+		KeyValuePair.Create(typeof(uint), DbType.UInt32),
+		KeyValuePair.Create(typeof(long), DbType.Int64),
+		KeyValuePair.Create(typeof(ulong), DbType.UInt64),
+		KeyValuePair.Create(typeof(float), DbType.Single),
+		KeyValuePair.Create(typeof(double), DbType.Double),
+		KeyValuePair.Create(typeof(decimal), DbType.Decimal),
+		KeyValuePair.Create(typeof(string), DbType.String),
+		KeyValuePair.Create(typeof(char), DbType.StringFixedLength),
+		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
+		KeyValuePair.Create(typeof(Guid), DbType.String),
+		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
+		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
+		KeyValuePair.Create(typeof(TimeSpan), DbType.Decimal),
+	]));
+
+	/// <summary>SQLite parameter type mapping.</summary>
+	private static readonly SqlParameterTypeMapper _sqlite = new(FrozenDictionary.ToFrozenDictionary(
+	[
+		KeyValuePair.Create(typeof(bool), DbType.Int32),
+		KeyValuePair.Create(typeof(byte), DbType.Int32),
+		KeyValuePair.Create(typeof(sbyte), DbType.Int32),
+		KeyValuePair.Create(typeof(short), DbType.Int32),
+		KeyValuePair.Create(typeof(ushort), DbType.Int32),
+		KeyValuePair.Create(typeof(int), DbType.Int32),
+		KeyValuePair.Create(typeof(uint), DbType.Int64),
+		KeyValuePair.Create(typeof(long), DbType.Int64),
+		KeyValuePair.Create(typeof(ulong), DbType.Decimal),
+		KeyValuePair.Create(typeof(float), DbType.Double),
+		KeyValuePair.Create(typeof(double), DbType.Double),
+		KeyValuePair.Create(typeof(decimal), DbType.Decimal),
+		KeyValuePair.Create(typeof(string), DbType.String),
+		KeyValuePair.Create(typeof(char), DbType.String),
+		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
+		KeyValuePair.Create(typeof(Guid), DbType.String),
+		KeyValuePair.Create(typeof(DateTime), DbType.String),
+		KeyValuePair.Create(typeof(DateTimeOffset), DbType.String),
+		KeyValuePair.Create(typeof(TimeSpan), DbType.String),
+	]));
 
 	/// <summary>
-	/// Gets the type mapper for the specified dialect.
+	/// Gets the type mapper for the specified dialect, falling back to SQL Server for an unknown one.
 	/// </summary>
 	/// <param name="dialect">The SQL dialect.</param>
 	/// <returns>The corresponding <see cref="ISqlParameterTypeMapper"/> instance.</returns>
-	public static ISqlParameterTypeMapper GetMapper(SqlDialect dialect)
+	public static ISqlParameterTypeMapper GetMapper(SqlDialect dialect) => dialect switch
 	{
-		return s_mappers.TryGetValue(dialect, out ISqlParameterTypeMapper? mapper)
-			? mapper
-			: new SqlServerParameterTypeMapper(); // Default to SQL Server
-	}
+		SqlDialect.PostgreSql => _postgreSql,
+		SqlDialect.MySql => _mySql,
+		SqlDialect.Oracle => _oracle,
+		SqlDialect.SQLite => _sqlite,
+		_ => _sqlServer
+	};
 }
-
-
 
 /// <summary>
 /// Defines a contract for building SQL queries from specifications and entity operations.

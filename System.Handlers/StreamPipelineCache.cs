@@ -19,17 +19,30 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers;
 
+/// <summary>
+/// Dispatches a stream request through its behavior chain and post-behaviors to
+/// <see cref="IStreamRequestHandler{TRequest, TResponse}"/>.
+/// </summary>
+/// <remarks>
+/// This type is public because the source generator emits calls to it into the consuming
+/// assembly. It is not part of the surface an application is expected to call directly —
+/// use <see cref="IMediator"/>.
+/// </remarks>
+/// <typeparam name="TRequest">The concrete stream request type.</typeparam>
+/// <typeparam name="TResponse">The streamed item type.</typeparam>
 public static class StreamPipelineCache<TRequest, TResponse>
 	where TRequest : class, IStreamRequest<TResponse>
 {
+	/// <summary>
+	/// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
+	/// and composes them into the returned sequence. Nothing is enumerated until the caller does.
+	/// </summary>
 	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> HandlerAsync = Build();
 
 	private static Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> Build()
 	{
 		return static (provider, request, ct) =>
 		{
-			HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
-
 			IStreamRequestHandler<TRequest, TResponse> handler =
 				provider.GetRequiredService<IStreamRequestHandler<TRequest, TResponse>>();
 
@@ -41,25 +54,22 @@ public static class StreamPipelineCache<TRequest, TResponse>
 				provider.GetServices<IStreamPipelinePostBehavior<TRequest, TResponse>>() as IStreamPipelinePostBehavior<TRequest, TResponse>[]
 				  ?? [.. provider.GetServices<IStreamPipelinePostBehavior<TRequest, TResponse>>()];
 
-			Array.Sort(behaviors, (a, b) =>
-				GetOrder(options.BehaviorOrders, a.GetType())
-				.CompareTo(GetOrder(options.BehaviorOrders, b.GetType())));
-
-			Array.Sort(post, (a, b) =>
-				GetOrder(options.PostBehaviorOrders, a.GetType())
-				.CompareTo(GetOrder(options.PostBehaviorOrders, b.GetType())));
-
-			// Build behavior chain wrapping the handler (outermost first)
-			StreamRequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
-
-			for (int i = behaviors.Length - 1; i >= 0; i--)
+			// Nothing can be reordered unless some kind has two or more behaviors, so the
+			// options lookup is skipped entirely for the common pipeline.
+			if (behaviors.Length > 1 || post.Length > 1)
 			{
-				IStreamPipelineBehavior<TRequest, TResponse> b = behaviors[i];
-				StreamRequestHandler<TResponse> next = pipeline;
-				pipeline = () => b.HandleAsync(request, next, ct);
+				HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
+
+				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 
-			IAsyncEnumerable<TResponse> result = pipeline();
+			// Building the chain captures the handler, request and token in a closure per link.
+			// With no behaviors there is no chain, and the call goes straight to the handler —
+			// the closure lives in InvokeChain so that this path allocates none of it.
+			IAsyncEnumerable<TResponse> result = behaviors.Length == 0
+				? handler.HandleAsync(request, ct)
+				: InvokeChain(handler, behaviors, request, ct);
 
 			// Wrap post-behaviors (outermost first)
 			for (int i = post.Length - 1; i >= 0; i--)
@@ -72,20 +82,22 @@ public static class StreamPipelineCache<TRequest, TResponse>
 		};
 	}
 
-	private static int GetOrder(
-		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
-		Type type)
+	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>
+	private static IAsyncEnumerable<TResponse> InvokeChain(
+		IStreamRequestHandler<TRequest, TResponse> handler,
+		IStreamPipelineBehavior<TRequest, TResponse>[] behaviors,
+		TRequest request,
+		CancellationToken ct)
 	{
-		string name = type.Name.Split('`')[0];
+		StreamRequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
 
-		foreach (HandlerOptions.PipelineOrder o in orders)
+		for (int i = behaviors.Length - 1; i >= 0; i--)
 		{
-			if (o.PipelineName == name)
-			{
-				return o.Order;
-			}
+			IStreamPipelineBehavior<TRequest, TResponse> behavior = behaviors[i];
+			StreamRequestHandler<TResponse> next = pipeline;
+			pipeline = () => behavior.HandleAsync(request, next, ct);
 		}
 
-		return int.MaxValue;
+		return pipeline();
 	}
 }

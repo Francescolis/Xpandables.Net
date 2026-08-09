@@ -51,16 +51,28 @@
     <Deterministic>true</Deterministic>
     <IsAotCompatible>true</IsAotCompatible>
 
-    <Version>10.0.10</Version>
-    <AssemblyVersion>10.0.10.0</AssemblyVersion>
-    <FileVersion>10.0.10.0</FileVersion>
-    <PackageVersion>10.0.10</PackageVersion>
+    <Version>11.0.0</Version>
+    <AssemblyVersion>11.0.0.0</AssemblyVersion>
+    <FileVersion>11.0.0.0</FileVersion>
+    <PackageVersion>11.0.0</PackageVersion>
+
+    <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
+         published, so the comparison is opt-in until it is: publish 10.0.10, then build release
+         with -p:ValidateAgainstBaseline=true. Off by default so that a local build does not
+         require the baseline package to be restorable. -->
+    <PackageValidationBaselineVersion Condition="'$(ValidateAgainstBaseline)' == 'true'">10.0.10</PackageValidationBaselineVersion>
+
+    <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
+         published, so the comparison is opt-in until it is: publish 10.0.10, then build release
+         with -p:ValidateAgainstBaseline=true. Off by default so a local build does not require
+         the baseline package to be restorable. -->
+    <PackageValidationBaselineVersion Condition="'$(ValidateAgainstBaseline)' == 'true'">10.0.10</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
     <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>1701;1702;CA1034;CA1812;CS1106;CS1591;</NoWarn>
+    <NoWarn>1701;1702;CA1034;CA1812;CS1106;</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

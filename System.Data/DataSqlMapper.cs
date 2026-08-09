@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -18,25 +18,34 @@ using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace System.Data;
 
 /// <summary>
 /// Provides functionality to map data from a database record to a specified result type.
 /// </summary>
-/// <remarks>Implements the IDataSqlMapper interface to enable custom mapping of database records to objects. Use this
-/// class to convert data retrieved from a DbDataReader into strongly typed results for application use.
-/// <para>Reflection metadata (properties, constructors, setter delegates) is cached per type on first use,
-/// eliminating per-row reflection overhead.</para></remarks>
+/// <remarks>
+/// <para>Implements the <see cref="IDataSqlMapper"/> interface to enable custom mapping of database records to
+/// objects. Use this class to convert data retrieved from a <see cref="DbDataReader"/> into strongly typed results
+/// for application use.</para>
+/// <para>Every decision that depends only on the result type and the shape of the result set — which constructor to
+/// call, which column feeds which parameter, which properties are writable and at which ordinals they sit, and the
+/// compiled setter for each — is resolved once per reader and held in a plan attached to that reader. A row then
+/// costs a read, a conversion and a delegate call per bound column, with no dictionary of column names, no
+/// <see cref="MethodBase.GetParameters"/> call and no attribute lookup. The plans are held in a
+/// <see cref="ConditionalWeakTable{TKey, TValue}"/>, so they are collected with the reader they describe.</para>
+/// </remarks>
 public sealed class DataSqlMapper : IDataSqlMapper
 {
-	private static readonly ConcurrentDictionary<LambdaExpression, Delegate> _compiledSelectors = new(ReferenceEqualityComparer.Instance);
+	private static readonly ConditionalWeakTable<DbDataReader, ReaderPlans> _readerPlans = [];
 	private static readonly ConcurrentDictionary<Type, TypeMetadata> _typeMetadataCache = new();
 	private static readonly ConcurrentDictionary<PropertyInfo, Action<object, object?>> _setterCache = new();
 	private static readonly ConcurrentDictionary<ConstructorInfo, Func<object?[], object>> _ctorDelegateCache = new();
+	private static readonly ConcurrentDictionary<Type, Func<object>> _activatorCache = new();
+	private static readonly ConcurrentDictionary<ConstructorInfo, HashSet<string>> _ctorParamNamesCache = new();
 
 	/// <inheritdoc/>
 	[UnconditionalSuppressMessage("Trimming", "IL2091:Target generic argument does not have matching annotations", Justification = "Selector mapping requires dynamic access to entity members.")]
@@ -50,24 +59,25 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		ArgumentNullException.ThrowIfNull(specification);
 		ArgumentNullException.ThrowIfNull(reader);
 
+		ReaderPlans plans = _readerPlans.GetOrCreateValue(reader);
+		plans.EnsureShape(reader);
+
 		// Server-side evaluation: the SQL already projected the result columns
 		// with proper aliases. Map directly to TResult without creating an
 		// intermediate TData entity.
 		if (specification.SelectorEvaluation == SelectorEvaluation.Server)
 		{
 			// Scalar member projection (e.g., p => p.Name): read the column by name
-			// since the result set may contain it at any ordinal.
+			// since the result set may contain it at any ordinal. The name and the
+			// ordinal behind it are resolved once per reader.
 			if (IsScalarType(typeof(TResult))
 				&& specification.Selector.Body is MemberExpression scalarMember)
 			{
-				string columnName = scalarMember.Member is PropertyInfo scalarProp
-					&& scalarProp.GetCustomAttribute<ColumnAttribute>() is { Name: { } attrName }
-					? attrName
-					: scalarMember.Member.Name;
-				return MapScalarByColumnName<TResult>(reader, columnName);
+				int ordinal = plans.GetScalarOrdinal(scalarMember.Member, reader);
+				return DataScalarConverter.Convert<TResult>(reader.GetValue(ordinal));
 			}
 
-			return MapToResult<TResult>(reader);
+			return MapEntity<TResult>(plans, reader);
 		}
 
 		// Client-side evaluation: all entity columns were selected.
@@ -79,45 +89,17 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		// flat reader and invoke the selector with all of them.
 		if (specification.Selector.Parameters.Count > 1)
 		{
-			return MaterializeMultiParameterSelector<TData, TResult>(specification.Selector, reader);
+			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(specification.Selector, reader);
+			return (TResult)multi.Invoke(reader);
 		}
 
-		if (specification.Selector is not Expression<Func<TData, TResult>> typedSelector)
-		{
-			ParameterExpression parameter = specification.Selector.Parameters[0];
-			if (!parameter.Type.IsAssignableTo(typeof(TData)))
-			{
-				throw new InvalidOperationException("Selector parameter type must match the data type.");
-			}
+		TData entity = MapEntity<TData>(plans, reader);
 
-			Expression body = specification.Selector.Body;
-			if (body.Type != typeof(TResult))
-			{
-				body = Expression.Convert(body, typeof(TResult));
-			}
+		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(specification.Selector);
 
-			typedSelector = Expression.Lambda<Func<TData, TResult>>(body, parameter);
-		}
-
-		TData entity = MapToResult<TData>(reader);
-
-		// Identity short-circuit: no projection needed
-		if (typedSelector.Body is ParameterExpression && typeof(TResult) == typeof(TData))
-		{
-			return (TResult)(object)entity;
-		}
-
-		Func<TData, TResult> projector = CompileSelector(typedSelector);
-		return projector(entity);
+		// Identity projection: no work to do beyond the materialised entity.
+		return projector is null ? (TResult)(object)entity : projector(entity);
 	}
-
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
-	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	private static Func<TData, TResult> CompileSelector<TData, TResult>(Expression<Func<TData, TResult>> selector)
-		where TData : class
-		=> (Func<TData, TResult>)_compiledSelectors.GetOrAdd(
-			selector,
-			static expr => ((Expression<Func<TData, TResult>>)expr).Compile());
 
 	/// <inheritdoc/>
 	[RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
@@ -133,43 +115,31 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			return MapScalar<TResult>(reader);
 		}
 
-		TypeMetadata metadata = GetOrCreateTypeMetadata(resultType);
-		Dictionary<string, int> columns = BuildColumnLookup(reader);
+		ReaderPlans plans = _readerPlans.GetOrCreateValue(reader);
+		plans.EnsureShape(reader);
 
-		if (metadata.HasParameterlessConstructor)
-		{
-			// For value types, keep the instance boxed so PopulateProperties
-			// can mutate properties in place via Expression.Unbox.
-			if (resultType.IsValueType)
-			{
-				object boxed = Activator.CreateInstance(resultType)!;
-				PopulateProperties(boxed, metadata, reader, paramNames: null);
-				return (TResult)boxed;
-			}
-
-			TResult? instance = Activator.CreateInstance<TResult>();
-			PopulateProperties(instance!, metadata, reader, paramNames: null);
-			return instance!;
-		}
-
-		ConstructorInfo? constructor = SelectConstructor(metadata, columns)
-			?? throw new InvalidOperationException(
-				$"No suitable public constructor was found for '{resultType.FullName}'.");
-
-		var result = (TResult)CreateWithConstructor(constructor, reader, columns);
-
-		HashSet<string> ctorParamNames = GetCachedCtorParamNames(constructor);
-
-		if (resultType.IsValueType)
-		{
-			object boxed = result!;
-			PopulateProperties(boxed, metadata, reader, ctorParamNames);
-			return (TResult)boxed;
-		}
-
-		PopulateProperties(result!, metadata, reader, ctorParamNames);
-		return result;
+		return MapEntity<TResult>(plans, reader);
 	}
+
+	/// <summary>
+	/// Materialises one row into <typeparamref name="TResult"/> using the reader's plan.
+	/// A value type stays boxed while its properties are set, so the compiled setters
+	/// mutate that instance rather than a copy; the cast unboxes it.
+	/// </summary>
+	[RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
+	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
+	private static TResult MapEntity<TResult>(ReaderPlans plans, DbDataReader reader) =>
+		(TResult)plans.GetRowPlan(typeof(TResult), reader, forceParameterless: false).Materialize(reader);
+
+	/// <inheritdoc/>
+	public TResult MapToScalar<TResult>(DbDataReader reader)
+	{
+		ArgumentNullException.ThrowIfNull(reader);
+		return MapScalar<TResult>(reader);
+	}
+
+	private static TResult MapScalar<TResult>(DbDataReader reader) =>
+		DataScalarConverter.Convert<TResult>(reader.GetValue(0));
 
 	private static bool IsScalarType(Type type)
 	{
@@ -188,30 +158,19 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			   || underlying == typeof(decimal);
 	}
 
-	/// <inheritdoc/>
-	public TResult MapToScalar<TResult>(DbDataReader reader)
-	{
-		ArgumentNullException.ThrowIfNull(reader);
-		return MapScalar<TResult>(reader);
-	}
-
-	private static TResult MapScalar<TResult>(DbDataReader reader) =>
-		DataScalarConverter.Convert<TResult>(reader.GetValue(0));
-
-	private static TResult MapScalarByColumnName<TResult>(DbDataReader reader, string columnName) =>
-		DataScalarConverter.Convert<TResult>(reader.GetValue(reader.GetOrdinal(columnName)));
-
 	private static Dictionary<string, int> BuildColumnLookup(DbDataReader reader)
 	{
 		var columns = new Dictionary<string, int>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
 		for (int i = 0; i < reader.FieldCount; i++)
 		{
-			string name = reader.GetName(i);
-			columns.TryAdd(name, i);
+			columns.TryAdd(reader.GetName(i), i);
 		}
+
 		return columns;
 	}
 
+	[UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers on Type.GetProperty",
+		Justification = "Constructor parameter resolution requires property lookup for ColumnAttribute fallback.")]
 	private static ConstructorInfo? SelectConstructor(TypeMetadata metadata, Dictionary<string, int> columns)
 	{
 		ConstructorInfo? best = null;
@@ -228,17 +187,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			bool matches = true;
 			foreach (ParameterInfo param in parameters)
 			{
-				if (param.Name is null)
-				{
-					matches = false;
-					break;
-				}
-
-				// Match by column name directly, or by property name → ColumnAttribute name.
-				if (!columns.ContainsKey(param.Name)
-					&& !(metadata.PropertyByName.TryGetValue(param.Name, out PropertyInfo? prop)
-						 && prop.GetCustomAttribute<ColumnAttribute>() is { Name: { } attrName }
-						 && columns.ContainsKey(attrName)))
+				if (param.Name is null || ResolveOrdinal(metadata, columns, param.Name) < 0)
 				{
 					matches = false;
 					break;
@@ -255,54 +204,66 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		return best;
 	}
 
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
-	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers on Type.GetProperty",
-		Justification = "Constructor parameter resolution requires property lookup for ColumnAttribute fallback.")]
-	private static object CreateWithConstructor(ConstructorInfo constructor, DbDataReader reader, Dictionary<string, int> columns)
+	/// <summary>
+	/// Resolves a constructor parameter name to a column ordinal, matching the column name
+	/// directly first and then the <see cref="ColumnAttribute"/> name of the property that
+	/// shares the parameter's name. Returns -1 when neither matches.
+	/// </summary>
+	private static int ResolveOrdinal(TypeMetadata metadata, Dictionary<string, int> columns, string parameterName)
 	{
-		ParameterInfo[] parameters = constructor.GetParameters();
-		object?[] args = new object?[parameters.Length];
-
-		for (int i = 0; i < parameters.Length; i++)
+		if (columns.TryGetValue(parameterName, out int ordinal))
 		{
-			ParameterInfo param = parameters[i];
-
-			// Match by parameter name directly, or fall back to ColumnAttribute name
-			// (mirrors the logic in SelectConstructor).
-			if (!columns.TryGetValue(param.Name!, out int ordinal))
-			{
-				PropertyInfo? prop = constructor.DeclaringType?
-					.GetProperty(param.Name!, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
-
-				if (prop?.GetCustomAttribute<ColumnAttribute>() is { Name: { } attrName }
-					&& columns.TryGetValue(attrName, out ordinal))
-				{
-					// resolved via ColumnAttribute
-				}
-				else
-				{
-					throw new InvalidOperationException(
-						$"Constructor parameter '{param.Name}' could not be resolved to a column.");
-				}
-			}
-
-			object value = reader.GetValue(ordinal);
-			args[i] = DataScalarConverter.Convert(value, param.ParameterType);
+			return ordinal;
 		}
 
-		Func<object?[], object> factory = GetCompiledCtorFactory(constructor);
-		return factory(args);
+		return metadata.PropertyByName.TryGetValue(parameterName, out PropertyInfo? property)
+			&& property.GetCustomAttribute<ColumnAttribute>() is { Name: { } columnName }
+			&& columns.TryGetValue(columnName, out ordinal)
+			? ordinal
+			: -1;
 	}
 
 	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	private static void PopulateProperties(
-		object instance,
-		TypeMetadata metadata,
-		DbDataReader reader,
-		HashSet<string>? paramNames)
+	private static RowPlan BuildRowPlan(Type resultType, DbDataReader reader, bool forceParameterless)
 	{
+		TypeMetadata metadata = GetOrCreateTypeMetadata(resultType);
+		Dictionary<string, int> columns = BuildColumnLookup(reader);
+
+		Func<object?[], object>? factory = null;
+		int[] ctorOrdinals = [];
+		Type[] ctorTypes = [];
+		HashSet<string>? ctorParamNames = null;
+
+		if (!forceParameterless && !metadata.HasParameterlessConstructor)
+		{
+			ConstructorInfo constructor = SelectConstructor(metadata, columns)
+				?? throw new InvalidOperationException(
+					$"No suitable public constructor was found for '{resultType.FullName}'.");
+
+			ParameterInfo[] parameters = constructor.GetParameters();
+			ctorOrdinals = new int[parameters.Length];
+			ctorTypes = new Type[parameters.Length];
+
+			for (int i = 0; i < parameters.Length; i++)
+			{
+				ParameterInfo parameter = parameters[i];
+				int ordinal = parameter.Name is null ? -1 : ResolveOrdinal(metadata, columns, parameter.Name);
+
+				ctorOrdinals[i] = ordinal >= 0
+					? ordinal
+					: throw new InvalidOperationException(
+						$"Constructor parameter '{parameter.Name}' could not be resolved to a column.");
+
+				ctorTypes[i] = parameter.ParameterType;
+			}
+
+			factory = GetCompiledCtorFactory(constructor);
+			ctorParamNames = GetCachedCtorParamNames(constructor);
+		}
+
+		List<PropertyBinding> bindings = [];
+
 		for (int i = 0; i < reader.FieldCount; i++)
 		{
 			string columnName = reader.GetName(i);
@@ -314,33 +275,26 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				continue;
 			}
 
-			if (!property.CanWrite)
+			if (!property.CanWrite || ctorParamNames?.Contains(property.Name) == true)
 			{
 				continue;
 			}
 
-			if (paramNames is not null && paramNames.Contains(property.Name))
-			{
-				continue;
-			}
-
-			object value = reader.GetValue(i);
-			if (value == DBNull.Value)
-			{
-				continue;
-			}
-
-			object? convertedValue = DataScalarConverter.Convert(value, property.PropertyType);
-			Action<object, object?> setter = GetCompiledSetter(property);
-			setter(instance, convertedValue);
+			bindings.Add(new PropertyBinding(i, property.PropertyType, GetCompiledSetter(property)));
 		}
+
+		return new RowPlan(
+			factory,
+			factory is null ? GetCompiledActivator(resultType) : null,
+			ctorOrdinals,
+			ctorTypes,
+			[.. bindings]);
 	}
 
 	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	private static Action<object, object?> GetCompiledSetter(PropertyInfo property)
-	{
-		return _setterCache.GetOrAdd(property, static prop =>
+	private static Action<object, object?> GetCompiledSetter(PropertyInfo property) =>
+		_setterCache.GetOrAdd(property, static prop =>
 		{
 			ParameterExpression instance = Expression.Parameter(typeof(object), "instance");
 			ParameterExpression value = Expression.Parameter(typeof(object), "value");
@@ -356,7 +310,31 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			BinaryExpression setExpr = Expression.Assign(Expression.Property(castInstance, prop), castValue);
 			return Expression.Lambda<Action<object, object?>>(setExpr, instance, value).Compile();
 		});
-	}
+
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
+	private static Func<object> GetCompiledActivator(Type type) =>
+		_activatorCache.GetOrAdd(type, static t =>
+			Expression.Lambda<Func<object>>(Expression.Convert(Expression.New(t), typeof(object))).Compile());
+
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
+	private static Func<object?[], object> GetCompiledCtorFactory(ConstructorInfo constructor) =>
+		_ctorDelegateCache.GetOrAdd(constructor, static ctor =>
+		{
+			ParameterExpression argsParam = Expression.Parameter(typeof(object?[]), "args");
+			ParameterInfo[] ctorParams = ctor.GetParameters();
+			var argExpressions = new Expression[ctorParams.Length];
+			for (int i = 0; i < ctorParams.Length; i++)
+			{
+				BinaryExpression index = Expression.ArrayIndex(argsParam, Expression.Constant(i));
+				argExpressions[i] = Expression.Convert(index, ctorParams[i].ParameterType);
+			}
+
+			NewExpression newExpr = Expression.New(ctor, argExpressions);
+			UnaryExpression body = Expression.Convert(newExpr, typeof(object));
+			return Expression.Lambda<Func<object?[], object>>(body, argsParam).Compile();
+		});
 
 	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties",
 		Justification = "Callers guarantee the type has the required annotations.")]
@@ -365,9 +343,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	private static TypeMetadata GetOrCreateTypeMetadata(
 		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties
 			| DynamicallyAccessedMemberTypes.PublicConstructors
-			| DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
-	{
-		return _typeMetadataCache.GetOrAdd(type, static t =>
+			| DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type) =>
+		_typeMetadataCache.GetOrAdd(type, static t =>
 		{
 			PropertyInfo[] properties = t.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 			var propertyByName = new Dictionary<string, PropertyInfo>(properties.Length, StringComparer.OrdinalIgnoreCase);
@@ -379,99 +356,17 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				// Also index by ColumnAttribute.Name so that the mapper can resolve
 				// database column names that differ from the CLR property name.
 				ColumnAttribute? columnAttr = prop.GetCustomAttribute<ColumnAttribute>();
-				string columnName = columnAttr?.Name ?? prop.Name;
-				propertyByColumnName.TryAdd(columnName, prop);
+				propertyByColumnName.TryAdd(columnAttr?.Name ?? prop.Name, prop);
 			}
 
 			ConstructorInfo[] constructors = t.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
 			bool hasParameterlessCtor = t.IsValueType || t.GetConstructor(Type.EmptyTypes) is not null;
 
-			return new TypeMetadata(properties, propertyByName, propertyByColumnName, constructors, hasParameterlessCtor);
+			return new TypeMetadata(propertyByName, propertyByColumnName, constructors, hasParameterlessCtor);
 		});
-	}
 
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
-	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	private static Func<object?[], object> GetCompiledCtorFactory(ConstructorInfo constructor)
-	{
-		return _ctorDelegateCache.GetOrAdd(constructor, static ctor =>
-		{
-			ParameterExpression argsParam = Expression.Parameter(typeof(object?[]), "args");
-			ParameterInfo[] ctorParams = ctor.GetParameters();
-			var argExpressions = new Expression[ctorParams.Length];
-			for (int i = 0; i < ctorParams.Length; i++)
-			{
-				BinaryExpression index = Expression.ArrayIndex(argsParam, Expression.Constant(i));
-				argExpressions[i] = Expression.Convert(index, ctorParams[i].ParameterType);
-			}
-			NewExpression newExpr = Expression.New(ctor, argExpressions);
-			UnaryExpression body = Expression.Convert(newExpr, typeof(object));
-			return Expression.Lambda<Func<object?[], object>>(body, argsParam).Compile();
-		});
-	}
-
-	private static readonly ConcurrentDictionary<LambdaExpression, Delegate> s_multiParamSelectorCache = new(ReferenceEqualityComparer.Instance);
-
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
-	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	private static TResult MaterializeMultiParameterSelector<TData, TResult>(
-		LambdaExpression selector,
-		DbDataReader reader)
-		where TData : class
-	{
-		// Build the column lookup once
-		Dictionary<string, int> columns = BuildColumnLookup(reader);
-
-		// Materialize each parameter's entity from the flat reader
-		object?[] args = new object?[selector.Parameters.Count];
-		for (int i = 0; i < selector.Parameters.Count; i++)
-		{
-			Type paramType = selector.Parameters[i].Type;
-
-			if (IsScalarType(paramType))
-			{
-				// Find the first column that matches and read it
-				object value = reader.GetValue(0);
-				args[i] = DataScalarConverter.Convert(value, paramType);
-			}
-			else
-			{
-				TypeMetadata metadata = GetOrCreateTypeMetadata(paramType);
-
-				// Check if any columns match this entity's properties
-				bool hasAnyColumn = false;
-				for (int c = 0; c < reader.FieldCount; c++)
-				{
-					string colName = reader.GetName(c);
-					if (metadata.PropertyByName.ContainsKey(colName) || metadata.PropertyByColumnName.ContainsKey(colName))
-					{
-						hasAnyColumn = true;
-						break;
-					}
-				}
-
-				if (!hasAnyColumn)
-				{
-					args[i] = paramType.IsValueType ? Activator.CreateInstance(paramType) : null;
-					continue;
-				}
-
-				object instance = Activator.CreateInstance(paramType)!;
-				PopulateProperties(instance, metadata, reader, paramNames: null);
-				args[i] = instance;
-			}
-		}
-
-		// Compile and invoke the selector with all materialized entities
-		Delegate compiled = s_multiParamSelectorCache.GetOrAdd(selector, static expr => expr.Compile());
-		return (TResult)compiled.DynamicInvoke(args)!;
-	}
-
-	private static readonly ConcurrentDictionary<ConstructorInfo, HashSet<string>> _ctorParamNamesCache = new();
-
-	private static HashSet<string> GetCachedCtorParamNames(ConstructorInfo constructor)
-	{
-		return _ctorParamNamesCache.GetOrAdd(constructor, static ctor =>
+	private static HashSet<string> GetCachedCtorParamNames(ConstructorInfo constructor) =>
+		_ctorParamNamesCache.GetOrAdd(constructor, static ctor =>
 		{
 			ParameterInfo[] parameters = ctor.GetParameters();
 			var names = new HashSet<string>(parameters.Length, StringComparer.OrdinalIgnoreCase);
@@ -482,14 +377,289 @@ public sealed class DataSqlMapper : IDataSqlMapper
 					names.Add(p.Name);
 				}
 			}
+
 			return names;
 		});
-	}
 
+	/// <summary>The reflection facts about a result type, resolved once per type.</summary>
 	private sealed record TypeMetadata(
-		PropertyInfo[] Properties,
 		Dictionary<string, PropertyInfo> PropertyByName,
 		Dictionary<string, PropertyInfo> PropertyByColumnName,
 		ConstructorInfo[] Constructors,
 		bool HasParameterlessConstructor);
+
+	/// <summary>A column bound to a writable property, with its compiled setter.</summary>
+	private readonly record struct PropertyBinding(int Ordinal, Type TargetType, Action<object, object?> Setter);
+
+	/// <summary>
+	/// Everything needed to turn the reader's current row into one instance of a result type:
+	/// resolved ordinals, a compiled factory and the compiled setter for each bound column.
+	/// </summary>
+	private sealed class RowPlan(
+		Func<object?[], object>? factory,
+		Func<object>? activator,
+		int[] ctorOrdinals,
+		Type[] ctorTypes,
+		PropertyBinding[] bindings)
+	{
+		public object Materialize(DbDataReader reader)
+		{
+			object instance;
+
+			if (factory is not null)
+			{
+				object?[] args = new object?[ctorOrdinals.Length];
+				for (int i = 0; i < args.Length; i++)
+				{
+					args[i] = DataScalarConverter.Convert(reader.GetValue(ctorOrdinals[i]), ctorTypes[i]);
+				}
+
+				instance = factory(args);
+			}
+			else
+			{
+				instance = activator!();
+			}
+
+			foreach (PropertyBinding binding in bindings)
+			{
+				object value = reader.GetValue(binding.Ordinal);
+				if (value == DBNull.Value)
+				{
+					continue;
+				}
+
+				binding.Setter(instance, DataScalarConverter.Convert(value, binding.TargetType));
+			}
+
+			return instance;
+		}
+	}
+
+	/// <summary>
+	/// A join projection: one plan per selector parameter plus the compiled selector itself,
+	/// invoked through a typed adapter rather than <see cref="Delegate.DynamicInvoke"/>.
+	/// </summary>
+	private sealed class MultiSelectorPlan(Func<object?[], object> invoker, ParameterPlan[] parameters)
+	{
+		public object Invoke(DbDataReader reader)
+		{
+			object?[] args = new object?[parameters.Length];
+			for (int i = 0; i < args.Length; i++)
+			{
+				args[i] = parameters[i].Materialize(reader);
+			}
+
+			return invoker(args);
+		}
+	}
+
+	/// <summary>One parameter of a join projection: a scalar, an entity, or absent from the result set.</summary>
+	private sealed class ParameterPlan(RowPlan? row, Type? scalarType, Func<object>? missing)
+	{
+		public object? Materialize(DbDataReader reader) =>
+			scalarType is not null ? DataScalarConverter.Convert(reader.GetValue(0), scalarType)
+			: row is not null ? row.Materialize(reader)
+			: missing?.Invoke();
+	}
+
+	/// <summary>
+	/// The plans built for one <see cref="DbDataReader"/>. A reader's column shape is fixed for the
+	/// life of its result set, so everything here is resolved on the first row and reused for the rest.
+	/// A reader is not thread-safe, so neither is this.
+	/// </summary>
+	private sealed class ReaderPlans
+	{
+		private readonly Dictionary<Type, RowPlan> _rows = [];
+		private readonly Dictionary<Type, RowPlan> _parameterlessRows = [];
+		private readonly Dictionary<MemberInfo, int> _scalarOrdinals = [];
+		private readonly Dictionary<LambdaExpression, object?> _projectors = new(ReferenceEqualityComparer.Instance);
+		private readonly Dictionary<LambdaExpression, MultiSelectorPlan> _multiSelectors = new(ReferenceEqualityComparer.Instance);
+		private string[] _shape = [];
+
+		/// <summary>
+		/// Discards the plans when the reader no longer has the column shape they were built for.
+		/// A reader instance does not always mean one result set: <see cref="DbDataReader.NextResult"/>
+		/// moves to a new shape, and providers such as Npgsql hand back the same reader object for
+		/// every command on a connection. Everything cached here except the projections is bound to
+		/// ordinals, so a changed shape has to invalidate it.
+		/// </summary>
+		public void EnsureShape(DbDataReader reader)
+		{
+			int count = reader.FieldCount;
+			string[] shape = _shape;
+
+			if (shape.Length == count)
+			{
+				int i = 0;
+				while (i < count && string.Equals(shape[i], reader.GetName(i), StringComparison.Ordinal))
+				{
+					i++;
+				}
+
+				if (i == count)
+				{
+					return;
+				}
+			}
+
+			var names = new string[count];
+			for (int i = 0; i < count; i++)
+			{
+				names[i] = reader.GetName(i);
+			}
+
+			_shape = names;
+			_rows.Clear();
+			_parameterlessRows.Clear();
+			_scalarOrdinals.Clear();
+			_multiSelectors.Clear();
+
+			// Projections are a function of the selector alone, not of the column shape.
+		}
+
+		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
+		public RowPlan GetRowPlan(Type resultType, DbDataReader reader, bool forceParameterless)
+		{
+			Dictionary<Type, RowPlan> cache = forceParameterless ? _parameterlessRows : _rows;
+
+			if (!cache.TryGetValue(resultType, out RowPlan? plan))
+			{
+				plan = BuildRowPlan(resultType, reader, forceParameterless);
+				cache[resultType] = plan;
+			}
+
+			return plan;
+		}
+
+		public int GetScalarOrdinal(MemberInfo member, DbDataReader reader)
+		{
+			if (!_scalarOrdinals.TryGetValue(member, out int ordinal))
+			{
+				string columnName = member is PropertyInfo property
+					&& property.GetCustomAttribute<ColumnAttribute>() is { Name: { } attributeName }
+					? attributeName
+					: member.Name;
+
+				ordinal = reader.GetOrdinal(columnName);
+				_scalarOrdinals[member] = ordinal;
+			}
+
+			return ordinal;
+		}
+
+		/// <summary>
+		/// Returns the compiled projection for a single-parameter selector, or <see langword="null"/>
+		/// when the selector is the identity and the materialised entity can be returned as-is.
+		/// </summary>
+		[RequiresDynamicCode("Compiles the selector expression at run time.")]
+		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
+		public Func<TData, TResult>? GetProjector<TData, TResult>(LambdaExpression selector)
+			where TData : class
+		{
+			if (_projectors.TryGetValue(selector, out object? cached))
+			{
+				return (Func<TData, TResult>?)cached;
+			}
+
+			if (selector is not Expression<Func<TData, TResult>> typedSelector)
+			{
+				ParameterExpression parameter = selector.Parameters[0];
+				if (!parameter.Type.IsAssignableTo(typeof(TData)))
+				{
+					throw new InvalidOperationException("Selector parameter type must match the data type.");
+				}
+
+				Expression body = selector.Body;
+				if (body.Type != typeof(TResult))
+				{
+					body = Expression.Convert(body, typeof(TResult));
+				}
+
+				typedSelector = Expression.Lambda<Func<TData, TResult>>(body, parameter);
+			}
+
+			// Identity short-circuit: no projection needed.
+			Func<TData, TResult>? projector =
+				typedSelector.Body is ParameterExpression && typeof(TResult) == typeof(TData)
+					? null
+					: typedSelector.Compile();
+
+			_projectors[selector] = projector;
+			return projector;
+		}
+
+		[RequiresDynamicCode("Compiles the selector expression at run time.")]
+		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
+		public MultiSelectorPlan GetMultiSelectorPlan(LambdaExpression selector, DbDataReader reader)
+		{
+			if (_multiSelectors.TryGetValue(selector, out MultiSelectorPlan? plan))
+			{
+				return plan;
+			}
+
+			var parameters = new ParameterPlan[selector.Parameters.Count];
+			for (int i = 0; i < parameters.Length; i++)
+			{
+				parameters[i] = BuildParameterPlan(selector.Parameters[i].Type, reader);
+			}
+
+			plan = new MultiSelectorPlan(BuildInvoker(selector), parameters);
+			_multiSelectors[selector] = plan;
+			return plan;
+		}
+
+		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
+		private ParameterPlan BuildParameterPlan(Type parameterType, DbDataReader reader)
+		{
+			if (IsScalarType(parameterType))
+			{
+				return new ParameterPlan(row: null, parameterType, missing: null);
+			}
+
+			TypeMetadata metadata = GetOrCreateTypeMetadata(parameterType);
+
+			// A parameter whose entity contributes no column to the result set is not present
+			// in the join at all; it yields null, or the default for a value type.
+			for (int i = 0; i < reader.FieldCount; i++)
+			{
+				string columnName = reader.GetName(i);
+				if (metadata.PropertyByName.ContainsKey(columnName)
+					|| metadata.PropertyByColumnName.ContainsKey(columnName))
+				{
+					return new ParameterPlan(
+						GetRowPlan(parameterType, reader, forceParameterless: true),
+						scalarType: null,
+						missing: null);
+				}
+			}
+
+			return new ParameterPlan(
+				row: null,
+				scalarType: null,
+				parameterType.IsValueType ? GetCompiledActivator(parameterType) : null);
+		}
+
+		/// <summary>
+		/// Wraps a multi-parameter selector in a <c>Func&lt;object?[], object&gt;</c> adapter so a row
+		/// costs one delegate call rather than a <see cref="Delegate.DynamicInvoke"/> per row.
+		/// </summary>
+		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+		private static Func<object?[], object> BuildInvoker(LambdaExpression selector)
+		{
+			ParameterExpression args = Expression.Parameter(typeof(object?[]), "args");
+			var arguments = new Expression[selector.Parameters.Count];
+
+			for (int i = 0; i < arguments.Length; i++)
+			{
+				BinaryExpression element = Expression.ArrayIndex(args, Expression.Constant(i));
+				arguments[i] = Expression.Convert(element, selector.Parameters[i].Type);
+			}
+
+			UnaryExpression body = Expression.Convert(Expression.Invoke(selector, arguments), typeof(object));
+			return Expression.Lambda<Func<object?[], object>>(body, args).Compile();
+		}
+	}
 }

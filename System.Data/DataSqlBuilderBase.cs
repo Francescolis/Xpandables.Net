@@ -1212,6 +1212,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return false;
 		}
 
+		// A captured local reaches here as a field read off the closure object, and a literal as a
+		// constant. Both are the overwhelmingly common shapes, and reading them directly avoids
+		// building and compiling a lambda for every constant in every predicate of every query.
+		if (TryReadWithoutCompiling(expression, out value))
+		{
+			return true;
+		}
+
 		try
 		{
 			value = Expression.Lambda<Func<object?>>(
@@ -1221,6 +1229,60 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		catch (InvalidOperationException)
 		{
 			return false;
+		}
+	}
+
+	/// <summary>
+	/// Reads a parameter-free expression whose value is a constant, a static member, or a chain of
+	/// member accesses rooted in one — without compiling anything. Returns <see langword="false"/>
+	/// for any other shape, leaving the caller to fall back to compiling the expression.
+	/// </summary>
+	/// <remarks>
+	/// A numeric conversion is deliberately not folded away: the value produced here becomes a SQL
+	/// parameter, and skipping a <c>(long)</c> would hand the provider an <see cref="int"/> instead.
+	/// Only conversions the CLR performs by reference or boxing are transparent.
+	/// </remarks>
+	private static bool TryReadWithoutCompiling(Expression expression, out object? value)
+	{
+		switch (expression)
+		{
+			case ConstantExpression constant:
+				value = constant.Value;
+				return true;
+
+			case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary
+				when unary.Type.IsAssignableFrom(unary.Operand.Type):
+				return TryReadWithoutCompiling(unary.Operand, out value);
+
+			// A static field or property has no instance to read it from.
+			case MemberExpression { Expression: null } staticMember:
+				return TryReadMember(staticMember.Member, instance: null, out value);
+
+			case MemberExpression member
+				when TryReadWithoutCompiling(member.Expression!, out object? instance) && instance is not null:
+				return TryReadMember(member.Member, instance, out value);
+
+			default:
+				value = null;
+				return false;
+		}
+	}
+
+	private static bool TryReadMember(MemberInfo member, object? instance, out object? value)
+	{
+		switch (member)
+		{
+			case FieldInfo field:
+				value = field.GetValue(instance);
+				return true;
+
+			case PropertyInfo { CanRead: true } property when property.GetIndexParameters().Length == 0:
+				value = property.GetValue(instance);
+				return true;
+
+			default:
+				value = null;
+				return false;
 		}
 	}
 
@@ -2055,6 +2117,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			ConstantExpression constant => constant.Value,
 			MemberExpression member => ExtractValueFromMemberExpression(member),
 			UnaryExpression { NodeType: ExpressionType.Convert } unary => ExtractConstantValue(unary.Operand),
+			_ when TryReadWithoutCompiling(expression, out object? read) => read,
 			_ => Expression.Lambda<Func<object?>>(Expression.Convert(expression, typeof(object))).Compile(preferInterpretation: true)()
 		};
 	}

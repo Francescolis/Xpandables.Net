@@ -108,6 +108,9 @@ public sealed class RestResponse : Response
 		Version = new Version(1, 1)
 	};
 
+	/// <summary>
+	/// Gets the outcome of the REST operation — the status code, headers and any error detail.
+	/// </summary>
 	public required Result Result { get; init; }
 
 	/// <inheritdoc/>

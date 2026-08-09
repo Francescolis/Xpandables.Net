@@ -171,6 +171,83 @@ public sealed class RequestPipelineCacheTests
         Assert.Equal("Handler:default", result);
     }
 
+    [Fact]
+    public async Task Pipeline_WithUnorderedBehaviors_PreservesRegistrationOrder()
+    {
+        PipelineExecutionLog.Clear();
+        ServiceProvider provider = BuildServiceProvider(cfg =>
+        {
+            cfg.AddXMediator();
+            cfg.AddSingleton(new HandlerOptions
+            {
+                BehaviorOrders = [],
+                PreBehaviorOrders = [],
+                PostBehaviorOrders = []
+            });
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, FirstBehavior>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, SecondBehavior>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, ThirdBehavior>();
+        });
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        string result = await mediator.SendAsync<PipelineRequest, string>(new PipelineRequest("tie"));
+
+        // First is registered first, so it wraps outermost and appends last.
+        Assert.Equal("Handler:tie|Third|Second|First", result);
+    }
+
+    [Fact]
+    public async Task Pipeline_WithPartiallyOrderedBehaviors_KeepsRegistrationOrderForTheRest()
+    {
+        PipelineExecutionLog.Clear();
+        ServiceProvider provider = BuildServiceProvider(cfg =>
+        {
+            cfg.AddXMediator();
+            cfg.AddSingleton(new HandlerOptions
+            {
+                BehaviorOrders = [new() { PipelineName = nameof(SecondBehavior), Order = 0 }],
+                PreBehaviorOrders = [],
+                PostBehaviorOrders = []
+            });
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, FirstBehavior>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, SecondBehavior>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, ThirdBehavior>();
+        });
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        string result = await mediator.SendAsync<PipelineRequest, string>(new PipelineRequest("partial"));
+
+        // Second is ordered outermost; First and Third are unconfigured and keep registration order.
+        Assert.Equal("Handler:partial|Third|First|Second", result);
+    }
+
+    [Fact]
+    public async Task Pipeline_WithGenericBehavior_MatchesOrderByNameWithoutArity()
+    {
+        PipelineExecutionLog.Clear();
+        ServiceProvider provider = BuildServiceProvider(cfg =>
+        {
+            cfg.AddXMediator();
+            cfg.AddSingleton(new HandlerOptions
+            {
+                // The runtime type is "GenericBehavior`2"; the configured name has no arity suffix.
+                BehaviorOrders = [new() { PipelineName = "GenericBehavior", Order = 0 }],
+                PreBehaviorOrders = [],
+                PostBehaviorOrders = []
+            });
+            cfg.AddXRequestHandler<PipelineRequest, string, PipelineHandler>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, FirstBehavior>();
+            cfg.AddXPipelineBehavior<PipelineRequest, string, GenericBehavior<PipelineRequest, string>>();
+        });
+        IMediator mediator = provider.GetRequiredService<IMediator>();
+
+        string result = await mediator.SendAsync<PipelineRequest, string>(new PipelineRequest("generic"));
+
+        Assert.Equal("Handler:generic|First|Generic", result);
+    }
+
     private static ServiceProvider BuildServiceProvider(Action<IServiceCollection> configure)
     {
         var services = new ServiceCollection();
@@ -219,6 +296,25 @@ public sealed class SecondBehavior : IPipelineBehavior<PipelineRequest, string>
     {
         string result = await next();
         return result + "|Second";
+    }
+}
+
+public sealed class ThirdBehavior : IPipelineBehavior<PipelineRequest, string>
+{
+    public async ValueTask<string> HandleAsync(PipelineRequest request, RequestHandler<string> next, CancellationToken ct)
+    {
+        string result = await next();
+        return result + "|Third";
+    }
+}
+
+public sealed class GenericBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : class, IRequest<TResponse>
+{
+    public async ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken ct)
+    {
+        TResponse result = await next();
+        return result is string text ? (TResponse)(object)(text + "|Generic") : result;
     }
 }
 

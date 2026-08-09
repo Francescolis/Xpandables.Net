@@ -127,16 +127,66 @@ public sealed class DataSqlMapperTests
         Assert.Throws<ArgumentNullException>(() => _mapper.MapToResult<MapEntity, MapEntity>(null!, reader));
     }
 
-    private static DbDataReader CreateReader(string[] columnNames, object[] values)
+    [Fact]
+    public void MapToResult_Should_Map_Every_Row_Of_A_Reader()
     {
-        var table = new System.Data.DataTable();
+        // The plan built for the first row is reused for the rest; each row must still
+        // read its own values.
+        using DbDataReader reader = CreateReader(
+            CreateTable(["Id", "Name"], [1, "One"], [2, "Two"], [3, "Three"]));
+
+        var mapped = new List<MapEntity>();
+        while (reader.Read())
+        {
+            mapped.Add(_mapper.MapToResult<MapEntity>(reader));
+        }
+
+        Assert.Equal([1, 2, 3], mapped.Select(e => e.Id));
+        Assert.Equal(["One", "Two", "Three"], mapped.Select(e => e.Name));
+    }
+
+    [Fact]
+    public void MapToResult_Should_Rebuild_Plan_When_The_Reader_Moves_To_A_Different_Shape()
+    {
+        // One reader instance, two result sets whose columns are the same names at swapped
+        // ordinals. A plan cached against the first shape would read Id out of the Name column.
+        using DbDataReader reader = CreateReader(
+            CreateTable(["Id", "Name"], [1, "Alpha"]),
+            CreateTable(["Name", "Id"], ["Bravo", 2]));
+
+        Assert.True(reader.Read());
+        MapEntity first = _mapper.MapToResult<MapEntity>(reader);
+
+        Assert.True(reader.NextResult());
+        Assert.True(reader.Read());
+        MapEntity second = _mapper.MapToResult<MapEntity>(reader);
+
+        Assert.Equal(1, first.Id);
+        Assert.Equal("Alpha", first.Name);
+        Assert.Equal(2, second.Id);
+        Assert.Equal("Bravo", second.Name);
+    }
+
+    private static DataTable CreateTable(string[] columnNames, params object[][] rows)
+    {
+        var table = new DataTable { Locale = Globalization.CultureInfo.InvariantCulture };
         foreach (string name in columnNames)
         {
             table.Columns.Add(name);
         }
-        table.Rows.Add(values);
-        return new DataTableReader(table);
+
+        foreach (object[] row in rows)
+        {
+            table.Rows.Add(row);
+        }
+
+        return table;
     }
+
+    private static DbDataReader CreateReader(params DataTable[] tables) => new DataTableReader(tables);
+
+    private static DbDataReader CreateReader(string[] columnNames, object[] values) =>
+        new DataTableReader(CreateTable(columnNames, values));
 }
 
 public sealed class MapEntity

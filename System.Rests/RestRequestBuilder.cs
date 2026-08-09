@@ -66,7 +66,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Get<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.GET; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to GET and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -75,7 +75,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Get<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.GET; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to POST and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -84,7 +84,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Post<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.POST; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to POST and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -93,7 +93,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Post<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.POST; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to PUT and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -102,7 +102,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Put<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.PUT; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to PUT and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -111,7 +111,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Put<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.PUT; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to DELETE and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -120,7 +120,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Delete<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.DELETE; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to DELETE and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -129,7 +129,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Delete<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.DELETE; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to PATCH and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -138,7 +138,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Patch<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.PATCH; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to PATCH and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -147,7 +147,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Patch<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.PATCH; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to HEAD and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -156,7 +156,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Head<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.HEAD; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to HEAD and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -165,7 +165,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Head<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.HEAD; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to OPTIONS and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -174,7 +174,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Options<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.OPTIONS; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to OPTIONS and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -183,7 +183,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Options<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.OPTIONS; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to TRACE and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -192,7 +192,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Trace<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.TRACE; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to TRACE and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -201,7 +201,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Trace<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.TRACE; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to CONNECT and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -210,7 +210,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Connect<TBuilder>(this TBuilder builder, string url)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.CONNECT; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.Path = url; return builder; }
 
 	/// <summary>Sets the HTTP method to CONNECT and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -219,7 +219,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder Connect<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Method = Method.CONNECT; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.PathFactory = urlFactory; return builder; }
 
 	/// <summary>Configures the request with an authentication header value.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -228,7 +228,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder RequiresAuthentication<TBuilder>(this TBuilder builder, AuthenticationHeaderValue header)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.AuthenticationHeader = header; builder.State.IsSecured = true; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.AuthenticationHeader = header; builder.State.IsSecured = true; return builder; }
 
 	/// <summary>Configures the request with an authentication header value resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -237,7 +237,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder RequiresAuthentication<TBuilder>(this TBuilder builder, Func<IServiceProvider, AuthenticationHeaderValue> headerFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.AuthenticationFactory = headerFactory; builder.State.IsSecured = true; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.AuthenticationFactory = headerFactory; builder.State.IsSecured = true; return builder; }
 
 	/// <summary>Configures the request with a basic authentication header using the specified scheme and parameter.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -247,7 +247,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder RequiresAuthentication<TBuilder>(this TBuilder builder, string scheme, string parameter)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.AuthenticationHeader = new AuthenticationHeaderValue(scheme, parameter); builder.State.IsSecured = true; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.AuthenticationHeader = new AuthenticationHeaderValue(scheme, parameter); builder.State.IsSecured = true; return builder; }
 
 	/// <summary>Marks the request as requiring authorization.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -257,7 +257,7 @@ public static partial class RestRequestBuilder
 	/// The actual credentials should be supplied by the caller at send time.</remarks>
 	public static TBuilder RequiresAuthorization<TBuilder>(this TBuilder builder)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.IsSecured = true; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.IsSecured = true; return builder; }
 
 	/// <summary>Sets the headers for the request using an <see cref="ElementCollection"/>.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -267,7 +267,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithHeaders<TBuilder>(this TBuilder builder, ElementCollection headers, string? modelName = null)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Headers = headers; builder.State.HeaderModelName = modelName; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Headers = headers; builder.State.HeaderModelName = modelName; return builder; }
 
 	/// <summary>Sets the headers for the request using a factory resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -277,7 +277,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithHeaders<TBuilder>(this TBuilder builder, Func<IServiceProvider, ElementCollection> headersFactory, string? modelName = null)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.HeadersFactory = headersFactory; builder.State.HeaderModelName = modelName; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.HeadersFactory = headersFactory; builder.State.HeaderModelName = modelName; return builder; }
 
 	/// <summary>Adds a single path parameter to the request URL template.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -287,7 +287,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithPathParameter<TBuilder>(this TBuilder builder, string key, string value)
 		where TBuilder : RestRequestBuilderBase
-	{ (builder.State.PathParameters ??= []).Add(key, value); return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.PathParameters ??= []).Add(key, value); return builder; }
 
 	/// <summary>Adds multiple path parameters to the request URL template.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -297,6 +297,9 @@ public static partial class RestRequestBuilder
 	public static TBuilder WithPathParameters<TBuilder>(this TBuilder builder, IDictionary<string, string> parameters)
 		where TBuilder : RestRequestBuilderBase
 	{
+		ArgumentNullException.ThrowIfNull(builder);
+		ArgumentNullException.ThrowIfNull(parameters);
+
 		builder.State.PathParameters ??= [];
 		foreach (KeyValuePair<string, string> kvp in parameters)
 		{
@@ -313,7 +316,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithQueryParameter<TBuilder>(this TBuilder builder, string key, string? value)
 		where TBuilder : RestRequestBuilderBase
-	{ (builder.State.QueryParameters ??= []).Add(key, value); return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.QueryParameters ??= []).Add(key, value); return builder; }
 
 	/// <summary>Adds multiple query parameters to the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -323,6 +326,9 @@ public static partial class RestRequestBuilder
 	public static TBuilder WithQueryParameters<TBuilder>(this TBuilder builder, IDictionary<string, string?> parameters)
 		where TBuilder : RestRequestBuilderBase
 	{
+		ArgumentNullException.ThrowIfNull(builder);
+		ArgumentNullException.ThrowIfNull(parameters);
+
 		builder.State.QueryParameters ??= [];
 		foreach (KeyValuePair<string, string?> kvp in parameters)
 		{
@@ -339,7 +345,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithBody<TBuilder, TBody>(this TBuilder builder, TBody body)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Body = body; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Body = body; return builder; }
 
 	/// <summary>Sets the Content-Type header for the request.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -348,7 +354,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithContentType<TBuilder>(this TBuilder builder, string contentType)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.ContentType = contentType; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.ContentType = contentType; return builder; }
 
 	/// <summary>Sets the Accept header for the request.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -357,7 +363,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithAccept<TBuilder>(this TBuilder builder, string accept)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Accept = accept; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Accept = accept; return builder; }
 
 	/// <summary>Sets the authentication scheme (defaults to "Bearer").</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -366,7 +372,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithScheme<TBuilder>(this TBuilder builder, string scheme)
 		where TBuilder : RestRequestBuilderBase
-	{ builder.State.Scheme = scheme; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Scheme = scheme; return builder; }
 
 	/// <summary>Adds a cookie to the request.</summary>
 	/// <param name="builder">The builder instance.</param>
@@ -376,7 +382,7 @@ public static partial class RestRequestBuilder
 	/// <returns>The builder instance for chaining.</returns>
 	public static TBuilder WithCookie<TBuilder>(this TBuilder builder, string key, object? value)
 		where TBuilder : RestRequestBuilderBase
-	{ (builder.State.Cookies ??= new Dictionary<string, object?>()).Add(key, value); return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); (builder.State.Cookies ??= new Dictionary<string, object?>()).Add(key, value); return builder; }
 }
 
 /// <summary>A builder for constructing simple <see cref="IRestRequest"/> instances.</summary>
