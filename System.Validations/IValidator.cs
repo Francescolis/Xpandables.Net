@@ -55,11 +55,17 @@ public interface IValidator
 	/// cref="ValueTask{TResult}"/>. Use this method when an asynchronous signature is required, but the validation
 	/// itself does not involve asynchronous operations.</remarks>
 	/// <param name="instance">The object to validate. Cannot be null.</param>
+	/// <param name="cancellationToken">A token to observe while validating. Validators that reach a database or a
+	/// remote service should honour it; purely in-memory ones may ignore it.</param>
 	/// <returns>A value task that represents the asynchronous validation operation. The result contains a read-only collection
 	/// of <see cref="ValidationResult"/> objects describing any validation errors. The collection is empty if the
 	/// object is valid.</returns>
-	ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(object instance)
+	ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(
+		object instance,
+		CancellationToken cancellationToken = default)
 	{
+		cancellationToken.ThrowIfCancellationRequested();
+
 		IReadOnlyCollection<ValidationResult> result = Validate(instance);
 		return new ValueTask<IReadOnlyCollection<ValidationResult>>(result);
 	}
@@ -92,12 +98,17 @@ public interface IValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	/// Asynchronously validates the specified argument and returns a collection of validation results.
 	/// </summary>
 	/// <param name="instance">The argument to validate. Cannot be null.</param>
+	/// <param name="cancellationToken">A token to observe while validating.</param>
 	/// <returns>A task that represents the asynchronous validation operation. The task result contains a read-only collection of
 	/// <see cref="ValidationResult"/> objects describing any validation errors. The collection is empty if the argument
 	/// is valid.</returns>
-	ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(TArgument instance);
+	ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(
+		TArgument instance,
+		CancellationToken cancellationToken = default);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	ValueTask<IReadOnlyCollection<ValidationResult>> IValidator.ValidateAsync(object instance) =>
-		ValidateAsync((TArgument)instance);
+	ValueTask<IReadOnlyCollection<ValidationResult>> IValidator.ValidateAsync(
+		object instance,
+		CancellationToken cancellationToken) =>
+		ValidateAsync((TArgument)instance, cancellationToken);
 }

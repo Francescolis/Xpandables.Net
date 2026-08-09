@@ -11,10 +11,93 @@ public sealed class RestClientOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(30), options.Timeout);
         Assert.Null(options.Retry);
         Assert.Null(options.CircuitBreaker);
-        Assert.False(options.EnableLogging);
+        Assert.Null(options.PerAttemptTimeout);
+
+        // Defaults to true: the client logged unconditionally before this setting was wired up, so
+        // false would have silently turned existing logging off.
+        Assert.True(options.EnableLogging);
         Assert.Equal(RestLogLevel.Information, options.LogLevel);
+
+        // Bodies stay off by default: they routinely carry credentials or personal data, and logging
+        // them buffers content that would otherwise stream.
         Assert.False(options.LogRequestBody);
         Assert.False(options.LogResponseBody);
+        Assert.Equal(4096, options.MaxLoggedBodyLength);
+    }
+
+    [Fact]
+    public void LoggingOptions_AreSettable()
+    {
+        var options = new RestClientOptions
+        {
+            LogLevel = RestLogLevel.Debug,
+            LogRequestBody = true,
+            LogResponseBody = true,
+            MaxLoggedBodyLength = 128
+        };
+
+        Assert.Equal(RestLogLevel.Debug, options.LogLevel);
+        Assert.True(options.LogRequestBody);
+        Assert.True(options.LogResponseBody);
+        Assert.Equal(128, options.MaxLoggedBodyLength);
+    }
+
+    [Fact]
+    public void RestLogLevel_ShouldHaveAllValues()
+    {
+        Assert.Equal(0, (int)RestLogLevel.Trace);
+        Assert.Equal(1, (int)RestLogLevel.Debug);
+        Assert.Equal(2, (int)RestLogLevel.Information);
+        Assert.Equal(3, (int)RestLogLevel.Warning);
+        Assert.Equal(4, (int)RestLogLevel.Error);
+        Assert.Equal(5, (int)RestLogLevel.Critical);
+        Assert.Equal(6, (int)RestLogLevel.None);
+    }
+
+    [Fact]
+    public void AttemptTimeout_WithoutRetry_IsTheWholeBudget()
+    {
+        var options = new RestClientOptions { Timeout = TimeSpan.FromSeconds(30) };
+
+        Assert.Equal(TimeSpan.FromSeconds(30), options.AttemptTimeout);
+    }
+
+    [Fact]
+    public void AttemptTimeout_WithRetry_DividesTheBudgetAcrossAttempts()
+    {
+        var options = new RestClientOptions
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+            Retry = new RestRetryOptions { MaxRetryAttempts = 2 }
+        };
+
+        // Three attempts share the budget, so no single attempt can consume it and strand the retries.
+        Assert.Equal(TimeSpan.FromSeconds(10), options.AttemptTimeout);
+    }
+
+    [Fact]
+    public void AttemptTimeout_ExplicitValue_Wins()
+    {
+        var options = new RestClientOptions
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+            PerAttemptTimeout = TimeSpan.FromSeconds(4),
+            Retry = new RestRetryOptions { MaxRetryAttempts = 2 }
+        };
+
+        Assert.Equal(TimeSpan.FromSeconds(4), options.AttemptTimeout);
+    }
+
+    [Fact]
+    public void AttemptTimeout_NeverDropsBelowOneSecond()
+    {
+        var options = new RestClientOptions
+        {
+            Timeout = TimeSpan.FromSeconds(2),
+            Retry = new RestRetryOptions { MaxRetryAttempts = 50 }
+        };
+
+        Assert.Equal(TimeSpan.FromSeconds(1), options.AttemptTimeout);
     }
 
     [Fact]
@@ -27,19 +110,13 @@ public sealed class RestClientOptionsTests
             Timeout = TimeSpan.FromSeconds(60),
             Retry = retry,
             CircuitBreaker = circuitBreaker,
-            EnableLogging = true,
-            LogLevel = RestLogLevel.Debug,
-            LogRequestBody = true,
-            LogResponseBody = true
+            EnableLogging = false
         };
 
         Assert.Equal(TimeSpan.FromSeconds(60), options.Timeout);
         Assert.Same(retry, options.Retry);
         Assert.Same(circuitBreaker, options.CircuitBreaker);
-        Assert.True(options.EnableLogging);
-        Assert.Equal(RestLogLevel.Debug, options.LogLevel);
-        Assert.True(options.LogRequestBody);
-        Assert.True(options.LogResponseBody);
+        Assert.False(options.EnableLogging);
     }
 
     [Fact]
@@ -122,17 +199,5 @@ public sealed class RestClientOptionsTests
         Assert.Equal(TimeSpan.FromSeconds(60), cb.BreakDuration);
         Assert.Equal(TimeSpan.FromSeconds(15), cb.SamplingDuration);
         Assert.Equal(5, cb.MinimumThroughput);
-    }
-
-    [Fact]
-    public void RestLogLevel_ShouldHaveAllValues()
-    {
-        Assert.Equal(0, (int)RestLogLevel.Trace);
-        Assert.Equal(1, (int)RestLogLevel.Debug);
-        Assert.Equal(2, (int)RestLogLevel.Information);
-        Assert.Equal(3, (int)RestLogLevel.Warning);
-        Assert.Equal(4, (int)RestLogLevel.Error);
-        Assert.Equal(5, (int)RestLogLevel.Critical);
-        Assert.Equal(6, (int)RestLogLevel.None);
     }
 }

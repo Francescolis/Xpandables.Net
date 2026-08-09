@@ -106,7 +106,6 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	public override SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
 	{
 		ArgumentNullException.ThrowIfNull(data);
-		ResetParameterIndex();
 
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
@@ -141,7 +140,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 			}
 
 			object? value = property.GetValue(data);
-			string paramName = NextParameterName();
+			string paramName = NextParameterName(parameters);
 
 			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
@@ -171,7 +170,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
@@ -188,7 +187,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}
@@ -205,7 +204,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
 	}

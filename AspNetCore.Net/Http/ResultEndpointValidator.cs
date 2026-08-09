@@ -48,7 +48,10 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		List<ValidatorDescriptor> validators = GetAppropriateValidators(arguments, validatorProvider);
 
-		Result result = await ApplyValidationAsync(validators).ConfigureAwait(false);
+		// RequestAborted was available all along but never reached the validators, so a validator that
+		// queried a database kept running after the client had gone away.
+		Result result = await ApplyValidationAsync(validators, context.HttpContext.RequestAborted)
+			.ConfigureAwait(false);
 
 		if (!result.IsSuccess)
 		{
@@ -58,7 +61,9 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		return await nextDelegate(context).ConfigureAwait(false);
 	}
 
-	private static async Task<Result> ApplyValidationAsync(List<ValidatorDescriptor> validators)
+	private static async Task<Result> ApplyValidationAsync(
+		List<ValidatorDescriptor> validators,
+		CancellationToken cancellationToken)
 	{
 		var failureResult = Result.Failure();
 
@@ -66,8 +71,10 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		{
 			try
 			{
+				cancellationToken.ThrowIfCancellationRequested();
+
 				IReadOnlyCollection<ValidationResult> validationResults = await descriptor.Validator
-					.ValidateAsync(descriptor.Argument)
+					.ValidateAsync(descriptor.Argument, cancellationToken)
 					.ConfigureAwait(false);
 
 				if (validationResults.Count == 0)
@@ -87,6 +94,12 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			{
 				failureResult = failureResult.Merge(executionException.Result);
 			}
+			catch (OperationCanceledException)
+			{
+				// Cancellation is not a validation failure. The general handler below wrapped it in
+				// InvalidOperationException, turning an aborted request into a 500.
+				throw;
+			}
 			catch (Exception exception)
 			{
 				throw new InvalidOperationException(
@@ -96,9 +109,12 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			}
 		}
 
-		return !failureResult.Errors.IsEmpty
-			? failureResult
-			: Result.Success();
+		// A merged failure can carry a title, detail or status without any per-member errors — a
+		// ResultException caught above is the common case. Treating an empty Errors collection as
+		// success discarded that and let the endpoint run as though validation had passed.
+		return failureResult.IsSuccess
+			? Result.Success()
+			: failureResult;
 	}
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)

@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 
 namespace System.Data;
 
@@ -39,13 +40,15 @@ namespace System.Data;
 /// </remarks>
 #pragma warning disable CA1063 // Implement IDisposable correctly - simplified for sealed-like behavior
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+[RequiresUnreferencedCode("Mapping rows to entities reads the entity type's constructors and properties reflectively.")]
 public class DataUnitOfWork : IDataUnitOfWork
 {
 	private readonly IDataConnectionScope _connectionScope;
 	private readonly IDataSqlServiceAccessor _sqlServiceAccessor;
 	private readonly IDataCommandInterceptor _interceptor;
 	private readonly ConcurrentDictionary<Type, object> _repositories = new();
-	private bool _isDisposed;
+	private readonly Lock _repositoryLock = new();
+	private volatile bool _isDisposed;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataUnitOfWork"/> class.
@@ -111,9 +114,33 @@ public class DataUnitOfWork : IDataUnitOfWork
 			return repo;
 		}
 
-		// Slow path: evict the stale entry (if any) and create a fresh repository
+		// Slow path: replace the stale entry and dispose whatever it displaced.
+		//
+		// The previous check-then-assign let two callers each construct a repository; one was handed
+		// back untracked and never disposed, and the entry it overwrote was dropped just as silently.
+		// A repository owns no connection of its own — the scope does — but it is still IDisposable,
+		// and leaking one per race is the kind of thing that only shows up under load.
 		IDataRepository<TEntity> fresh = CreateRepository<TEntity>();
-		_repositories[key] = fresh;
+
+		lock (_repositoryLock)
+		{
+			if (_repositories.TryGetValue(key, out object? current)
+				&& current is IDataRepository<TEntity> live
+				&& !IsDisposed(live))
+			{
+				// Another caller won; discard ours rather than orphan theirs.
+				(fresh as IDisposable)?.Dispose();
+				return live;
+			}
+
+			_repositories[key] = fresh;
+
+			if (current is IDisposable staleDisposable)
+			{
+				staleDisposable.Dispose();
+			}
+		}
+
 		return fresh;
 	}
 
@@ -179,6 +206,12 @@ public class DataUnitOfWork : IDataUnitOfWork
 	}
 
 	/// <inheritdoc />
+	/// <remarks>
+	/// Every repository is disposed even if one of them throws, and the connection scope — the thing
+	/// that actually holds the database connection — is released in a <see langword="finally"/>. The
+	/// previous straight-line loop abandoned disposal at the first failure, leaking the connection.
+	/// Failures are aggregated so none is silently swallowed.
+	/// </remarks>
 	public void Dispose()
 	{
 		if (_isDisposed)
@@ -188,22 +221,38 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		_isDisposed = true;
 
-		// Dispose all cached repositories
-		foreach (object repo in _repositories.Values)
+		List<Exception>? failures = null;
+
+		try
 		{
-			if (repo is IDisposable disposable)
+			foreach (object repo in _repositories.Values)
 			{
-				disposable.Dispose();
+				try
+				{
+					(repo as IDisposable)?.Dispose();
+				}
+#pragma warning disable CA1031 // Disposal must continue past a failing repository.
+				catch (Exception exception)
+#pragma warning restore CA1031
+				{
+					(failures ??= []).Add(exception);
+				}
 			}
+
+			_repositories.Clear();
+		}
+		finally
+		{
+			_connectionScope.Dispose();
 		}
 
-		_repositories.Clear();
-		_connectionScope.Dispose();
-
 		GC.SuppressFinalize(this);
+
+		ThrowIfAny(failures);
 	}
 
 	/// <inheritdoc />
+	/// <remarks>See <see cref="Dispose"/>: disposal is fail-safe and the connection scope is always released.</remarks>
 	public async ValueTask DisposeAsync()
 	{
 		if (_isDisposed)
@@ -213,22 +262,58 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		_isDisposed = true;
 
-		// Dispose all cached repositories
-		foreach (object repo in _repositories.Values)
+		List<Exception>? failures = null;
+
+		try
 		{
-			if (repo is IAsyncDisposable asyncDisposable)
+			foreach (object repo in _repositories.Values)
 			{
-				await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+				try
+				{
+					switch (repo)
+					{
+						case IAsyncDisposable asyncDisposable:
+							await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+							break;
+						case IDisposable disposable:
+							disposable.Dispose();
+							break;
+						default:
+							break;
+					}
+				}
+#pragma warning disable CA1031 // Disposal must continue past a failing repository.
+				catch (Exception exception)
+#pragma warning restore CA1031
+				{
+					(failures ??= []).Add(exception);
+				}
 			}
-			else if (repo is IDisposable disposable)
-			{
-				disposable.Dispose();
-			}
+
+			_repositories.Clear();
+		}
+		finally
+		{
+			await _connectionScope.DisposeAsync().ConfigureAwait(false);
 		}
 
-		_repositories.Clear();
-		await _connectionScope.DisposeAsync().ConfigureAwait(false);
-
 		GC.SuppressFinalize(this);
+
+		ThrowIfAny(failures);
+	}
+
+	private static void ThrowIfAny(List<Exception>? failures)
+	{
+		if (failures is null)
+		{
+			return;
+		}
+
+		if (failures.Count == 1)
+		{
+			ExceptionDispatchInfo.Capture(failures[0]).Throw();
+		}
+
+		throw new AggregateException("One or more repositories failed to dispose.", failures);
 	}
 }

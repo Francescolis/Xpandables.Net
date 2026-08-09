@@ -30,9 +30,20 @@ namespace System.Collections.Generic;
 /// Use <see cref="GetPaginationAsync"/> to retrieve the current pagination metadata.
 /// </para>
 /// </remarks>
-public interface IAsyncPagedEnumerable<out T> : IAsyncEnumerable<T>
+public interface IAsyncPagedEnumerable<out T> : IAsyncEnumerable<T>, IAsyncDisposable
     where T : allows ref struct
 {
+    // Inherits IAsyncDisposable. A paged sequence frequently owns something that must be released:
+    // a semaphore pair, an HTTP response message, or a PipeReader over a network stream. Because
+    // IAsyncEnumerable<T> is not disposable, a wrapper had no way to release what it wrapped, so
+    // every such resource leaked once the sequence was abandoned. Implementations that wrap another
+    // sequence must forward disposal to it; those holding nothing can return a completed task.
+    //
+    // Migration note: implementing both IAsyncEnumerable<T> and IAsyncDisposable makes a bare
+    // `pagedSource.ConfigureAwait(false)` ambiguous between the two TaskAsyncEnumerableExtensions
+    // overloads. Use `pagedSource.WithCancellation(token).ConfigureAwait(false)`, which is
+    // unambiguous, or cast to the interface you mean.
+
     /// <summary>
     /// Returns an enumerator that iterates asynchronously through the collection with pagination support.
     /// </summary>

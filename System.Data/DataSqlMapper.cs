@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
-using System.Collections.Generic.Internal;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
@@ -41,6 +40,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 	/// <inheritdoc/>
 	[UnconditionalSuppressMessage("Trimming", "IL2091:Target generic argument does not have matching annotations", Justification = "Selector mapping requires dynamic access to entity members.")]
+	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		IDataSpecification<TData, TResult> specification,
 		DbDataReader reader)
@@ -110,9 +111,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		return projector(entity);
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2072:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static Func<TData, TResult> CompileSelector<TData, TResult>(Expression<Func<TData, TResult>> selector)
 		where TData : class
 		=> (Func<TData, TResult>)_compiledSelectors.GetOrAdd(
@@ -120,6 +120,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			static expr => ((Expression<Func<TData, TResult>>)expr).Compile());
 
 	/// <inheritdoc/>
+	[RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
+	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	public TResult MapToResult<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(DbDataReader reader)
 	{
 		ArgumentNullException.ThrowIfNull(reader);
@@ -128,7 +130,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		if (IsScalarType(resultType))
 		{
-			return MapScalar<TResult>(reader, resultType);
+			return MapScalar<TResult>(reader);
 		}
 
 		TypeMetadata metadata = GetOrCreateTypeMetadata(resultType);
@@ -186,36 +188,18 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			   || underlying == typeof(decimal);
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2072:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	private static TResult MapScalar<TResult>(DbDataReader reader, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type resultType)
+	/// <inheritdoc/>
+	public TResult MapToScalar<TResult>(DbDataReader reader)
 	{
-		object value = reader.GetValue(0);
-		if (value == DBNull.Value)
-		{
-			return default!;
-		}
-
-		object? converted = value.ChangeTypeNullable(resultType, CultureInfo.InvariantCulture);
-		return (TResult)converted!;
+		ArgumentNullException.ThrowIfNull(reader);
+		return MapScalar<TResult>(reader);
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "Scalar types used at this call site do not require constructor metadata.")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "Scalar types used at this call site do not require constructor metadata.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2072:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "Scalar types used at this call site do not require constructor metadata.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2091:DynamicallyAccessedMembers", Justification = "Scalar types do not require constructor annotations.")]
-	private static TResult MapScalarByColumnName<TResult>(DbDataReader reader, string columnName)
-	{
-		int ordinal = reader.GetOrdinal(columnName);
-		object value = reader.GetValue(ordinal);
-		if (value == DBNull.Value)
-		{
-			return default!;
-		}
+	private static TResult MapScalar<TResult>(DbDataReader reader) =>
+		DataScalarConverter.Convert<TResult>(reader.GetValue(0));
 
-		return value.ChangeTypeNullable<TResult>(CultureInfo.InvariantCulture)!;
-	}
+	private static TResult MapScalarByColumnName<TResult>(DbDataReader reader, string columnName) =>
+		DataScalarConverter.Convert<TResult>(reader.GetValue(reader.GetOrdinal(columnName)));
 
 	private static Dictionary<string, int> BuildColumnLookup(DbDataReader reader)
 	{
@@ -271,9 +255,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		return best;
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2072:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	[UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers on Type.GetProperty",
 		Justification = "Constructor parameter resolution requires property lookup for ColumnAttribute fallback.")]
 	private static object CreateWithConstructor(ConstructorInfo constructor, DbDataReader reader, Dictionary<string, int> columns)
@@ -305,16 +288,15 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			}
 
 			object value = reader.GetValue(ordinal);
-			args[i] = value.ChangeTypeNullable(param.ParameterType, CultureInfo.InvariantCulture);
+			args[i] = DataScalarConverter.Convert(value, param.ParameterType);
 		}
 
 		Func<object?[], object> factory = GetCompiledCtorFactory(constructor);
 		return factory(args);
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2072:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static void PopulateProperties(
 		object instance,
 		TypeMetadata metadata,
@@ -348,14 +330,14 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				continue;
 			}
 
-			object? convertedValue = value.ChangeTypeNullable(property.PropertyType, CultureInfo.InvariantCulture);
+			object? convertedValue = DataScalarConverter.Convert(value, property.PropertyType);
 			Action<object, object?> setter = GetCompiledSetter(property);
 			setter(instance, convertedValue);
 		}
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static Action<object, object?> GetCompiledSetter(PropertyInfo property)
 	{
 		return _setterCache.GetOrAdd(property, static prop =>
@@ -408,8 +390,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		});
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static Func<object?[], object> GetCompiledCtorFactory(ConstructorInfo constructor)
 	{
 		return _ctorDelegateCache.GetOrAdd(constructor, static ctor =>
@@ -430,11 +412,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 	private static readonly ConcurrentDictionary<LambdaExpression, Delegate> s_multiParamSelectorCache = new(ReferenceEqualityComparer.Instance);
 
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2072:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers", Justification = "<Pending>")]
+	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
+	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static TResult MaterializeMultiParameterSelector<TData, TResult>(
 		LambdaExpression selector,
 		DbDataReader reader)
@@ -453,7 +432,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			{
 				// Find the first column that matches and read it
 				object value = reader.GetValue(0);
-				args[i] = value == DBNull.Value ? null : value.ChangeTypeNullable(paramType, CultureInfo.InvariantCulture);
+				args[i] = DataScalarConverter.Convert(value, paramType);
 			}
 			else
 			{

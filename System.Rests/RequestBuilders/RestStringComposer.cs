@@ -41,9 +41,8 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 			&& context.Attribute.BodyFormat == BodyFormat.String;
 	}
 	/// <inheritdoc/>
-	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-	[UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "Ownership of the StringContent transfers to the HttpRequestMessage or to the MultipartFormDataContent; disposing it here would empty the body before it is sent.")]
 	public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);
@@ -56,20 +55,16 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 
 		object contentObject = ((IRestString)context.Request).GetStringContent();
 		Type contentType = contentObject.GetType();
-		Type requestType = context.Request.GetType();
-		string serializedContent;
 
-		if (requestType == contentType)
-		{
-			// the anonymous type is the request type, so we can serialize it directly
-			JsonTypeInfo? jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(requestType);
-			serializedContent = JsonSerializer.Serialize(contentObject, jsonTypeInfo);
-		}
-		else
-		{
-			// the anonymous type is not the request type, we serialize it as an object
-			serializedContent = JsonSerializer.Serialize(contentObject, jsonSerializerContext.SerializerOptions);
-		}
+		// Both shapes — body object identical to the request, and body object distinct from it — go
+		// through the same resolved metadata. The second used to fall back to
+		// JsonSerializer.Serialize(object, JsonSerializerOptions), a reflection-based overload whose
+		// IL2026/IL3050 requirements were suppressed unconditionally with Justification = "<Pending>".
+		// That is what made the package's IsAotCompatible claim false: a published app hit the fallback
+		// and failed at run time with no metadata for the body type.
+		JsonTypeInfo jsonTypeInfo = ResolveBodyTypeInfo(contentType);
+
+		string serializedContent = JsonSerializer.Serialize(contentObject, jsonTypeInfo);
 
 		StringContent content = new(
 			serializedContent,
@@ -85,5 +80,32 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 			context.Message.Content = content;
 		}
 		return ValueTask.CompletedTask;
+	}
+
+	/// <summary>
+	/// Resolves the serialization metadata for a request body type, translating a missing registration into
+	/// an actionable message.
+	/// </summary>
+	/// <remarks>
+	/// An anonymous type is the usual cause. Anonymous types cannot be source-generated, so they can never be
+	/// serialized in a trimmed or AOT application — previously they silently took the reflection fallback and
+	/// only failed once published.
+	/// </remarks>
+	private JsonTypeInfo ResolveBodyTypeInfo(Type contentType)
+	{
+		try
+		{
+			return jsonSerializerContext.ResolveJsonTypeInfo(contentType);
+		}
+		catch (InvalidOperationException exception)
+		{
+			throw new InvalidOperationException(
+				$"No JSON metadata is registered for the request body type '{contentType}'. " +
+				"Add it to a source-generated JsonSerializerContext with [JsonSerializable(typeof(...))] and " +
+				"register that context. If the body is an anonymous type, replace it with a named type — " +
+				"anonymous types cannot be source-generated and are not supported when trimming or publishing " +
+				"ahead of time.",
+				exception);
+		}
 	}
 }

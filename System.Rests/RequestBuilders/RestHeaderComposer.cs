@@ -52,13 +52,17 @@ public sealed class RestHeaderComposer : IRestRequestComposer
 
         if (((IRestHeader)context.Request).GetHeaderModelName() is string modelName)
         {
+            // StringValues.ToString() already joins its entries with ',', so wrapping it in another
+            // string.Join(',', ...) was redundant rather than wrong: overload resolution picks the
+            // non-generic params string[] overload for a single string argument, which returns it
+            // unchanged. Stated directly here so the intent is not mistaken for character-joining.
             string headerValue = string.Join(
                 ';',
-                headerSource.Select(entry => $"{entry.Key},{string.Join(',', entry.Values.ToString())}"));
+                headerSource.Select(entry => $"{entry.Key},{entry.Values}"));
 
-            context.Message
+            _ = context.Message
                 .Headers
-                .Add(modelName, headerValue);
+                .TryAddWithoutValidation(modelName, headerValue);
         }
         else
         {
@@ -69,9 +73,16 @@ public sealed class RestHeaderComposer : IRestRequestComposer
                         .Headers
                         .Remove(parameter.Key);
 
-                context.Message
-                    .Headers
-                    .Add(parameter.Key, values: parameter.Values);
+                // Add throws for content-scoped names such as Content-Type, which belong to
+                // HttpContent.Headers rather than the request's. Fall back rather than fail the
+                // whole request over a header placement the caller cannot control from here.
+                IEnumerable<string?> values = parameter.Values.AsEnumerable();
+
+                if (!context.Message.Headers.TryAddWithoutValidation(parameter.Key, values))
+                {
+                    _ = context.Message.Content?.Headers
+                        .TryAddWithoutValidation(parameter.Key, values);
+                }
             }
         }
         return ValueTask.CompletedTask;

@@ -253,7 +253,32 @@ public sealed class ResultExtensionsTests
 
         var problemDetails = result.ToProblemDetails(context);
 
-        Assert.Equal("POST /api/test?id=1", problemDetails.Instance);
+        // RFC 9457 section 3.1: 'instance' is a URI reference identifying the occurrence. It
+        // previously prefixed the HTTP verb — not part of a URI — and appended the query string,
+        // which routinely carries tokens that should not be echoed back in an error body.
+        Assert.Equal("/api/test", problemDetails.Instance);
+        Assert.DoesNotContain("POST", problemDetails.Instance, StringComparison.Ordinal);
+        Assert.DoesNotContain("id=1", problemDetails.Instance, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ToProblemDetails_SetsType_ToAUriReference()
+    {
+        var result = Result.Failure(HttpStatusCode.NotFound);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/test";
+		ServiceProvider services = new ServiceCollection()
+            .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment { EnvironmentName = Environments.Development })
+            .BuildServiceProvider();
+        context.RequestServices = services;
+
+        var problemDetails = result.ToProblemDetails(context);
+
+        // RFC 9457 section 3.1.1: 'type' is a URI reference, not a CLR type name. The old value also
+        // leaked the exception's type to clients with no development-only guard on this path.
+        Assert.NotNull(problemDetails.Type);
+        Assert.True(Uri.TryCreate(problemDetails.Type, UriKind.RelativeOrAbsolute, out _));
+        Assert.Contains("404", problemDetails.Type, StringComparison.Ordinal);
     }
 
     [Fact]

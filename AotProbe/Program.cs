@@ -1,0 +1,416 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+
+using System.Data;
+using System.Events;
+using System.Handlers;
+using System.Rests;
+using System.Rests.RequestBuilders;
+using System.IO.Pipelines;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AotProbe;
+
+/// <summary>
+/// Exercises the public entry points of the seven shipped libraries so that a whole-program AOT
+/// publish has something to analyse.
+/// </summary>
+/// <remarks>
+/// This is a compile-and-run gate, not a test. Its value is in the warnings the publish emits and in
+/// the published binary completing without a <see cref="PlatformNotSupportedException"/> or a missing
+/// -metadata failure — the two ways an AOT break actually surfaces at run time.
+/// </remarks>
+internal static class Program
+{
+	private static async Task<int> Main()
+	{
+		try
+		{
+			await StageAsync("mediator", ExerciseMediatorAsync).ConfigureAwait(false);
+			await StageAsync("events", ExerciseEventsAsync).ConfigureAwait(false);
+			await StageAsync("async-paged", ExerciseAsyncPagedAsync).ConfigureAwait(false);
+			await StageAsync("paged-json", ExercisePagedJsonRoundTripAsync).ConfigureAwait(false);
+			await StageAsync("cursor", () => { ExerciseCursor(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("data", () => { ExerciseData(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("rests", ExerciseRestsAsync).ConfigureAwait(false);
+
+			Console.WriteLine("AOT probe: all exercises completed.");
+			return 0;
+		}
+		catch (Exception exception)
+		{
+			Console.Error.WriteLine($"AOT probe FAILED: {exception}");
+			return 1;
+		}
+	}
+
+	/// <summary>
+	/// Runs one exercise under a hard timeout so that a deadlock is reported as a named failure rather
+	/// than an indefinite hang with no output.
+	/// </summary>
+	private static async Task StageAsync(string name, Func<Task> exercise)
+	{
+		Console.WriteLine($"[{name}] start");
+
+		Task work = exercise();
+		Task completed = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(30))).ConfigureAwait(false);
+
+		if (completed != work)
+		{
+			throw new TimeoutException($"Exercise '{name}' did not complete within 30 seconds.");
+		}
+
+		await work.ConfigureAwait(false);
+
+		Console.WriteLine($"[{name}] ok");
+	}
+
+	private static async Task ExerciseMediatorAsync()
+	{
+		ServiceCollection services = new();
+		services.AddXMediator();
+
+		// The explicit generic registration is the AOT-safe path, and the one the source generator
+		// emits. The assembly-scanning overloads are deliberately not called here: they are annotated
+		// RequiresUnreferencedCode/RequiresDynamicCode, so calling them would produce the very warnings
+		// this probe exists to detect, and drown out the ones that matter.
+		services.AddXRequestHandler<ProbeRequest, string, ProbeHandler>();
+		services.AddXStreamRequestHandler<ProbeStreamRequest, int, ProbeStreamHandler>();
+		services.AddXStreamPagedRequestHandler<ProbePagedRequest, int, ProbePagedHandler>();
+
+		using ServiceProvider provider = services.BuildServiceProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		string response = await mediator.SendAsync<ProbeRequest, string>(new ProbeRequest()).ConfigureAwait(false);
+		Require(response == "probe", "mediator typed dispatch");
+
+		int streamed = 0;
+		await foreach (int _ in mediator.CreateStreamAsync<ProbeStreamRequest, int>(new ProbeStreamRequest())
+			.ConfigureAwait(false))
+		{
+			streamed++;
+		}
+
+		Require(streamed == 3, "mediator stream dispatch");
+
+		IAsyncPagedEnumerable<int> paged = mediator.CreateStreamPagedAsync<ProbePagedRequest, int>(new ProbePagedRequest());
+		Pagination pagination = await paged.GetPaginationAsync().ConfigureAwait(false);
+		Require(pagination.TotalCount == 3, "mediator paged pagination");
+
+		// The non-generic overloads go through IRequestProvider, which resolves a delegate from a
+		// registered resolver — the path the scanning registration builds reflectively.
+		string viaResolver = await mediator.SendAsync<string>(new ProbeRequest()).ConfigureAwait(false);
+		Require(viaResolver == "probe", "mediator resolver dispatch");
+	}
+
+	private static async Task ExerciseEventsAsync()
+	{
+		ServiceCollection services = new();
+		services.AddXEventPublisher();
+
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		IEventPublisher publisher = provider.GetRequiredService<IEventPublisher>();
+		IEventSubscriber subscriber = provider.GetRequiredService<IEventSubscriber>();
+
+		int observed = 0;
+		subscriber.Subscribe<ProbeEvent>(_ => observed++);
+
+		await publisher.PublishAsync(new ProbeEvent()).ConfigureAwait(false);
+
+		Require(observed == 1, "event publish/subscribe");
+	}
+
+	private static async Task ExerciseAsyncPagedAsync()
+	{
+		IAsyncPagedEnumerable<int> paged = AsyncPagedEnumerable.Create(
+			Source(),
+			_ => ValueTask.FromResult(Pagination.FromTotalCount(3)));
+
+		int sum = 0;
+		await foreach (int item in paged.WithCancellation(CancellationToken.None).ConfigureAwait(false))
+		{
+			sum += item;
+		}
+
+		Require(sum == 6, "async paged enumeration");
+
+		await paged.DisposeAsync().ConfigureAwait(false);
+
+		static async IAsyncEnumerable<int> Source()
+		{
+			for (int i = 1; i <= 3; i++)
+			{
+				await Task.Yield();
+				yield return i;
+			}
+		}
+	}
+
+	private static async Task ExercisePagedJsonRoundTripAsync()
+	{
+		Pipe pipe = new();
+
+		IAsyncPagedEnumerable<ProbeItem> items = AsyncPagedEnumerable.Create(
+			Source(),
+			_ => ValueTask.FromResult(Pagination.FromTotalCount(2)));
+
+		await JsonSerializerExtensions.SerializeAsyncPaged(
+			pipe.Writer,
+			items,
+			ProbeJsonContext.Default.ProbeItem).ConfigureAwait(false);
+
+		// The writer is caller-owned, so the serializer deliberately does not complete it — completing a
+		// pipe the caller still owns is exactly the bug that was fixed in JsonSerializerExtensions.
+		// Sequential serialise-then-read on a single pipe therefore has to signal end-of-data here, or
+		// the reader waits forever for a continuation that is never written.
+		await pipe.Writer.CompleteAsync().ConfigureAwait(false);
+
+		List<ProbeItem?> read = [];
+
+		IAsyncPagedEnumerable<ProbeItem?> deserialized = JsonDeserializerExtensions.DeserializeAsyncPagedEnumerable(
+			pipe.Reader,
+			ProbeJsonContext.Default.ProbeItem);
+
+		await foreach (ProbeItem? item in deserialized.WithCancellation(CancellationToken.None).ConfigureAwait(false))
+		{
+			read.Add(item);
+		}
+
+		Require(read.Count == 2, "paged JSON round trip");
+		Require(read[0]?.Name == "first", "paged JSON payload");
+
+		await deserialized.DisposeAsync().ConfigureAwait(false);
+
+		static async IAsyncEnumerable<ProbeItem> Source()
+		{
+			await Task.Yield();
+			yield return new ProbeItem { Id = 1, Name = "first" };
+			yield return new ProbeItem { Id = 2, Name = "second" };
+		}
+	}
+
+	private static void ExerciseCursor()
+	{
+		// The cursor path is the deepest AOT hazard in the solution: token formatting and parsing used
+		// to run through a reflection conversion engine (MakeGenericType, Activator.CreateInstance,
+		// TypeDescriptor, reflection-based JsonSerializer) behind unconditional IL2026/IL3050
+		// suppressions.
+		CursorOptions<ProbeItem> byId = CursorOptions.For<ProbeItem>()
+			.WithKey<int>(item => item.Id)
+			.Forward()
+			.Build();
+
+		Require(byId.ParseToken(byId.FormatToken(42)) is int and 42, "int cursor round trip");
+
+		CursorOptions<ProbeItem> byName = CursorOptions.Create<ProbeItem, string>(item => item.Name!);
+		Require((string?)byName.ParseToken(byName.FormatToken("abc")) == "abc", "string cursor round trip");
+
+		// Each closed CursorTokenConverter<T> builds its parser from a switch over the statically known
+		// type argument. A published binary is where a reflective fallback would have surfaced, so the
+		// non-trivial scalars are exercised here rather than only in the unit tests.
+		Guid guid = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
+		CursorOptions<ProbeItem> byGuid = CursorOptions.Create<ProbeItem, Guid>(_ => Guid.Empty);
+		Require(byGuid.ParseToken(byGuid.FormatToken(guid)) is Guid parsedGuid && parsedGuid == guid, "guid cursor");
+
+		CursorOptions<ProbeItem> byRank = CursorOptions.Create<ProbeItem, ProbeRank>(_ => ProbeRank.Bronze);
+		Require(byRank.ParseToken(byRank.FormatToken(ProbeRank.Gold)) is ProbeRank.Gold, "enum cursor");
+
+		DateTimeOffset stamp = new(2026, 8, 9, 13, 45, 30, TimeSpan.Zero);
+		CursorOptions<ProbeItem> byStamp = CursorOptions.Create<ProbeItem, DateTimeOffset>(_ => DateTimeOffset.MinValue);
+		Require(byStamp.ParseToken(byStamp.FormatToken(stamp)) is DateTimeOffset back && back == stamp, "date cursor");
+
+		CursorOptions<ProbeItem> byOptionalId = CursorOptions.Create<ProbeItem, int?>(item => item.Id);
+		Require(byOptionalId.ParseToken(null) is null, "nullable cursor null token");
+		Require(byOptionalId.ParseToken("7") is int and 7, "nullable cursor value token");
+	}
+
+	private static void ExerciseData()
+	{
+		// Scalar mapping is the part of DataSqlMapper that is now reflection-free. Exercising it here is
+		// what makes its fix verifiable: the trimmer removes what the probe never calls, so an
+		// un-exercised path produces no warnings and no confidence.
+		using (System.Data.Common.DbDataReader reader = SingleValueReader(typeof(long), 42L))
+		{
+			Require(new DataSqlMapper().MapToScalar<int>(reader) == 42, "scalar widening");
+		}
+
+		Guid guid = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
+		using (System.Data.Common.DbDataReader reader = SingleValueReader(typeof(string), guid.ToString()))
+		{
+			Require(new DataSqlMapper().MapToScalar<Guid>(reader) == guid, "scalar guid from text");
+		}
+
+		Require(DbProviders.GetDialect("Microsoft.Data.SqlClient") == SqlDialect.SqlServer, "SQL Server dialect");
+		Require(DbProviders.GetDialect("Microsoft.Data.Sqlite") == SqlDialect.SQLite, "SQLite dialect");
+		Require(DbProviders.GetDialect("MySql.Data.MySqlClient") == SqlDialect.MySql, "MySQL dialect");
+		Require(DbProviders.GetDialect("Npgsql") == SqlDialect.PostgreSql, "PostgreSQL dialect");
+		Require(DbProviders.GetDialect("Oracle.ManagedDataAccess.Client") == SqlDialect.Oracle, "Oracle dialect");
+	}
+
+	private static System.Data.Common.DbDataReader SingleValueReader(
+		[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(
+			System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields
+			| System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] Type columnType,
+		object value)
+	{
+		DataTable table = new();
+		_ = table.Columns.Add("Value", columnType);
+		_ = table.Rows.Add(value);
+
+		DataTableReader reader = new(table);
+		_ = reader.Read();
+		return reader;
+	}
+
+	private static async Task ExerciseRestsAsync()
+	{
+		RestClientOptions options = new();
+		Require(options.MaxLoggedBodyLength > 0, "rest client options defaults");
+
+		// Both composers previously reached reflection-based serialization behind unconditional
+		// IL2026/IL3050 suppressions, so this is the exercise that makes their fix meaningful.
+		RestRequestContext stringContext = new()
+		{
+			Request = new ProbeStringRequest(),
+			Attribute = new RestPostAttribute("/probe")
+			{
+				Location = RestSettings.Location.Body,
+				BodyFormat = RestSettings.BodyFormat.String
+			},
+			Message = new HttpRequestMessage(),
+			IsAborted = false
+		};
+
+		await new RestStringComposer(new ProbeSerializerContext())
+			.ComposeAsync(stringContext).ConfigureAwait(false);
+
+		string stringBody = await stringContext.Message.Content!.ReadAsStringAsync().ConfigureAwait(false);
+		Require(stringBody.Contains("first", StringComparison.Ordinal), "rest string body");
+
+		var patchRequest = new ProbePatchRequest();
+		patchRequest.PatchOperations.Add(new PatchOperation("replace", "/name") { Value = "probe" });
+
+		RestRequestContext patchContext = new()
+		{
+			Request = patchRequest,
+			Attribute = new RestPatchAttribute("/probe"),
+			Message = new HttpRequestMessage(),
+			IsAborted = false
+		};
+
+		await new RestPatchComposer().ComposeAsync(patchContext).ConfigureAwait(false);
+
+		string patchBody = await patchContext.Message.Content!.ReadAsStringAsync().ConfigureAwait(false);
+		Require(patchBody.Contains("\"op\":\"replace\"", StringComparison.Ordinal), "rest patch body");
+	}
+
+	private static void Require(bool condition, string what)
+	{
+		if (!condition)
+		{
+			throw new InvalidOperationException($"AOT probe check failed: {what}.");
+		}
+	}
+}
+
+internal enum ProbeRank
+{
+	Bronze = 0,
+	Gold = 1
+}
+
+internal sealed record ProbeItem
+{
+	public int Id { get; init; }
+	public string? Name { get; init; }
+}
+
+[JsonSerializable(typeof(ProbeItem))]
+internal sealed partial class ProbeJsonContext : JsonSerializerContext;
+
+internal sealed record ProbeRequest : IRequest<string>;
+
+internal sealed class ProbeHandler : IRequestHandler<ProbeRequest, string>
+{
+	public ValueTask<string> HandleAsync(ProbeRequest request, CancellationToken cancellationToken) =>
+		ValueTask.FromResult("probe");
+}
+
+internal sealed record ProbeStreamRequest : IStreamRequest<int>;
+
+internal sealed class ProbeStreamHandler : IStreamRequestHandler<ProbeStreamRequest, int>
+{
+	public async IAsyncEnumerable<int> HandleAsync(
+		ProbeStreamRequest request,
+		[System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
+		for (int i = 0; i < 3; i++)
+		{
+			await Task.Yield();
+			yield return i;
+		}
+	}
+}
+
+internal sealed record ProbePagedRequest : IStreamPagedRequest<int>;
+
+internal sealed class ProbePagedHandler : IStreamPagedRequestHandler<ProbePagedRequest, int>
+{
+	public IAsyncPagedEnumerable<int> HandleAsync(
+		ProbePagedRequest request,
+		CancellationToken cancellationToken = default) =>
+		AsyncPagedEnumerable.Create(
+			Source(cancellationToken),
+			_ => ValueTask.FromResult(Pagination.FromTotalCount(3)));
+
+	private static async IAsyncEnumerable<int> Source(
+		[System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+	{
+		for (int i = 0; i < 3; i++)
+		{
+			await Task.Yield();
+			cancellationToken.ThrowIfCancellationRequested();
+			yield return i;
+		}
+	}
+}
+
+internal sealed record ProbeEvent : System.Events.EventBase;
+
+internal sealed class ProbeStringRequest : IRestString
+{
+	public object GetStringContent() => new ProbeItem { Id = 1, Name = "first" };
+}
+
+internal sealed class ProbePatchRequest : IRestPatch
+{
+	public System.Collections.ObjectModel.Collection<IPatchOperation> PatchOperations { get; } = [];
+}
+
+internal sealed class ProbeSerializerContext : IJsonSerializerContext
+{
+	public JsonSerializerOptions SerializerOptions => ProbeJsonContext.Default.Options;
+
+	public JsonTypeInfo ResolveJsonTypeInfo(Type type) =>
+		ProbeJsonContext.Default.GetTypeInfo(type)
+		?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
+}

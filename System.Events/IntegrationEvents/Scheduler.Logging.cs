@@ -105,6 +105,12 @@ public sealed partial class Scheduler
     private static partial void LogBackoffApplied(ILogger logger, double backoffDelay, int consecutiveFailures);
 
     [LoggerMessage(
+        EventId = 1017,
+        Level = LogLevel.Information,
+        Message = "Concurrency reduced to {MaxConcurrentProcessors}; {OutstandingPermits} permit(s) remain in use and were not reclaimed")]
+    private static partial void LogConcurrencyReduced(ILogger logger, int maxConcurrentProcessors, int outstandingPermits);
+
+    [LoggerMessage(
         EventId = 1018,
         Level = LogLevel.Error,
         Message = "Failed to process event {EventId} of type {EventType}")]

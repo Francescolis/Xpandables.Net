@@ -45,8 +45,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	private readonly IDisposable? _optionsMonitor;
 	private volatile SchedulerOptions _options;
 
-	// Added for backoff calculation
-	private const int s_maxBackoffSeconds = 60;
+	// The backoff ceiling now comes from SchedulerOptions.BackoffMaxDelayMs rather than a constant.
 
 	#endregion
 
@@ -140,6 +139,9 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	/// <inheritdoc />
 	public Task ScheduleAsync(CancellationToken cancellationToken = default) =>
 		_scheduler.ScheduleAsync(cancellationToken);
+
+	/// <inheritdoc />
+	public int ConsecutiveFailures => _scheduler.ConsecutiveFailures;
 	#endregion
 
 	#region Background Service Implementation
@@ -225,6 +227,20 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 						{
 							consecutiveErrors = 0;
 						}
+
+						// A run can fail without throwing: if most of the batch errored, the
+						// scheduler records it but returns normally. Pacing on exceptions alone let
+						// that case spin at full frequency.
+						TimeSpan partialFailureDelay = SchedulerBackoff.GetDelay(
+							_scheduler.ConsecutiveFailures,
+							_options);
+
+						if (partialFailureDelay > TimeSpan.Zero)
+						{
+							s_logBackoffActive(_logger, (int)partialFailureDelay.TotalMilliseconds, null);
+
+							await DelayOrSignalAsync(partialFailureDelay, stoppingToken).ConfigureAwait(false);
+						}
 					}
 					catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
 					{
@@ -234,14 +250,13 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 					{
 						s_logBackgroundServiceError(_logger, exception);
 
-						// 5. Exponential Backoff Implementation
+						// 5. Backoff, through the one policy shared with the scheduler.
 						consecutiveErrors++;
-						TimeSpan backoffDelay = CalculateBackoff(consecutiveErrors);
+						TimeSpan backoffDelay = SchedulerBackoff.GetDelay(consecutiveErrors, _options);
 
 						s_logBackoffActive(_logger, (int)backoffDelay.TotalMilliseconds, null);
 
-						// Wait out the backoff period before allowing the loop to continue to the next timer tick
-						await Task.Delay(backoffDelay, stoppingToken).ConfigureAwait(false);
+						await DelayOrSignalAsync(backoffDelay, stoppingToken).ConfigureAwait(false);
 					}
 				}
 			}
@@ -253,15 +268,32 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 		}
 
 		s_logBackgroundServiceStopping(_logger, null);
+
+		// Waits out a backoff, but lets a wake-up signal cut it short: a writer that has just
+		// committed should not sit through a long backoff caused by an unrelated earlier failure.
+		// The trigger wait is preserved when it loses the race, so no signal is ever dropped.
+		async Task DelayOrSignalAsync(TimeSpan delay, CancellationToken cancellationToken)
+		{
+			if (delay <= TimeSpan.Zero)
+			{
+				return;
+			}
+
+			pendingTriggerTask ??= _schedulerTrigger.WaitAsync(cancellationToken);
+
+			Task winner = await Task
+				.WhenAny(Task.Delay(delay, cancellationToken), pendingTriggerTask)
+				.ConfigureAwait(false);
+
+			if (winner == pendingTriggerTask)
+			{
+				await pendingTriggerTask.ConfigureAwait(false);
+				pendingTriggerTask = null;
+			}
+		}
 	}
 
-	private static TimeSpan CalculateBackoff(int errorCount)
-	{
-		// Cap at MaxBackoffSeconds (60s)
-		// Formula: 2^errorCount * 100ms (jitter could be added here if strictly necessary)
-		double delaySeconds = Math.Min(Math.Pow(2, errorCount) * 0.1, s_maxBackoffSeconds);
-		return TimeSpan.FromSeconds(delaySeconds);
-	}
+	// Backoff is computed by SchedulerBackoff, the single policy shared with the scheduler.
 
 	#endregion
 

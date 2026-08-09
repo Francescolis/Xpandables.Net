@@ -51,11 +51,21 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	private readonly SchedulerMetrics _metrics;
 
 	private volatile SchedulerOptions _options;
-	private volatile CircuitBreakerState _circuitBreakerState = CircuitBreakerState.Closed;
-	private volatile int _circuitBreakerFailureCount;
-	private volatile int _consecutiveFailures;
 
-	private volatile Func<DateTime> _circuitBreakerLastFailureTimeProvider = static () => DateTime.MinValue;
+	// Held as an int so state transitions can be a single Interlocked.CompareExchange.
+	private int _circuitBreakerStateValue = (int)CircuitBreakerState.Closed;
+	private int _circuitBreakerFailureCount;
+	private int _consecutiveFailures;
+
+	// Ticks rather than a captured closure: the previous 'volatile Func<DateTime>' allocated a
+	// delegate per failure to carry a single timestamp.
+	private long _circuitBreakerLastFailureTicks = DateTime.MinValue.Ticks;
+
+	private CircuitBreakerState _circuitBreakerState
+	{
+		get => (CircuitBreakerState)Volatile.Read(ref _circuitBreakerStateValue);
+		set => Volatile.Write(ref _circuitBreakerStateValue, (int)value);
+	}
 
 	/// <summary>
 	/// Initializes a new instance of the Scheduler class with the specified service scope factory, options monitor, and
@@ -99,7 +109,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	/// <inheritdoc />
 	public async Task ScheduleAsync(CancellationToken cancellationToken = default)
 	{
-		if (!_options.IsEventSchedulerEnabled)
+		// Snapshot once. _options is replaced wholesale by the options monitor, so re-reading the
+		// field through a single run could mix values from two different configurations.
+		SchedulerOptions options = _options;
+
+		if (!options.IsEventSchedulerEnabled)
 		{
 			LogSchedulerDisabled(_logger);
 			return;
@@ -107,16 +121,21 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		if (_circuitBreakerState == CircuitBreakerState.Open)
 		{
-			if (ShouldAttemptCircuitBreakerReset())
-			{
-				_circuitBreakerState = CircuitBreakerState.HalfOpen;
-				LogCircuitBreakerHalfOpen(_logger);
-			}
-			else
+			// A single atomic transition. Testing the state and then assigning it left a window in
+			// which two concurrent callers both saw Open, both decided to probe, and both moved to
+			// HalfOpen — defeating the point of a half-open state, which is to admit exactly one
+			// trial request.
+			if (!ShouldAttemptCircuitBreakerReset()
+				|| Interlocked.CompareExchange(
+					ref _circuitBreakerStateValue,
+					(int)CircuitBreakerState.HalfOpen,
+					(int)CircuitBreakerState.Open) != (int)CircuitBreakerState.Open)
 			{
 				LogCircuitBreakerOpen(_logger);
 				return;
 			}
+
+			LogCircuitBreakerHalfOpen(_logger);
 		}
 
 		var stopwatch = Stopwatch.StartNew();
@@ -129,7 +148,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				IOutboxStore outbox = serviceScope.ServiceProvider.GetRequiredService<IOutboxStore>();
 
 				IReadOnlyList<IIntegrationEvent> claimed = await outbox
-					.DequeueAsync(_options.BatchSize, visibilityTimeout: null, cancellationToken: cancellationToken)
+					.DequeueAsync(
+						options.BatchSize,
+						visibilityTimeout: null,
+						maxAttempts: (int)options.MaxSchedulerRetries,
+						cancellationToken: cancellationToken)
 					.ConfigureAwait(false);
 
 				if (claimed.Count == 0)
@@ -140,7 +163,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					return;
 				}
 
-				List<List<IIntegrationEvent>> eventBatches = CreateBatches(claimed);
+				List<List<IIntegrationEvent>> eventBatches = CreateBatches(claimed, options.MaxConcurrentProcessors);
 				LogProcessingBatches(_logger, claimed.Count, eventBatches.Count);
 
 				IEnumerable<Task<BatchResult>> processingTasks = eventBatches
@@ -151,7 +174,10 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				int processedCount = batchResults.Sum(static r => r.ProcessedCount);
 				int errorCount = batchResults.Sum(static r => r.ErrorCount);
 
-				UpdateMetrics(processedCount, errorCount, stopwatch.Elapsed);
+				if (options.EnableMetrics)
+				{
+					UpdateMetrics(processedCount, errorCount, stopwatch.Elapsed);
+				}
 
 				if (errorCount == 0)
 				{
@@ -173,9 +199,12 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		}
 	}
 
-	private static List<List<IIntegrationEvent>> CreateBatches(IReadOnlyList<IIntegrationEvent> events)
+	private static List<List<IIntegrationEvent>> CreateBatches(IReadOnlyList<IIntegrationEvent> events, int maxConcurrency)
 	{
-		int batchSize = Math.Max(1, events.Count / Math.Max(1, Environment.ProcessorCount));
+		// Split across the configured concurrency, not Environment.ProcessorCount: the number of
+		// batches determines the fan-out, so ignoring MaxConcurrentProcessors here made the setting
+		// half-inert even once the limiter was enforced.
+		int batchSize = Math.Max(1, events.Count / Math.Max(1, maxConcurrency));
 		var batches = new List<List<IIntegrationEvent>>(
 			(events.Count + batchSize - 1) / batchSize);
 
@@ -204,6 +233,24 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		int processedCount = 0;
 		int errorCount = 0;
 
+		// MaxConcurrentProcessors is enforced here. The limiter was constructed, resized on options
+		// change, and disposed — but never waited on, so batches fanned out without any bound and the
+		// setting read as a safety limit that did not exist.
+		await _concurrencyLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+		try
+		{
+			return await ProcessEventBatchCoreAsync(events, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			_ = _concurrencyLimiter.Release();
+		}
+
+		async Task<BatchResult> ProcessEventBatchCoreAsync(
+			List<IIntegrationEvent> events,
+			CancellationToken cancellationToken)
+		{
 		AsyncServiceScope batchScope = _serviceScopeFactory.CreateAsyncScope();
 		await using (batchScope.ConfigureAwait(false))
 		{
@@ -269,6 +316,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		}
 
 		return new BatchResult(processedCount, errorCount);
+		}
 	}
 
 	/// <summary>
@@ -306,23 +354,26 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 			if (failureCount >= _options.CircuitBreakerFailureThreshold)
 			{
+				Volatile.Write(ref _circuitBreakerLastFailureTicks, DateTime.UtcNow.Ticks);
 				_circuitBreakerState = CircuitBreakerState.Open;
-				DateTime currentTime = DateTime.UtcNow;
-				_circuitBreakerLastFailureTimeProvider = () => currentTime;
 
 				LogCircuitBreakerOpened(_logger, failureCount);
 			}
 		}
 
-		CalculateBackoffDelay();
+		// The delay itself is not computed here. The scheduler cannot apply one — it returns to its
+		// host, which owns the loop — so computing a value here only ever produced a log line. The
+		// host reads ConsecutiveFailures and paces itself through SchedulerBackoff.
 	}
 
 	private void HandlePartialFailure(int errorCount)
 	{
 		if (errorCount > _options.BatchSize * 0.5)
 		{
-			Interlocked.Increment(ref _consecutiveFailures);
-			CalculateBackoffDelay();
+			// Raising the failure count is what makes a partial failure slow the loop down. It
+			// previously incremented a counter that fed a discarded calculation, so a run where most
+			// of the batch failed — but nothing threw — paced exactly like a clean one.
+			_ = Interlocked.Increment(ref _consecutiveFailures);
 		}
 	}
 
@@ -346,40 +397,11 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool ShouldAttemptCircuitBreakerReset() =>
-		DateTime.UtcNow - _circuitBreakerLastFailureTimeProvider() >= _options.CircuitBreakerTimeout;
+		DateTime.UtcNow - new DateTime(Volatile.Read(ref _circuitBreakerLastFailureTicks), DateTimeKind.Utc)
+			>= _options.CircuitBreakerTimeout;
 
-	private void CalculateBackoffDelay()
-	{
-		if (_consecutiveFailures == 0)
-		{
-			return;
-		}
-
-		var baseDelay = TimeSpan.FromMilliseconds(_options.BackoffBaseDelayMs);
-		var maxDelay = TimeSpan.FromMilliseconds(_options.BackoffMaxDelayMs);
-
-		var exponentialDelay = TimeSpan.FromTicks(baseDelay.Ticks * (1L << Math.Min(_consecutiveFailures - 1, 20)));
-		int jitterMs = GenerateSecureRandomJitter((int)baseDelay.TotalMilliseconds);
-		var jitter = TimeSpan.FromMilliseconds(jitterMs);
-		var calculatedDelay = TimeSpan.FromTicks(Math.Min(exponentialDelay.Ticks + jitter.Ticks, maxDelay.Ticks));
-
-		LogBackoffApplied(_logger, calculatedDelay.TotalMilliseconds, _consecutiveFailures);
-	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private static int GenerateSecureRandomJitter(int maxValue)
-	{
-		if (maxValue <= 0)
-		{
-			return 0;
-		}
-
-		using var rng = RandomNumberGenerator.Create();
-		Span<byte> bytes = stackalloc byte[4];
-		rng.GetBytes(bytes);
-		uint randomValue = BitConverter.ToUInt32(bytes);
-		return (int)(randomValue % (uint)maxValue);
-	}
+	/// <inheritdoc />
+	public int ConsecutiveFailures => Volatile.Read(ref _consecutiveFailures);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private void ResetBackoffDelay() =>
@@ -396,17 +418,25 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		if (difference > 0)
 		{
-			_concurrencyLimiter.Release(difference);
+			_ = _concurrencyLimiter.Release(difference);
+			return;
 		}
-		else
+
+		// Reclaiming permits is best-effort and must never block. The previous implementation fired an
+		// unobserved Task.Run whose WaitAsync had no token and no timeout, so a shrink issued while the
+		// scheduler was saturated left a background task waiting indefinitely — and any exception in it
+		// went unobserved.
+		int toReclaim = -difference;
+
+		for (int i = 0; i < toReclaim; i++)
 		{
-			_ = Task.Run(async () =>
+			if (!_concurrencyLimiter.Wait(0))
 			{
-				for (int i = 0; i < Math.Abs(difference); i++)
-				{
-					await _concurrencyLimiter.WaitAsync().ConfigureAwait(false);
-				}
-			});
+				// The remaining permits are in use. They are not re-issued on release beyond the new
+				// ceiling only if we reclaim them, so log the shortfall rather than block.
+				LogConcurrencyReduced(_logger, newMaxConcurrency, toReclaim - i);
+				return;
+			}
 		}
 	}
 

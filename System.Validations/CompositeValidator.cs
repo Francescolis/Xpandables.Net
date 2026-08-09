@@ -62,19 +62,25 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	}
 
 	/// <inheritdoc/>
-	public override async ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(TArgument instance)
+	public override async ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(
+		TArgument instance,
+		CancellationToken cancellationToken = default)
 	{
 		if (_enableParallelValidation)
 		{
-			return await ValidateParallelAsync(instance).ConfigureAwait(false);
+			return await ValidateParallelAsync(instance, cancellationToken).ConfigureAwait(false);
 		}
 
 		var failureResult = new List<ValidationResult>();
 
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
+			// Checked between validators as well as inside them: a sequential chain should stop at
+			// the next boundary rather than run every remaining validator after cancellation.
+			cancellationToken.ThrowIfCancellationRequested();
+
 			IReadOnlyCollection<ValidationResult> result = await validator
-				.ValidateAsync(instance)
+				.ValidateAsync(instance, cancellationToken)
 				.ConfigureAwait(false);
 
 			if (result.Count > 0)
@@ -88,10 +94,12 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 			: failureResult;
 	}
 
-	private async ValueTask<IReadOnlyCollection<ValidationResult>> ValidateParallelAsync(TArgument instance)
+	private async ValueTask<IReadOnlyCollection<ValidationResult>> ValidateParallelAsync(
+		TArgument instance,
+		CancellationToken cancellationToken)
 	{
 		Task<IReadOnlyCollection<ValidationResult>>[] tasks = [.. _validators
-			.Select(v => v.ValidateAsync(instance).AsTask())];
+			.Select(v => v.ValidateAsync(instance, cancellationToken).AsTask())];
 
 		IReadOnlyCollection<ValidationResult>[] allResults =
 			await Task.WhenAll(tasks).ConfigureAwait(false);

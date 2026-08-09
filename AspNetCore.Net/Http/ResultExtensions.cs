@@ -82,7 +82,14 @@ public static class ResultExtensions
 		IHttpStatusCodeExtension statusCodeExtension = context.RequestServices
 			.GetService<IHttpStatusCodeExtension>() ?? new HttpStatusCodeExtension();
 
-		bool isDevelopment = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development") == "Development";
+		// Resolved from the host, not by probing environment variables. The previous expression
+		// defaulted to "Development" when neither DOTNET_ENVIRONMENT nor ASPNETCORE_ENVIRONMENT was
+		// set — the unsafe default, and the common case in a container — so a production deployment
+		// could leak exception detail. IWebHostEnvironment is already used this way elsewhere in
+		// this file.
+		bool isDevelopment = context.RequestServices
+			.GetService<IWebHostEnvironment>()?
+			.IsDevelopment() ?? false;
 
 		var statusCode = (HttpStatusCode)exception.StatusCode;
 
@@ -131,10 +138,18 @@ public static class ResultExtensions
 			bool isDevelopment,
 			IHttpStatusCodeExtension statusCodeExtension)
 		{
+			// The isDevelopment argument was accepted and then ignored, so the documented
+			// "development shows the underlying message" behaviour did not exist in either
+			// environment. Outside development the generic status-code detail is used, so an
+			// unparsed framework message is never surfaced to a client.
+			string detail = isDevelopment && !string.IsNullOrWhiteSpace(exception.Message)
+				? exception.Message
+				: statusCodeExtension.GetDetail(statusCode);
+
 			return Result
 				.Failure()
 				.WithTitle(statusCodeExtension.GetTitle(statusCode))
-				.WithDetail(statusCodeExtension.GetDetail(statusCode))
+				.WithDetail(detail)
 				.WithStatusCode(statusCode)
 				.WithException(exception);
 		}
@@ -183,13 +198,11 @@ public static class ResultExtensions
 	public static IActionResult ToActionResult(this Result result)
 	{
 		ArgumentNullException.ThrowIfNull(result);
+		// The switch this replaces had two identical arms and a first pattern that always matched,
+		// since the parameter is already typed as Result.
 		return new ObjectResult(result)
 		{
-			StatusCode = result switch
-			{
-				Result failureResult => (int)failureResult.StatusCode,
-				_ => (int)result.StatusCode,
-			}
+			StatusCode = (int)result.StatusCode
 		};
 	}
 
@@ -220,8 +233,17 @@ public static class ResultExtensions
 		string title = result.Title ?? statusCodeExtension.GetTitle(result.StatusCode);
 		string detail = result.Detail ?? statusCodeExtension.GetDetail(result.StatusCode);
 		int status = (int)result.StatusCode;
-		string instance = $"{context.Request.Method} {context.Request.Path}{context.Request.QueryString.Value}";
-		string? type = result.StatusCode.IsValidationProblem ? nameof(ValidationException) : result.Exception?.GetType().Name ?? result.GetType().Name;
+
+		// RFC 9457 section 3.1: 'instance' is a URI reference identifying the occurrence. The HTTP
+		// verb is not part of a URI, and the query string routinely carries tokens or other data that
+		// should not be echoed into an error body.
+		string instance = context.Request.Path;
+
+		// RFC 9457 section 3.1.1: 'type' is a URI reference, not a CLR type name. Emitting the
+		// exception's type name also leaked internal implementation detail to clients on this path,
+		// which — unlike the equivalent in ResultProblemDetailsService — had no development-only guard.
+		string type = $"https://httpstatuses.io/{status}";
+
 		IDictionary<string, object?> extensions = result.Extensions.ToDictionaryObject();
 
 		ProblemDetails problemDetails = result.StatusCode.IsValidationProblem

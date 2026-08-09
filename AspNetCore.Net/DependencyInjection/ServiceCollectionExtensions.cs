@@ -139,7 +139,12 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(application);
 
-		IEnumerable<IMinimalEndpointRoute> endpointRoutes = application.Services
+		// Resolved inside a scope. The routes are registered transient and may legitimately depend on
+		// scoped services; resolving them from the root provider throws for those, and roots any
+		// IDisposable route in the container for the application's lifetime.
+		using IServiceScope scope = application.Services.CreateScope();
+
+		IEnumerable<IMinimalEndpointRoute> endpointRoutes = scope.ServiceProvider
 			.GetServices<IMinimalEndpointRoute>();
 
 		foreach (IMinimalEndpointRoute route in endpointRoutes)
@@ -170,14 +175,16 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <param name="builder">The route builder.</param>
 	/// <returns>The route builder.</returns>
+	/// <remarks>Declares a 200 with no body. Pairing <c>typeof(void)</c> with a JSON content type made
+	/// OpenAPI emit a JSON body schema for a response that has none; use the generic overload when the
+	/// endpoint does return a payload.</remarks>
 	public static TBuilder Produces200OK<TBuilder>(
 		this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
 		builder.WithMetadata(
 			new ProducesResponseTypeMetadata(
 				StatusCodes.Status200OK,
-				typeof(void),
-				["application/json"]));
+				typeof(void)));
 
 	/// <summary>
 	/// Adds <see cref="Microsoft.AspNetCore.Http.Metadata.IProducesResponseTypeMetadata"/>
@@ -233,7 +240,7 @@ public static class ServiceCollectionExtensions
 	public static TBuilder Produces404NotFound<TBuilder>(
 		this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
-		builder.ProducesValidationProblem(
+		builder.ProducesProblem(
 			StatusCodes.Status404NotFound,
 			"application/problem+json");
 
@@ -247,7 +254,7 @@ public static class ServiceCollectionExtensions
 	public static TBuilder Produces409Conflict<TBuilder>(
 		this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
-		builder.ProducesValidationProblem(
+		builder.ProducesProblem(
 			StatusCodes.Status409Conflict,
 			"application/problem+json");
 
@@ -261,7 +268,7 @@ public static class ServiceCollectionExtensions
 	public static TBuilder Produces405MethodNotAllowed<TBuilder>(
 		this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
-		builder.ProducesValidationProblem(
+		builder.ProducesProblem(
 			StatusCodes.Status405MethodNotAllowed,
 			"application/problem+json");
 
@@ -275,7 +282,7 @@ public static class ServiceCollectionExtensions
 	public static TBuilder Produces401Unauthorized<TBuilder>(
 		this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
-		builder.ProducesValidationProblem(
+		builder.ProducesProblem(
 			StatusCodes.Status401Unauthorized,
 			"application/problem+json");
 
@@ -352,7 +359,9 @@ public static class ServiceCollectionExtensions
 		ServiceExportExtensions.ApplyServiceExports<IUseServiceExport>(
 			options, exports =>
 			{
-				foreach (IUseServiceExport export in exports)
+				// Ordered, like UseXServices. IUseService.Order documents an ordering contract that
+				// neither entry point honoured.
+				foreach (IUseServiceExport export in exports.OrderBy(static e => e.Order))
 				{
 					export.UseServices(application);
 				}
@@ -388,7 +397,7 @@ public static class ServiceCollectionExtensions
 		await ServiceExportExtensions.ApplyServiceExportsAsync<IUseServiceExport>(
 			options, async exports =>
 			{
-				foreach (IUseServiceExport export in exports)
+				foreach (IUseServiceExport export in exports.OrderBy(static e => e.Order))
 				{
 					await export.UseServicesAsync(application, cancellationToken).ConfigureAwait(false);
 				}
@@ -426,12 +435,27 @@ public static class ServiceCollectionExtensions
 					t => !t.IsGenericType
 					&& t == typeof(IUseService)))];
 
+		// Constructed through DI, ordered by Order, and given the async entry point a chance to run.
+		// Previously: Activator.CreateInstance ignored the container entirely (so a type with any
+		// constructor dependency silently produced null and was skipped), IUseService.Order was
+		// declared and documented but never sorted on, and UseServicesAsync was never called.
+		using IServiceScope scope = application.Services.CreateScope();
+
+		List<IUseService> useServices = [];
+
 		foreach (Type type in types)
 		{
-			if (Activator.CreateInstance(type) is IUseService useService)
+			if (ActivatorUtilities.CreateInstance(scope.ServiceProvider, type) is IUseService useService)
 			{
-				useService.UseServices(application);
+				useServices.Add(useService);
 			}
+		}
+
+		useServices.Sort(static (left, right) => left.Order.CompareTo(right.Order));
+
+		foreach (IUseService useService in useServices)
+		{
+			useService.UseServices(application);
 		}
 
 		return application;
@@ -494,7 +518,10 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(app);
 
-		if (app.Services.GetService<TEventContextMiddleware>() is null)
+		// IServiceProviderIsService asks the container a question; GetService answers it by building
+		// the middleware, which rooted an instance in the singleton container purely to check that a
+		// registration existed.
+		if (!app.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(TEventContextMiddleware)))
 		{
 			throw new InvalidOperationException(
 					$"{typeof(TEventContextMiddleware).Name} is not registered. " +
@@ -564,7 +591,8 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(builder);
 
-		if (builder.ApplicationServices.GetService<ResultMiddleware>() is null)
+		// See UseXEventContextMiddleware: a registration probe should not construct the service.
+		if (!builder.ApplicationServices.GetRequiredService<IServiceProviderIsService>().IsService(typeof(ResultMiddleware)))
 		{
 			throw new InvalidOperationException(
 					"ResultMiddleware is not registered. " +

@@ -29,10 +29,14 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 	{
 		ArgumentNullException.ThrowIfNull(context);
 
+		// Each alternative needs its own negation. 'is not A or B or C' parses as
+		// '(is not A) or (is B) or (is C)', which is true for essentially every request — the
+		// intended exclusion was inert, and only the ResultType null-check above kept this composer
+		// from claiming responses it should not handle.
 		return context.Message.IsSuccessStatusCode
 			&& context.Request.ResultType is null
 			&& context.Message.Content is not null
-			&& context.Request is not IRestRequestStream or IRestRequestStreamPaged or IRestRequestResult;
+			&& context.Request is not (IRestRequestStream or IRestRequestStreamPaged or IRestRequestResult);
 	}
 
 	/// <inheritdoc/>

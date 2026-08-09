@@ -179,7 +179,7 @@ public sealed class BehaviorIntegrationTests
             return ValidationResults;
         }
 
-        public ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(TestCommand instance)
+        public ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(TestCommand instance, CancellationToken cancellationToken = default)
         {
             ValidatedInstance = instance;
             return new ValueTask<IReadOnlyCollection<ValidationResult>>(ValidationResults);
@@ -188,8 +188,8 @@ public sealed class BehaviorIntegrationTests
         IReadOnlyCollection<ValidationResult> IValidator.Validate(object instance) =>
             Validate((TestCommand)instance);
 
-        ValueTask<IReadOnlyCollection<ValidationResult>> IValidator.ValidateAsync(object instance) =>
-            ValidateAsync((TestCommand)instance);
+        ValueTask<IReadOnlyCollection<ValidationResult>> IValidator.ValidateAsync(object instance, CancellationToken cancellationToken) =>
+            ValidateAsync((TestCommand)instance, cancellationToken);
     }
 
     private sealed class TestUnitOfWork : IDataUnitOfWork

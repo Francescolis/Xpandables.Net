@@ -24,10 +24,43 @@ namespace System.Rests;
 public sealed class RestClientOptions
 {
     /// <summary>
-    /// Gets or sets the default timeout for HTTP requests.
+    /// Gets or sets the total budget for an HTTP request, covering every retry attempt.
     /// Default is 30 seconds.
     /// </summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets or sets the timeout applied to each individual attempt.
+    /// </summary>
+    /// <remarks>
+    /// Must be shorter than <see cref="Timeout"/> for retries to be reachable: the total budget is
+    /// enforced independently, so an attempt allowed to run for the whole budget leaves no time for a
+    /// second one. When unset, it is derived from <see cref="Timeout"/> and the configured attempt count.
+    /// </remarks>
+    public TimeSpan? PerAttemptTimeout { get; set; }
+
+    /// <summary>
+    /// Gets the effective per-attempt timeout: <see cref="PerAttemptTimeout"/> when set, otherwise
+    /// <see cref="Timeout"/> divided across the attempts the retry policy allows.
+    /// </summary>
+    public TimeSpan AttemptTimeout
+    {
+        get
+        {
+            if (PerAttemptTimeout is { } configured && configured > TimeSpan.Zero)
+            {
+                return configured;
+            }
+
+            int attempts = Retry is { MaxRetryAttempts: > 0 } retry ? retry.MaxRetryAttempts + 1 : 1;
+
+            // Never below one second: an aggressive retry count should not make each attempt so short
+            // that none can succeed.
+            TimeSpan derived = Timeout / attempts;
+
+            return derived < TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : derived;
+        }
+    }
 
     /// <summary>
     /// Gets or sets the retry policy options.
@@ -42,28 +75,70 @@ public sealed class RestClientOptions
     public RestCircuitBreakerOptions? CircuitBreaker { get; set; }
 
     /// <summary>
-    /// Gets or sets whether to enable request/response logging.
-    /// Default is <c>false</c>.
+    /// Gets or sets whether the client emits per-request log entries.
+    /// Default is <c>true</c>.
     /// </summary>
-    public bool EnableLogging { get; set; }
+    /// <remarks>Defaults to <c>true</c> because the client logged unconditionally before this setting was
+    /// wired up; <c>false</c> would otherwise have silently turned existing logging off.</remarks>
+    public bool EnableLogging { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the log level for request/response logging.
+    /// Gets or sets the severity at which request and response entries are written.
     /// Default is <see cref="RestLogLevel.Information"/>.
     /// </summary>
+    /// <remarks>Applies to the normal request/response entries only. Failures and timeouts keep their own
+    /// severities so that lowering this cannot hide errors.</remarks>
     public RestLogLevel LogLevel { get; set; } = RestLogLevel.Information;
 
     /// <summary>
-    /// Gets or sets whether to log request/response bodies.
+    /// Gets or sets whether request bodies are logged.
     /// Default is <c>false</c> for security and performance reasons.
     /// </summary>
+    /// <remarks>Bodies frequently carry credentials or personal data, and logging them buffers content
+    /// that would otherwise stream. Enable only for diagnostics. Content longer than
+    /// <see cref="MaxLoggedBodyLength"/> is truncated.</remarks>
     public bool LogRequestBody { get; set; }
 
     /// <summary>
-    /// Gets or sets whether to log response bodies.
+    /// Gets or sets whether response bodies are logged.
     /// Default is <c>false</c> for security and performance reasons.
     /// </summary>
+    /// <remarks>Never applies to streaming requests: reading the body to log it would consume the stream
+    /// the caller is about to enumerate.</remarks>
     public bool LogResponseBody { get; set; }
+
+    /// <summary>
+    /// Gets or sets the maximum number of characters logged from a body.
+    /// Default is 4096.
+    /// </summary>
+    public int MaxLoggedBodyLength { get; set; } = 4096;
+}
+
+/// <summary>
+/// Severities available for REST client request and response logging.
+/// </summary>
+public enum RestLogLevel
+{
+    /// <summary>Most detailed messages.</summary>
+    Trace,
+
+    /// <summary>Messages useful when debugging.</summary>
+    Debug,
+
+    /// <summary>Messages that track the general flow of the application.</summary>
+    Information,
+
+    /// <summary>Messages that highlight an abnormal or unexpected event.</summary>
+    Warning,
+
+    /// <summary>Messages that highlight a failure in the current activity.</summary>
+    Error,
+
+    /// <summary>Messages describing an unrecoverable failure.</summary>
+    Critical,
+
+    /// <summary>Writes no messages.</summary>
+    None
 }
 
 /// <summary>
@@ -96,9 +171,14 @@ public sealed class RestRetryOptions
     public bool UseExponentialBackoff { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the jitter factor for randomizing delays (0.0 to 1.0).
-    /// Default is 0.2 (20% jitter).
+    /// Gets or sets how much retry delays are randomized, from 0.0 (none) to 1.0 (up to ±100%).
+    /// Default is 0.2, meaning each delay varies by up to ±20%.
     /// </summary>
+    /// <remarks>
+    /// The resilience pipeline's own <c>UseJitter</c> flag is only on/off, so this magnitude is applied
+    /// through a delay generator instead. It was previously collapsed to <c>JitterFactor &gt; 0</c>,
+    /// which meant every non-zero value behaved identically.
+    /// </remarks>
     public double JitterFactor { get; set; } = 0.2;
 
     /// <summary>
@@ -147,43 +227,3 @@ public sealed class RestCircuitBreakerOptions
     public int MinimumThroughput { get; set; } = 10;
 }
 
-/// <summary>
-/// Log levels for REST client logging.
-/// </summary>
-public enum RestLogLevel
-{
-    /// <summary>
-    /// Logs that track the general flow of the application.
-    /// </summary>
-    Trace,
-
-    /// <summary>
-    /// Logs that are useful for debugging.
-    /// </summary>
-    Debug,
-
-    /// <summary>
-    /// Logs that track the general flow of the application.
-    /// </summary>
-    Information,
-
-    /// <summary>
-    /// Logs that highlight an abnormal or unexpected event.
-    /// </summary>
-    Warning,
-
-    /// <summary>
-    /// Logs that highlight when the current flow of execution is stopped due to a failure.
-    /// </summary>
-    Error,
-
-    /// <summary>
-    /// Logs that describe an unrecoverable application or system crash.
-    /// </summary>
-    Critical,
-
-    /// <summary>
-    /// Specifies that logging should not write any messages.
-    /// </summary>
-    None
-}

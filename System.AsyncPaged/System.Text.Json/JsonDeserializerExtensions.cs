@@ -18,6 +18,7 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json.Serialization.Metadata;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
@@ -183,6 +184,12 @@ public static class JsonDeserializerExtensions
 	private static ReadOnlySpan<byte> PaginationPropertyNameUtf8 => "pagination"u8;
 	private static ReadOnlySpan<byte> ItemsPropertyNameUtf8 => "items"u8;
 
+	[Diagnostics.CodeAnalysis.SuppressMessage(
+		"Reliability",
+		"CA2000:Dispose objects before losing scope",
+		Justification = "The gate's lifetime is the returned sequence's, which has no disposal hook reaching " +
+			"here. SemaphoreSlim allocates no unmanaged resource unless AvailableWaitHandle is read, which it " +
+			"is not, so collection is sufficient.")]
 	private static IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerableCore<TValue>(
 		PipeReader utf8Json,
 		JsonTypeInfo<TValue> jsonTypeInfo,
@@ -196,27 +203,43 @@ public static class JsonDeserializerExtensions
 
 		Pagination? paginationCache = null;
 
+		// A PipeReader has exactly one read position, so the items iterator and the pagination
+		// factory cannot each drive their own. They previously did — separate JsonReaderState values,
+		// independent ReadAsync/AdvanceTo calls on the same pipe — which corrupted the parse whenever
+		// pagination was requested after enumeration had begun. That is the normal case: the
+		// serializer and AsyncPagedResult both ask for pagination while streaming.
+		//
+		// Both now share one reader state behind one gate. Because the wire format places
+		// "pagination" before "items", a pagination request that arrives first consumes only the
+		// leading property and leaves the position ready for the items iterator to continue.
+		JsonReaderState sharedState = new(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
+		SemaphoreSlim readerGate = new(1, 1);
+
 		async IAsyncEnumerable<TValue?> ItemsIterator(
 			[EnumeratorCancellation] CancellationToken ct = default)
 		{
+			ExceptionDispatchInfo? failure = null;
+
 			try
 			{
-				JsonReaderState state = new(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
-
 				while (true)
 				{
 					ct.ThrowIfCancellationRequested();
-
-					ReadResult result = await utf8Json.ReadAsync(ct).ConfigureAwait(false);
-					ReadOnlySequence<byte> buffer = result.Buffer;
 
 					// Buffer parsed items for this read before yielding (so Utf8JsonReader doesn't cross yields).
 					using PooledList<TValue?> items = new(initialCapacity: 8);
 
 					bool needMoreData;
+					bool isCompleted;
 
+					await readerGate.WaitAsync(ct).ConfigureAwait(false);
+					try
 					{
-						var reader = new Utf8JsonReader(buffer, result.IsCompleted, state);
+						ReadResult result = await utf8Json.ReadAsync(ct).ConfigureAwait(false);
+						ReadOnlySequence<byte> buffer = result.Buffer;
+						isCompleted = result.IsCompleted;
+
+						var reader = new Utf8JsonReader(buffer, result.IsCompleted, sharedState);
 						needMoreData = false;
 
 						while (reader.Read())
@@ -289,9 +312,13 @@ public static class JsonDeserializerExtensions
 							}
 						}
 
-						state = reader.CurrentState;
+						sharedState = reader.CurrentState;
 						SequencePosition consumed = buffer.GetPosition(reader.BytesConsumed);
 						utf8Json.AdvanceTo(consumed, buffer.End);
+					}
+					finally
+					{
+						_ = readerGate.Release();
 					}
 
 					for (int i = 0; i < items.Count; i++)
@@ -301,33 +328,37 @@ public static class JsonDeserializerExtensions
 
 					if (needMoreData)
 					{
-						if (result.IsCompleted)
+						if (isCompleted)
 						{
-							throw new JsonException(
-								"Incomplete JSON data encountered while deserializing paged items.");
+							failure = ExceptionDispatchInfo.Capture(new JsonException(
+								"Incomplete JSON data encountered while deserializing paged items."));
+							break;
 						}
 
 						continue;
 					}
 
-					if (result.IsCompleted)
+					if (isCompleted)
 					{
 						break;
 					}
 
 					// No buffered items this iteration, continue reading.
 				}
-
-				await utf8Json.CompleteAsync().ConfigureAwait(false);
 			}
 			finally
 			{
-				// Complete and dispose PipeReader if we own it
+				// Complete exactly once, and only when this call owns the reader. Completing inside
+				// the loop as well meant the owned path completed twice, and the borrowed path
+				// completed a reader belonging to the caller — for the PipeReader overload that is
+				// something like HttpContext.Request.BodyReader.
 				if (ownsPipeReader)
 				{
-					await utf8Json.CompleteAsync().ConfigureAwait(false);
+					await utf8Json.CompleteAsync(failure?.SourceException).ConfigureAwait(false);
 				}
 			}
+
+			failure?.Throw();
 		}
 
 		async ValueTask<Pagination> PaginationFactory(CancellationToken ct)
@@ -337,54 +368,68 @@ public static class JsonDeserializerExtensions
 				return cached;
 			}
 
-			JsonReaderState paginationState = new(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
-
-			while (true)
+			await readerGate.WaitAsync(ct).ConfigureAwait(false);
+			try
 			{
-				ct.ThrowIfCancellationRequested();
-
-				ReadResult result = await utf8Json.ReadAsync(ct).ConfigureAwait(false);
-				ReadOnlySequence<byte> buffer = result.Buffer;
-
-				var reader = new Utf8JsonReader(buffer, result.IsCompleted, paginationState);
-
-				Pagination? found = null;
-
-				while (reader.Read())
+				// The items iterator may have parsed it while this call waited for the gate.
+				if (paginationCache is { } populated)
 				{
-					if (reader.TokenType == JsonTokenType.PropertyName
-						&& reader.ValueTextEquals(PaginationPropertyNameUtf8))
+					return populated;
+				}
+
+				while (true)
+				{
+					ct.ThrowIfCancellationRequested();
+
+					ReadResult result = await utf8Json.ReadAsync(ct).ConfigureAwait(false);
+					ReadOnlySequence<byte> buffer = result.Buffer;
+
+					// The shared state, so the position this scan leaves behind is the one the items
+					// iterator resumes from.
+					var reader = new Utf8JsonReader(buffer, result.IsCompleted, sharedState);
+
+					Pagination? found = null;
+
+					while (reader.Read())
 					{
-						if (!reader.Read())
+						if (reader.TokenType == JsonTokenType.PropertyName
+							&& reader.ValueTextEquals(PaginationPropertyNameUtf8))
 						{
+							if (!reader.Read())
+							{
+								break;
+							}
+
+							if (TryDeserializeValue(ref reader, buffer,
+									PaginationJsonContext.Default.Pagination, out Pagination paginationValue))
+							{
+								found = paginationValue;
+								break;
+							}
+
 							break;
 						}
+					}
 
-						if (TryDeserializeValue(ref reader, buffer,
-								PaginationJsonContext.Default.Pagination, out Pagination paginationValue))
-						{
-							found = paginationValue;
-							break;
-						}
+					sharedState = reader.CurrentState;
+					SequencePosition consumed = buffer.GetPosition(reader.BytesConsumed);
+					utf8Json.AdvanceTo(consumed, buffer.End);
 
-						break;
+					if (found is not null)
+					{
+						paginationCache = found;
+						return found.Value;
+					}
+
+					if (result.IsCompleted)
+					{
+						return Pagination.Empty;
 					}
 				}
-
-				paginationState = reader.CurrentState;
-				SequencePosition consumed = buffer.GetPosition(reader.BytesConsumed);
-				utf8Json.AdvanceTo(consumed, buffer.End);
-
-				if (found is not null)
-				{
-					paginationCache = found;
-					return found.Value;
-				}
-
-				if (result.IsCompleted)
-				{
-					return Pagination.Empty;
-				}
+			}
+			finally
+			{
+				_ = readerGate.Release();
 			}
 		}
 

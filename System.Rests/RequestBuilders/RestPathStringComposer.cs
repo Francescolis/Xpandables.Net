@@ -52,8 +52,11 @@ public sealed class RestPathStringComposer : IRestRequestComposer
 
         if (pathString.Count > 0)
         {
-            string basePath = context.Attribute.Path
-                ?? context.Message.RequestUri?.OriginalString
+            // The running URI, not the attribute template. The factory seeds RequestUri from
+            // Attribute.Path, and reading the template instead would discard anything an
+            // earlier composer had already applied.
+            string basePath = context.Message.RequestUri?.OriginalString
+                ?? context.Attribute.Path
                 ?? "/";
 
             string path = AddPathString(basePath, pathString);
@@ -84,9 +87,11 @@ public sealed class RestPathStringComposer : IRestRequestComposer
 
         foreach (KeyValuePair<string, string> parameter in pathString)
         {
+            // Values must be percent-encoded. Substituting them raw let a value containing '/',
+            // '?', '#' or ".." rewrite the route rather than fill a segment of it.
             path = path.Replace(
                 $"{{{parameter.Key}}}",
-                parameter.Value,
+                Uri.EscapeDataString(parameter.Value ?? string.Empty),
                 StringComparison.InvariantCultureIgnoreCase);
         }
 

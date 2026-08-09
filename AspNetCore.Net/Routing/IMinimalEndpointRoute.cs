@@ -34,6 +34,16 @@ public interface IMinimalEndpointRoute
 	/// <summary>
 	/// Configures and adds application-specific routes to the provided endpoint route builder.
 	/// </summary>
+	/// <remarks>
+	/// <para>The <c>Map*</c> calls live in the implementing type, in the consuming assembly, so ASP.NET Core's
+	/// Request Delegate Generator analyses them there. It works from the syntax at each call site and does not
+	/// care that the call happens inside an interface implementation rather than in <c>Program.cs</c> — so this
+	/// pattern is compatible with a trimmed or ahead-of-time published application.</para>
+	/// <para>What the generator does require is that each handler be statically resolvable: pass a lambda or a
+	/// method group directly to <c>Map*</c>. Passing a delegate held in a variable or returned from a factory
+	/// produces <c>RDG002</c> in the consuming project and silently falls back to the reflection-based
+	/// <c>RequestDelegateFactory</c>, which does not survive ahead-of-time compilation.</para>
+	/// </remarks>
 	/// <param name="app">The <see cref="IEndpointRouteBuilder"/> used to define and build the application's routing endpoints. Cannot be
 	/// null.</param>
 	void AddRoutes(IEndpointRouteBuilder app);

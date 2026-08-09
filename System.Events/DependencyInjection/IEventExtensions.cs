@@ -25,6 +25,7 @@ using System.Events.IntegrationEvents;
 using System.Reflection;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
@@ -72,6 +73,42 @@ public static class IEventExtensions
 		services.TryAddSingleton<ICorrelationContextAccessor>(sp => sp.GetRequiredService<AsyncLocalCorrelationContextAccessor>());
 
 		return services;
+	}
+
+	/// <summary>
+	/// Registers every <see cref="IEvent"/> type found in the given assemblies with the type registry, under its
+	/// persisted name.
+	/// </summary>
+	/// <remarks>
+	/// <para>Reading a stored event needs the reverse of <see cref="IEvent.GetEventName"/>: a name recovered from
+	/// the store has to map back to a CLR type. Nothing performed that registration, so
+	/// <c>EventConverterOutbox.ConvertDataToEvent</c> and its siblings failed to resolve every persisted event
+	/// unless the consumer happened to call <see cref="CacheTypeResolver.RegisterAssemblies(Predicate{Type}, IEnumerable{Assembly})"/>
+	/// themselves — and that overload registers by CLR type name, which is not what
+	/// <see cref="IEvent.GetEventName"/> returns once a type declares <see cref="EventNameAttribute"/>.</para>
+	/// <para>Registering two event types under one name throws here, at startup, rather than surfacing later as an
+	/// unresolvable row.</para>
+	/// </remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="assemblies">The assemblies to scan. The calling assembly when none are given.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <exception cref="InvalidOperationException">Two event types share a persisted name.</exception>
+	[RequiresUnreferencedCode("Scanning assemblies for event types uses reflection over every exported type.")]
+	public static IServiceCollection AddXEventTypes(
+		this IServiceCollection services,
+		params IEnumerable<Assembly> assemblies)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
+		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
+
+		CacheTypeResolver.RegisterAssemblies(
+			static type => type is { IsClass: true, IsAbstract: false } && typeof(IEvent).IsAssignableFrom(type),
+			EventNameResolver.GetName,
+			assembliesArray);
+
+		return services.AddXCacheTypeResolver();
 	}
 
 	/// <summary>
@@ -342,6 +379,37 @@ public static class IEventExtensions
 		services.AddXHostedScheduler<HostedScheduler>();
 
 	/// <summary>
+	/// Registers a health check that reports the outbox scheduler's state.
+	/// </summary>
+	/// <remarks>
+	/// <para>Reports healthy while the scheduler is succeeding, degraded once it starts failing, and
+	/// unhealthy after <see cref="SchedulerOptions.UnhealthyAfterConsecutiveFailures"/> consecutive
+	/// failures. A scheduler that has stopped delivering integration events is otherwise invisible: the
+	/// process stays up and keeps serving requests.</para>
+	/// <para>Honours <see cref="SchedulerOptions.EnableHealthChecks"/>, so the check can be registered
+	/// unconditionally and switched off through configuration.</para>
+	/// </remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="name">The health check's name. Defaults to <c>scheduler</c>.</param>
+	/// <param name="failureStatus">The status reported on failure. Defaults to
+	/// <see cref="HealthStatus.Unhealthy"/>.</param>
+	/// <param name="tags">Optional tags used to filter which checks a given endpoint runs.</param>
+	/// <returns>The <see cref="IServiceCollection"/> for chaining.</returns>
+	public static IServiceCollection AddXSchedulerHealthCheck(
+		this IServiceCollection services,
+		string name = "scheduler",
+		HealthStatus? failureStatus = null,
+		params IEnumerable<string> tags)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		_ = services.AddHealthChecks()
+			.AddCheck<SchedulerHealthCheck>(name, failureStatus, tags);
+
+		return services;
+	}
+
+	/// <summary>
 	/// Registers the specified event bus implementation and related services with the dependency injection
 	/// container.
 	/// </summary>
@@ -378,12 +446,24 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IEventPublisher, EventPublisherSubscriber>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IEventPublisher, EventBusPublisher>());
+		// The members are registered under their concrete types, and the composite resolves those
+		// types explicitly. It must never enumerate IEnumerable<IEventPublisher>: the composite is
+		// itself registered as IEventPublisher, so the enumeration would re-enter this very factory.
+		// MS.DI does not detect cycles through an implementation factory, which makes that a
+		// StackOverflowException on first resolve rather than a diagnosable error.
+		services.TryAddSingleton<EventPublisherSubscriber>();
+		services.TryAddSingleton<EventBusPublisher>();
 
-		services.Replace(ServiceDescriptor.Singleton<IEventPublisher>(sp =>
+		services.Replace(ServiceDescriptor.Singleton<IEventPublisher>(static sp =>
 		{
-			IEventPublisher[] publishers = [.. sp.GetServices<IEventPublisher>().Where(static p => p is not CompositeEventPublisher)];
+			List<IEventPublisher> publishers = [sp.GetRequiredService<EventPublisherSubscriber>()];
+
+			// EventBusPublisher is only constructible once an IEventBus has been registered
+			// via AddXEventBus; including it unconditionally would fail the whole resolution.
+			if (sp.GetService<IEventBus>() is not null)
+			{
+				publishers.Add(sp.GetRequiredService<EventBusPublisher>());
+			}
 
 			return new CompositeEventPublisher(publishers);
 		}));
@@ -441,12 +521,21 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services
-			.AddXEventPublisher<EventPublisherSubscriber>(lifetime)
-			.Add(new ServiceDescriptor(
-				typeof(IEventSubscriber),
-				sp => (EventPublisherSubscriber)sp.GetRequiredService<IEventPublisher>(),
-				lifetime));
+		// EventPublisherSubscriber is registered under its concrete type, and both interfaces forward
+		// to it, so publishing and subscribing always share one instance. Resolving IEventSubscriber
+		// by casting IEventPublisher (the previous approach) throws InvalidCastException as soon as a
+		// composite or a custom publisher is registered ahead of it.
+		services.TryAdd(new ServiceDescriptor(typeof(EventPublisherSubscriber), typeof(EventPublisherSubscriber), lifetime));
+
+		services.TryAdd(new ServiceDescriptor(
+			typeof(IEventPublisher),
+			static sp => sp.GetRequiredService<EventPublisherSubscriber>(),
+			lifetime));
+
+		services.Add(new ServiceDescriptor(
+			typeof(IEventSubscriber),
+			static sp => sp.GetRequiredService<EventPublisherSubscriber>(),
+			lifetime));
 
 		_ = registryMode switch
 		{

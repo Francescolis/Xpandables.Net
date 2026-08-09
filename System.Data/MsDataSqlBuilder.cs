@@ -102,7 +102,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
@@ -124,7 +124,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
@@ -146,7 +146,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 

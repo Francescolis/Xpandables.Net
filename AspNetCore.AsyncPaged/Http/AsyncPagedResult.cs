@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -39,8 +40,15 @@ public sealed class AsyncPagedResult<TResult>(
 	IAsyncPagedEnumerable<TResult> results,
 	IJsonSerializerContext jsonSerializerContext) : IResult
 {
-	private readonly IAsyncPagedEnumerable<TResult> _results = results ?? throw new ArgumentNullException(nameof(results));
-	private readonly IJsonSerializerContext _jsonSerializerContext = jsonSerializerContext ?? throw new ArgumentNullException(nameof(jsonSerializerContext));
+	private readonly IAsyncPagedEnumerable<TResult> _results = ThrowIfNull(results);
+	private readonly IJsonSerializerContext _jsonSerializerContext = ThrowIfNull(jsonSerializerContext);
+
+	private static T ThrowIfNull<T>(T value, [CallerArgumentExpression(nameof(value))] string? name = null)
+		where T : class
+	{
+		ArgumentNullException.ThrowIfNull(value, name);
+		return value;
+	}
 
 	/// <inheritdoc/>
 	public async Task ExecuteAsync(HttpContext httpContext)
@@ -65,11 +73,22 @@ public sealed class AsyncPagedResult<TResult>(
 		}
 		catch
 		{
+			// Only reachable before the first flush; once serialization has written anything the
+			// response has started and the status is already on the wire.
 			if (!httpContext.Response.HasStarted)
 			{
 				httpContext.Response.Clear();
+				httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
 			}
+
 			throw;
+		}
+		finally
+		{
+			// IResult offers no disposal hook, so this is the only place the sequence can be released.
+			// It commonly owns a database reader, an HTTP response, or a PipeReader over one; leaving
+			// it undisposed leaked a handle per request.
+			await _results.DisposeAsync().ConfigureAwait(false);
 		}
 	}
 }

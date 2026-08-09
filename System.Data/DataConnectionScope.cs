@@ -62,10 +62,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	{
 		ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-		if (_connection.State is ConnectionState.Open
-			or ConnectionState.Connecting
-			or ConnectionState.Executing
-			or ConnectionState.Fetching)
+		if (IsUsable(_connection.State))
 		{
 			return;
 		}
@@ -74,6 +71,14 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		try
 		{
+			// Re-check under the lock. The fast path above is deliberately unsynchronised, so two
+			// callers can both reach this point; without this check the second one would call
+			// OpenAsync on an already-open connection and get an InvalidOperationException.
+			if (IsUsable(_connection.State))
+			{
+				return;
+			}
+
 			if (_connection.State is ConnectionState.Broken)
 			{
 				await _connection.CloseAsync().ConfigureAwait(false);
@@ -87,6 +92,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		}
 	}
 
+	private static bool IsUsable(ConnectionState state) =>
+		state is ConnectionState.Open
+			or ConnectionState.Connecting
+			or ConnectionState.Executing
+			or ConnectionState.Fetching;
+
 	/// <inheritdoc/>
 	/// <remarks>
 	/// This implementation uses a <see cref="SemaphoreSlim"/> to ensure only one
@@ -97,10 +108,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	{
 		ObjectDisposedException.ThrowIf(_isDisposed, this);
 
-		if (_connection.State is ConnectionState.Open
-			or ConnectionState.Connecting
-			or ConnectionState.Executing
-			or ConnectionState.Fetching)
+		if (IsUsable(_connection.State))
 		{
 			return;
 		}
@@ -109,6 +117,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		try
 		{
+			// See EnsureOpenAsync: the unsynchronised fast path lets two callers reach here.
+			if (IsUsable(_connection.State))
+			{
+				return;
+			}
+
 			if (_connection.State is ConnectionState.Broken)
 			{
 				_connection.Close();
@@ -245,8 +259,13 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 	private void OnTransactionCompleted()
 	{
-		// Clear the current transaction reference when it's completed
-		// This allows starting a new transaction in the same scope
+		// Clear the current transaction reference when it's completed so a new one can be started in
+		// the same scope — and dispose the completed one on the way out. Dropping the reference alone
+		// meant that after a commit the scope could no longer clean it up, so unless the caller had
+		// written 'await using' the DbTransaction survived until finalization.
+		DataTransaction? completed = _currentTransaction;
 		_currentTransaction = null;
+
+		completed?.Dispose();
 	}
 }

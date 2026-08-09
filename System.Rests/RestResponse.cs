@@ -32,6 +32,42 @@ namespace System.Rests;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class Response : Disposable
 {
+	private List<IDisposable>? _ownedResources;
+
+	/// <summary>
+	/// Transfers ownership of a resource whose lifetime must match this response's.
+	/// </summary>
+	/// <remarks>
+	/// A streaming response hands the caller a lazy sequence that reads from the live content stream, so the
+	/// underlying <see cref="Net.Http.HttpResponseMessage"/> and its timeout source cannot be released when the
+	/// send method returns. Ownership previously was documented as transferring "to the caller through the lazy
+	/// enumerable", but nothing implemented that — <see cref="Collections.Generic.IAsyncEnumerable{T}"/> is not
+	/// disposable — so every streaming call leaked a connection.
+	/// </remarks>
+	/// <param name="resource">The resource to dispose when this response is disposed.</param>
+	internal void TakeOwnershipOf(IDisposable resource)
+	{
+		ArgumentNullException.ThrowIfNull(resource);
+		(_ownedResources ??= []).Add(resource);
+	}
+
+	/// <inheritdoc/>
+	protected override void Dispose(bool disposing)
+	{
+		if (disposing && _ownedResources is not null)
+		{
+			// Reverse order: resources are taken outermost-first.
+			for (int i = _ownedResources.Count - 1; i >= 0; i--)
+			{
+				_ownedResources[i].Dispose();
+			}
+
+			_ownedResources.Clear();
+		}
+
+		base.Dispose(disposing);
+	}
+
 	/// <summary>
 	/// Represents the version of an assembly or application. It is a required property that can only be set during
 	/// initialization.

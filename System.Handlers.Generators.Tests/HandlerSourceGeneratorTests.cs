@@ -443,7 +443,10 @@ public sealed class HandlerSourceGeneratorTests
             Add(asm.Location);
         }
 
-        foreach (var name in new[] { "netstandard", "System.Runtime" })
+        // System.ComponentModel carries the type-forward for IServiceProvider, which the generated
+        // mediator references. Without it the generated code fails to compile with CS1069/CS0012
+        // even though the generator itself is correct.
+        foreach (var name in new[] { "netstandard", "System.Runtime", "System.ComponentModel" })
         {
             try
             {

@@ -40,11 +40,67 @@ public static class HandlerServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IMediator, Mediator>();
-		services.TryAddScoped<IRequestProvider>(sp =>
+
+		// Registered so that pipeline ordering is configurable at all. Nothing registered
+		// HandlerOptions, so GetService<HandlerOptions>() in the pipeline caches always returned null
+		// and silently fell back to Default — making the whole ordering surface unreachable.
+		services.TryAddSingleton(HandlerOptions.Default);
+
+		// Singleton: the resolvers are stateless (Resolve ignores the provider it is handed and
+		// returns a delegate built once), so rebuilding the type map for every scope was pure
+		// per-request cost.
+		services.TryAddSingleton<IRequestProvider>(static sp =>
 		{
 			IEnumerable<IRequestResolver> resolvers = sp.GetServices<IRequestResolver>();
 			return new RequestFactory(sp, resolvers);
 		});
+
+		return services;
+	}
+
+	/// <summary>
+	/// Configures the handler pipeline options, starting from <see cref="HandlerOptions.Default"/>.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <param name="configure">Receives the default options and returns the options to use. <see cref="HandlerOptions"/>
+	/// is an immutable record, so use a <see langword="with"/> expression.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <example>
+	/// <code>
+	/// services.AddXHandlerOptions(defaults => defaults with
+	/// {
+	///     BehaviorOrders = [new() { PipelineName = nameof(MyBehavior&lt;,&gt;), Order = 0 }]
+	/// });
+	/// </code>
+	/// </example>
+	public static IServiceCollection AddXHandlerOptions(
+		this IServiceCollection services,
+		Func<HandlerOptions, HandlerOptions> configure)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(configure);
+
+		HandlerOptions options = configure(HandlerOptions.Default)
+			?? throw new InvalidOperationException($"{nameof(configure)} returned null.");
+
+		services.Replace(ServiceDescriptor.Singleton(options));
+
+		return services;
+	}
+
+	/// <summary>
+	/// Registers the specified handler pipeline options.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <param name="options">The options to use.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXHandlerOptions(this IServiceCollection services, HandlerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(options);
+
+		services.Replace(ServiceDescriptor.Singleton(options));
+
 		return services;
 	}
 
@@ -59,7 +115,7 @@ public static class HandlerServiceCollectionExtensions
 		where TRequest : class, IRequest<TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IRequestResolver, RequestResolver<TRequest, TResponse>>();
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRequestResolver, RequestResolver<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -74,7 +130,7 @@ public static class HandlerServiceCollectionExtensions
 		where TRequest : class, IStreamRequest<TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IRequestResolver, StreamRequestResolver<TRequest, TResponse>>();
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRequestResolver, StreamRequestResolver<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -89,7 +145,7 @@ public static class HandlerServiceCollectionExtensions
 		where TRequest : class, IStreamPagedRequest<TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IRequestResolver, StreamPagedRequestResolver<TRequest, TResponse>>();
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRequestResolver, StreamPagedRequestResolver<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -273,6 +329,11 @@ public static class HandlerServiceCollectionExtensions
 	public static IServiceCollection AddXCachingBehavior(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+
+		// CachingBehavior takes an IMemoryCache. Without this, adding the behavior compiled and
+		// registered fine and then failed to resolve on the first request that went through it.
+		services.AddMemoryCache();
+
 		services.AddScoped(typeof(IPipelineBehavior<,>), typeof(CachingBehavior<,>));
 		services.AddScoped(typeof(IPipelineBehavior<>), typeof(CachingBehavior<>));
 		return services;
@@ -304,8 +365,8 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="services">The service collection to add the handlers to.</param>
 	/// <param name="assemblies">The assemblies to scan for handler types. If empty or null, uses the calling assembly.</param>
 	/// <returns>The service collection for chaining.</returns>
-	[RequiresUnreferencedCode("This method uses reflection to discover handler types, which may be trimmed.")]
-	[RequiresDynamicCode("This method uses reflection to discover handler types, which may not be supported in AOT scenarios.")]
+	[RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which handlers are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator instead — it emits the equivalent explicit AddXRequestHandler<,,>() calls at compile time.")]
+	[RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Use the Xpandables source generator for AOT applications.")]
 	public static IServiceCollection AddXRequestHandlers(
 		this IServiceCollection services,
 		params IEnumerable<Assembly> assemblies)
@@ -407,72 +468,84 @@ public static class HandlerServiceCollectionExtensions
 
 		foreach ((Type handlerType, Type requestType, Type responseType) in responseHandlers)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXRequestHandler) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, handlerType)
-				.Invoke(null, [services]);
+			TryAddScopedClosed(services, typeof(IRequestHandler<,>), [requestType, responseType], handlerType);
+			TryAddResolver(services, typeof(RequestResolver<,>), [requestType, responseType]);
 		}
 
 		foreach ((Type handlerType, Type requestType) in voidHandlers)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXRequestHandler) && m.GetGenericArguments().Length == 2);
-
-			method
-				.MakeGenericMethod(requestType, handlerType)
-				.Invoke(null, [services]);
+			TryAddScopedClosed(services, typeof(IRequestHandler<>), [requestType], handlerType);
 		}
 
 		foreach ((Type handlerType, Type requestType, Type responseType) in responseExceptionHandlers)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXRequestHandlerException) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, handlerType)
-				.Invoke(null, [services]);
+			TryAddScopedClosed(services, typeof(IRequestHandlerException<,>), [requestType, responseType], handlerType);
 		}
 
 		foreach ((Type handlerType, Type requestType) in voidExceptionHandlers)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXRequestHandlerException) && m.GetGenericArguments().Length == 2);
-
-			method
-				.MakeGenericMethod(requestType, handlerType)
-				.Invoke(null, [services]);
+			TryAddScopedClosed(services, typeof(IRequestHandlerException<>), [requestType], handlerType);
 		}
 
 		foreach ((Type handlerType, Type requestType, Type responseType) in streamHandlers)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXStreamRequestHandler) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, handlerType)
-				.Invoke(null, [services]);
+			TryAddScopedClosed(services, typeof(IStreamRequestHandler<,>), [requestType, responseType], handlerType);
+			TryAddResolver(services, typeof(StreamRequestResolver<,>), [requestType, responseType]);
 		}
 
 		foreach ((Type handlerType, Type requestType, Type responseType) in pagedStreamHandlers)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXStreamPagedRequestHandler) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, handlerType)
-				.Invoke(null, [services]);
+			TryAddScopedClosed(services, typeof(IStreamPagedRequestHandler<,>), [requestType, responseType], handlerType);
+			TryAddResolver(services, typeof(StreamPagedRequestResolver<,>), [requestType, responseType]);
 		}
 
 		return services;
 	}
+
+	/// <summary>
+	/// Registers a discovered implementation against a closed generic service, if that service is not already
+	/// registered — the reflection-free equivalent of the corresponding <c>TryAddScoped&lt;TService, TImpl&gt;</c>.
+	/// </summary>
+	/// <remarks>
+	/// This replaces a <see cref="MethodInfo.MakeGenericMethod(Type[])"/> plus <see cref="MethodBase.Invoke(object, object[])"/>
+	/// round-trip that was preceded by a full <c>GetMethods()</c> scan <em>inside</em> the loop — so the scan ran once per
+	/// discovered handler. It also removes two failure modes: an overload added to any of the target methods would have
+	/// made <c>First(...)</c> pick an arbitrary match, and <c>Invoke</c> wrapped every registration error in a
+	/// <see cref="TargetInvocationException"/>.
+	/// </remarks>
+	[RequiresUnreferencedCode("The discovered type arguments are not statically analysable, so the closed generic service type cannot be preserved by the trimmer.")]
+	[RequiresDynamicCode("Closing a generic service type over the discovered type arguments requires runtime code generation when a type argument is a value type.")]
+	private static void TryAddScopedClosed(
+		IServiceCollection services,
+		Type openServiceType,
+		Type[] typeArguments,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type implementationType) =>
+		services.TryAdd(ServiceDescriptor.Scoped(openServiceType.MakeGenericType(typeArguments), implementationType));
+
+	/// <summary>
+	/// Registers a discovered implementation against a closed generic service, allowing multiple implementations —
+	/// the reflection-free equivalent of the corresponding <c>AddScoped&lt;TService, TImpl&gt;</c>.
+	/// </summary>
+	[RequiresUnreferencedCode("The discovered type arguments are not statically analysable, so the closed generic service type cannot be preserved by the trimmer.")]
+	[RequiresDynamicCode("Closing a generic service type over the discovered type arguments requires runtime code generation when a type argument is a value type.")]
+	private static void AddScopedClosed(
+		IServiceCollection services,
+		Type openServiceType,
+		Type[] typeArguments,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type implementationType) =>
+		services.Add(ServiceDescriptor.Scoped(openServiceType.MakeGenericType(typeArguments), implementationType));
+
+	/// <summary>
+	/// Registers the resolver that backs the mediator's non-generic dispatch overloads for a discovered request type.
+	/// </summary>
+	[RequiresUnreferencedCode("The discovered type arguments are not statically analysable, so the closed resolver type cannot be preserved by the trimmer.")]
+	[RequiresDynamicCode("Closing the resolver type over the discovered type arguments requires runtime code generation when a type argument is a value type.")]
+	private static void TryAddResolver(
+		IServiceCollection services,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type openResolverType,
+		Type[] typeArguments) =>
+		services.TryAddEnumerable(
+			ServiceDescriptor.Singleton(typeof(IRequestResolver), openResolverType.MakeGenericType(typeArguments)));
 
 	/// <summary>
 	/// Registers pipeline behaviors from the specified assemblies into the dependency injection container.
@@ -487,8 +560,8 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="services">The service collection to add the behaviors to.</param>
 	/// <param name="assemblies">The assemblies to scan for behavior types. If empty or null, uses the calling assembly.</param>
 	/// <returns>The service collection for chaining.</returns>
-	[RequiresUnreferencedCode("This method uses reflection to discover behavior types, which may be trimmed.")]
-	[RequiresDynamicCode("This method uses reflection to discover behavior types, which may not be supported in AOT scenarios.")]
+	[RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which behaviors are used, so they may be removed. For a trim-safe and AOT-safe application, register behaviors explicitly with AddXPipelineBehavior<,,>().")]
+	[RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Register behaviors explicitly with AddXPipelineBehavior<,,>() for AOT applications.")]
 	public static IServiceCollection AddXPipelineBehaviors(
 		this IServiceCollection services,
 		params IEnumerable<Assembly> assemblies)
@@ -589,101 +662,47 @@ public static class HandlerServiceCollectionExtensions
 
 		foreach ((Type behaviorType, Type requestType, Type responseType) in responseBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXPipelineBehavior) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IPipelineBehavior<,>), [requestType, responseType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType) in voidBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXPipelineBehavior) && m.GetGenericArguments().Length == 2);
-
-			method
-				.MakeGenericMethod(requestType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IPipelineBehavior<>), [requestType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType) in preBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXPipelinePreBehavior) && m.GetGenericArguments().Length == 2);
-
-			method
-				.MakeGenericMethod(requestType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IPipelinePreBehavior<>), [requestType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType) in voidPostBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXPipelinePostBehavior) && m.GetGenericArguments().Length == 2);
-
-			method
-				.MakeGenericMethod(requestType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IPipelinePostBehavior<>), [requestType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType, Type responseType) in responsePostBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXPipelinePostBehavior) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IPipelinePostBehavior<,>), [requestType, responseType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType, Type responseType) in streamBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXStreamPipelineBehavior) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IStreamPipelineBehavior<,>), [requestType, responseType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType, Type responseType) in pagedBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXStreamPagedPipelineBehavior) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IStreamPagedPipelineBehavior<,>), [requestType, responseType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType, Type responseType) in streamPostBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXStreamPipelinePostBehavior) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IStreamPipelinePostBehavior<,>), [requestType, responseType], behaviorType);
 		}
 
 		foreach ((Type behaviorType, Type requestType, Type responseType) in pagedPostBehaviors)
 		{
-			MethodInfo method = typeof(HandlerServiceCollectionExtensions)
-				.GetMethods(BindingFlags.Public | BindingFlags.Static)
-				.First(m => m.Name == nameof(AddXStreamPagedPipelinePostBehavior) && m.GetGenericArguments().Length == 3);
-
-			method
-				.MakeGenericMethod(requestType, responseType, behaviorType)
-				.Invoke(null, [services]);
+			AddScopedClosed(services, typeof(IStreamPagedPipelinePostBehavior<,>), [requestType, responseType], behaviorType);
 		}
 
 		return services;

@@ -1,0 +1,219 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Runtime.CompilerServices;
+
+namespace System.AsyncPaged.Tests;
+
+/// <summary>
+/// Covers resource release through <see cref="IAsyncPagedEnumerable{T}"/>.
+/// </summary>
+/// <remarks>
+/// The interface did not extend <see cref="IAsyncDisposable"/>, so a wrapper had no way to release what it
+/// wrapped. <c>AsyncPagedFactoryEnumerable</c> in particular disposed only its own lock and left the inner
+/// sequence — frequently an HTTP response body or a pipe over one — permanently open.
+/// </remarks>
+public sealed class AsyncPagedDisposalTests
+{
+    [Fact]
+    public async Task FactoryEnumerable_DisposesTheInnerSequence()
+    {
+        var inner = new TrackingPagedEnumerable<int>([1, 2, 3]);
+
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create<int>(
+            _ => ValueTask.FromResult<IAsyncPagedEnumerable<int>>(inner));
+
+        List<int> seen = [];
+        await foreach (int item in sut)
+        {
+            seen.Add(item);
+        }
+
+        Assert.Equal([1, 2, 3], seen);
+        Assert.False(inner.Disposed);
+
+        await sut.DisposeAsync();
+
+        Assert.True(inner.Disposed);
+    }
+
+    [Fact]
+    public async Task FactoryEnumerable_DisposeIsIdempotent()
+    {
+        var inner = new TrackingPagedEnumerable<int>([1]);
+
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create<int>(
+            _ => ValueTask.FromResult<IAsyncPagedEnumerable<int>>(inner));
+
+        _ = await sut.GetPaginationAsync();
+
+        await sut.DisposeAsync();
+        await sut.DisposeAsync();
+
+        Assert.Equal(1, inner.DisposeCount);
+    }
+
+    [Fact]
+    public async Task FactoryEnumerable_NeverInitialised_DisposesCleanly()
+    {
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create<int>(
+            _ => throw new InvalidOperationException("factory must not run"));
+
+        await sut.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PagedEnumerable_DisposesADisposableSource()
+    {
+        var source = new TrackingAsyncEnumerable<int>([1, 2]);
+
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+        await sut.DisposeAsync();
+
+        Assert.True(source.Disposed);
+    }
+
+    [Fact]
+    public async Task PagedEnumerable_DisposeIsIdempotent()
+    {
+        var source = new TrackingAsyncEnumerable<int>([1]);
+
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+        await sut.DisposeAsync();
+        await sut.DisposeAsync();
+
+        Assert.Equal(1, source.DisposeCount);
+    }
+
+    [Fact]
+    public async Task GetPaginationAsync_AfterDispose_Throws()
+    {
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(new TrackingAsyncEnumerable<int>([1]));
+
+        await sut.DisposeAsync();
+
+        _ = await Assert.ThrowsAsync<ObjectDisposedException>(() => sut.GetPaginationAsync());
+    }
+
+    [Fact]
+    public async Task GetPaginationAsync_FirstCallerCancelling_DoesNotPoisonLaterCallers()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(
+            new TrackingAsyncEnumerable<int>([1, 2, 3]),
+            async token =>
+            {
+                await gate.Task.WaitAsync(token);
+                return Pagination.FromTotalCount(3);
+            });
+
+        using var cts = new CancellationTokenSource();
+
+        Task<Pagination> first = sut.GetPaginationAsync(cts.Token);
+
+        // Let the first caller reach the shared task before cancelling it.
+        await Task.Delay(50);
+        await cts.CancelAsync();
+
+        _ = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        // The shared task must not have inherited the cancelled token: a second caller with a live
+        // token has to still get a result.
+        gate.SetResult();
+
+        Pagination second = await sut.GetPaginationAsync();
+
+        Assert.Equal(3, second.TotalCount);
+    }
+
+    [Fact]
+    public async Task GetPaginationAsync_ConcurrentCallers_AllObserveTheComputedValue()
+    {
+        await using var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(
+            new TrackingAsyncEnumerable<int>([1, 2, 3]),
+            async token =>
+            {
+                await Task.Delay(20, token);
+                return Pagination.FromTotalCount(42);
+            });
+
+        Pagination[] results = await Task.WhenAll(
+            Enumerable.Range(0, 32).Select(_ => sut.GetPaginationAsync()));
+
+        // The completed task is the source of truth. Reading a separately-assigned field let a caller
+        // that arrived between completion and assignment observe Pagination.Empty.
+        Assert.All(results, r => Assert.Equal(42, r.TotalCount));
+    }
+
+    private sealed class TrackingPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable<T>
+    {
+        public int DisposeCount { get; private set; }
+        public bool Disposed => DisposeCount > 0;
+
+        public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            AsyncPagedEnumerator.Create(
+                Enumerate(cancellationToken).GetAsyncEnumerator(cancellationToken),
+                Pagination.FromTotalCount(items.Length),
+                PaginationStrategy.Manual,
+                cancellationToken);
+
+        public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Pagination.FromTotalCount(items.Length));
+
+        public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) => this;
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeCount++;
+            return default;
+        }
+
+        private async IAsyncEnumerable<T> Enumerate([EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            foreach (T item in items)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return item;
+            }
+        }
+    }
+
+    private sealed class TrackingAsyncEnumerable<T>(T[] items) : IAsyncEnumerable<T>, IAsyncDisposable
+    {
+        public int DisposeCount { get; private set; }
+        public bool Disposed => DisposeCount > 0;
+
+        public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            foreach (T item in items)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return item;
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            DisposeCount++;
+            return default;
+        }
+    }
+}

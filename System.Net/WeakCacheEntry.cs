@@ -28,7 +28,7 @@ public readonly struct WeakCacheEntry<T>(T value) : IEquatable<T>, IEquatable<We
 	where T : class
 {
 	private readonly WeakReference<T> _weakReference = new(value);
-	private readonly DateTime _lastAccessTime = DateTime.UtcNow;
+	private readonly DateTime _createdAt = DateTime.UtcNow;
 
 	/// <summary>
 	/// Attempts to retrieve the target object referenced by the current instance.
@@ -44,11 +44,14 @@ public readonly struct WeakCacheEntry<T>(T value) : IEquatable<T>, IEquatable<We
 	/// If <paramref name="maxAge"/> is less than or equal to <see cref="TimeSpan.Zero"/>, the instance is never
 	/// expired.
 	/// </summary>
-	/// <param name="maxAge">The maximum allowable age as a <see cref="TimeSpan"/>. 
+	/// <remarks>Expiration is absolute: it is measured from the moment the entry was created, not from the
+	/// last read. This type is a readonly struct held by value inside the cache, so a read cannot refresh a
+	/// timestamp on the stored entry.</remarks>
+	/// <param name="maxAge">The maximum allowable age as a <see cref="TimeSpan"/>.
 	/// This value represents the duration after which the
 	/// instance is considered expired.</param>
-	/// <returns><see langword="true"/> if the instance is expired (i.e., the time since the last access exceeds <paramref
-	/// name="maxAge"/>); otherwise, <see langword="false"/>.</returns>
+	/// <returns><see langword="true"/> if the instance is expired (i.e., the time since it was created exceeds
+	/// <paramref name="maxAge"/>); otherwise, <see langword="false"/>.</returns>
 	public readonly bool IsExpired(TimeSpan maxAge)
 	{
 		if (maxAge <= TimeSpan.Zero)
@@ -56,13 +59,13 @@ public readonly struct WeakCacheEntry<T>(T value) : IEquatable<T>, IEquatable<We
 			return false;
 		}
 
-		return DateTime.UtcNow - _lastAccessTime > maxAge;
+		return DateTime.UtcNow - _createdAt > maxAge;
 	}
 
 	/// <summary>
-	/// Gets the date and time when the resource was last accessed.
+	/// Gets the date and time when this entry was created.
 	/// </summary>
-	public readonly DateTime LastAccessTime => _lastAccessTime;
+	public readonly DateTime CreatedAt => _createdAt;
 
 	/// <summary>
 	/// Determines whether the specified object is equal to the current instance.
@@ -116,13 +119,27 @@ public readonly struct WeakCacheEntry<T>(T value) : IEquatable<T>, IEquatable<We
 	/// <summary>
 	/// Determines whether the current object is equal to another <see cref="WeakCacheEntry{T}"/> instance.
 	/// </summary>
+	/// <remarks>
+	/// Two entries that wrap the same underlying reference are equal even after the target has been collected.
+	/// Comparing only the targets made the relation non-reflexive — a collected entry was not equal to itself —
+	/// which silently broke every compare-and-swap over a collection of these entries, including
+	/// <see cref="Collections.Concurrent.ConcurrentDictionary{TKey, TValue}"/>'s retry loops, where it caused an
+	/// unbounded spin rather than a wrong answer.
+	/// </remarks>
 	/// <param name="other">The <see cref="WeakCacheEntry{T}"/> instance to compare with the current instance.</param>
-	/// <returns><see langword="true"/> if the target objects referenced by both instances are the same; otherwise, <see
+	/// <returns><see langword="true"/> if both instances wrap the same reference; otherwise, <see
 	/// langword="false"/>.</returns>
-	public bool Equals(WeakCacheEntry<T> other) =>
-		_weakReference.TryGetTarget(out T? target)
-		&& other._weakReference.TryGetTarget(out T? otherTarget)
-		&& ReferenceEquals(target, otherTarget);
+	public bool Equals(WeakCacheEntry<T> other)
+	{
+		if (ReferenceEquals(_weakReference, other._weakReference))
+		{
+			return true;
+		}
+
+		return _weakReference.TryGetTarget(out T? target)
+			&& other._weakReference.TryGetTarget(out T? otherTarget)
+			&& ReferenceEquals(target, otherTarget);
+	}
 
 	/// <summary>
 	/// Determines whether two <see cref="WeakCacheEntry{T}"/> instances are equal.

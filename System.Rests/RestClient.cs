@@ -47,7 +47,14 @@ public partial class RestClient(
 {
 	private readonly IRestAttributeProvider _attributeProvider = attributeProvider;
 	private readonly RestClientOptions _options = options?.Value ?? new RestClientOptions();
-	private readonly ILogger<RestClient> _logger = logger ?? NullLogger<RestClient>.Instance;
+
+	// RestClientOptions.EnableLogging was never read, so the client logged regardless of it. Resolving
+	// to the null logger when disabled makes the setting real without threading a check through every
+	// call site.
+	private readonly ILogger<RestClient> _logger =
+		(options?.Value ?? new RestClientOptions()).EnableLogging
+			? logger ?? NullLogger<RestClient>.Instance
+			: NullLogger<RestClient>.Instance;
 
 	/// <inheritdoc />
 	public HttpClient HttpClient => httpClient;
@@ -59,12 +66,17 @@ public partial class RestClient(
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		// Create a linked cancellation token with timeout
-		using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		timeoutCts.CancelAfter(_options.Timeout);
+		// Create a linked cancellation token with timeout.
+		// Not a 'using': a streaming response transfers this source to the caller, because its token
+		// is handed to a lazy enumerable that is consumed long after this method returns. Disposing it
+		// here made every registration on that token throw ObjectDisposedException.
+		CancellationTokenSource? timeoutCts = null;
 
 		try
 		{
+			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeoutCts.CancelAfter(_options.Timeout);
+
 			RestAttribute attribute = _attributeProvider.GetRestAttribute(request);
 
 			RestRequestContext requestContext = new()
@@ -91,15 +103,38 @@ public partial class RestClient(
 				};
 			}
 
-			LogSendingRequest(_logger, restRequest.HttpRequestMessage.Method,
+			LogLevel logLevel = ToLogLevel(_options.LogLevel);
+
+			LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
 				restRequest.HttpRequestMessage.RequestUri, request.Name);
+
+			if (_options.LogRequestBody)
+			{
+				if (await ReadBodyForLoggingAsync(
+					restRequest.HttpRequestMessage.Content,
+					_options.MaxLoggedBodyLength,
+					timeoutCts.Token).ConfigureAwait(false) is { } requestBody)
+				{
+					LogRequestBody(_logger, logLevel, request.Name, requestBody);
+				}
+			}
+
+			bool isStreaming = request is IRestRequestStream or IRestRequestStreamPaged;
 
 			// Do not use 'using' here: streaming requests (IRestRequestStream,
 			// IRestRequestStreamPaged) return lazy enumerables that read from the
 			// response content stream. Disposing the HttpResponseMessage eagerly
 			// would close the stream before the caller can consume the data.
+			//
+			// ResponseHeadersRead is what makes streaming actually stream. The default
+			// (ResponseContentRead) buffers the entire body before SendAsync returns, so a
+			// "streaming" request was fully materialised in memory at the transport layer
+			// before the first element ever reached the caller.
 			HttpResponseMessage response = await httpClient
-				.SendAsync(restRequest.HttpRequestMessage, timeoutCts.Token)
+				.SendAsync(
+					restRequest.HttpRequestMessage,
+					isStreaming ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead,
+					timeoutCts.Token)
 				.ConfigureAwait(false);
 
 			bool disposeResponse = true;
@@ -116,13 +151,37 @@ public partial class RestClient(
 					.CreateResponseAsync(responseContext, timeoutCts.Token)
 					.ConfigureAwait(false);
 
-				LogReceivedResponse(_logger, restResponse.Result.StatusCode, request.Name);
+				LogReceivedResponse(_logger, logLevel, restResponse.Result.StatusCode, request.Name);
 
-				// For streaming requests with a successful response, the caller owns
-				// the HttpResponseMessage lifetime through the lazy enumerable.
-				if (request is IRestRequestStream or IRestRequestStreamPaged)
+				// Never for a streaming response: reading the body to log it would consume the very
+				// stream the caller is about to enumerate.
+				if (_options.LogResponseBody && !isStreaming)
 				{
+					if (await ReadBodyForLoggingAsync(
+						response.Content,
+						_options.MaxLoggedBodyLength,
+						timeoutCts.Token).ConfigureAwait(false) is { } responseBody)
+					{
+						LogResponseBody(_logger, logLevel, request.Name, responseBody);
+					}
+				}
+
+				// For streaming requests the response and its timeout source must outlive this
+				// method, so they are transferred to the returned RestResponse, which disposes
+				// them. The timeout timer is also stopped: it was scoped to obtaining the
+				// response, and leaving it armed would cancel a long-running stream mid-read.
+				if (isStreaming)
+				{
+					timeoutCts.CancelAfter(Timeout.InfiniteTimeSpan);
+
+					restResponse.TakeOwnershipOf(response);
+					restResponse.TakeOwnershipOf(timeoutCts);
+
 					disposeResponse = false;
+
+					// Ownership has moved to the response; clearing the local keeps the finally
+					// block below from double-disposing it.
+					timeoutCts = null;
 				}
 
 				return restResponse;
@@ -136,7 +195,7 @@ public partial class RestClient(
 			}
 		}
 		catch (OperationCanceledException)
-			when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+			when (timeoutCts is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
 		{
 			// Timeout occurred (not user cancellation)
 			LogRequestTimeout(_logger, request.Name, _options.Timeout);
@@ -162,14 +221,68 @@ public partial class RestClient(
 					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection())
 			};
 		}
+		finally
+		{
+			timeoutCts?.Dispose();
+		}
 	}
 
 
-	[LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Sending {Method} request to {Uri} for {RequestName}")]
-	private static partial void LogSendingRequest(ILogger logger, HttpMethod method, Uri? uri, string requestName);
+	/// <summary>
+	/// Maps the configured <see cref="RestLogLevel"/> onto the logging framework's level.
+	/// </summary>
+	private static LogLevel ToLogLevel(RestLogLevel level) => level switch
+	{
+		RestLogLevel.Trace => LogLevel.Trace,
+		RestLogLevel.Debug => LogLevel.Debug,
+		RestLogLevel.Information => LogLevel.Information,
+		RestLogLevel.Warning => LogLevel.Warning,
+		RestLogLevel.Error => LogLevel.Error,
+		RestLogLevel.Critical => LogLevel.Critical,
+		_ => LogLevel.None
+	};
 
-	[LoggerMessage(EventId = 2, Level = LogLevel.Information, Message = "Received {StatusCode} response for {RequestName}")]
-	private static partial void LogReceivedResponse(ILogger logger, HttpStatusCode statusCode, string requestName);
+	/// <summary>
+	/// Reads a body for logging, truncated to <see cref="RestClientOptions.MaxLoggedBodyLength"/>.
+	/// </summary>
+	/// <remarks>Returns null when there is nothing to read or the content cannot be buffered. Callers must
+	/// not use this for a streaming response: reading the body would consume the stream the caller is
+	/// about to enumerate.</remarks>
+	private static async Task<string?> ReadBodyForLoggingAsync(
+		HttpContent? content,
+		int maxLength,
+		CancellationToken cancellationToken)
+	{
+		if (content is null)
+		{
+			return null;
+		}
+
+		try
+		{
+			string body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+			return body.Length <= maxLength ? body : string.Concat(body.AsSpan(0, maxLength), "…[truncated]");
+		}
+#pragma warning disable CA1031 // Diagnostics must never break the request they describe.
+		catch (Exception)
+#pragma warning restore CA1031
+		{
+			return null;
+		}
+	}
+
+	[LoggerMessage(EventId = 1, Message = "Sending {Method} request to {Uri} for {RequestName}")]
+	private static partial void LogSendingRequest(ILogger logger, LogLevel level, HttpMethod method, Uri? uri, string requestName);
+
+	[LoggerMessage(EventId = 2, Message = "Received {StatusCode} response for {RequestName}")]
+	private static partial void LogReceivedResponse(ILogger logger, LogLevel level, HttpStatusCode statusCode, string requestName);
+
+	[LoggerMessage(EventId = 6, Message = "Request body for {RequestName}: {Body}")]
+	private static partial void LogRequestBody(ILogger logger, LogLevel level, string requestName, string body);
+
+	[LoggerMessage(EventId = 7, Message = "Response body for {RequestName}: {Body}")]
+	private static partial void LogResponseBody(ILogger logger, LogLevel level, string requestName, string body);
 
 	[LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Request {RequestName} timed out after {Timeout}")]
 	private static partial void LogRequestTimeout(ILogger logger, string requestName, TimeSpan timeout);

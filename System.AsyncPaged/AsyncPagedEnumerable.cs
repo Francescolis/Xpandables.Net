@@ -33,10 +33,15 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	private List<T>? _materializedItems;
 	private readonly SemaphoreSlim _materializationLock = new(1, 1);
 
-	// Lazy pagination � SemaphoreSlim double-check pattern
+	// Lazy pagination - SemaphoreSlim double-check pattern
 	private readonly SemaphoreSlim _paginationLock = new(1, 1);
 	private Task<Pagination>? _paginationTask;
 	private Pagination _pagination;
+
+	// Scopes the shared pagination task to this instance's lifetime rather than to whichever caller
+	// happened to trigger it first.
+	private readonly CancellationTokenSource _lifetimeCts = new();
+	private int _disposed;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="AsyncPagedEnumerable{T}"/> class with an async enumerable source.
@@ -136,10 +141,16 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <inheritdoc/>
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
-		// Fast path: already computed successfully.
-		if (_paginationTask is { IsCompletedSuccessfully: true })
+		ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+		// Fast path: already computed successfully. The completed task is the source of truth, not the
+		// cached struct: a task reaches IsCompletedSuccessfully before the continuation that assigns
+		// the field runs, so a concurrent caller landing in that window used to read a stale
+		// Pagination.Empty.
+		Task<Pagination>? existing = Volatile.Read(ref _paginationTask);
+		if (existing is { IsCompletedSuccessfully: true })
 		{
-			return _pagination;
+			return existing.GetAwaiter().GetResult();
 		}
 
 		await _paginationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -148,15 +159,20 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			// Double-check inside the lock; allow retry on faulted/cancelled.
 			if (_paginationTask is null or { IsFaulted: true } or { IsCanceled: true })
 			{
-				_paginationTask = _paginationFactory(cancellationToken).AsTask();
+				// The shared task must not inherit the first caller's token, or that caller cancelling
+				// would hand every later caller an OperationCanceledException from a poisoned task.
+				// Callers observe their own token through the WaitAsync above and the wait below.
+				_paginationTask = _paginationFactory(_lifetimeCts.Token).AsTask();
 			}
+
+			existing = _paginationTask;
 		}
 		finally
 		{
 			_paginationLock.Release();
 		}
 
-		Pagination result = await _paginationTask.ConfigureAwait(false);
+		Pagination result = await existing.WaitAsync(cancellationToken).ConfigureAwait(false);
 		_pagination = result;
 		return result;
 	}
@@ -164,16 +180,45 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <inheritdoc/>
 	public void Dispose()
 	{
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
+		_lifetimeCts.Cancel();
+		(_source as IDisposable)?.Dispose();
 		_materializationLock.Dispose();
 		_paginationLock.Dispose();
+		_lifetimeCts.Dispose();
 	}
 
 	/// <inheritdoc/>
-	public ValueTask DisposeAsync()
+	public async ValueTask DisposeAsync()
 	{
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
+		await _lifetimeCts.CancelAsync().ConfigureAwait(false);
+
+		// The source may itself own an HTTP response or a pipe; releasing it is the whole point of
+		// making this type disposable.
+		switch (_source)
+		{
+			case IAsyncDisposable asyncDisposable:
+				await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+				break;
+			case IDisposable disposable:
+				disposable.Dispose();
+				break;
+			default:
+				break;
+		}
+
 		_materializationLock.Dispose();
 		_paginationLock.Dispose();
-		return ValueTask.CompletedTask;
+		_lifetimeCts.Dispose();
 	}
 
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
@@ -251,7 +296,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 	private readonly Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> _factory;
 	private readonly PaginationStrategy _strategy;
 	private readonly SemaphoreSlim _initializationLock = new(1, 1);
-	private bool _disposed;
+	private int _disposed;
 	private IAsyncPagedEnumerable<T>? _inner;
 	private Pagination _pagination = Pagination.Empty;
 	private volatile bool _initialized;
@@ -320,18 +365,39 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 	/// <inheritdoc/>
 	public void Dispose()
 	{
-		if (_disposed)
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
 
+		// The inner sequence is what actually owns the expensive resource - typically an HTTP response
+		// or a PipeReader over its body. Disposing only the lock leaked one per created sequence.
+		(_inner as IDisposable)?.Dispose();
 		_initializationLock.Dispose();
-		_disposed = true;
+	}
+
+	/// <inheritdoc/>
+	public async ValueTask DisposeAsync()
+	{
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
+		if (_inner is not null)
+		{
+			await _inner.DisposeAsync().ConfigureAwait(false);
+		}
+
+		_initializationLock.Dispose();
 	}
 
 	private sealed class Enumerator(AsyncPagedFactoryEnumerable<T> parent, CancellationToken token) : IAsyncPagedEnumerator<T>
 	{
-		[Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "<Pending>")]
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Usage",
+			"CA2213:Disposable fields should be disposed",
+			Justification = "The enumerator borrows its parent; the parent owns and disposes the inner sequence.")]
 		private readonly AsyncPagedFactoryEnumerable<T> _parent = parent;
 		private readonly CancellationToken _token = token;
 		private IAsyncPagedEnumerator<T>? _inner;

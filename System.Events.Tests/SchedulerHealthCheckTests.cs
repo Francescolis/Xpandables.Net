@@ -1,0 +1,114 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Events.IntegrationEvents;
+
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
+
+namespace System.Events.Tests;
+
+/// <summary>
+/// Covers the health check backing <see cref="SchedulerOptions.EnableHealthChecks"/>.
+/// </summary>
+/// <remarks>
+/// The setting previously configured nothing. A scheduler that has stopped delivering integration events
+/// is invisible from outside the process — it stays up and keeps serving requests — so this is the signal
+/// that surfaces it.
+/// </remarks>
+public sealed class SchedulerHealthCheckTests
+{
+    private static async Task<HealthCheckResult> CheckAsync(int failures, Action<SchedulerOptions>? configure = null)
+    {
+        var options = new SchedulerOptions();
+        configure?.Invoke(options);
+
+        var check = new SchedulerHealthCheck(new StubScheduler(failures), new StaticMonitor(options));
+
+        return await check.CheckHealthAsync(new HealthCheckContext());
+    }
+
+    [Fact]
+    public async Task NoFailures_IsHealthy()
+    {
+        HealthCheckResult result = await CheckAsync(0);
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    [Fact]
+    public async Task SomeFailures_IsDegraded()
+    {
+        HealthCheckResult result = await CheckAsync(1, o => o.UnhealthyAfterConsecutiveFailures = 3);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+    }
+
+    [Fact]
+    public async Task FailuresPastTheThreshold_IsUnhealthy()
+    {
+        HealthCheckResult result = await CheckAsync(5, o => o.UnhealthyAfterConsecutiveFailures = 3);
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+    }
+
+    [Fact]
+    public async Task ThresholdIsConfigurable()
+    {
+        HealthCheckResult lenient = await CheckAsync(5, o => o.UnhealthyAfterConsecutiveFailures = 10);
+
+        Assert.Equal(HealthStatus.Degraded, lenient.Status);
+    }
+
+    [Fact]
+    public async Task Disabled_AlwaysReportsHealthy()
+    {
+        // Registered but switched off through configuration: scheduler state must not affect readiness.
+        HealthCheckResult result = await CheckAsync(100, o => o.EnableHealthChecks = false);
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    [Fact]
+    public async Task DisabledScheduler_IsHealthy()
+    {
+        HealthCheckResult result = await CheckAsync(100, o => o.IsEventSchedulerEnabled = false);
+
+        Assert.Equal(HealthStatus.Healthy, result.Status);
+    }
+
+    [Fact]
+    public async Task Result_CarriesTheFailureCount()
+    {
+        HealthCheckResult result = await CheckAsync(4, o => o.UnhealthyAfterConsecutiveFailures = 3);
+
+        Assert.Equal(4, Assert.Contains("consecutiveFailures", result.Data));
+    }
+
+    private sealed class StubScheduler(int failures) : IScheduler
+    {
+        public int ConsecutiveFailures => failures;
+        public Task ScheduleAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    private sealed class StaticMonitor(SchedulerOptions value) : IOptionsMonitor<SchedulerOptions>
+    {
+        public SchedulerOptions CurrentValue => value;
+        public SchedulerOptions Get(string? name) => value;
+        public IDisposable? OnChange(Action<SchedulerOptions, string?> listener) => null;
+    }
+}

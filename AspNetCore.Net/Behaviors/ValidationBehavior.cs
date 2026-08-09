@@ -39,7 +39,7 @@ public sealed class ValidationBehavior<TRequest, TResponse>(ICompositeValidator<
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
 		IReadOnlyCollection<ValidationResult> validationResults = await validator
-			.ValidateAsync(context)
+			.ValidateAsync(context, cancellationToken)
 			.ConfigureAwait(false);
 
 		if (validationResults.Count > 0)

@@ -465,10 +465,19 @@ public static class IDataExtensions
 	/// registered yet.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XData unit of work service registered.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
+	[RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataUnitOfWork(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddXDataCommandInterceptor();
+
+		// DataUnitOfWork's constructor requires both of these. Registering only the interceptor left
+		// the happy path unresolvable: the call compiled, and the first attempt to resolve
+		// IDataUnitOfWork failed with a missing-dependency error naming a type the caller never
+		// mentioned. TryAdd, so an explicit registration made earlier still wins.
+		services.TryAddSingleton<IDataConnectionScopeFactory, DataConnectionScopeFactory>();
+		services.TryAddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+
 		return services.AddXDataUnitOfWork<DataUnitOfWork>();
 	}
 
@@ -669,6 +678,7 @@ public static class IDataExtensions
 	/// accessible at runtime.</typeparam>
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
+	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
@@ -692,6 +702,7 @@ public static class IDataExtensions
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
 	/// <returns>The IServiceCollection instance, allowing for method chaining during service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="factory"/> is null.</exception>
+	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
@@ -726,6 +737,7 @@ public static class IDataExtensions
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
 	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="key"/> is null.</exception>
+	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		string key,
@@ -753,6 +765,7 @@ public static class IDataExtensions
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="key"/>, or <paramref name="factory"/> is null.</exception>
+	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		string key,

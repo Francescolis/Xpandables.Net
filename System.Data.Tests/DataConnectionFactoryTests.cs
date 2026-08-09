@@ -19,9 +19,11 @@ public sealed class DataConnectionFactoryTests
 		string provider = "Xpandables.TestFactoryProvider_ConnStr";
 		DbProviderFactories.RegisterFactory(provider, new FakeDbProviderFactoryForFactory());
 
-		Assert.Throws<ArgumentException>(() => new DataConnectionFactory(provider, null!));
-		Assert.Throws<ArgumentException>(() => new DataConnectionFactory(provider, ""));
-		Assert.Throws<ArgumentException>(() => new DataConnectionFactory(provider, "   "));
+		// The explicit-dialect overload is used so this exercises connection-string validation rather
+		// than dialect inference, which would reject this synthetic provider name first.
+		Assert.Throws<ArgumentException>(() => new DataConnectionFactory(provider, null!, SqlDialect.SqlServer));
+		Assert.Throws<ArgumentException>(() => new DataConnectionFactory(provider, "", SqlDialect.SqlServer));
+		Assert.Throws<ArgumentException>(() => new DataConnectionFactory(provider, "   ", SqlDialect.SqlServer));
 	}
 
 	[Fact]
@@ -38,7 +40,7 @@ public sealed class DataConnectionFactoryTests
 		string connStr = "Server=test;Database=test;";
 		DbProviderFactories.RegisterFactory(provider, new FakeDbProviderFactoryForFactory());
 
-		var factory = new DataConnectionFactory(provider, connStr);
+		var factory = new DataConnectionFactory(provider, connStr, SqlDialect.SqlServer);
 
 		Assert.Equal(provider, factory.ProviderInvariantName);
 		Assert.Equal(connStr, factory.ConnectionString);
@@ -51,7 +53,7 @@ public sealed class DataConnectionFactoryTests
 		string connStr = "Host=localhost;";
 		DbProviderFactories.RegisterFactory(provider, new FakeDbProviderFactoryForFactory());
 
-		var factory = new DataConnectionFactory(provider, connStr);
+		var factory = new DataConnectionFactory(provider, connStr, SqlDialect.SqlServer);
 		using DbConnection connection = factory.CreateConnection();
 
 		Assert.NotNull(connection);
@@ -65,7 +67,7 @@ public sealed class DataConnectionFactoryTests
 		string connStr = "Database=test;";
 		DbProviderFactories.RegisterFactory(provider, new FakeDbProviderFactoryForFactory());
 
-		var factory = new DataConnectionFactory(provider, connStr);
+		var factory = new DataConnectionFactory(provider, connStr, SqlDialect.SqlServer);
 		using DbConnection connection = factory.CreateOpenConnection();
 
 		Assert.Equal(ConnectionState.Open, connection.State);
@@ -78,7 +80,7 @@ public sealed class DataConnectionFactoryTests
 		string connStr = "Database=test;";
 		DbProviderFactories.RegisterFactory(provider, new FakeDbProviderFactoryForFactory());
 
-		var factory = new DataConnectionFactory(provider, connStr);
+		var factory = new DataConnectionFactory(provider, connStr, SqlDialect.SqlServer);
 		await using DbConnection connection = await factory.CreateOpenConnectionAsync();
 
 		Assert.Equal(ConnectionState.Open, connection.State);
@@ -90,7 +92,7 @@ public sealed class DataConnectionFactoryTests
 		string provider = "Xpandables.TestFactoryProvider5";
 		DbProviderFactories.RegisterFactory(provider, new FakeDbProviderFactoryForFactory());
 
-		var factory = new DataConnectionFactory(provider, "conn");
+		var factory = new DataConnectionFactory(provider, "conn", SqlDialect.SqlServer);
 		Assert.Equal(provider, factory.ProviderInvariantName);
 	}
 }

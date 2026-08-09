@@ -93,6 +93,7 @@ public sealed class OutboxStore<
 	public async Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
 		int maxEvents = 10,
 		TimeSpan? visibilityTimeout = default,
+		int? maxAttempts = null,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEvents);
@@ -101,13 +102,24 @@ public sealed class OutboxStore<
 		TimeSpan lease = visibilityTimeout ?? TimeSpan.FromMinutes(5);
 		var claimId = Guid.NewGuid();
 
-		// Step 1: Find candidate events
+		// AttemptCount is incremented on every failure but was never compared against anything, so a
+		// permanently failing event was re-selected forever, consuming a slot in every batch. Beyond
+		// this bound it stays put for inspection.
+		int attemptCeiling = maxAttempts ?? int.MaxValue;
+
+		// Step 1: Find candidate events.
+		// Unclaimed PENDING and due ONERROR rows, plus PROCESSING rows whose visibility lease has
+		// expired. That last branch is the recovery path: a worker that dies mid-processing leaves a
+		// claimed PROCESSING row behind, and the lease expiry is the only evidence it was abandoned.
+		// Without it such rows are stranded permanently, since every other branch requires ClaimId to
+		// be null.
 		DataSpecification<TDataEventOutbox, TDataEventOutbox> specification = DataSpecification
 			.For<TDataEventOutbox>()
+			.Where(e => e.AttemptCount < attemptCeiling)
 			.Where(e =>
-				(e.Status == nameof(EventStatus.PENDING)) ||
-				(e.Status == nameof(EventStatus.ONERROR) && (e.NextAttemptOn == null || e.NextAttemptOn <= now)))
-			.Where(e => e.ClaimId == null)
+				(e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null) ||
+				(e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now)) ||
+				(e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now))
 			.OrderBy(e => e.Sequence)
 			.Take(Math.Max(1, maxEvents))
 			.Build();
@@ -133,9 +145,14 @@ public sealed class OutboxStore<
 			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
 			.SetProperty(e => e.UpdatedOn, now);
 
+		// The claim stays atomic for reclaimed rows too: a competing worker that won the race has
+		// already pushed NextAttemptOn into the future, so the expiry test fails and the row is not
+		// stolen from it.
 		DataSpecification<TDataEventOutbox, TDataEventOutbox> updateSpec = DataSpecification
 			.For<TDataEventOutbox>()
-			.Where(e => candidates.Contains(e.KeyId) && e.ClaimId == null)
+			.Where(e => candidates.Contains(e.KeyId)
+				&& (e.ClaimId == null
+					|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now)))
 			.Build();
 
 		int updated = await _outboxRepository

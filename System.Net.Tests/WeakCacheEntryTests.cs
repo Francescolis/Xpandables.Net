@@ -51,14 +51,34 @@ public sealed class WeakCacheEntryTests
     }
 
     [Fact]
-    public void LastAccessTime_ReturnsCreationTime()
+    public void Equals_CollectedEntry_IsStillEqualToItself()
+    {
+        WeakCacheEntry<object> entry = CreateAndDrop();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(entry.TryGetValue(out _));
+
+        // Equality must stay reflexive after collection. When it was not, ConcurrentDictionary's
+        // compare-and-swap retry loop could never converge on a dead entry and spun indefinitely.
+        Assert.True(entry.Equals(entry));
+        Assert.Equal(entry, entry);
+    }
+
+    [Runtime.CompilerServices.MethodImpl(Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakCacheEntry<object> CreateAndDrop() => new(new object());
+
+    [Fact]
+    public void CreatedAt_ReturnsCreationTime()
     {
 		DateTime before = DateTime.UtcNow.AddSeconds(-1);
         var obj = new object();
         var entry = new WeakCacheEntry<object>(obj);
 
-        Assert.True(entry.LastAccessTime >= before);
-        Assert.True(entry.LastAccessTime <= DateTime.UtcNow.AddSeconds(1));
+        Assert.True(entry.CreatedAt >= before);
+        Assert.True(entry.CreatedAt <= DateTime.UtcNow.AddSeconds(1));
     }
 
     [Fact]

@@ -104,6 +104,8 @@ public sealed class AsyncPagedEndpointFilterTests
 
 file sealed class FakeAsyncPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable<T>
 {
+    public bool Disposed { get; private set; }
+
     public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         => new FakeAsyncPagedEnumerator<T>(((IEnumerable<T>)items).GetEnumerator());
 
@@ -111,6 +113,12 @@ file sealed class FakeAsyncPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable
         => Task.FromResult(Pagination.FromTotalCount(items.Length));
 
     public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) => this;
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return default;
+    }
 }
 
 file sealed class FakeAsyncPagedEnumerator<T>(IEnumerator<T> inner) : IAsyncPagedEnumerator<T>

@@ -33,7 +33,24 @@ internal sealed class RequestFactory(
 	IEnumerable<IRequestResolver> requestResolvers) : IRequestProvider
 {
 	private readonly IServiceProvider _serviceProvider = serviceProvider;
-	private readonly Dictionary<Type, IRequestResolver> _resolversByType = requestResolvers.ToDictionary(r => r.RequestType);
+
+	// Last registration wins. ToDictionary throws on a duplicate key, and duplicates are easy to
+	// produce: AddXRequestHandler registers a resolver unconditionally, so calling it explicitly for
+	// a handler that assembly scanning also finds threw ArgumentException on every resolution of
+	// IRequestProvider — far from the registration that caused it.
+	private readonly Dictionary<Type, IRequestResolver> _resolversByType = BuildResolverMap(requestResolvers);
+
+	private static Dictionary<Type, IRequestResolver> BuildResolverMap(IEnumerable<IRequestResolver> resolvers)
+	{
+		Dictionary<Type, IRequestResolver> map = [];
+
+		foreach (IRequestResolver resolver in resolvers)
+		{
+			map[resolver.RequestType] = resolver;
+		}
+
+		return map;
+	}
 
 	/// <summary>
 	/// Attempts to retrieve a handler delegate for the specified request type.

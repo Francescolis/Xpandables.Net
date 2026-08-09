@@ -50,8 +50,6 @@
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
     <IsAotCompatible>true</IsAotCompatible>
-    <PublishAot>true</PublishAot>
-    <PublishAotStraightUp>true</PublishAotStraightUp>
 
     <Version>10.0.10</Version>
     <AssemblyVersion>10.0.10.0</AssemblyVersion>
@@ -62,7 +60,7 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
     <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>1701;1702;CA1034;CA1812;CS1106;RDG002;</NoWarn>
+    <NoWarn>1701;1702;CA1034;CA1812;CS1106;</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

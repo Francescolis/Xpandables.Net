@@ -54,22 +54,30 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 		ArgumentNullException.ThrowIfNull(context.ProblemDetails);
 		ArgumentNullException.ThrowIfNull(context.HttpContext);
 
-		if (context.Exception is not null)
+		// A caller-supplied ProblemDetails is authoritative. It used to be discarded outright whenever
+		// an Exception was also present — which is exactly what ResultEndpointFilter and
+		// ResultMiddleware do — so the status, title, detail, extensions and any
+		// ValidationProblemDetails errors computed from the Result were thrown away and re-derived
+		// from the raw exception. The exception is now only used when nothing was supplied.
+		if (context.Exception is not null && !IsPopulated(context.ProblemDetails))
 		{
-			var result = context.Exception.ToResult();
+			Result result = context.Exception.ToResult();
 			context.ProblemDetails = result.ToProblemDetails(context.HttpContext);
 		}
 		else
 		{
-			bool isDevelopment = context.HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
 			IHttpStatusCodeExtension statusCodeExtension = context.HttpContext.RequestServices.GetService<IHttpStatusCodeExtension>()
 				?? new HttpStatusCodeExtension();
 			HttpStatusCode statusCode = (HttpStatusCode?)context.ProblemDetails.Status ?? HttpStatusCode.BadRequest;
 			context.ProblemDetails.Status ??= (int)statusCode;
 			context.ProblemDetails.Title ??= statusCodeExtension.GetTitle(statusCode);
 			context.ProblemDetails.Detail ??= statusCodeExtension.GetDetail(statusCode);
-			context.ProblemDetails.Instance ??= $"{context.HttpContext.Request.Method} {context.HttpContext.Request.Path}{context.HttpContext.Request.QueryString.Value}";
-			context.ProblemDetails.Type ??= (isDevelopment ? (statusCode.IsValidationProblem ? nameof(ValidationException) : nameof(InvalidOperationException)) : null);
+
+			// RFC 9457: both are URI references. 'instance' previously embedded the HTTP verb and the
+			// full query string; 'type' was a CLR type name shown only in development, which meant the
+			// field was absent in production rather than correct in both.
+			context.ProblemDetails.Instance ??= context.HttpContext.Request.Path;
+			context.ProblemDetails.Type ??= $"https://httpstatuses.io/{context.ProblemDetails.Status}";
 		}
 
 		context.HttpContext.Response.StatusCode = context.ProblemDetails.Status ?? StatusCodes.Status500InternalServerError;
@@ -89,4 +97,19 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 
 		return false;
 	}
+
+	/// <summary>
+	/// Determines whether a <see cref="Mvc.ProblemDetails"/> already carries information worth preserving.
+	/// </summary>
+	/// <remarks>
+	/// ASP.NET Core's own exception handling supplies a bare instance alongside the exception; a caller that
+	/// derived one from a <see cref="Result"/> supplies a fully populated one. Only the former should be
+	/// replaced.
+	/// </remarks>
+	private static bool IsPopulated(Mvc.ProblemDetails problemDetails) =>
+		problemDetails.Status is not null
+		|| !string.IsNullOrEmpty(problemDetails.Title)
+		|| !string.IsNullOrEmpty(problemDetails.Detail)
+		|| problemDetails.Extensions.Count > 0
+		|| problemDetails is Mvc.ValidationProblemDetails { Errors.Count: > 0 };
 }

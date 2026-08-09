@@ -59,12 +59,16 @@ public interface IOutboxStore
 	/// <param name="maxEvents">The maximum number of events to dequeue in a single operation. Must be greater than zero. The default is 10.</param>
 	/// <param name="visibilityTimeout">An optional duration specifying how long the dequeued events remain invisible to other consumers. If not
 	/// specified, a default timeout is used.</param>
+	/// <param name="maxAttempts">The number of delivery attempts after which an event is no longer dequeued. Events that
+	/// reach this bound stay in their failed state for inspection rather than being retried forever. Pass
+	/// <see langword="null"/> for unbounded retries.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the dequeue operation.</param>
 	/// <returns>A task that represents the asynchronous operation. The task result contains a read-only list of integration
 	/// events that were dequeued. The list will be empty if no events are available.</returns>
 	Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
 		int maxEvents = 10,
 		TimeSpan? visibilityTimeout = default,
+		int? maxAttempts = null,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>

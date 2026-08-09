@@ -79,15 +79,20 @@ public static class HttpContentExtensions
 		PaginationStrategy strategy,
 		CancellationToken cancellationToken)
 	{
-		return AsyncPagedEnumerable.Create(async ct =>
+		return AsyncPagedEnumerable.Create<TValue?>(async ct =>
 		{
 			Stream contentStream = await GetContentStreamAsync(content, ct).ConfigureAwait(false);
-			var reader = PipeReader.Create(
+			PipeReader reader = PipeReader.Create(
 				contentStream,
 				new StreamPipeReaderOptions(leaveOpen: false));
 
-			return JsonSerializer.DeserializeAsyncPagedEnumerable(
+			IAsyncPagedEnumerable<TValue?> inner = JsonSerializer.DeserializeAsyncPagedEnumerable(
 				reader, jsonTypeInfo, strategy, ct);
+
+			// The deserializer borrows the reader rather than owning it, and the reader owns the
+			// content stream. Without this wrapper nothing completed either, so every call leaked
+			// the HTTP response body.
+			return new OwningAsyncPagedEnumerable<TValue?>(inner, reader);
 		});
 	}
 

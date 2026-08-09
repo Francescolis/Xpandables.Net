@@ -548,6 +548,7 @@ public sealed class EventSourcingIntegrationTests
         public Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
             int maxEvents = 10,
             TimeSpan? visibilityTimeout = default,
+            int? maxAttempts = null,
             CancellationToken cancellationToken = default)
         {
             var result = new List<IIntegrationEvent>();

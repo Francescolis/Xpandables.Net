@@ -50,8 +50,6 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public abstract class DataSqlBuilderBase : IDataSqlBuilder
 {
-	[ThreadStatic]
-	private static int _parameterIndex;
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, string>> _columnMappingsCache = new();
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, ColumnBinding>> _columnBindingsCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
@@ -149,7 +147,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(specification);
-		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
@@ -231,7 +228,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(specification);
 
-		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
@@ -297,7 +293,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(entity);
 
-		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
@@ -322,7 +317,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 
 			object? value = property.GetValue(entity);
-			string paramName = NextParameterName();
+			string paramName = NextParameterName(parameters);
 
 			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
@@ -345,7 +340,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(data);
-		ResetParameterIndex();
+
+		// This default emits T-SQL (OUTPUT INSERTED), which is dialect-specific despite living on the
+		// dialect-agnostic base. Every shipped non-SQL-Server builder overrides it, so the behaviour is
+		// correct today — but a new builder that forgot to would have silently produced T-SQL against
+		// another engine. Refusing is the safe default; retrieving a generated key has no portable form.
+		if (Dialect is not SqlDialect.SqlServer)
+		{
+			throw new NotSupportedException(
+				$"{nameof(BuildInsertWithIdentity)} has no dialect-agnostic form. " +
+				$"The {Dialect} builder must override it with the syntax that engine uses to return a " +
+				"generated key (for example RETURNING, LAST_INSERT_ID, or an OUTPUT parameter).");
+		}
 
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
@@ -376,7 +382,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 
 			object? value = property.GetValue(data);
-			string paramName = NextParameterName();
+			string paramName = NextParameterName(parameters);
 
 			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
@@ -413,7 +419,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return BuildInsert(entityList[0]);
 		}
 
-		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
@@ -442,7 +447,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			foreach ((KeyValuePair<string, ColumnBinding> mapping, PropertyInfo? property) in properties)
 			{
 				object? value = property!.GetValue(entity);
-				string paramName = NextParameterName();
+				string paramName = NextParameterName(parameters);
 
 				values.Add($"{ParameterPrefix}{paramName}");
 				parameters.Add(CreateSqlParameter(paramName, value, mapping.Value));
@@ -474,7 +479,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			throw new InvalidOperationException("The updater must contain at least one property update.");
 		}
 
-		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
@@ -520,7 +524,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			throw new InvalidOperationException("DELETE operations are not supported when a custom source is specified. Use the default table name instead.");
 		}
 
-		ResetParameterIndex();
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
@@ -1004,7 +1007,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		{
 			// Constant value - extract and parameterize
 			object? value = ExtractConstantValue(update.ValueExpression);
-			string paramName = NextParameterName();
+			string paramName = NextParameterName(parameters);
 			parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 			return $"{quotedColumn} = {ParameterPrefix}{paramName}";
 		}
@@ -1407,7 +1410,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return "NULL";
 		}
 
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 		return $"{ParameterPrefix}{paramName}";
 	}
@@ -1569,7 +1572,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var placeholders = new List<string>(values.Count);
 		foreach (object? value in values)
 		{
-			string paramName = NextParameterName();
+			string paramName = NextParameterName(parameters);
 			parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 			placeholders.Add($"{ParameterPrefix}{paramName}");
 		}
@@ -1590,7 +1593,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{value}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
@@ -1612,7 +1615,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"{value}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
@@ -1634,7 +1637,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{value}" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 
@@ -1819,7 +1822,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return "NULL";
 		}
 
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
 		return $"{ParameterPrefix}{paramName}";
 	}
@@ -2143,12 +2146,19 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			or StringComparison.InvariantCultureIgnoreCase;
 
 	/// <summary>
-	/// Resets the parameter index for a new query.
+	/// Gets the next parameter name for the statement being built.
 	/// </summary>
-	protected static void ResetParameterIndex() => _parameterIndex = 0;
-
-	/// <summary>
-	/// Gets the next parameter name.
-	/// </summary>
-	protected static string NextParameterName() => $"p{_parameterIndex++}";
+	/// <remarks>
+	/// The name is derived from the number of parameters collected so far, which makes it a pure function of
+	/// the statement under construction. It previously came from a <see cref="ThreadStaticAttribute"/> counter
+	/// shared by every builder instance on the thread — and the builders are singletons, so any nesting or
+	/// recursion re-seeded the counter mid-statement and emitted duplicate parameter names.
+	/// </remarks>
+	/// <param name="parameters">The parameter list being accumulated for the current statement. Every caller
+	/// appends the corresponding parameter immediately after obtaining a name.</param>
+	protected static string NextParameterName(List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(parameters);
+		return $"p{parameters.Count}";
+	}
 }

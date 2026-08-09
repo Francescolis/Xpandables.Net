@@ -372,14 +372,14 @@ public sealed class IRestRequestComposerTests
     [Fact]
     public void RestPatchComposer_Order_ShouldBe100()
     {
-        var composer = new RestPatchComposer(new TestJsonSerializerContext());
+        var composer = new RestPatchComposer();
         Assert.Equal(100, composer.Order);
     }
 
     [Fact]
     public void RestPatchComposer_CanCompose_ShouldMatchCondition()
     {
-        var composer = new RestPatchComposer(new TestJsonSerializerContext());
+        var composer = new RestPatchComposer();
 		RestRequestContext context = CreatePatchBodyContext();
         Assert.True(composer.CanCompose(context));
     }
@@ -387,7 +387,7 @@ public sealed class IRestRequestComposerTests
     [Fact]
     public async Task RestPatchComposer_ComposeAsync_SetsPatchContent()
     {
-        var composer = new RestPatchComposer(new TestJsonSerializerContext());
+        var composer = new RestPatchComposer();
         var attribute = new RestPatchAttribute("/test");
         var message = new HttpRequestMessage();
         var request = new TestPatchRequestType();

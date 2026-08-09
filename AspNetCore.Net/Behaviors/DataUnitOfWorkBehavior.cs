@@ -61,7 +61,11 @@ public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork?
 			}
 			catch
 			{
-				await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+				// CancellationToken.None: a rollback is a compensating action and must still run when
+				// the failure was the cancellation itself. Passing the caller's token made
+				// RollbackAsync throw straight away, leaving the transaction to be undone only by
+				// disposal — later, and without the failure being attributable to a rollback.
+				await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
 				throw;
 			}
 		}

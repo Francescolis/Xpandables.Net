@@ -72,8 +72,12 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 		{
 			try
 			{
+				// CancellationToken.None: this is a compensating action. When the failure *is* the
+				// cancellation, passing the caller's token made FailAsync throw immediately, leaving
+				// the row stuck in PROCESSING until its visibility timeout expired. Scheduler's
+				// MarkEventAsErrorSafeAsync already takes this approach.
 				await _inbox.FailAsync(
-					cancellationToken,
+					CancellationToken.None,
 					new FailedInboxEvent(@event.EventId, consumer, exception.ToString())).ConfigureAwait(false);
 			}
 			catch (Exception failException)

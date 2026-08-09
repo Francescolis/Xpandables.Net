@@ -43,7 +43,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		ArgumentNullException.ThrowIfNull(loggerFactory);
 		ArgumentNullException.ThrowIfNull(problemDetailsService);
 
-		_logger = loggerFactory.CreateLogger(ResultLog.s_categoryName);
+		_logger = loggerFactory.CreateLogger(ResultLog.CategoryName);
 		_problemDetailsService = problemDetailsService;
 	}
 
@@ -74,7 +74,10 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 					result.StatusCode,
 					result.Exception?.ToString() ?? result.Errors.ToString());
 
-				await _problemDetailsService.WriteAsync(new ProblemDetailsContext
+				// TryWriteAsync, not WriteAsync: the latter throws when no writer matches — which
+				// includes the case where the response has already started — turning a handled
+				// failure result into an unhandled exception on top of it.
+				_ = await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
 				{
 					HttpContext = context.HttpContext,
 					ProblemDetails = result.ToProblemDetails(context.HttpContext),

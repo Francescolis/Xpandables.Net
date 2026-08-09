@@ -51,8 +51,12 @@ public sealed class RestQueryStringComposer : IRestRequestComposer
 
         IDictionary<string, string?>? queryString = ((IRestQueryString)context.Request).GetQueryString();
 
-        string basePath = context.Attribute.Path
-            ?? context.Message.RequestUri?.OriginalString
+        // The running URI, not the attribute template. Attribute.Path defaults to "/" and is never
+        // null, so reading it first made the fallbacks dead code and discarded the substitution
+        // performed by RestPathStringComposer, which runs earlier: a request implementing both
+        // IRestPathString and IRestQueryString sent its placeholders literally.
+        string basePath = context.Message.RequestUri?.OriginalString
+            ?? context.Attribute.Path
             ?? "/";
 
         string queryStringPath = basePath.AddQueryString(queryString);
@@ -100,12 +104,17 @@ public static class HttpClientRequestQueryStringExtensions
         _ = sb.Append(uriToBeAppended);
         foreach (KeyValuePair<string, string?> parameter in queryString)
         {
+            // A null value omits the parameter, as the builder API documents. Emitting a bare
+            // "key=" instead is a different thing on the wire: present but empty.
+            if (parameter.Value is null)
+            {
+                continue;
+            }
+
             _ = sb.Append(hasQuery ? '&' : '?');
             _ = sb.Append(UrlEncoder.Default.Encode(parameter.Key));
             _ = sb.Append('=');
-            _ = sb.Append(parameter.Value is null
-                ? null
-                : UrlEncoder.Default.Encode(parameter.Value));
+            _ = sb.Append(UrlEncoder.Default.Encode(parameter.Value));
             hasQuery = true;
         }
 

@@ -32,16 +32,12 @@ public sealed record SchedulerOptions
 	public bool IsEventSchedulerEnabled { get; set; } = true;
 
 	/// <summary>
-	/// Gets the maximum number of retries for the scheduler before giving up.
+	/// Gets the number of delivery attempts after which an event is no longer dequeued.
 	/// </summary>
+	/// <remarks>An event that keeps failing is retried this many times and then left in its failed state
+	/// for inspection, instead of consuming a slot in every subsequent batch forever.</remarks>
 	[Range(1, 100)]
 	public uint MaxSchedulerRetries { get; set; } = 5;
-
-	/// <summary>
-	/// Gets the interval between scheduler retries in milliseconds.
-	/// </summary>
-	[Range(100, 60000)]
-	public uint SchedulerRetryInterval { get; set; } = 500;
 
 	/// <summary>
 	/// Gets the frequency of the scheduler execution in milliseconds.
@@ -100,12 +96,30 @@ public sealed record SchedulerOptions
 	public uint BackoffMaxDelayMs { get; set; } = 300000;
 
 	/// <summary>
+	/// Gets a value indicating whether backoff delays are randomized.
+	/// </summary>
+	/// <remarks>Full jitter is applied when enabled, spreading the delay uniformly between the base delay
+	/// and the computed ceiling. Disable it only when reproducible timing matters more than avoiding
+	/// synchronized retries across workers.</remarks>
+	public bool UseBackoffJitter { get; set; } = true;
+
+	/// <summary>
 	/// Gets a value indicating whether to enable detailed performance metrics collection.
 	/// </summary>
 	public bool EnableMetrics { get; set; } = true;
 
 	/// <summary>
-	/// Gets a value indicating whether to enable health checks for the scheduler.
+	/// Gets a value indicating whether the scheduler reports its state for health checks.
 	/// </summary>
+	/// <remarks>When enabled, <c>AddXSchedulerHealthCheck</c> reports the scheduler as unhealthy once its
+	/// circuit breaker has opened, and degraded while it is retrying. When disabled the check always
+	/// reports healthy, so a deployment can keep the endpoint registered without letting scheduler state
+	/// affect readiness.</remarks>
 	public bool EnableHealthChecks { get; set; } = true;
+
+	/// <summary>
+	/// Gets the number of consecutive failures tolerated before the scheduler is reported unhealthy.
+	/// </summary>
+	[Range(1, 100)]
+	public int UnhealthyAfterConsecutiveFailures { get; set; } = 3;
 }

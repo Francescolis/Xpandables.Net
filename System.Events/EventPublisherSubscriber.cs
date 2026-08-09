@@ -37,26 +37,28 @@ public sealed class EventPublisherSubscriber(
 
 		Type eventType = @event.GetType();
 		var tasks = new List<Task>();
-		EventHandlerCollection handlers = GetHandlersOf(eventType);
 
-		foreach (Action<TEvent> action in handlers.SyncHandlers.Cast<Action<TEvent>>())
+		// Handlers are keyed by the type they subscribed to, which is not necessarily the runtime type
+		// of the event: a subscriber to a base type or interface must still be invoked for a derived
+		// instance. Looking up the runtime type alone missed those subscribers entirely, and casting
+		// whatever it did find to the publish-site's TEvent threw InvalidCastException when the two
+		// differed. Each handler therefore carries an invoker closed over its own subscribed type.
+		foreach (KeyValuePair<Type, EventHandlerCollection> entry in _subscribers)
 		{
-			tasks.Add(ExecuteHandlerSafelyAsync(() => { action(@event); return Task.CompletedTask; }));
-		}
+			if (!entry.Key.IsAssignableFrom(eventType))
+			{
+				continue;
+			}
 
-		foreach (Func<TEvent, CancellationToken, Task> func in handlers.AsyncHandlers.Cast<Func<TEvent, CancellationToken, Task>>())
-		{
-			tasks.Add(ExecuteHandlerSafelyAsync(() => func(@event, cancellationToken)));
-		}
-
-		foreach (IEventConsumer<TEvent> serviceHandler in handlers.ServiceHandlers.Cast<IEventConsumer<TEvent>>())
-		{
-			tasks.Add(ExecuteHandlerSafelyAsync(() => serviceHandler.ConsumeAsync(@event, cancellationToken)));
+			foreach (Func<IEvent, CancellationToken, Task> invoker in entry.Value.Invokers)
+			{
+				tasks.Add(invoker(@event, cancellationToken));
+			}
 		}
 
 		if (handlerRegistry.TryGetWrapper(eventType, out IEventConsumerWrapper? wrapper))
 		{
-			tasks.Add(ExecuteHandlerSafelyAsync(() => wrapper.ConsumeAsync(@event, cancellationToken)));
+			tasks.Add(wrapper.ConsumeAsync(@event, cancellationToken));
 		}
 
 		if (tasks.Count > 0)
@@ -71,15 +73,35 @@ public sealed class EventPublisherSubscriber(
 
 	/// <inheritdoc/>
 	public void Subscribe<TEvent>(Action<TEvent> consumer) where TEvent : class, IEvent
-		=> GetOrCreateHandlersOf<TEvent>().AddSyncHandler(consumer);
+	{
+		ArgumentNullException.ThrowIfNull(consumer);
+
+		GetOrCreateHandlersOf<TEvent>().AddSyncHandler(consumer, (@event, _) =>
+		{
+			consumer((TEvent)@event);
+			return Task.CompletedTask;
+		});
+	}
 
 	/// <inheritdoc/>
 	public void Subscribe<TEvent>(Func<TEvent, CancellationToken, Task> consumer) where TEvent : class, IEvent
-		=> GetOrCreateHandlersOf<TEvent>().AddAsyncHandler(consumer);
+	{
+		ArgumentNullException.ThrowIfNull(consumer);
+
+		GetOrCreateHandlersOf<TEvent>().AddAsyncHandler(
+			consumer,
+			(@event, cancellationToken) => consumer((TEvent)@event, cancellationToken));
+	}
 
 	/// <inheritdoc/>
 	public void Subscribe<TEvent>(IEventConsumer<TEvent> consumer) where TEvent : class, IEvent
-		=> GetOrCreateHandlersOf<TEvent>().AddServiceHandler(consumer);
+	{
+		ArgumentNullException.ThrowIfNull(consumer);
+
+		GetOrCreateHandlersOf<TEvent>().AddServiceHandler(
+			consumer,
+			(@event, cancellationToken) => consumer.ConsumeAsync((TEvent)@event, cancellationToken));
+	}
 
 	/// <inheritdoc/>
 	public IDisposable SubscribeDisposable<TEvent>(Action<TEvent> consumer) where TEvent : class, IEvent
@@ -120,33 +142,34 @@ public sealed class EventPublisherSubscriber(
 		_subscribers.Clear();
 	}
 
-	private static async Task ExecuteHandlerSafelyAsync(Func<Task> handler)
-		=> await handler().ConfigureAwait(false);
-
 	private EventHandlerCollection GetOrCreateHandlersOf<TEvent>() where TEvent : class, IEvent
-		=> _subscribers.GetOrAdd(typeof(TEvent), _ => new EventHandlerCollection());
+		=> _subscribers.GetOrAdd(typeof(TEvent), static _ => new EventHandlerCollection());
 
-	private EventHandlerCollection GetHandlersOf(Type eventType)
-		=> _subscribers.TryGetValue(eventType, out EventHandlerCollection? handlers) ? handlers : EventHandlerCollection.Empty;
-
+	/// <summary>
+	/// Holds the handlers subscribed against one event type.
+	/// </summary>
+	/// <remarks>
+	/// Each handler is stored as the original delegate or consumer (the identity used by Unsubscribe) paired
+	/// with an invoker that casts the published event to the subscribed type. Keeping the cast at the
+	/// subscription site is what makes dispatch by runtime type type-safe.
+	/// </remarks>
 	private sealed class EventHandlerCollection
 	{
-		public static readonly EventHandlerCollection Empty = new();
+		private readonly ConcurrentDictionary<object, Func<IEvent, CancellationToken, Task>> _syncHandlers = new();
+		private readonly ConcurrentDictionary<object, Func<IEvent, CancellationToken, Task>> _asyncHandlers = new();
+		private readonly ConcurrentDictionary<object, Func<IEvent, CancellationToken, Task>> _serviceHandlers = new();
 
-		private readonly ConcurrentDictionary<object, byte> _syncHandlers = new();
-		private readonly ConcurrentDictionary<object, byte> _asyncHandlers = new();
-		private readonly ConcurrentDictionary<object, byte> _serviceHandlers = new();
+		public IEnumerable<Func<IEvent, CancellationToken, Task>> Invokers =>
+			_syncHandlers.Values.Concat(_asyncHandlers.Values).Concat(_serviceHandlers.Values);
 
-		public IEnumerable<object> SyncHandlers => _syncHandlers.Keys;
-		public IEnumerable<object> AsyncHandlers => _asyncHandlers.Keys;
-		public IEnumerable<object> ServiceHandlers => _serviceHandlers.Keys;
+		public void AddSyncHandler(object handler, Func<IEvent, CancellationToken, Task> invoker)
+			=> _syncHandlers.TryAdd(handler, invoker);
 
-		public int Count => _syncHandlers.Count + _asyncHandlers.Count + _serviceHandlers.Count;
-		public bool IsEmpty => Count == 0;
+		public void AddAsyncHandler(object handler, Func<IEvent, CancellationToken, Task> invoker)
+			=> _asyncHandlers.TryAdd(handler, invoker);
 
-		public void AddSyncHandler(object handler) => _syncHandlers.TryAdd(handler, 0);
-		public void AddAsyncHandler(object handler) => _asyncHandlers.TryAdd(handler, 0);
-		public void AddServiceHandler(object handler) => _serviceHandlers.TryAdd(handler, 0);
+		public void AddServiceHandler(object handler, Func<IEvent, CancellationToken, Task> invoker)
+			=> _serviceHandlers.TryAdd(handler, invoker);
 
 		public bool RemoveSyncHandler(object handler) => _syncHandlers.TryRemove(handler, out _);
 		public bool RemoveAsyncHandler(object handler) => _asyncHandlers.TryRemove(handler, out _);

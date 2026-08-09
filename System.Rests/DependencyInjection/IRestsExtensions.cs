@@ -17,6 +17,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Rests;
+using System.Security.Cryptography;
 using System.Rests.RequestBuilders;
 using System.Rests.ResponseBuilders;
 
@@ -117,13 +118,26 @@ public static class IRestsExtensions
 			// Add retry policy if configured
 			if (options.Retry is not null)
 			{
+				RestRetryOptions retry = options.Retry;
+
 				resilienceBuilder.AddRetry(new HttpRetryStrategyOptions
 				{
-					MaxRetryAttempts = options.Retry.MaxRetryAttempts,
-					Delay = options.Retry.Delay,
-					MaxDelay = options.Retry.MaxDelay,
-					UseJitter = options.Retry.JitterFactor > 0,
-					BackoffType = options.Retry.UseExponentialBackoff
+					MaxRetryAttempts = retry.MaxRetryAttempts,
+					Delay = retry.Delay,
+					MaxDelay = retry.MaxDelay,
+
+					// The pipeline's own UseJitter is a flag with a fixed spread, which cannot express
+					// a configured magnitude. Applying jitter through the delay generator instead is
+					// what makes JitterFactor mean something.
+					UseJitter = false,
+					DelayGenerator = retry.JitterFactor > 0
+						? args => ValueTask.FromResult<TimeSpan?>(ApplyJitter(
+							ComputeBaseDelay(retry, args.AttemptNumber),
+							retry.JitterFactor,
+							retry.MaxDelay))
+						: null,
+
+					BackoffType = retry.UseExponentialBackoff
 						? DelayBackoffType.Exponential
 						: DelayBackoffType.Constant,
 					ShouldHandle = args =>
@@ -134,7 +148,12 @@ public static class IRestsExtensions
 							bool shouldRetry = options.Retry.RetryableStatusCodes.Contains(statusCode);
 							return ValueTask.FromResult(shouldRetry);
 						}
-						return ValueTask.FromResult(args.Outcome.Exception is not null);
+
+						// Cancellation is a decision, not a transient fault. Treating every exception
+						// as retryable meant a caller who cancelled had their request re-issued up to
+						// MaxRetryAttempts times before the cancellation took effect.
+						return ValueTask.FromResult(
+							args.Outcome.Exception is not null and not OperationCanceledException);
 					}
 				});
 			}
@@ -151,11 +170,55 @@ public static class IRestsExtensions
 				});
 			}
 
-			// Add timeout
-			resilienceBuilder.AddTimeout(options.Timeout);
+			// Per-attempt timeout, deliberately shorter than the client's overall budget.
+			//
+			// Using options.Timeout here made the attempt timeout equal to the total budget, which
+			// the RestClient also enforces with its own linked CancellationTokenSource. The first
+			// attempt could therefore consume the entire budget and every configured retry was dead
+			// on arrival. AttemptTimeout divides the budget across the attempts that may be made.
+			resilienceBuilder.AddTimeout(options.AttemptTimeout);
 		});
 
 		return builder;
+	}
+
+	/// <summary>
+	/// Computes the un-jittered delay for a retry attempt.
+	/// </summary>
+	private static TimeSpan ComputeBaseDelay(RestRetryOptions retry, int attemptNumber)
+	{
+		if (!retry.UseExponentialBackoff)
+		{
+			return retry.Delay;
+		}
+
+		// The exponent is clamped before use so a high attempt count cannot overflow to infinity.
+		double factor = Math.Pow(2, Math.Min(attemptNumber, 20));
+
+		return TimeSpan.FromMilliseconds(Math.Min(
+			retry.Delay.TotalMilliseconds * factor,
+			retry.MaxDelay.TotalMilliseconds));
+	}
+
+	/// <summary>
+	/// Spreads a delay by ± <paramref name="jitterFactor"/>, clamped to <paramref name="maxDelay"/>.
+	/// </summary>
+	private static TimeSpan ApplyJitter(TimeSpan delay, double jitterFactor, TimeSpan maxDelay)
+	{
+		double factor = Math.Clamp(jitterFactor, 0d, 1d);
+		double delayMs = delay.TotalMilliseconds;
+		double spreadMs = delayMs * factor;
+
+		if (spreadMs < 1)
+		{
+			return delay;
+		}
+
+		// Unbiased and allocation-free, unlike creating a generator per call and taking a modulus.
+		double offsetMs = RandomNumberGenerator.GetInt32((int)Math.Min(spreadMs * 2, int.MaxValue)) - spreadMs;
+		double jitteredMs = Math.Max(0, delayMs + offsetMs);
+
+		return TimeSpan.FromMilliseconds(Math.Min(jitteredMs, maxDelay.TotalMilliseconds));
 	}
 
 	/// <summary>

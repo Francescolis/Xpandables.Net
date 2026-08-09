@@ -36,6 +36,34 @@ public sealed class AsyncPagedResultTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_DisposesTheSequence()
+    {
+        var results = new FakeAsyncPagedEnumerable<string>(["a", "b"]);
+        var context = new FakeJsonSerializerContext();
+        var sut = new AsyncPagedResult<string>(results, context);
+        var httpContext = new DefaultHttpContext();
+
+        await sut.ExecuteAsync(httpContext);
+
+        // IResult has no disposal hook, so ExecuteAsync is the only place the sequence — which may own
+        // a reader or an HTTP response body — can be released.
+        Assert.True(results.Disposed);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DisposesTheSequence_EvenWhenSerializationFails()
+    {
+        var results = new FaultingAsyncPagedEnumerable<string>();
+        var context = new FakeJsonSerializerContext();
+        var sut = new AsyncPagedResult<string>(results, context);
+        var httpContext = new DefaultHttpContext();
+
+        _ = await Assert.ThrowsAnyAsync<Exception>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.True(results.Disposed);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_NullHttpContext_ThrowsArgumentNullException()
     {
         var results = new FakeAsyncPagedEnumerable<string>(["a"]);
@@ -94,6 +122,8 @@ public sealed class AsyncPagedResultTests
 
 file sealed class FaultingAsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>
 {
+    public bool Disposed { get; private set; }
+
     public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         => new FaultingAsyncPagedEnumerator<T>();
 
@@ -101,6 +131,12 @@ file sealed class FaultingAsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>
         => Task.FromResult(Pagination.FromTotalCount(10));
 
     public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) => this;
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return default;
+    }
 }
 
 file sealed class FaultingAsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
@@ -127,6 +163,8 @@ file sealed class FaultingAsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 
 file sealed class FakeAsyncPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable<T>
 {
+    public bool Disposed { get; private set; }
+
     public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
         => new FakeAsyncPagedEnumerator<T>(((IEnumerable<T>)items).GetEnumerator());
 
@@ -134,6 +172,12 @@ file sealed class FakeAsyncPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable
         => Task.FromResult(Pagination.FromTotalCount(items.Length));
 
     public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) => this;
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return default;
+    }
 }
 
 file sealed class FakeAsyncPagedEnumerator<T>(IEnumerator<T> inner) : IAsyncPagedEnumerator<T>

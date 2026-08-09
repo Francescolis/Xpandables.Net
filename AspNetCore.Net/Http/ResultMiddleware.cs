@@ -46,7 +46,7 @@ public sealed class ResultMiddleware : IMiddleware
 		ArgumentNullException.ThrowIfNull(loggerFactory);
 		ArgumentNullException.ThrowIfNull(problemDetailsService);
 
-		_logger = loggerFactory.CreateLogger(ResultLog.s_categoryName);
+		_logger = loggerFactory.CreateLogger(ResultLog.CategoryName);
 		_problemDetailsService = problemDetailsService;
 	}
 

@@ -50,8 +50,6 @@
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
     <IsAotCompatible>true</IsAotCompatible>
-    <PublishAot>true</PublishAot>
-    <PublishAotStraightUp>true</PublishAotStraightUp>
 
     <Version>10.0.10</Version>
     <AssemblyVersion>10.0.10.0</AssemblyVersion>

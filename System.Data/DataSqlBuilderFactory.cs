@@ -61,27 +61,6 @@ public sealed class DataSqlBuilderFactory : IDataSqlBuilderFactory
 	/// <param name="providerInvariantName">The provider invariant name.</param>
 	/// <returns>The corresponding SQL dialect.</returns>
 	/// <exception cref="ArgumentException">Thrown when the provider is not recognized.</exception>
-	public static SqlDialect GetDialectFromProvider(string providerInvariantName)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
-
-		// Normalize for comparison
-		string normalized = providerInvariantName.ToUpperInvariant();
-
-		return normalized switch
-		{
-			_ when normalized.Contains("SQLCLIENT", StringComparison.Ordinal) => SqlDialect.SqlServer,
-			_ when normalized.Contains("NPGSQL", StringComparison.Ordinal) => SqlDialect.PostgreSql,
-			_ when normalized.Contains("MYSQL", StringComparison.Ordinal) => SqlDialect.MySql,
-			_ when normalized.Contains("ORACLE", StringComparison.Ordinal) => SqlDialect.Oracle,
-			DbProviders.MsSqlServer.InvariantName => SqlDialect.SqlServer,
-			DbProviders.PostgreSql.InvariantName => SqlDialect.PostgreSql,
-			DbProviders.MySql.InvariantName => SqlDialect.MySql,
-			DbProviders.Oracle.InvariantName => SqlDialect.Oracle,
-			_ => throw new ArgumentException(
-				$"Unknown database provider: '{providerInvariantName}'. " +
-				$"Supported providers: {DbProviders.MsSqlServer.InvariantName}, {DbProviders.PostgreSql.InvariantName}, {DbProviders.MySql.InvariantName}, {DbProviders.Oracle.InvariantName}",
-				nameof(providerInvariantName))
-		};
-	}
+	public static SqlDialect GetDialectFromProvider(string providerInvariantName) =>
+		DbProviders.GetDialect(providerInvariantName);
 }

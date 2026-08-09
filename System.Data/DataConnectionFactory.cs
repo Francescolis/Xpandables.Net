@@ -27,15 +27,42 @@ namespace System.Data;
 /// Ensure the provider is registered before using this factory by calling 
 /// <c>DbProviderFactories.RegisterFactory</c>.
 /// </remarks>
-/// <param name="providerInvariantName">The invariant name of the database provider 
+/// <param name="providerInvariantName">The invariant name of the database provider
 /// (e.g., <see cref="DbProviders.MsSqlServer.InvariantName"/>).</param>
 /// <param name="connectionString">The connection string to use when creating connections.</param>
+/// <param name="dialect">The SQL dialect the provider speaks.</param>
 /// <exception cref="ArgumentException">
 /// Thrown when <paramref name="providerInvariantName"/> or <paramref name="connectionString"/> is null or empty.
 /// </exception>
-public sealed class DataConnectionFactory(string providerInvariantName, string connectionString) : IDataConnectionFactory
+public sealed class DataConnectionFactory(string providerInvariantName, string connectionString, SqlDialect dialect)
+	: IDataConnectionFactory
 {
 	private readonly DbProviderFactory _providerFactory = DbProviders.GetFactory(providerInvariantName);
+
+	/// <summary>
+	/// Initializes a factory whose dialect is inferred from <paramref name="providerInvariantName"/>.
+	/// </summary>
+	/// <param name="providerInvariantName">The invariant name of the database provider.</param>
+	/// <param name="connectionString">The connection string to use when creating connections.</param>
+	/// <exception cref="ArgumentException">
+	/// Thrown when either argument is null or empty, or when the provider is not one this library can map
+	/// to a dialect. Inference previously fell back to <see cref="SqlDialect.SqlServer"/> for anything
+	/// unrecognised, so a typo in the provider name produced T-SQL against whatever engine was actually
+	/// connected — a failure that surfaces far from its cause. Use the overload that takes an explicit
+	/// <see cref="SqlDialect"/> for a custom provider.
+	/// </exception>
+	public DataConnectionFactory(string providerInvariantName, string connectionString)
+		: this(providerInvariantName, connectionString, ResolveDialect(providerInvariantName))
+	{
+	}
+
+	private static SqlDialect ResolveDialect(string providerInvariantName)
+	{
+		// Report an unregistered provider before an unmappable one: registration is the more common
+		// and more actionable mistake, and reporting it second would mask it.
+		_ = DbProviders.GetFactory(providerInvariantName);
+		return DbProviders.GetDialect(providerInvariantName);
+	}
 
 	/// <inheritdoc />
 	public string ProviderInvariantName { get; } = !string.IsNullOrWhiteSpace(providerInvariantName)
@@ -48,25 +75,7 @@ public sealed class DataConnectionFactory(string providerInvariantName, string c
 		: throw new ArgumentException("Connection string cannot be null or empty.", nameof(connectionString));
 
 	/// <inheritdoc />
-	public SqlDialect Dialect => MapProviderToDialect(ProviderInvariantName);
-
-	/// <summary>
-	/// Maps a provider invariant name to the corresponding SQL dialect.
-	/// </summary>
-	/// <param name="providerInvariantName">The provider invariant name.</param>
-	/// <returns>The corresponding SQL dialect, or SqlServer if not recognized.</returns>
-	private static SqlDialect MapProviderToDialect(string providerInvariantName)
-	{
-		return providerInvariantName switch
-		{
-			DbProviders.MsSqlServer.InvariantName => SqlDialect.SqlServer,
-			DbProviders.PostgreSql.InvariantName => SqlDialect.PostgreSql,
-			DbProviders.MySql.InvariantName => SqlDialect.MySql,
-			DbProviders.Oracle.InvariantName => SqlDialect.Oracle,
-			DbProviders.SQLite.InvariantName => SqlDialect.SQLite,
-			_ => SqlDialect.SqlServer, // Default to SQL Server
-		};
-	}
+	public SqlDialect Dialect { get; } = dialect;
 
 	/// <inheritdoc />
 	public DbConnection CreateConnection()

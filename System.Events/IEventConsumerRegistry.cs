@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 
@@ -68,9 +69,24 @@ public sealed class EventConsumerRegistry(IServiceProvider rootProvider) : IEven
 /// <param name="serviceProvider">The service provider used to resolve registered <see cref="IEventConsumerWrapper"/> instances.</param>
 public sealed class StaticEventConsumerRegistry(IServiceProvider serviceProvider) : IEventConsumerRegistry
 {
-	private readonly ImmutableDictionary<Type, IEventConsumerWrapper> _mapper =
-		serviceProvider.GetServices<IEventConsumerWrapper>()
-			.ToImmutableDictionary(w => w.EventType);
+	// Last registration wins. ToImmutableDictionary throws on a duplicate key, so registering two
+	// wrappers for one event type failed at construction rather than being resolvable.
+	private readonly FrozenDictionary<Type, IEventConsumerWrapper> _mapper =
+		BuildMap(serviceProvider);
+
+	private static FrozenDictionary<Type, IEventConsumerWrapper> BuildMap(IServiceProvider serviceProvider)
+	{
+		ArgumentNullException.ThrowIfNull(serviceProvider);
+
+		Dictionary<Type, IEventConsumerWrapper> map = [];
+
+		foreach (IEventConsumerWrapper wrapper in serviceProvider.GetServices<IEventConsumerWrapper>())
+		{
+			map[wrapper.EventType] = wrapper;
+		}
+
+		return map.ToFrozenDictionary();
+	}
 
 	/// <inheritdoc/>
 	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>

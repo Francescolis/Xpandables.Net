@@ -49,11 +49,16 @@ public interface IEvent
 	/// <summary>
 	/// Gets the name of the event type represented by this instance.
 	/// </summary>
-	/// <remarks>This method returns the name of the class as the event name. Override this method in derived
-	/// classes if a custom event name is required.</remarks>
-	/// <returns>A string containing the name of the event type. The value corresponds to the runtime type name of the current
-	/// object.</returns>
-	string GetEventName() => GetType().Name;
+	/// <remarks>
+	/// <para>Returns the value of the type's <see cref="EventNameAttribute"/> when it declares one, and the simple
+	/// CLR type name otherwise.</para>
+	/// <para>The simple type name is a poor discriminator for stored events: renaming the class orphans every row
+	/// already written under the old name, and two events with the same class name in different namespaces collide
+	/// in the type registry. Declare <see cref="EventNameAttribute"/> on every persisted event type — the fallback
+	/// exists for compatibility with stores already written without it, not as the recommended choice.</para>
+	/// </remarks>
+	/// <returns>The name under which events of this type are persisted.</returns>
+	string GetEventName() => EventNameResolver.GetName(GetType());
 
 	/// <summary>
 	/// Tries to parse <see cref="CausationId"/> as a <see cref="Guid"/>.

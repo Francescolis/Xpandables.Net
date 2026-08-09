@@ -14,9 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Generic.Internal;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq.Expressions;
 
 namespace System.Collections.Generic;
@@ -121,9 +119,7 @@ public static class CursorOptions
 	/// null, a default parser is used.</param>
 	/// <returns>A <see cref="CursorOptions{TSource}"/> instance configured with the specified selector, direction, inclusivity,
 	/// and optional formatter and parser.</returns>
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
-	public static CursorOptions<TSource> Create<TSource, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCursor>(
+	public static CursorOptions<TSource> Create<TSource, TCursor>(
 		Expression<Func<TSource, TCursor>> selector,
 		CursorDirection direction = CursorDirection.Forward,
 		bool isInclusive = false,
@@ -139,15 +135,10 @@ public static class CursorOptions
 			Direction = direction,
 			IsInclusive = isInclusive,
 			TokenFormatter = formatter is null
-				? token => CursorTokenConverters.Format(token, typeof(TCursor))
-				: token => formatter(token switch
-				{
-					null => default,
-					TCursor typed => typed,
-					_ => InternalExtensions.ChangeTypeNullable<TCursor>(token, CultureInfo.InvariantCulture)
-				}),
+				? CursorTokenConverter<TCursor>.Format
+				: token => formatter(CursorTokenConverter<TCursor>.Coerce(token)),
 			TokenParser = parser is null
-				? value => CursorTokenConverters.Parse(value, typeof(TCursor))
+				? CursorTokenConverter<TCursor>.Parse
 				: value => parser(value),
 		};
 	}
@@ -174,7 +165,7 @@ public readonly record struct CursorOptionsBuilder<TSource>
 	/// <typeparam name="TCursor">The type of the cursor value.</typeparam>
 	/// <param name="selector">An expression that selects the cursor key from a source element.</param>
 	/// <returns>A <see cref="CursorOptionsBuilder{TSource, TCursor}"/> with the key selector applied.</returns>
-	public CursorOptionsBuilder<TSource, TCursor> WithKey<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCursor>(
+	public CursorOptionsBuilder<TSource, TCursor> WithKey<TCursor>(
 		Expression<Func<TSource, TCursor>> selector)
 	{
 		ArgumentNullException.ThrowIfNull(selector);
@@ -187,7 +178,7 @@ public readonly record struct CursorOptionsBuilder<TSource>
 /// </summary>
 /// <typeparam name="TSource">The type of the source elements over which the cursor operates.</typeparam>
 /// <typeparam name="TCursor">The type of the cursor value used for pagination or navigation.</typeparam>
-public readonly record struct CursorOptionsBuilder<TSource, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCursor>
+public readonly record struct CursorOptionsBuilder<TSource, TCursor>
 {
 	private readonly Expression<Func<TSource, TCursor>>? _selector;
 	private readonly CursorDirection _direction;
@@ -267,8 +258,6 @@ public readonly record struct CursorOptionsBuilder<TSource, [DynamicallyAccessed
 	/// Builds and returns the configured <see cref="CursorOptions{TSource}"/> instance.
 	/// </summary>
 	/// <returns>A <see cref="CursorOptions{TSource}"/> configured from the current builder state.</returns>
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
 	public CursorOptions<TSource> Build()
 	{
 		Expression<Func<TSource, TCursor>>? selector = _selector;
@@ -285,49 +274,13 @@ public readonly record struct CursorOptionsBuilder<TSource, [DynamicallyAccessed
 	/// by calling <see cref="Build"/>. Alternate for the implicit conversion operator.
 	/// </summary>
 	/// <returns>A <see cref="CursorOptions{TSource}"/> configured from the current builder state.</returns>
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
 	public CursorOptions<TSource> ToCursorOptions() => Build();
 
 	/// <summary>
 	/// Implicitly converts the builder to a <see cref="CursorOptions{TSource}"/> instance
 	/// by calling <see cref="Build"/>.
 	/// </summary>
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "TCursor is annotated with DynamicallyAccessedMembers.")]
 	public static implicit operator CursorOptions<TSource>(CursorOptionsBuilder<TSource, TCursor> builder)
 		=> builder.Build();
 }
 
-internal static class CursorTokenConverters
-{
-	public static string? Format(
-		object? token,
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type cursorType)
-	{
-		if (token is null)
-		{
-			return null;
-		}
-
-		return cursorType == typeof(string)
-			? (string)token
-			: Convert.ToString(token, CultureInfo.InvariantCulture);
-	}
-
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "cursorType is annotated with DynamicallyAccessedMembers.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "cursorType is annotated with DynamicallyAccessedMembers.")]
-	public static object? Parse(
-		string? value,
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type cursorType)
-	{
-		if (value is null)
-		{
-			return null;
-		}
-
-		return cursorType == typeof(string)
-			? value
-			: InternalExtensions.ChangeTypeNullable(value, cursorType, CultureInfo.InvariantCulture);
-	}
-}

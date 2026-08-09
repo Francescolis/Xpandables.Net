@@ -14,38 +14,32 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace System;
 
 /// <summary>
-/// Provides functionality to resolve .NET types by name, using a memory cache to optimize repeated lookups across
-/// loaded assemblies.
+/// Provides functionality to resolve .NET types by name, using a process-wide registry populated by
+/// <see cref="RegisterAssemblies(System.Predicate{Type}, System.Collections.Generic.IEnumerable{Assembly})"/>
+/// to avoid repeated reflection over loaded assemblies.
 /// </summary>
-/// <remarks>This class filters out common system and Microsoft assemblies when searching for types, focusing on
-/// application-specific assemblies. Type lookups are cached for 30 minutes to reduce repeated reflection overhead. This
-/// class is thread-safe and intended for use in scenarios where type resolution by name is required, such as
-/// deserialization or dynamic type loading.</remarks>
-public sealed class CacheTypeResolver : Disposable, ICacheTypeResolver
+/// <remarks>
+/// <para>This class filters out common system and Microsoft assemblies when searching for types, focusing on
+/// application-specific assemblies. It is thread-safe and intended for use in scenarios where type resolution by
+/// name is required, such as deserialization or dynamic type loading.</para>
+/// <para>The registry holds strong references and is never evicted. <see cref="Type"/> instances for loaded
+/// assemblies are not collectable in practice, so a weak, expiring cache offered no memory benefit while making
+/// resolution failures possible long after registration — a resolver instance being disposed, or an entry being
+/// swept, would silently break every persisted type name.</para>
+/// </remarks>
+public sealed class CacheTypeResolver : ICacheTypeResolver
 {
-	private static MemoryAwareCache<string, Type> s_memoryCache = new(TimeSpan.Zero, TimeSpan.Zero);
+	private static readonly ConcurrentDictionary<string, Type> s_types = new(StringComparer.Ordinal);
 	private static Assembly[] s_assemblies = [];
 	private static readonly string[] s_legacyPrefixes =
 		["System.", "Microsoft.", "netstandard", "WindowsBase", "PresentationCore", "PresentationFramework", "Xpandables"];
-
-	/// <summary>
-	/// Initializes a new instance of the CacheTypeResolver class using the specified memory cache.
-	/// </summary>
-	/// <param name="memoryCache">An optional memory-aware cache to use for storing type mappings. 
-	/// If null, a default cache is used.</param>
-	public CacheTypeResolver(MemoryAwareCache<string, Type>? memoryCache = default)
-	{
-		if (memoryCache is not null)
-		{
-			s_memoryCache = memoryCache;
-		}
-	}
 
 	/// <summary>
 	/// Registers the specified assemblies for type resolution. If no assemblies are provided, registers all assemblies
@@ -74,9 +68,34 @@ public sealed class CacheTypeResolver : Disposable, ICacheTypeResolver
 	/// <param name="assemblies">An array of assemblies from which types will be considered for registration. If no assemblies are specified, all
 	/// currently loaded assemblies in the application domain are used.</param>
 	[RequiresUnreferencedCode("Uses reflection to load types from assemblies.")]
-	public static void RegisterAssemblies(Predicate<Type> predicate, params IEnumerable<Assembly> assemblies)
+	public static void RegisterAssemblies(Predicate<Type> predicate, params IEnumerable<Assembly> assemblies) =>
+		RegisterAssemblies(predicate, static type => type.Name, assemblies);
+
+	/// <summary>
+	/// Registers types from the specified assemblies under a caller-chosen name.
+	/// </summary>
+	/// <remarks>
+	/// <para>The name selector exists so that a caller can register a type under a stable discriminator rather
+	/// than its CLR name — persisted events being the motivating case, where a class rename must not orphan
+	/// stored rows.</para>
+	/// <para>Registering two different types under one name throws. It previously used <c>TryAdd</c>, which kept
+	/// whichever type happened to be enumerated first and discarded the other silently; every value stored under
+	/// the losing type then resolved to the wrong CLR type or failed to resolve at all, far from the cause.
+	/// Re-registering the same type under the same name remains a no-op, so calling this more than once is
+	/// safe.</para>
+	/// </remarks>
+	/// <param name="predicate">Selects which types to register.</param>
+	/// <param name="nameSelector">Produces the registration name for a type.</param>
+	/// <param name="assemblies">The assemblies to scan; all non-legacy loaded assemblies when empty.</param>
+	/// <exception cref="InvalidOperationException">Two different types map to the same name.</exception>
+	[RequiresUnreferencedCode("Uses reflection to load types from assemblies.")]
+	public static void RegisterAssemblies(
+		Predicate<Type> predicate,
+		Func<Type, string> nameSelector,
+		params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
+		ArgumentNullException.ThrowIfNull(nameSelector);
 
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
 
@@ -96,9 +115,22 @@ public sealed class CacheTypeResolver : Disposable, ICacheTypeResolver
 		{
 			foreach (Type type in assembly.GetTypes())
 			{
-				if (predicate(type))
+				if (!predicate(type))
 				{
-					s_memoryCache.GetOrAdd(type.Name, _ => type);
+					continue;
+				}
+
+				string name = nameSelector(type);
+
+				Type registered = s_types.GetOrAdd(name, type);
+
+				if (registered != type)
+				{
+					throw new InvalidOperationException(
+						$"Two types are registered under the name '{name}': '{registered.FullName}' and " +
+						$"'{type.FullName}'. A name must identify exactly one type, otherwise values stored " +
+						"under one of them cannot be resolved. Give one of the types a distinct name — for a " +
+						"persisted event, apply EventNameAttribute.");
 				}
 			}
 		}
@@ -116,19 +148,6 @@ public sealed class CacheTypeResolver : Disposable, ICacheTypeResolver
 	{
 		ArgumentNullException.ThrowIfNull(typeName);
 
-		string key = typeName;
-		return s_memoryCache.TryGetValue(key, out Type? cachedType) ? cachedType : null;
-	}
-
-
-	/// <inheritdoc/>
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing)
-		{
-			s_memoryCache.Dispose();
-		}
-
-		base.Dispose(disposing);
+		return s_types.TryGetValue(typeName, out Type? cachedType) ? cachedType : null;
 	}
 }

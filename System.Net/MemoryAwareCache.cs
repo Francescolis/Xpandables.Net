@@ -26,8 +26,8 @@ namespace System;
 /// </summary>
 /// <remarks>The cache is designed to minimize memory usage by allowing items to be garbage collected when no
 /// longer referenced elsewhere. Items are periodically cleaned up according to the specified cleanup interval and
-/// maximum age. The cache is safe for concurrent access from multiple threads. After disposal, the cache should not be
-/// used.</remarks>
+/// maximum age, which is measured from insertion rather than from the last read. The cache is safe for concurrent
+/// access from multiple threads. After disposal, the cache should not be used.</remarks>
 /// <typeparam name="TKey">The type of keys used to identify cached items. Keys must be non-nullable.</typeparam>
 /// <typeparam name="TValue">The type of values stored in the cache. Values must be reference types.</typeparam>
 public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
@@ -35,9 +35,10 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 	where TValue : class
 {
 	private readonly ConcurrentDictionary<TKey, WeakCacheEntry<TValue>> _cache = new();
-	private readonly Timer _cleanupTimer;
+	private readonly Timer? _cleanupTimer;
 	private readonly TimeSpan _cleanupInterval;
 	private readonly TimeSpan _maxAge;
+	private int _cleanupRunning;
 	private volatile bool _disposed;
 
 	/// <summary>
@@ -57,7 +58,19 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 		_cleanupInterval = cleanupInterval;
 		_maxAge = maxAge;
 
-		_cleanupTimer = new Timer(Cleanup, null, _cleanupInterval, _cleanupInterval);
+		if (_cleanupInterval <= TimeSpan.Zero)
+		{
+			// Automatic cleanup disabled. Constructing a Timer with a zero period would not do this:
+			// a zero due time fires the callback during construction (publishing 'this' to the thread
+			// pool before the constructor completes) and a zero period is one-shot, so the timer would
+			// never fire again.
+			return;
+		}
+
+		// The timer is created stopped and started afterwards so the callback cannot observe a
+		// partially constructed instance.
+		_cleanupTimer = new Timer(Cleanup, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+		_ = _cleanupTimer.Change(_cleanupInterval, _cleanupInterval);
 	}
 
 	/// <summary>
@@ -83,9 +96,22 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 		}
 
 		TValue newValue = factory(key);
-		_cache.TryAdd(key, new WeakCacheEntry<TValue>(newValue));
 
-		return newValue;
+		// An unconditional write, not TryAdd: when the previous value has been collected its dead
+		// entry still occupies the key, and TryAdd would fail silently and leave it there — so every
+		// later call would re-invoke the factory while TryGetValue kept missing.
+		//
+		// The compare-and-swap overloads (AddOrUpdate/TryUpdate) cannot be used here. They compare the
+		// existing entry using EqualityComparer<WeakCacheEntry<TValue>>, and a collected entry is not
+		// equal to itself, so the comparison never succeeds and the retry loop spins forever.
+		_cache[key] = new WeakCacheEntry<TValue>(newValue);
+
+		// A concurrent caller may have won the race with a different instance; return whatever is
+		// authoritative so every caller observes the same value.
+		return _cache.TryGetValue(key, out WeakCacheEntry<TValue> stored)
+			&& stored.TryGetValue(out TValue? storedValue)
+			? storedValue!
+			: newValue;
 	}
 
 	/// <summary>
@@ -126,36 +152,54 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 	/// <summary>
 	/// Removes all entries from the cache.
 	/// </summary>
-	/// <remarks>Throws ObjectDisposedException if the instance has been disposed.</remarks>
+	/// <remarks>Clearing a disposed cache is a no-op, consistent with <see cref="TryGetValue"/>,
+	/// which returns <see langword="false"/> rather than throwing after disposal.</remarks>
 	public void Clear()
-	{
-		ObjectDisposedException.ThrowIf(_disposed, this);
-		_cache.Clear();
-	}
-
-	private void Cleanup(object? state)
 	{
 		if (_disposed)
 		{
 			return;
 		}
 
-		var keysToRemove = new List<TKey>();
+		_cache.Clear();
+	}
 
-		foreach (KeyValuePair<TKey, WeakCacheEntry<TValue>> kvp in _cache)
+	private void Cleanup(object? state)
+	{
+		// A sweep that overruns the interval must not overlap with the next one.
+		if (_disposed || Interlocked.Exchange(ref _cleanupRunning, 1) == 1)
 		{
-			WeakCacheEntry<TValue> entry = kvp.Value;
-
-			// Remove if expired or garbage collected
-			if (entry.IsExpired(_maxAge) || !entry.TryGetValue(out _))
-			{
-				keysToRemove.Add(kvp.Key);
-			}
+			return;
 		}
 
-		foreach (TKey key in keysToRemove)
+		try
 		{
-			_cache.TryRemove(key, out _);
+			List<TKey>? keysToRemove = null;
+
+			foreach (KeyValuePair<TKey, WeakCacheEntry<TValue>> kvp in _cache)
+			{
+				WeakCacheEntry<TValue> entry = kvp.Value;
+
+				// Remove if expired or garbage collected
+				if (entry.IsExpired(_maxAge) || !entry.TryGetValue(out _))
+				{
+					(keysToRemove ??= []).Add(kvp.Key);
+				}
+			}
+
+			if (keysToRemove is null)
+			{
+				return;
+			}
+
+			foreach (TKey key in keysToRemove)
+			{
+				_ = _cache.TryRemove(key, out _);
+			}
+		}
+		finally
+		{
+			_ = Interlocked.Exchange(ref _cleanupRunning, 0);
 		}
 	}
 

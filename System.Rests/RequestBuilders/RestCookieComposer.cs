@@ -14,13 +14,16 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Globalization;
+using System.Text;
+
 using static System.Rests.RestSettings;
 
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes cookies from the request context if the location is set to Cookie. 
-/// It adds each cookie to the message options.
+/// Composes cookies from the request context if the location is set to Cookie.
+/// It emits them as a single <c>Cookie</c> request header.
 /// </summary>
 public sealed class RestCookieComposer : IRestRequestComposer
 {
@@ -49,12 +52,43 @@ public sealed class RestCookieComposer : IRestRequestComposer
         IDictionary<string, object?> cookieSource
              = ((IRestCookie)context.Request).GetCookieHeaderValue();
 
+        if (cookieSource.Count == 0)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        // Cookies used to be written into HttpRequestMessage.Options, which is a per-request
+        // property bag local to the client — nothing ever transferred it onto the wire, so
+        // IRestCookie was silently a no-op. They belong in a Cookie header, as name=value pairs
+        // separated by "; " per RFC 6265 section 4.2.1.
+        StringBuilder builder = new();
+
         foreach (KeyValuePair<string, object?> parameter in cookieSource)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _ = context.Message.Options
-                .TryAdd(parameter.Key, parameter.Value);
+
+            if (string.IsNullOrWhiteSpace(parameter.Key))
+            {
+                continue;
+            }
+
+            if (builder.Length > 0)
+            {
+                _ = builder.Append("; ");
+            }
+
+            _ = builder.Append(parameter.Key)
+                .Append('=')
+                .Append(Convert.ToString(parameter.Value, CultureInfo.InvariantCulture));
         }
+
+        if (builder.Length > 0)
+        {
+            // TryAddWithoutValidation: cookie values legitimately contain characters that the
+            // strict header parser rejects, and a rejected cookie must not fail the request.
+            _ = context.Message.Headers.TryAddWithoutValidation("Cookie", builder.ToString());
+        }
+
         return ValueTask.CompletedTask;
     }
 }

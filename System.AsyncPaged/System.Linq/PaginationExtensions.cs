@@ -55,13 +55,15 @@ public static class PaginationExtensions
 			int taken = 0;
 			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
 			{
-				if (taken >= count)
+				yield return item;
+
+				// Stop as soon as the quota is met, rather than testing on the following iteration.
+				// The old order pulled one element past the limit before breaking, so TakePaged(n)
+				// over a database-backed sequence fetched n+1 rows.
+				if (++taken >= count)
 				{
 					yield break;
 				}
-
-				yield return item;
-				taken++;
 			}
 		}
 
@@ -280,12 +282,14 @@ public static class PaginationExtensions
 		{
 			ct.ThrowIfCancellationRequested();
 
-			var buffer = new Queue<TSource>(count);
+			// The capacity is a hint, not a bound: pre-sizing to 'count' attempted a huge allocation
+			// for a large argument even when the sequence was short. The queue grows as needed.
+			var buffer = new Queue<TSource>(InitialBufferCapacity(count));
 			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
 			{
 				if (buffer.Count == count)
 				{
-					buffer.Dequeue();
+					_ = buffer.Dequeue();
 				}
 
 				buffer.Enqueue(item);
@@ -326,7 +330,9 @@ public static class PaginationExtensions
 		{
 			ct.ThrowIfCancellationRequested();
 
-			var buffer = new Queue<TSource>(count + 1);
+			// See SkipLastPaged: the capacity is only a hint. 'count + 1' also overflowed for
+			// int.MaxValue, which the project's CheckForOverflowUnderflow turns into an exception.
+			var buffer = new Queue<TSource>(InitialBufferCapacity(count));
 			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
 			{
 				buffer.Enqueue(item);
@@ -671,4 +677,15 @@ public static class PaginationExtensions
 	}
 
 	#endregion
+
+	/// <summary>
+	/// Chooses a starting capacity for a sliding-window buffer without trusting the caller's count.
+	/// </summary>
+	/// <remarks>
+	/// The window may be far larger than the sequence, so the requested count is only a hint. Pre-sizing
+	/// to it attempted an enormous allocation for a large argument — and <c>count + 1</c> additionally
+	/// overflowed at <see cref="int.MaxValue"/>, which this project's <c>CheckForOverflowUnderflow</c>
+	/// turns into an <see cref="OverflowException"/>.
+	/// </remarks>
+	private static int InitialBufferCapacity(int count) => Math.Min(count, 1024);
 }

@@ -32,6 +32,17 @@ public interface IScheduler : IDisposable
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the scheduling operation.</param>
 	/// <returns>A task that represents the asynchronous scheduling operation.</returns>
 	Task ScheduleAsync(CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Gets the number of consecutive failed runs, reset to zero by the first clean one.
+	/// </summary>
+	/// <remarks>
+	/// Exposed so the host driving the loop can pace itself with <see cref="SchedulerBackoff"/>. A run
+	/// can fail without throwing — most of a batch erroring is still a failure — so the host cannot
+	/// derive this from exceptions alone, which is why partial failures previously had no effect on
+	/// the retry cadence.
+	/// </remarks>
+	int ConsecutiveFailures { get; }
 }
 
 /// <summary>

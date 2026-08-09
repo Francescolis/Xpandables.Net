@@ -55,8 +55,12 @@ public abstract class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedM
 	public abstract IReadOnlyCollection<ValidationResult> Validate(TArgument instance);
 
 	/// <inheritdoc/>
-	public virtual ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(TArgument instance)
+	public virtual ValueTask<IReadOnlyCollection<ValidationResult>> ValidateAsync(
+		TArgument instance,
+		CancellationToken cancellationToken = default)
 	{
+		cancellationToken.ThrowIfCancellationRequested();
+
 		IReadOnlyCollection<ValidationResult> result = Validate(instance);
 		return new ValueTask<IReadOnlyCollection<ValidationResult>>(result);
 	}

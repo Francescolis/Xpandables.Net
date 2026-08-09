@@ -115,6 +115,83 @@ public static class DbProviders
 	}
 
 	/// <summary>
+	/// Attempts to map a provider invariant name to its <see cref="SqlDialect"/>.
+	/// </summary>
+	/// <remarks>
+	/// This is the single mapping used across the library. Two independent implementations previously
+	/// disagreed: one silently defaulted every unrecognised provider to <see cref="SqlDialect.SqlServer"/>
+	/// (so an unknown provider quietly received T-SQL), while the other uppercased its input before
+	/// comparing it against these mixed-case constants — making those comparisons unreachable and leaving
+	/// SQLite unmapped even though a SQLite builder and registration helper both exist.
+	/// </remarks>
+	/// <param name="providerInvariantName">The invariant name of the provider.</param>
+	/// <param name="dialect">The mapped dialect when this method returns <see langword="true"/>.</param>
+	/// <returns><see langword="true"/> when the provider is recognised; otherwise <see langword="false"/>.</returns>
+	public static bool TryGetDialect(string? providerInvariantName, out SqlDialect dialect)
+	{
+		dialect = default;
+
+		if (string.IsNullOrWhiteSpace(providerInvariantName))
+		{
+			return false;
+		}
+
+		// Exact invariant names first, then the substring heuristics that accommodate the older
+		// System.Data.SqlClient / MySql.Data style names.
+		dialect = providerInvariantName switch
+		{
+			_ when Matches(providerInvariantName, MsSqlServer.InvariantName) => SqlDialect.SqlServer,
+			_ when Matches(providerInvariantName, PostgreSql.InvariantName) => SqlDialect.PostgreSql,
+			_ when Matches(providerInvariantName, MySql.InvariantName) => SqlDialect.MySql,
+			_ when Matches(providerInvariantName, Oracle.InvariantName) => SqlDialect.Oracle,
+			_ when Matches(providerInvariantName, SQLite.InvariantName) => SqlDialect.SQLite,
+
+			// Specific engine tokens must be tested before the generic "SQLCLIENT" one, which is a
+			// substring of several of them: "MySql.Data.MySqlClient" contains "SqlClient" and would
+			// otherwise be mapped to SQL Server.
+			_ when Contains(providerInvariantName, "SQLITE") => SqlDialect.SQLite,
+			_ when Contains(providerInvariantName, "MYSQL") => SqlDialect.MySql,
+			_ when Contains(providerInvariantName, "MARIADB") => SqlDialect.MySql,
+			_ when Contains(providerInvariantName, "NPGSQL") => SqlDialect.PostgreSql,
+			_ when Contains(providerInvariantName, "POSTGRE") => SqlDialect.PostgreSql,
+			_ when Contains(providerInvariantName, "ORACLE") => SqlDialect.Oracle,
+			_ when Contains(providerInvariantName, "SQLCLIENT") => SqlDialect.SqlServer,
+			_ => (SqlDialect)(-1)
+		};
+
+		return dialect is not (SqlDialect)(-1);
+
+		static bool Matches(string value, string invariantName) =>
+			string.Equals(value, invariantName, StringComparison.OrdinalIgnoreCase);
+
+		static bool Contains(string value, string token) =>
+			value.Contains(token, StringComparison.OrdinalIgnoreCase);
+	}
+
+	/// <summary>
+	/// Maps a provider invariant name to its <see cref="SqlDialect"/>.
+	/// </summary>
+	/// <param name="providerInvariantName">The invariant name of the provider.</param>
+	/// <returns>The corresponding dialect.</returns>
+	/// <exception cref="ArgumentException">Thrown when the provider is not recognised. Guessing a dialect
+	/// would mean emitting another engine's SQL, which fails far from its cause.</exception>
+	public static SqlDialect GetDialect(string providerInvariantName)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
+
+		if (!TryGetDialect(providerInvariantName, out SqlDialect dialect))
+		{
+			throw new ArgumentException(
+				$"Unknown database provider: '{providerInvariantName}'. " +
+				$"Supported providers: {MsSqlServer.InvariantName}, {PostgreSql.InvariantName}, " +
+				$"{MySql.InvariantName}, {Oracle.InvariantName}, {SQLite.InvariantName}.",
+				nameof(providerInvariantName));
+		}
+
+		return dialect;
+	}
+
+	/// <summary>
 	/// Gets the <see cref="DbProviderFactory"/> for the specified provider invariant name.
 	/// </summary>
 	/// <param name="providerInvariantName">The invariant name of the provider 

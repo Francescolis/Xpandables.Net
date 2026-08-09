@@ -36,7 +36,26 @@ public interface IDataSqlMapper
 	/// <param name="reader">The <see cref="DbDataReader"/> containing the data to be mapped. The reader must be positioned at a valid record
 	/// and not be closed.</param>
 	/// <returns>An instance of <typeparamref name="TResult"/> populated with the data from the current record of the reader.</returns>
+	[Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
+	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	TResult MapToResult<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(DbDataReader reader);
+
+	/// <summary>
+	/// Maps the first column of the current record to the scalar type <typeparamref name="TResult"/>.
+	/// </summary>
+	/// <remarks>
+	/// This is the trim-safe and AOT-safe counterpart to <see cref="MapToResult{TResult}(DbDataReader)"/>. That
+	/// method has to be annotated because the same signature also materialises entities, which requires reflection
+	/// over constructors and properties — so a caller reading nothing but scalars would still inherit a warning it
+	/// cannot act on. Scalar conversion needs no reflection at all, so it is exposed separately and carries no
+	/// requirement.
+	/// </remarks>
+	/// <typeparam name="TResult">The scalar type to produce. Supported: strings, the numeric types, bool, char,
+	/// <see cref="Guid"/>, enums, the date and time types, <see langword="byte"/> arrays, and their nullable forms.</typeparam>
+	/// <param name="reader">The reader, positioned on a valid record.</param>
+	/// <returns>The converted value, or the default of <typeparamref name="TResult"/> when the column is null.</returns>
+	/// <exception cref="InvalidCastException">The column value cannot be converted to <typeparamref name="TResult"/>.</exception>
+	TResult MapToScalar<TResult>(DbDataReader reader);
 
 	/// <summary>
 	/// Maps data from the specified data reader to a result of the given type according to the provided data specification.
@@ -49,6 +68,8 @@ public interface IDataSqlMapper
 	/// <param name="specification">The data specification that defines how to map the data from the reader to the result type.</param>
 	/// <param name="reader">The data reader that supplies the data to be mapped according to the specification.</param>
 	/// <returns>An instance of TResult representing the mapped result based on the data from the reader.</returns>
+	[Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		IDataSpecification<TData, TResult> specification,
 		DbDataReader reader)

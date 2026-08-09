@@ -41,6 +41,14 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 
 		(HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) info = ExtractInfo(result);
 
+		// Nothing can be written once the response has started; assigning StatusCode then throws
+		// InvalidOperationException, turning a handled failure into an unhandled one. Reachable from
+		// the MVC result pipeline, where a filter may run after the body has begun.
+		if (context.Response.HasStarted)
+		{
+			return;
+		}
+
 		context.Response.ContentType ??= context.GetContentType("application/json; charset=utf-8");
 		context.Response.StatusCode = (int)info.StatusCode;
 
@@ -52,6 +60,14 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 
 		foreach (ElementEntry header in info.Headers)
 		{
+			// Result.Headers is application-supplied and may carry values derived from user input.
+			// A name or value containing CR/LF would split the response (header injection), so
+			// anything malformed is dropped rather than written.
+			if (!IsValidHeaderName(header.Key) || !header.Values.All(IsValidHeaderValue))
+			{
+				continue;
+			}
+
 			context.Response.Headers.Append(
 				header.Key,
 				new StringValues([.. header.Values]));
@@ -84,13 +100,23 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 
 				if (scheme is not null)
 				{
+					// A bare scheme name is not a valid challenge. RFC 9110 section 11.6.1 requires
+					// at least the scheme followed by its parameters, so a client receiving just
+					// "Bearer" had nothing to act on.
 					context.Response.Headers.Append(
 						HeaderNames.WWWAuthenticate,
-						scheme.Name);
+						$"{scheme.Name} realm=\"{context.Request.Host.Host}\"");
 				}
 			}
 		}
 	}
+
+	private static bool IsValidHeaderName(string? name) =>
+		!string.IsNullOrEmpty(name)
+		&& name.All(static c => c > 32 && c < 127 && c != ':');
+
+	private static bool IsValidHeaderValue(string? value) =>
+		value is null || value.All(static c => c is not ('\r' or '\n' or '\0'));
 
 	private static (HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) ExtractInfo(Result result)
 	{

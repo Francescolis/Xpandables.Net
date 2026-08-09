@@ -87,7 +87,6 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	public override SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
 	{
 		ArgumentNullException.ThrowIfNull(data);
-		ResetParameterIndex();
 
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
@@ -122,7 +121,7 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 			}
 
 			object? value = property.GetValue(data);
-			string paramName = NextParameterName();
+			string paramName = NextParameterName(parameters);
 
 			columns.Add(QuoteIdentifier(column.Name));
 			values.Add($"{ParameterPrefix}{paramName}");
@@ -153,7 +152,7 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 		return caseInsensitive
@@ -174,7 +173,7 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 		return caseInsensitive
@@ -195,7 +194,7 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 		object? value = ExtractConstantValue(valueExpr);
 		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName();
+		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		string paramRef = $"{ParameterPrefix}{paramName}";
 		return caseInsensitive

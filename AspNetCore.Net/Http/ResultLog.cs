@@ -28,7 +28,7 @@ namespace Microsoft.AspNetCore.Http;
 /// All messages use the <c>"ResultMiddleware"</c> category name.</remarks>
 internal static partial class ResultLog
 {
-	internal const string s_categoryName = "ResultMiddleware";
+	internal const string CategoryName = "ResultMiddleware";
 
 	[LoggerMessage(
 		EventId = 1,

@@ -28,13 +28,42 @@ namespace System.Rests.RequestBuilders;
 /// Composes the HTTP request body for a PATCH operation based on the provided context. It serializes patch operations
 /// into a StringContent.
 /// </summary>
-public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
+public sealed class RestPatchComposer : IRestRequestComposer
 {
 	/// <inheritdoc/>
 	public int Order => 100;
 
-	private static readonly Lock s_lock = new();
-	private static bool s_patchContextAdded;
+	/// <summary>
+	/// Metadata for the patch document, taken straight from this library's own source-generated context.
+	/// </summary>
+	/// <remarks>
+	/// <para>Composing a PATCH used to append <c>PatchOperationJsonContext.Default</c> to the caller's
+	/// <see cref="JsonSerializerOptions.TypeInfoResolverChain"/> on first use, guarded by a static flag. That was
+	/// wrong in four separate ways, and only the first is about AOT:</para>
+	/// <list type="bullet">
+	/// <item><description>mutating <see cref="JsonSerializerOptions"/> throws once the instance is frozen, which
+	/// happens the first time anything serializes with it — so a PATCH issued after any other request failed;</description></item>
+	/// <item><description>the flag was <see langword="static"/>, so a second container never received the resolver
+	/// and its PATCH requests failed to resolve the operation type;</description></item>
+	/// <item><description>the flag was read outside the lock without being volatile;</description></item>
+	/// <item><description>it mutated state the caller owns, as a side effect of sending a request.</description></item>
+	/// </list>
+	/// <para>None of it was necessary: the collection type is already declared on the context, so the metadata can
+	/// be read directly and the caller's options left untouched.</para>
+	/// </remarks>
+	/// <remarks>
+	/// <para>The metadata is for <c>Collection&lt;PatchOperation&gt;</c>, not <c>Collection&lt;IPatchOperation&gt;</c>.
+	/// <see cref="IPatchOperation"/> declares no serializable members — only an internal <c>GetOperation()</c> — so
+	/// serializing the collection through the interface emitted <c>[{},{}]</c>: every PATCH request went out with
+	/// its operations erased. The concrete <see cref="PatchOperation"/> carries the <c>op</c>, <c>path</c>,
+	/// <c>from</c> and <c>value</c> members that RFC 6902 requires, and <c>GetOperation()</c> exists precisely to
+	/// reach it.</para>
+	/// </remarks>
+	private static readonly JsonTypeInfo<Collection<PatchOperation>> s_patchOperationsTypeInfo =
+		(JsonTypeInfo<Collection<PatchOperation>>)(PatchOperationJsonContext.Default
+			.GetTypeInfo(typeof(Collection<PatchOperation>))
+			?? throw new InvalidOperationException(
+				$"'{nameof(PatchOperationJsonContext)}' does not declare '{typeof(Collection<PatchOperation>)}'."));
 
 	/// <inheritdoc/>
 	public bool CanCompose(RestRequestContext context)
@@ -58,24 +87,14 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			throw new InvalidOperationException("The current composer cannot compose the given request context.");
 		}
 
-		if (!s_patchContextAdded)
+		Collection<PatchOperation> operations = [];
+		foreach (IPatchOperation operation in ((IRestPatch)context.Request).PatchOperations)
 		{
-			lock (s_lock)
-			{
-				if (!s_patchContextAdded)
-				{
-					jsonSerializerContext.SerializerOptions.TypeInfoResolverChain.Add(PatchOperationJsonContext.Default);
-					s_patchContextAdded = true;
-				}
-			}
+			operations.Add(operation.GetOperation());
 		}
 
-		JsonTypeInfo jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(typeof(Collection<IPatchOperation>));
-
 		StringContent content = new(
-			JsonSerializer.Serialize(
-				((IRestPatch)context.Request).PatchOperations,
-				jsonTypeInfo),
+			JsonSerializer.Serialize(operations, s_patchOperationsTypeInfo),
 			Encoding.UTF8,
 			context.Attribute.ContentType);
 
