@@ -112,7 +112,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		// A merged failure can carry a title, detail or status without any per-member errors — a
 		// ResultException caught above is the common case. Treating an empty Errors collection as
 		// success discarded that and let the endpoint run as though validation had passed.
-		return failureResult.IsSuccess
+		return failureResult.Errors.Count == 0
 			? Result.Success()
 			: failureResult;
 	}
