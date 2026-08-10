@@ -36,7 +36,7 @@ public static class PaginationExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the specified number of elements from the start of the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="count"/> is negative.</exception>
-	public static IAsyncPagedEnumerable<TSource> TakePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
+	public static IAsyncPagedEnumerable<TSource> Take<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -58,7 +58,7 @@ public static class PaginationExtensions
 				yield return item;
 
 				// Stop as soon as the quota is met, rather than testing on the following iteration.
-				// The old order pulled one element past the limit before breaking, so TakePaged(n)
+				// The old order pulled one element past the limit before breaking, so Take(n)
 				// over a database-backed sequence fetched n+1 rows.
 				if (++taken >= count)
 				{
@@ -81,7 +81,7 @@ public static class PaginationExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the elements that occur after the specified index in the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="count"/> is negative.</exception>
-	public static IAsyncPagedEnumerable<TSource> SkipPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
+	public static IAsyncPagedEnumerable<TSource> Skip<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -120,7 +120,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A function to test each element for a condition.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains elements from the source sequence that occur before the element at which the test no longer passes.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> TakeWhilePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, bool> predicate)
+	public static IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -153,7 +153,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A function to test each element for a condition; the second parameter represents the index of the element.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains elements from the source sequence that occur before the element at which the test no longer passes.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> TakeWhilePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, bool> predicate)
+	public static IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -188,7 +188,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A function to test each element for a condition.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the elements from the source sequence starting at the first element in the linear series that does not pass the test specified by predicate.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> SkipWhilePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, bool> predicate)
+	public static IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -225,7 +225,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A function to test each element for a condition; the second parameter represents the index of the element.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the elements from the source sequence starting at the first element in the linear series that does not pass the test specified by predicate.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> SkipWhilePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, bool> predicate)
+	public static IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -266,7 +266,7 @@ public static class PaginationExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the specified number of elements from the end of the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="count"/> is negative.</exception>
-	public static IAsyncPagedEnumerable<TSource> TakeLastPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
+	public static IAsyncPagedEnumerable<TSource> TakeLast<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -316,7 +316,7 @@ public static class PaginationExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the elements that occur before the omitted elements at the end of the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="count"/> is negative.</exception>
-	public static IAsyncPagedEnumerable<TSource> SkipLastPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
+	public static IAsyncPagedEnumerable<TSource> SkipLast<TSource>(this IAsyncPagedEnumerable<TSource> source, int count)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -330,7 +330,7 @@ public static class PaginationExtensions
 		{
 			ct.ThrowIfCancellationRequested();
 
-			// See SkipLastPaged: the capacity is only a hint. 'count + 1' also overflowed for
+			// See SkipLast: the capacity is only a hint. 'count + 1' also overflowed for
 			// int.MaxValue, which the project's CheckForOverflowUnderflow turns into an exception.
 			var buffer = new Queue<TSource>(InitialBufferCapacity(count));
 			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
@@ -361,7 +361,7 @@ public static class PaginationExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains arrays of elements from the source sequence, each with the specified size except potentially the last chunk.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="size"/> is less than 1.</exception>
-	public static IAsyncPagedEnumerable<TSource[]> ChunkPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int size)
+	public static IAsyncPagedEnumerable<TSource[]> Chunk<TSource>(this IAsyncPagedEnumerable<TSource> source, int size)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
@@ -411,7 +411,7 @@ public static class PaginationExtensions
 	/// if accurate post-filter pagination is required.
 	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> WherePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, bool> predicate)
+	public static IAsyncPagedEnumerable<TSource> Where<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -442,7 +442,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A function to test each element for a condition; the second parameter represents the index of the element.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains elements from the source sequence that satisfy the condition.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> WherePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, bool> predicate)
+	public static IAsyncPagedEnumerable<TSource> Where<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -479,7 +479,7 @@ public static class PaginationExtensions
 	/// <remarks>
 	/// Use this overload when the predicate requires asynchronous evaluation, such as database lookups or API calls.
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> WherePagedAsync<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<bool>> predicate)
+	public static IAsyncPagedEnumerable<TSource> Where<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -513,7 +513,7 @@ public static class PaginationExtensions
 	/// <remarks>
 	/// Use this overload when the predicate requires asynchronous evaluation with cancellation support.
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> WherePagedAsync<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<bool>> predicate)
+	public static IAsyncPagedEnumerable<TSource> Where<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -544,7 +544,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">An asynchronous function to test each element for a condition.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains elements from the source sequence that occur before the element at which the test no longer passes.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> TakeWhilePagedAsync<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<bool>> predicate)
+	public static IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -577,7 +577,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A cancellation-aware asynchronous function to test each element for a condition.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains elements from the source sequence that occur before the element at which the test no longer passes.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> TakeWhilePagedAsync<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<bool>> predicate)
+	public static IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -610,7 +610,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">An asynchronous function to test each element for a condition.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the elements from the source sequence starting at the first element in the linear series that does not pass the test specified by predicate.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> SkipWhilePagedAsync<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<bool>> predicate)
+	public static IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -647,7 +647,7 @@ public static class PaginationExtensions
 	/// <param name="predicate">A cancellation-aware asynchronous function to test each element for a condition.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains the elements from the source sequence starting at the first element in the linear series that does not pass the test specified by predicate.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> SkipWhilePagedAsync<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<bool>> predicate)
+	public static IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -688,4 +688,188 @@ public static class PaginationExtensions
 	/// turns into an <see cref="OverflowException"/>.
 	/// </remarks>
 	private static int InitialBufferCapacity(int count) => Math.Min(count, 1024);
+
+	#region BCL parity: indexed asynchronous predicates and Take(Range)
+
+	/// <summary>
+	/// Filters the sequence using a cancellation-aware asynchronous predicate that incorporates the element's index.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="predicate">An asynchronous predicate receiving the element, its zero-based index, and a cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the elements that satisfy the predicate.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
+	public static IAsyncPagedEnumerable<TSource> Where<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, CancellationToken, ValueTask<bool>> predicate)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(predicate);
+
+		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			int index = 0;
+			await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+			{
+				if (await predicate(item, index, ct).ConfigureAwait(false))
+				{
+					yield return item;
+				}
+
+				index++;
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	/// <summary>
+	/// Returns elements while a cancellation-aware asynchronous predicate that incorporates the element's index holds.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="predicate">An asynchronous predicate receiving the element, its zero-based index, and a cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the leading elements that satisfy the predicate.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
+	public static IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, CancellationToken, ValueTask<bool>> predicate)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(predicate);
+
+		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			int index = 0;
+			await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+			{
+				if (!await predicate(item, index, ct).ConfigureAwait(false))
+				{
+					yield break;
+				}
+
+				yield return item;
+				index++;
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	/// <summary>
+	/// Skips elements while a cancellation-aware asynchronous predicate that incorporates the element's index holds.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="predicate">An asynchronous predicate receiving the element, its zero-based index, and a cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the elements from the first one that fails the predicate.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
+	public static IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, CancellationToken, ValueTask<bool>> predicate)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(predicate);
+
+		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			int index = 0;
+			bool skipping = true;
+			await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+			{
+				if (skipping && !await predicate(item, index, ct).ConfigureAwait(false))
+				{
+					skipping = false;
+				}
+
+				if (!skipping)
+				{
+					yield return item;
+				}
+
+				index++;
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	/// <summary>
+	/// Returns the elements that fall within the specified range.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="range">The range of positions to return. Out-of-bounds positions are clamped, matching <c>Enumerable.Take(Range)</c>.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the requested slice.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	/// <remarks>
+	/// <b>Warning:</b> a range with an endpoint counted from the end cannot be resolved without knowing
+	/// the length, so such a range buffers the whole sequence. Ranges counted from the start stream.
+	/// </remarks>
+	public static IAsyncPagedEnumerable<TSource> Take<TSource>(this IAsyncPagedEnumerable<TSource> source, Range range)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+
+		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			if (!range.Start.IsFromEnd && !range.End.IsFromEnd)
+			{
+				int start = range.Start.Value;
+				int end = range.End.Value;
+
+				if (end <= start)
+				{
+					yield break;
+				}
+
+				int position = 0;
+				await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+				{
+					if (position >= end)
+					{
+						yield break;
+					}
+
+					if (position >= start)
+					{
+						yield return item;
+					}
+
+					position++;
+				}
+
+				yield break;
+			}
+
+			var buffer = new List<TSource>();
+			await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+			{
+				buffer.Add(item);
+			}
+
+			int count = buffer.Count;
+			int first = Math.Clamp(range.Start.IsFromEnd ? count - range.Start.Value : range.Start.Value, 0, count);
+			int last = Math.Clamp(range.End.IsFromEnd ? count - range.End.Value : range.End.Value, 0, count);
+
+			for (int i = first; i < last; i++)
+			{
+				ct.ThrowIfCancellationRequested();
+				yield return buffer[i];
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	#endregion
 }

@@ -1,3 +1,21 @@
+## v11.1.0 - 2026-08-10
+
+### Xpandables.AsyncPaged — paged LINQ now shadows the BCL names
+
+- **Renamed** every `IAsyncPagedEnumerable<T>` operator to its `System.Linq.AsyncEnumerable` name,
+  dropping the `Paged`/`PagedAsync` suffix. The paged overload wins on the receiver conversion, so
+  `source.Where(...).Select(...)` stays paged instead of silently degrading to `IAsyncEnumerable<T>`.
+- **Added** `IOrderedAsyncPagedEnumerable<T>` with `ThenBy` and `ThenByDescending`. Multi-key ordering
+  applies all keys in a single **stable** sort; previously it was unstable and `ThenBy` was unreachable.
+- **Added** the operators that had no paged counterpart: `Order`, `OrderDescending`, `ExceptBy`,
+  `IntersectBy`, `UnionBy`, `LeftJoin`, `RightJoin`, `CountBy`, `AggregateBy`, `Index`, `Shuffle`,
+  and `Take(Range)`.
+- **Completed** overload parity with the BCL — indexed and cancellation-aware asynchronous selectors
+  for `Select`, `Where`, `TakeWhile`, `SkipWhile`, `SelectMany`, `DistinctBy`, `GroupBy`, `Join`,
+  `GroupJoin`, `LeftJoin`, `RightJoin`, `AggregateBy`, and the three-sequence `Zip`.
+- **Removed** three non-BCL overloads that became ambiguous under lambda inference, and narrowed
+  `Cast`/`OfType` to a single type argument. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+
 ## v10.0.1 - 2026-02-20
 
 ﻿# 📦 Xpandables.Net

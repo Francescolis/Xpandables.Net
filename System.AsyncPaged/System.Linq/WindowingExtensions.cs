@@ -40,7 +40,7 @@ public static class WindowingExtensions
 	/// Only full windows are returned. If the source sequence has fewer elements than the window size,
 	/// no windows are yielded. This behavior is consistent with other windowed aggregate methods.
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource[]> WindowPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize)
+	public static IAsyncPagedEnumerable<TSource[]> Window<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
@@ -79,7 +79,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the sum of values in the current window.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
-	public static IAsyncPagedEnumerable<int> WindowedSumPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, int> selector)
+	public static IAsyncPagedEnumerable<int> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, int> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
@@ -125,7 +125,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the sum of values in the current window.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
-	public static IAsyncPagedEnumerable<long> WindowedSumPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, long> selector)
+	public static IAsyncPagedEnumerable<long> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, long> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
@@ -171,7 +171,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the sum of values in the current window.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
-	public static IAsyncPagedEnumerable<double> WindowedSumPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, double> selector)
+	public static IAsyncPagedEnumerable<double> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, double> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
@@ -217,7 +217,7 @@ public static class WindowingExtensions
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the average of values in the current window.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
-	public static IAsyncPagedEnumerable<double> WindowedAveragePaged<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, double> selector)
+	public static IAsyncPagedEnumerable<double> WindowedAverage<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, double> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
@@ -268,7 +268,7 @@ public static class WindowingExtensions
 	/// <remarks>
 	/// This method uses a monotonic deque algorithm for O(n) performance instead of O(n�).
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TValue> WindowedMinPaged<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, TValue> selector)
+	public static IAsyncPagedEnumerable<TValue> WindowedMin<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, TValue> selector)
 		where TValue : IComparable<TValue>
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -331,7 +331,7 @@ public static class WindowingExtensions
 	/// <remarks>
 	/// This method uses a monotonic deque algorithm for O(n) performance instead of O(n�).
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TValue> WindowedMaxPaged<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, TValue> selector)
+	public static IAsyncPagedEnumerable<TValue> WindowedMax<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, TValue> selector)
 		where TValue : IComparable<TValue>
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -390,7 +390,7 @@ public static class WindowingExtensions
 	/// <typeparam name="TSource">The type of the elements in the source sequence.</typeparam>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is a tuple containing the previous and current elements.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
-	public static IAsyncPagedEnumerable<(TSource Previous, TSource Current)> PairwisePaged<TSource>(this IAsyncPagedEnumerable<TSource> source)
+	public static IAsyncPagedEnumerable<(TSource Previous, TSource Current)> Pairwise<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -427,7 +427,7 @@ public static class WindowingExtensions
 	/// <param name="selector">A function to apply to each pair of consecutive elements.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> where each element is the result of applying the selector to consecutive pairs.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
-	public static IAsyncPagedEnumerable<TResult> PairwisePaged<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, TResult> selector)
+	public static IAsyncPagedEnumerable<TResult> Pairwise<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, TResult> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
@@ -470,7 +470,7 @@ public static class WindowingExtensions
 	/// <param name="func">An accumulator function to be invoked on each element.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TAccumulate}"/> containing the running accumulator values.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
-	public static IAsyncPagedEnumerable<TAccumulate> ScanPaged<TSource, TAccumulate>(this IAsyncPagedEnumerable<TSource> source, TAccumulate seed, Func<TAccumulate, TSource, TAccumulate> func)
+	public static IAsyncPagedEnumerable<TAccumulate> Scan<TSource, TAccumulate>(this IAsyncPagedEnumerable<TSource> source, TAccumulate seed, Func<TAccumulate, TSource, TAccumulate> func)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(func);
@@ -502,7 +502,7 @@ public static class WindowingExtensions
 	/// <param name="func">An accumulator function to be invoked on each element.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the running accumulator values.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> ScanPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, TSource> func)
+	public static IAsyncPagedEnumerable<TSource> Scan<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, TSource> func)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(func);

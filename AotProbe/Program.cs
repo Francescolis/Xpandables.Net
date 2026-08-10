@@ -153,6 +153,26 @@ internal static class Program
 
 		Require(sum == 6, "async paged enumeration");
 
+		// The paged LINQ operators shadow the BCL names, so exercising a chain here proves the
+		// generic instantiations survive trimming and that the result stays paged (not degraded
+		// to IAsyncEnumerable, which would not compile against IAsyncPagedEnumerable below).
+		IAsyncPagedEnumerable<string> projected = paged
+			.Where(static value => value > 1)
+			.OrderByDescending(static value => value)
+			.ThenBy(static value => value)
+			.Select(static value => $"n{value}");
+
+		var ordered = new List<string>();
+		await foreach (string item in projected.WithCancellation(CancellationToken.None).ConfigureAwait(false))
+		{
+			ordered.Add(item);
+		}
+
+		Require(ordered.Count == 2 && ordered[0] == "n3" && ordered[1] == "n2", "paged linq chain");
+
+		Pagination projectedPagination = await projected.GetPaginationAsync().ConfigureAwait(false);
+		Require(projectedPagination.TotalCount == 3, "paged linq pagination flow");
+
 		await paged.DisposeAsync().ConfigureAwait(false);
 
 		static async IAsyncEnumerable<int> Source()

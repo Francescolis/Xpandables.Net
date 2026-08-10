@@ -35,9 +35,9 @@ public static class SetExtensions
 	/// <param name="other">The second sequence whose distinct elements form the union.</param>
 	/// <returns>An async paged enumerable that contains the elements from both input sequences, excluding duplicates.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> UnionPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
+	public static IAsyncPagedEnumerable<TSource> Union<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
-		return source.UnionPaged(other, EqualityComparer<TSource>.Default);
+		return source.Union(other, EqualityComparer<TSource>.Default);
 	}
 
 	/// <summary>
@@ -49,7 +49,7 @@ public static class SetExtensions
 	/// <param name="comparer">An equality comparer to compare values.</param>
 	/// <returns>An async paged enumerable that contains the elements from both input sequences, excluding duplicates.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> UnionPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other, IEqualityComparer<TSource>? comparer)
+	public static IAsyncPagedEnumerable<TSource> Union<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other, IEqualityComparer<TSource>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(other);
@@ -91,9 +91,9 @@ public static class SetExtensions
 	/// <param name="other">A sequence whose distinct elements that also appear in the first sequence will be returned.</param>
 	/// <returns>An async paged enumerable that contains the elements that form the set intersection of two sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> IntersectPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
+	public static IAsyncPagedEnumerable<TSource> Intersect<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
-		return source.IntersectPaged(other, EqualityComparer<TSource>.Default);
+		return source.Intersect(other, EqualityComparer<TSource>.Default);
 	}
 
 	/// <summary>
@@ -104,7 +104,7 @@ public static class SetExtensions
 	/// <param name="comparer">An equality comparer to compare values.</param>
 	/// <returns>An async paged enumerable that contains the elements that form the set intersection of two sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> IntersectPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other, IEqualityComparer<TSource>? comparer)
+	public static IAsyncPagedEnumerable<TSource> Intersect<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other, IEqualityComparer<TSource>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(other);
@@ -143,9 +143,9 @@ public static class SetExtensions
 	/// <param name="other">A sequence whose elements that also occur in the first sequence will cause those elements to be removed from the returned sequence.</param>
 	/// <returns>An async paged enumerable that contains the set difference of the elements of two sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> ExceptPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
+	public static IAsyncPagedEnumerable<TSource> Except<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
-		return source.ExceptPaged(other, EqualityComparer<TSource>.Default);
+		return source.Except(other, EqualityComparer<TSource>.Default);
 	}
 
 	/// <summary>
@@ -156,7 +156,7 @@ public static class SetExtensions
 	/// <param name="comparer">An equality comparer to compare values.</param>
 	/// <returns>An async paged enumerable that contains the set difference of the elements of two sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> ExceptPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other, IEqualityComparer<TSource>? comparer)
+	public static IAsyncPagedEnumerable<TSource> Except<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other, IEqualityComparer<TSource>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(other);
@@ -199,7 +199,7 @@ public static class SetExtensions
 	/// <param name="other">The sequence to concatenate to the first sequence.</param>
 	/// <returns>An async paged enumerable that contains the concatenated elements of the two input sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> ConcatPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
+	public static IAsyncPagedEnumerable<TSource> Concat<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(other);
@@ -231,7 +231,7 @@ public static class SetExtensions
 	/// <param name="element">The value to prepend to the source sequence.</param>
 	/// <returns>An async paged enumerable that begins with the specified element.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> PrependPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, TSource element)
+	public static IAsyncPagedEnumerable<TSource> Prepend<TSource>(this IAsyncPagedEnumerable<TSource> source, TSource element)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -259,7 +259,7 @@ public static class SetExtensions
 	/// <param name="element">The value to append to the source sequence.</param>
 	/// <returns>An async paged enumerable that ends with the specified element.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> AppendPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, TSource element)
+	public static IAsyncPagedEnumerable<TSource> Append<TSource>(this IAsyncPagedEnumerable<TSource> source, TSource element)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -296,7 +296,7 @@ public static class SetExtensions
 	/// <returns>An async paged enumerable that contains merged elements of two input sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence, the other sequence, or the result selector is null.</exception>
 	[SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "ConfigureAwait is not applicable to await using")]
-	public static IAsyncPagedEnumerable<TResult> ZipPaged<TSource, TOther, TResult>(this IAsyncPagedEnumerable<TSource> source,
+	public static IAsyncPagedEnumerable<TResult> Zip<TSource, TOther, TResult>(this IAsyncPagedEnumerable<TSource> source,
 		IAsyncEnumerable<TOther> other,
 		Func<TSource, TOther, TResult> resultSelector)
 	{
@@ -332,9 +332,9 @@ public static class SetExtensions
 	/// <param name="other">The second sequence to merge.</param>
 	/// <returns>An async paged enumerable that contains merged elements of two input sequences as tuples.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
-	public static IAsyncPagedEnumerable<(TSource First, TOther Second)> ZipPaged<TSource, TOther>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TOther> other)
+	public static IAsyncPagedEnumerable<(TSource First, TOther Second)> Zip<TSource, TOther>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TOther> other)
 	{
-		return source.ZipPaged(other, (first, second) => (first, second));
+		return source.Zip(other, (first, second) => (first, second));
 	}
 
 	#endregion
@@ -346,9 +346,9 @@ public static class SetExtensions
 	/// </summary>
 	/// <returns>An async paged enumerable that contains the default value if the source sequence is empty; otherwise, the source sequence itself.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource?> DefaultIfEmptyPaged<TSource>(this IAsyncPagedEnumerable<TSource> source)
+	public static IAsyncPagedEnumerable<TSource?> DefaultIfEmpty<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
-		return source.DefaultIfEmptyPaged(default);
+		return source.DefaultIfEmpty(default);
 	}
 
 	/// <summary>
@@ -358,7 +358,7 @@ public static class SetExtensions
 	/// <param name="defaultValue">The value to return if the sequence is empty.</param>
 	/// <returns>An async paged enumerable that contains the default value if the source sequence is empty; otherwise, the source sequence itself.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence is null.</exception>
-	public static IAsyncPagedEnumerable<TSource?> DefaultIfEmptyPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, TSource? defaultValue)
+	public static IAsyncPagedEnumerable<TSource?> DefaultIfEmpty<TSource>(this IAsyncPagedEnumerable<TSource> source, TSource? defaultValue)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -404,9 +404,9 @@ public static class SetExtensions
 	/// if accurate post-filter pagination is required.
 	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> DistinctPaged<TSource>(this IAsyncPagedEnumerable<TSource> source)
+	public static IAsyncPagedEnumerable<TSource> Distinct<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
-		return source.DistinctPaged(EqualityComparer<TSource>.Default);
+		return source.Distinct(EqualityComparer<TSource>.Default);
 	}
 
 	/// <summary>
@@ -427,7 +427,7 @@ public static class SetExtensions
 	/// if accurate post-filter pagination is required.
 	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> DistinctPaged<TSource>(this IAsyncPagedEnumerable<TSource> source, IEqualityComparer<TSource>? comparer)
+	public static IAsyncPagedEnumerable<TSource> Distinct<TSource>(this IAsyncPagedEnumerable<TSource> source, IEqualityComparer<TSource>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -470,9 +470,9 @@ public static class SetExtensions
 	/// if accurate post-filter pagination is required.
 	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> DistinctByPaged<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector)
+	public static IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector)
 	{
-		return source.DistinctByPaged(keySelector, EqualityComparer<TKey>.Default);
+		return source.DistinctBy(keySelector, EqualityComparer<TKey>.Default);
 	}
 
 	/// <summary>
@@ -496,7 +496,7 @@ public static class SetExtensions
 	/// if accurate post-filter pagination is required.
 	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> DistinctByPaged<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IEqualityComparer<TKey>? comparer)
+	public static IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IEqualityComparer<TKey>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(keySelector);
@@ -528,8 +528,8 @@ public static class SetExtensions
 	/// <summary>
 	/// Casts the elements of the asynchronous paged sequence to the specified type.
 	/// </summary>
-	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
 	/// <typeparam name="TResult">The type to cast the elements of source to.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> that contains each element of the source sequence cast to the specified type.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <exception cref="InvalidCastException">An element in the sequence cannot be cast to type <typeparamref name="TResult"/>.</exception>
@@ -538,8 +538,12 @@ public static class SetExtensions
 	/// <b>Pagination Note:</b> The original pagination metadata is preserved since this operation
 	/// does not change the number of elements.
 	/// </para>
+	/// <para>
+	/// The signature mirrors <c>AsyncEnumerable.Cast</c>: a sequence of any element type binds here
+	/// through the covariance of <see cref="IAsyncPagedEnumerable{T}"/>.
+	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TResult> CastPaged<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source)
+	public static IAsyncPagedEnumerable<TResult> Cast<TResult>(this IAsyncPagedEnumerable<object?> source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -547,9 +551,9 @@ public static class SetExtensions
 		{
 			ct.ThrowIfCancellationRequested();
 
-			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
+			await foreach (object? item in source.WithCancellation(ct).ConfigureAwait(false))
 			{
-				yield return (TResult)(object)item!;
+				yield return (TResult)item!;
 			}
 		}
 
@@ -561,8 +565,8 @@ public static class SetExtensions
 	/// <summary>
 	/// Filters the elements of the asynchronous paged sequence based on a specified type.
 	/// </summary>
-	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
 	/// <typeparam name="TResult">The type to filter the elements of the sequence on.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> that contains elements from the source sequence of type <typeparamref name="TResult"/>.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <remarks>
@@ -571,8 +575,12 @@ public static class SetExtensions
 	/// reflect the filtered result count since elements of non-matching types are excluded.
 	/// Use MaterializationExtensions.MaterializeAsync if accurate post-filter pagination is required.
 	/// </para>
+	/// <para>
+	/// The signature mirrors <c>AsyncEnumerable.OfType</c>: a sequence of any element type binds here
+	/// through the covariance of <see cref="IAsyncPagedEnumerable{T}"/>.
+	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TResult> OfTypePaged<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source)
+	public static IAsyncPagedEnumerable<TResult> OfType<TResult>(this IAsyncPagedEnumerable<object?> source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
@@ -580,12 +588,134 @@ public static class SetExtensions
 		{
 			ct.ThrowIfCancellationRequested();
 
-			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
+			await foreach (object? item in source.WithCancellation(ct).ConfigureAwait(false))
 			{
 				if (item is TResult result)
 				{
 					yield return result;
 				}
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	#endregion
+
+	#region BCL parity: asynchronous DistinctBy and additional Zip shapes
+
+	/// <summary>
+	/// Returns distinct elements using an asynchronously computed key.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="keySelector">A cancellation-aware asynchronous function to extract the key for each element.</param>
+	/// <param name="comparer">An equality comparer to compare keys, or <see langword="null"/> for the default comparer.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the distinct elements.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	public static IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(
+		this IAsyncPagedEnumerable<TSource> source,
+		Func<TSource, CancellationToken, ValueTask<TKey>> keySelector,
+		IEqualityComparer<TKey>? comparer = null)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(keySelector);
+
+		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			var seenKeys = new HashSet<TKey>(comparer);
+			await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+			{
+				if (seenKeys.Add(await keySelector(item, ct).ConfigureAwait(false)))
+				{
+					yield return item;
+				}
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	/// <summary>
+	/// Merges the corresponding elements of two sequences using a cancellation-aware asynchronous result selector.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the first input sequence.</typeparam>
+	/// <typeparam name="TOther">The type of the elements of the second input sequence.</typeparam>
+	/// <typeparam name="TResult">The type of the elements of the result sequence.</typeparam>
+	/// <param name="source">The first sequence to merge.</param>
+	/// <param name="other">The second sequence to merge.</param>
+	/// <param name="resultSelector">An asynchronous function that merges the elements from the two sequences.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> of merged elements.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence, the other sequence, or the result selector is null.</exception>
+	[SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "ConfigureAwait is not applicable to await using")]
+	public static IAsyncPagedEnumerable<TResult> Zip<TSource, TOther, TResult>(this IAsyncPagedEnumerable<TSource> source,
+		IAsyncEnumerable<TOther> other,
+		Func<TSource, TOther, CancellationToken, ValueTask<TResult>> resultSelector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(other);
+		ArgumentNullException.ThrowIfNull(resultSelector);
+
+		async IAsyncEnumerable<TResult> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			await using IAsyncPagedEnumerator<TSource> sourceEnumerator = source.GetAsyncEnumerator(ct);
+			await using IAsyncEnumerator<TOther> otherEnumerator = other.GetAsyncEnumerator(ct);
+
+			while (await sourceEnumerator.MoveNextAsync().ConfigureAwait(false) &&
+				   await otherEnumerator.MoveNextAsync().ConfigureAwait(false))
+			{
+				yield return await resultSelector(sourceEnumerator.Current, otherEnumerator.Current, ct).ConfigureAwait(false);
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	/// <summary>
+	/// Produces a sequence of triples with elements from three sequences.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the first input sequence.</typeparam>
+	/// <typeparam name="TSecond">The type of the elements of the second input sequence.</typeparam>
+	/// <typeparam name="TThird">The type of the elements of the third input sequence.</typeparam>
+	/// <param name="source">The first sequence to merge.</param>
+	/// <param name="second">The second sequence to merge.</param>
+	/// <param name="third">The third sequence to merge.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> of triples, ending when the shortest sequence ends.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when any of the sequences is null.</exception>
+	[SuppressMessage("Reliability", "CA2007:Consider calling ConfigureAwait on the awaited task", Justification = "ConfigureAwait is not applicable to await using")]
+	public static IAsyncPagedEnumerable<(TSource First, TSecond Second, TThird Third)> Zip<TSource, TSecond, TThird>(
+		this IAsyncPagedEnumerable<TSource> source,
+		IAsyncEnumerable<TSecond> second,
+		IAsyncEnumerable<TThird> third)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(second);
+		ArgumentNullException.ThrowIfNull(third);
+
+		async IAsyncEnumerable<(TSource First, TSecond Second, TThird Third)> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			await using IAsyncPagedEnumerator<TSource> firstEnumerator = source.GetAsyncEnumerator(ct);
+			await using IAsyncEnumerator<TSecond> secondEnumerator = second.GetAsyncEnumerator(ct);
+			await using IAsyncEnumerator<TThird> thirdEnumerator = third.GetAsyncEnumerator(ct);
+
+			while (await firstEnumerator.MoveNextAsync().ConfigureAwait(false) &&
+				   await secondEnumerator.MoveNextAsync().ConfigureAwait(false) &&
+				   await thirdEnumerator.MoveNextAsync().ConfigureAwait(false))
+			{
+				yield return (firstEnumerator.Current, secondEnumerator.Current, thirdEnumerator.Current);
 			}
 		}
 

@@ -35,13 +35,15 @@ public static class ProjectionExtensions
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="selector">Synchronous projection function.</param>
-	public static IAsyncPagedEnumerable<TResult> SelectPaged<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TResult> selector)
+	public static IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TResult> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
 
+		// Bind explicitly to the BCL operator: `source.Select(...)` would resolve back to this
+		// method, because the paged overload wins on the receiver conversion.
 		return AsyncPagedEnumerable.Create(
-			source.Select(selector),
+			AsyncEnumerable.Select((IAsyncEnumerable<TSource>)source, selector),
 			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
 	}
 
@@ -54,7 +56,7 @@ public static class ProjectionExtensions
 	/// <param name="selector">Synchronous projection function that receives the element and its zero-based index.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> whose elements are the result of invoking the selector on each element of the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
-	public static IAsyncPagedEnumerable<TResult> SelectPaged<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, TResult> selector)
+	public static IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, TResult> selector)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selector);
@@ -77,40 +79,13 @@ public static class ProjectionExtensions
 	}
 
 	/// <summary>
-	/// Projects each element using an asynchronous selector (without cancellation token).
-	/// </summary>
-	/// <typeparam name="TResult">Result element type.</typeparam>
-	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous paged sequence.</param>
-	/// <param name="selectorAsync">Asynchronous projection function.</param>
-	public static IAsyncPagedEnumerable<TResult> SelectPagedAsync<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, ValueTask<TResult>> selectorAsync)
-	{
-		ArgumentNullException.ThrowIfNull(source);
-		ArgumentNullException.ThrowIfNull(selectorAsync);
-
-		async IAsyncEnumerable<TResult> ProjectAsync([EnumeratorCancellation] CancellationToken ct = default)
-		{
-			ct.ThrowIfCancellationRequested();
-
-			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
-			{
-				yield return await selectorAsync(item).ConfigureAwait(false);
-			}
-		}
-
-		return AsyncPagedEnumerable.Create(
-			ProjectAsync(),
-			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
-	}
-
-	/// <summary>
 	/// Projects each element using an asynchronous selector supporting cancellation.
 	/// </summary>
 	/// <typeparam name="TResult">Result element type.</typeparam>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="selectorAsync">Cancellation-aware asynchronous projection function.</param>
-	public static IAsyncPagedEnumerable<TResult> SelectPagedAsync<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TResult>> selectorAsync)
+	public static IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TResult>> selectorAsync)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(selectorAsync);
@@ -127,6 +102,41 @@ public static class ProjectionExtensions
 
 		return AsyncPagedEnumerable.Create(
 			ProjectAsync(),
+			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	}
+
+	#endregion
+
+	#region BCL parity: indexed asynchronous projection
+
+	/// <summary>
+	/// Projects each element using a cancellation-aware asynchronous selector that incorporates the element's index.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TResult">Result element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="selector">An asynchronous projection receiving the element, its zero-based index, and a cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> of projected elements.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	public static IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, int, CancellationToken, ValueTask<TResult>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+
+		async IAsyncEnumerable<TResult> Iterator([EnumeratorCancellation] CancellationToken ct = default)
+		{
+			ct.ThrowIfCancellationRequested();
+
+			int index = 0;
+			await foreach (TSource item in source.WithCancellation(ct).ConfigureAwait(false))
+			{
+				yield return await selector(item, index, ct).ConfigureAwait(false);
+				index++;
+			}
+		}
+
+		return AsyncPagedEnumerable.Create(
+			Iterator(),
 			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
 	}
 

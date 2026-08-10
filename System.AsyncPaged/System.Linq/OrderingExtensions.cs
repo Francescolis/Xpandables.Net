@@ -31,122 +31,174 @@ public static class OrderingExtensions
 	/// Sorts the elements of the asynchronous paged sequence in ascending order according to a key.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract a key from an element.</param>
-	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> OrderByPaged<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector)
-	{
-		return source.OrderByPaged(keySelector, Comparer<TKey>.Default);
-	}
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
+		source.OrderBy(keySelector, comparer: null);
 
 	/// <summary>
 	/// Sorts the elements of the asynchronous paged sequence in ascending order by using a specified comparer.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract a key from an element.</param>
-	/// <param name="comparer">A comparer to compare keys.</param>
-	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
+	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
-	/// <remarks>
-	/// <para>
-	/// <b>Warning:</b> This operation buffers all elements in memory before sorting,
-	/// which may cause memory pressure for large sequences.
-	/// </para>
-	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> OrderByPaged<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(keySelector);
 
-		comparer ??= Comparer<TKey>.Default;
-
-		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
-		{
-			ct.ThrowIfCancellationRequested();
-
-			var list = new List<TSource>();
-			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
-			{
-				list.Add(item);
-			}
-
-			list.Sort((x, y) => comparer.Compare(keySelector(x), keySelector(y)));
-
-			foreach (TSource? item in list)
-			{
-				ct.ThrowIfCancellationRequested();
-				yield return item;
-			}
-		}
-
-		return AsyncPagedEnumerable.Create(
-			Iterator(),
-			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+		return new OrderedAsyncPagedEnumerable<TSource>(
+			source,
+			OrderedAsyncPagedEnumerable<TSource>.CreateKeyComparison(keySelector, comparer, descending: false));
 	}
 
 	/// <summary>
 	/// Sorts the elements of the asynchronous paged sequence in descending order according to a key.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract a key from an element.</param>
-	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
-	public static IAsyncPagedEnumerable<TSource> OrderByDescendingPaged<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector)
-	{
-		return source.OrderByDescendingPaged(keySelector, Comparer<TKey>.Default);
-	}
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
+		source.OrderByDescending(keySelector, comparer: null);
 
 	/// <summary>
 	/// Sorts the elements of the asynchronous paged sequence in descending order by using a specified comparer.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract a key from an element.</param>
-	/// <param name="comparer">A comparer to compare keys.</param>
-	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
+	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
-	/// <remarks>
-	/// <para>
-	/// <b>Warning:</b> This operation buffers all elements in memory before sorting,
-	/// which may cause memory pressure for large sequences.
-	/// </para>
-	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> OrderByDescendingPaged<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(keySelector);
 
-		comparer ??= Comparer<TKey>.Default;
+		return new OrderedAsyncPagedEnumerable<TSource>(
+			source,
+			OrderedAsyncPagedEnumerable<TSource>.CreateKeyComparison(keySelector, comparer, descending: true));
+	}
 
-		async IAsyncEnumerable<TSource> Iterator([EnumeratorCancellation] CancellationToken ct = default)
-		{
-			ct.ThrowIfCancellationRequested();
+	#endregion
 
-			var list = new List<TSource>();
-			await foreach (TSource? item in source.WithCancellation(ct).ConfigureAwait(false))
-			{
-				list.Add(item);
-			}
+	#region Order / OrderDescending
 
-			list.Sort((x, y) => comparer.Compare(keySelector(y), keySelector(x))); // Note: reversed comparison for descending
+	/// <summary>
+	/// Sorts the elements of the asynchronous paged sequence in ascending order using the default comparer.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> Order<TSource>(this IAsyncPagedEnumerable<TSource> source) =>
+		source.Order(comparer: null);
 
-			foreach (TSource? item in list)
-			{
-				ct.ThrowIfCancellationRequested();
-				yield return item;
-			}
-		}
+	/// <summary>
+	/// Sorts the elements of the asynchronous paged sequence in ascending order using a specified comparer.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="comparer">A comparer to compare elements, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> Order<TSource>(this IAsyncPagedEnumerable<TSource> source, IComparer<TSource>? comparer) =>
+		source.OrderBy(static element => element, comparer);
 
-		return AsyncPagedEnumerable.Create(
-			Iterator(),
-			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)));
+	/// <summary>
+	/// Sorts the elements of the asynchronous paged sequence in descending order using the default comparer.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderDescending<TSource>(this IAsyncPagedEnumerable<TSource> source) =>
+		source.OrderDescending(comparer: null);
+
+	/// <summary>
+	/// Sorts the elements of the asynchronous paged sequence in descending order using a specified comparer.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
+	/// <param name="comparer">A comparer to compare elements, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderDescending<TSource>(this IAsyncPagedEnumerable<TSource> source, IComparer<TSource>? comparer) =>
+		source.OrderByDescending(static element => element, comparer);
+
+	#endregion
+
+	#region ThenBy / ThenByDescending
+
+	/// <summary>
+	/// Performs a subsequent ascending ordering of the elements of an already ordered paged sequence.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="keySelector">A function to extract a key from an element.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
+		source.ThenBy(keySelector, comparer: null);
+
+	/// <summary>
+	/// Performs a subsequent ascending ordering of the elements of an already ordered paged sequence using a specified comparer.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="keySelector">A function to extract a key from an element.</param>
+	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(keySelector);
+
+		return source.CreateOrderedEnumerable(keySelector, comparer, descending: false);
+	}
+
+	/// <summary>
+	/// Performs a subsequent descending ordering of the elements of an already ordered paged sequence.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="keySelector">A function to extract a key from an element.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
+		source.ThenByDescending(keySelector, comparer: null);
+
+	/// <summary>
+	/// Performs a subsequent descending ordering of the elements of an already ordered paged sequence using a specified comparer.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="keySelector">A function to extract a key from an element.</param>
+	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(keySelector);
+
+		return source.CreateOrderedEnumerable(keySelector, comparer, descending: true);
 	}
 
 	#endregion
@@ -166,7 +218,7 @@ public static class OrderingExtensions
 	/// which may cause memory pressure for large sequences.
 	/// </para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> ReversePaged<TSource>(this IAsyncPagedEnumerable<TSource> source)
+	public static IAsyncPagedEnumerable<TSource> Reverse<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 

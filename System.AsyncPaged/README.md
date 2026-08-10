@@ -67,41 +67,68 @@ var perItem = PaginationStrategy.PerItem;    // same as ItemAware
 
 ## 🔗 LINQ Extensions
 
-The library provides LINQ-style operators in the `System.Linq` namespace for `IAsyncPagedEnumerable<T>`:
+The library provides LINQ operators in the `System.Linq` namespace for `IAsyncPagedEnumerable<T>`.
+
+They **use the same names as `System.Linq.AsyncEnumerable`** and win overload resolution because
+`IAsyncPagedEnumerable<T>` is the more derived receiver. A chain therefore stays paged without any
+special syntax — the return type remains `IAsyncPagedEnumerable<T>` and the pagination metadata flows
+through every step:
 
 ```csharp
 using System.Linq;
 
 IAsyncPagedEnumerable<Order> source = GetOrdersAsync();
 
-// Filtering
-var filtered = source.Where(o => o.Total > 100);
+// Still IAsyncPagedEnumerable<T> at every step — no suffix, no cast.
+IAsyncPagedEnumerable<string> report = source
+    .Where(o => o.Total > 100)
+    .OrderByDescending(o => o.CreatedOn)
+    .ThenBy(o => o.Total)
+    .Select(o => $"{o.Id}: {o.Total}");
 
-// Projection
-var projections = source.Select(o => new { o.Id, o.Total });
+Pagination pagination = await report.GetPaginationAsync();
+```
 
-// Ordering
-var ordered = source.OrderBy(o => o.CreatedOn)
-    .ThenByDescending(o => o.Total);
+Deferred operators covering the full `AsyncEnumerable` surface:
 
-// Pagination
-var paged = source.Page(pageSize: 20, page: 1);
+| Category | Operators |
+| --- | --- |
+| Filtering / projection | `Where`, `Select`, `SelectMany`, `Cast`, `OfType`, `Index` |
+| Partitioning | `Take` (count and `Range`), `Skip`, `TakeLast`, `SkipLast`, `TakeWhile`, `SkipWhile`, `Chunk` |
+| Ordering | `Order`, `OrderDescending`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`, `Reverse`, `Shuffle` |
+| Set operations | `Distinct`, `DistinctBy`, `Union`, `UnionBy`, `Intersect`, `IntersectBy`, `Except`, `ExceptBy`, `Concat`, `Append`, `Prepend`, `DefaultIfEmpty`, `Zip` |
+| Joins | `Join`, `GroupJoin`, `LeftJoin`, `RightJoin` |
+| Grouping / aggregation | `GroupBy`, `CountBy`, `AggregateBy` |
+| Windowing (no BCL equivalent) | `Window`, `WindowedSum`, `WindowedAverage`, `WindowedMin`, `WindowedMax`, `Pairwise`, `Scan` |
 
-// Set operations
-var union = source1.Union(source2);
-var intersect = source1.Intersect(source2);
-var except = source1.Except(source2);
+Each operator provides the same overloads as its BCL counterpart, including the cancellation-aware
+asynchronous selector forms:
 
-// Joins
-var joined = source.Join(other, o => o.Id, o => o.OrderId, (o, i) => new { o, i });
+```csharp
+IAsyncPagedEnumerable<Customer> enriched = source
+    .Select(async (Order o, CancellationToken ct) => await LoadCustomerAsync(o.CustomerId, ct));
+```
 
-// Grouping
-var grouped = source.GroupBy(o => o.CustomerId);
+### Ordering and `ThenBy`
 
-// Windowing
-var windowed = source.Window(50);
+`OrderBy` and `OrderByDescending` return `IOrderedAsyncPagedEnumerable<T>`, which is what makes
+`ThenBy`/`ThenByDescending` available. All keys are applied in a **single stable sort**, so a
+subordinate key refines the ordering before it rather than replacing it:
 
-// Materialization
+```csharp
+IOrderedAsyncPagedEnumerable<Person> ordered = people
+    .OrderBy(p => p.LastName)
+    .ThenBy(p => p.FirstName)
+    .ThenByDescending(p => p.Age);
+```
+
+> **Note:** ordering, `Reverse`, `Shuffle`, `RightJoin` and a `Take(Range)` counted from the end
+> buffer the whole sequence before yielding.
+
+Terminal operators return a scalar, so there is no pagination to preserve and the BCL versions are
+used directly:
+
+```csharp
 List<Order> list = await source.ToListAsync();
 Order[] array = await source.ToArrayAsync();
 var dict = await source.ToDictionaryAsync(o => o.Id);
@@ -182,8 +209,8 @@ var (pagination, items) = await query.ToAsyncPagedEnumerableAsync(
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable<T>`, `AsyncPagedEnumerator<T>`, `Pagination`, `CursorOptions<T>`, `CursorOptionsBuilder`, `QueryPaginationNormalizer` |
-| `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `WindowingExtensions` |
+| `System.Collections.Generic` | `IAsyncPagedEnumerable<T>`, `IOrderedAsyncPagedEnumerable<T>`, `IAsyncPagedEnumerator<T>`, `AsyncPagedEnumerable<T>`, `AsyncPagedEnumerator<T>`, `Pagination`, `CursorOptions<T>`, `CursorOptionsBuilder`, `QueryPaginationNormalizer` |
+| `System.Linq` | `MaterializationExtensions`, `JoinExtensions`, `OuterJoinExtensions`, `GroupingExtensions`, `ProjectionExtensions`, `PaginationExtensions`, `OrderingExtensions`, `TransformationExtensions`, `SetExtensions`, `SetByExtensions`, `AggregationExtensions`, `WindowingExtensions` |
 | `System.Text.Json` | `JsonSerializerExtensions`, `JsonDeserializerExtensions` |
 | `System.Net.Http.Json` | `HttpContentExtensions` |
 
