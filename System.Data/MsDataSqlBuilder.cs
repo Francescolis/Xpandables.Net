@@ -37,6 +37,22 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <summary>
+	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
+	/// </summary>
+	public MsDataSqlBuilder()
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance with explicit translation options.
+	/// </summary>
+	/// <param name="options">The options governing translation.</param>
+	public MsDataSqlBuilder(DataSqlBuilderOptions? options)
+		: base(options)
+	{
+	}
+
 	/// <inheritdoc />
 	public override SqlDialect Dialect => SqlDialect.SqlServer;
 
@@ -54,6 +70,88 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 
 	/// <inheritdoc />
 	protected override string FalseBooleanLiteral => "0";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// A T-SQL command accepts at most 2100 parameters; the margin leaves room for the rest of the
+	/// statement's parameters.
+	/// </remarks>
+	protected override int MaxInClauseValues => 2000;
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// <para>
+	/// A table-valued parameter requires a user-defined table type that already exists in the database,
+	/// bound to exactly one column type — there is no polymorphic table type, and this library never
+	/// creates one. There is therefore no defensible default type name: inventing one would emit SQL that
+	/// fails at execution with <c>Msg 2715</c>, invisibly, until the data crosses the threshold.
+	/// </para>
+	/// <para>
+	/// So a table-valued parameter is used only when the call site named the type through
+	/// <see cref="SqlFunctions.InTable{T}"/>, or when the element type is registered in
+	/// <see cref="DataSqlBuilderOptions.TableTypeNames"/>. Otherwise the set degrades to chunked
+	/// <c>IN</c> lists.
+	/// </para>
+	/// </remarks>
+	protected override string TranslateInCollection(
+		string column,
+		IReadOnlyList<object?> values,
+		Type elementType,
+		ColumnBinding? targetColumn,
+		string? tableTypeName,
+		bool requireProviderBinding,
+		List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(values);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		string? resolved = tableTypeName;
+
+		if (resolved is null
+			&& Options.UseCollectionParameters
+			&& values.Count >= Options.CollectionParameterThreshold)
+		{
+			_ = Options.TableTypeNames.TryGetValue(NormalizeElementType(elementType), out resolved);
+		}
+
+		if (resolved is null)
+		{
+			if (requireProviderBinding)
+			{
+				throw new NotSupportedException(
+					"A table-valued parameter requires a user-defined table type name. Pass one to " +
+					$"SqlFunctions.InTable, or register one for '{NormalizeElementType(elementType)}' in " +
+					"DataSqlBuilderOptions.TableTypeNames. SqlFunctions.InArray has no SQL Server equivalent.");
+			}
+
+			return base.TranslateInCollection(
+				column, values, elementType, targetColumn, tableTypeName: null, requireProviderBinding: false, parameters);
+		}
+
+		string paramName = NextParameterName(parameters);
+		parameters.Add(new SqlParameter
+		{
+			Name = paramName,
+			Kind = SqlParameterKind.TableValued,
+			TypeName = resolved,
+			ElementType = elementType,
+			Values = values
+		});
+
+		// SELECT * rather than a named column: the inner column name belongs to the user-defined table
+		// type, and table-valued parameter columns bind by ordinal anyway.
+		return $"({column} IN (SELECT * FROM {ParameterPrefix}{paramName}))";
+	}
+
+	/// <summary>
+	/// Reduces an element type to the key used to look up a user-defined table type: nullable and enum
+	/// wrappers resolve to the type actually stored in the table.
+	/// </summary>
+	private static Type NormalizeElementType(Type elementType)
+	{
+		Type type = Nullable.GetUnderlyingType(elementType) ?? elementType;
+		return type.IsEnum ? Enum.GetUnderlyingType(type) : type;
+	}
 
 	/// <inheritdoc />
 	public override string QuoteIdentifier(string identifier)

@@ -1,0 +1,123 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+namespace System.Data;
+
+/// <summary>
+/// Configuration options governing how <see cref="DataSqlBuilderBase"/> translates specifications to SQL.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Register via <c>AddXDataSqlBuilderOptions(options => { ... })</c> or
+/// <c>services.Configure&lt;DataSqlBuilderOptions&gt;(options => { ... })</c>.
+/// </para>
+/// <para>
+/// The builders are registered as singletons, so these options are read once at construction and are
+/// expected to be immutable after application startup.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// services.AddXDataSqlBuilderOptions(options =>
+/// {
+///     options.UseRelationalNullSemantics = true;
+///     options.TableTypeNames[typeof(int)] = "dbo.IntList";
+/// });
+/// </code>
+/// </example>
+public sealed class DataSqlBuilderOptions
+{
+	/// <summary>
+	/// Gets the immutable fallback used by builders constructed without explicit options.
+	/// </summary>
+	internal static DataSqlBuilderOptions Default { get; } = new();
+
+	/// <summary>
+	/// Gets or sets whether <c>==</c> and <c>!=</c> are expanded into null-aware SQL.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// When <see langword="false"/> (default), <c>a != b</c> translates to <c>(a &lt;&gt; b)</c>, which SQL's
+	/// three-valued logic evaluates to <c>NULL</c> — and therefore excludes — whenever either side is
+	/// <c>NULL</c>. <c>Where(p =&gt; p.Category != "x")</c> then silently drops every row whose
+	/// <c>Category</c> is <c>NULL</c>, unlike the equivalent in-memory LINQ query.
+	/// </para>
+	/// <para>
+	/// When <see langword="true"/>, comparisons between nullable columns — and between a nullable column
+	/// and a non-null value — are expanded so that <c>NULL</c> behaves as C# does. This matches Entity
+	/// Framework Core's default behaviour.
+	/// </para>
+	/// <para>
+	/// The expansion applies uniformly to <c>WHERE</c>, <c>HAVING</c> and <c>JOIN ... ON</c>, because all
+	/// three route through the same binary translation. Enabling it can therefore change join cardinality,
+	/// not only filter results. The expanded predicate is also longer and less SARGable.
+	/// </para>
+	/// </remarks>
+	public bool UseRelationalNullSemantics { get; set; }
+
+	/// <summary>
+	/// Gets or sets whether large <c>Contains</c> sets may be bound as a single table-valued or array
+	/// parameter instead of one scalar parameter per element.
+	/// </summary>
+	/// <remarks>
+	/// Defaults to <see langword="true"/>. Set to <see langword="false"/> to always emit inline
+	/// <c>IN</c> lists, batched at the dialect's limit.
+	/// </remarks>
+	public bool UseCollectionParameters { get; set; } = true;
+
+	/// <summary>
+	/// Gets or sets the element count at or above which a set is considered for a table-valued or array
+	/// parameter. Defaults to <c>200</c>.
+	/// </summary>
+	/// <remarks>
+	/// Below the threshold the set is always expanded into an inline <c>IN</c> list, which avoids
+	/// requiring a user-defined table type for the common small case.
+	/// </remarks>
+	public int CollectionParameterThreshold { get; set; } = 200;
+
+	/// <summary>
+	/// Gets the map from CLR element type to the SQL Server user-defined table type used by the
+	/// automatic threshold path.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// Empty by default. A SQL Server table-valued parameter requires a table type that already exists in
+	/// the database and is bound to exactly one column type — there is no polymorphic table type, and this
+	/// library never creates one. Registering an entry here is the caller's assertion that the DDL has
+	/// been deployed:
+	/// </para>
+	/// <code>
+	/// CREATE TYPE dbo.IntList AS TABLE (Value int NOT NULL PRIMARY KEY);
+	/// GRANT EXECUTE ON TYPE::dbo.IntList TO [app_user];
+	/// </code>
+	/// <para>
+	/// When the element type is absent from this map, SQL Server falls back to chunked <c>IN</c> lists.
+	/// PostgreSQL ignores this map entirely: an array is a wire-level construct there, so the automatic
+	/// path needs no schema object.
+	/// </para>
+	/// </remarks>
+	public IDictionary<Type, string> TableTypeNames { get; } = new Dictionary<Type, string>();
+
+	/// <summary>
+	/// Gets or sets an upper bound on the number of values placed in a single <c>IN</c> list.
+	/// </summary>
+	/// <remarks>
+	/// When <see langword="null"/> (default), the dialect's own limit is used. A value set here is applied
+	/// as a minimum against the dialect limit, so it can lower the batch size but never raise it past a
+	/// hard provider ceiling such as Oracle's ORA-01795.
+	/// </remarks>
+	public int? InClauseBatchSize { get; set; }
+}

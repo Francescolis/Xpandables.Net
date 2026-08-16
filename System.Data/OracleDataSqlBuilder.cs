@@ -38,6 +38,22 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <summary>
+	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
+	/// </summary>
+	public OracleDataSqlBuilder()
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance with explicit translation options.
+	/// </summary>
+	/// <param name="options">The options governing translation.</param>
+	public OracleDataSqlBuilder(DataSqlBuilderOptions? options)
+		: base(options)
+	{
+	}
+
 	/// <inheritdoc />
 	public override SqlDialect Dialect => SqlDialect.Oracle;
 
@@ -49,6 +65,71 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 
 	/// <inheritdoc />
 	protected override bool LimitBeforeColumns => false;
+
+	/// <inheritdoc />
+	/// <remarks>Oracle has no bitwise exclusive-or operator, only the <c>BITXOR</c> function (12c+).</remarks>
+	protected override string TranslateBitwiseXor(string left, string right) => $"BITXOR({left}, {right})";
+
+	/// <inheritdoc />
+	protected override string TranslateStringLength(string operand) => $"LENGTH({operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateSubstring(string operand, string oneBasedStart, string? length)
+		=> length is null
+			? $"SUBSTR({operand}, {oneBasedStart})"
+			: $"SUBSTR({operand}, {oneBasedStart}, {length})";
+
+	/// <inheritdoc />
+	protected override string TranslateIndexOf(string operand, string search)
+		=> $"(INSTR({operand}, {search}) - 1)";
+
+	/// <inheritdoc />
+	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// <c>TO_CHAR(x, 'D')</c> depends on <c>NLS_TERRITORY</c> and must not be used for the day of week.
+	/// 1970-01-04 was a Sunday, so the modulo form below is territory-independent and matches the CLR's
+	/// <see cref="DayOfWeek"/>. Sub-day parts require a <c>TIMESTAMP</c>, hence the cast.
+	/// </remarks>
+	protected override string TranslateDatePart(SqlDatePart part, string operand) => part switch
+	{
+		SqlDatePart.Year => $"EXTRACT(YEAR FROM {operand})",
+		SqlDatePart.Month => $"EXTRACT(MONTH FROM {operand})",
+		SqlDatePart.Day => $"EXTRACT(DAY FROM {operand})",
+		SqlDatePart.Hour => $"EXTRACT(HOUR FROM CAST({operand} AS TIMESTAMP))",
+		SqlDatePart.Minute => $"EXTRACT(MINUTE FROM CAST({operand} AS TIMESTAMP))",
+		SqlDatePart.Second => $"FLOOR(EXTRACT(SECOND FROM CAST({operand} AS TIMESTAMP)))",
+		SqlDatePart.Millisecond => $"FLOOR(MOD(EXTRACT(SECOND FROM CAST({operand} AS TIMESTAMP)), 1) * 1000)",
+		SqlDatePart.DayOfYear => $"TO_NUMBER(TO_CHAR({operand}, 'DDD'))",
+		SqlDatePart.DayOfWeek => $"MOD(TRUNC({operand}) - DATE '1970-01-04', 7)",
+		SqlDatePart.Quarter => $"TO_NUMBER(TO_CHAR({operand}, 'Q'))",
+		_ => throw new NotSupportedException($"Date part '{part}' is not supported.")
+	};
+
+	/// <inheritdoc />
+	protected override string TranslateDateTruncate(string operand) => $"TRUNC({operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// Day and finer offsets use <c>NUMTODSINTERVAL</c> rather than plain addition: <c>x + n</c> is
+	/// correct for a <c>DATE</c> but silently loses sub-second precision on a <c>TIMESTAMP</c>.
+	/// </remarks>
+	protected override string TranslateDateAdd(SqlDateInterval interval, string operand, string amount) => interval switch
+	{
+		SqlDateInterval.Year => $"ADD_MONTHS({operand}, ({amount}) * 12)",
+		SqlDateInterval.Month => $"ADD_MONTHS({operand}, {amount})",
+		SqlDateInterval.Day => $"({operand} + NUMTODSINTERVAL({amount}, 'DAY'))",
+		SqlDateInterval.Hour => $"({operand} + NUMTODSINTERVAL({amount}, 'HOUR'))",
+		SqlDateInterval.Minute => $"({operand} + NUMTODSINTERVAL({amount}, 'MINUTE'))",
+		SqlDateInterval.Second => $"({operand} + NUMTODSINTERVAL({amount}, 'SECOND'))",
+		SqlDateInterval.Millisecond => $"({operand} + NUMTODSINTERVAL(({amount}) / 1000.0, 'SECOND'))",
+		_ => throw new NotSupportedException($"Date interval '{interval}' is not supported.")
+	};
+
+	/// <inheritdoc />
+	/// <remarks>ORA-01795 caps an IN list at 1000 expressions. This is a hard limit.</remarks>
+	protected override int MaxInClauseValues => 1000;
 
 	/// <inheritdoc />
 	public override string QuoteIdentifier(string identifier)
@@ -195,19 +276,6 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
 		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
-	}
-
-	/// <summary>
-	/// Translates string.IsNullOrWhiteSpace to Oracle SQL using table bindings.
-	/// </summary>
-	/// <remarks>Oracle uses TRIM instead of LTRIM(RTRIM(...)).</remarks>
-	protected override string TranslateStringIsNullOrWhiteSpace(
-		Linq.Expressions.MethodCallExpression methodCall,
-		IReadOnlyDictionary<Linq.Expressions.ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
-	{
-		string column = TranslateExpression(methodCall.Arguments[0], bindings, parameters);
-		return $"({column} IS NULL OR TRIM({column}) = '')";
 	}
 
 	/// <summary>

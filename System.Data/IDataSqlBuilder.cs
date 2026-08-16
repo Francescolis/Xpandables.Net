@@ -101,6 +101,71 @@ public readonly record struct SqlParameter
 	/// Defaults to 0, meaning scale is not explicitly set.
 	/// </summary>
 	public byte Scale { get; init; }
+
+	/// <summary>
+	/// Gets the kind of payload this parameter carries.
+	/// </summary>
+	/// <remarks>
+	/// Defaults to <see cref="SqlParameterKind.Scalar"/>, in which case <see cref="Value"/> holds the
+	/// payload and <see cref="TypeName"/>, <see cref="ElementType"/> and <see cref="Values"/> are ignored.
+	/// </remarks>
+	public SqlParameterKind Kind { get; init; } = SqlParameterKind.Scalar;
+
+	/// <summary>
+	/// Gets the provider-side type name for a table-valued parameter, such as the SQL Server
+	/// user-defined table type <c>"dbo.IntList"</c>.
+	/// </summary>
+	/// <remarks>
+	/// Required when <see cref="Kind"/> is <see cref="SqlParameterKind.TableValued"/>; ignored otherwise.
+	/// </remarks>
+	public string? TypeName { get; init; }
+
+	/// <summary>
+	/// Gets the declared CLR element type when <see cref="Kind"/> is not
+	/// <see cref="SqlParameterKind.Scalar"/>.
+	/// </summary>
+	/// <remarks>
+	/// Used only as a fallback for an all-null value set; otherwise the column or array element type is
+	/// derived from the first non-null value after unwrapping, so that enums and strongly-typed IDs
+	/// produce the underlying database type rather than the wrapper type.
+	/// </remarks>
+	public Type? ElementType { get; init; }
+
+	/// <summary>
+	/// Gets the element values when <see cref="Kind"/> is not <see cref="SqlParameterKind.Scalar"/>.
+	/// </summary>
+	/// <remarks>
+	/// Deliberately a plain list rather than a materialised <see cref="DataTable"/> or provider array:
+	/// it keeps <see cref="SqlQueryResult"/> provider-neutral and cheap to log, and only the binder needs
+	/// the provider-specific shape.
+	/// </remarks>
+	public IReadOnlyList<object?>? Values { get; init; }
+}
+
+/// <summary>
+/// Identifies how a <see cref="SqlParameter"/>'s payload is bound to the provider.
+/// </summary>
+public enum SqlParameterKind
+{
+	/// <summary>
+	/// A single value carried in <see cref="SqlParameter.Value"/>.
+	/// </summary>
+	/// <remarks>
+	/// This must remain the zero value: <see cref="SqlParameter"/> is a struct, so
+	/// <c>default(SqlParameter)</c> bypasses the property initializer.
+	/// </remarks>
+	Scalar = 0,
+
+	/// <summary>
+	/// A set of values bound as a native provider array, as used by PostgreSQL's <c>= ANY(@p)</c>.
+	/// </summary>
+	Array = 1,
+
+	/// <summary>
+	/// A set of values bound as a SQL Server table-valued parameter of the user-defined table type named
+	/// by <see cref="SqlParameter.TypeName"/>.
+	/// </summary>
+	TableValued = 2
 }
 
 /// <summary>

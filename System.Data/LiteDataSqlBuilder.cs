@@ -38,6 +38,22 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <summary>
+	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
+	/// </summary>
+	public LiteDataSqlBuilder()
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance with explicit translation options.
+	/// </summary>
+	/// <param name="options">The options governing translation.</param>
+	public LiteDataSqlBuilder(DataSqlBuilderOptions? options)
+		: base(options)
+	{
+	}
+
 	/// <inheritdoc />
 	public override SqlDialect Dialect => SqlDialect.SQLite;
 
@@ -49,6 +65,85 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 
 	/// <inheritdoc />
 	protected override bool LimitBeforeColumns => false;
+
+	/// <inheritdoc />
+	protected override string TranslateStringLength(string operand) => $"LENGTH({operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateSubstring(string operand, string oneBasedStart, string? length)
+		=> length is null
+			? $"SUBSTR({operand}, {oneBasedStart})"
+			: $"SUBSTR({operand}, {oneBasedStart}, {length})";
+
+	/// <inheritdoc />
+	protected override string TranslateIndexOf(string operand, string search)
+		=> $"(INSTR({operand}, {search}) - 1)";
+
+	/// <inheritdoc />
+	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// <c>strftime</c> operates on ISO-8601 text, which is exactly how this library stores dates for
+	/// SQLite — <c>SqlParameterTypeMapperFactory</c> maps <see cref="DateTime"/> to
+	/// <see cref="DbType.String"/> for this dialect. That mapping is load-bearing here: changing it to a
+	/// numeric type would break every date translation below. <c>strftime('%w', …)</c> already matches
+	/// the CLR's <see cref="DayOfWeek"/> exactly.
+	/// </remarks>
+	protected override string TranslateDatePart(SqlDatePart part, string operand)
+	{
+		string format = part switch
+		{
+			SqlDatePart.Year => "%Y",
+			SqlDatePart.Month => "%m",
+			SqlDatePart.Day => "%d",
+			SqlDatePart.Hour => "%H",
+			SqlDatePart.Minute => "%M",
+			SqlDatePart.Second => "%S",
+			SqlDatePart.DayOfYear => "%j",
+			SqlDatePart.DayOfWeek => "%w",
+			SqlDatePart.Millisecond => string.Empty,
+			SqlDatePart.Quarter => string.Empty,
+			_ => throw new NotSupportedException($"Date part '{part}' is not supported.")
+		};
+
+		return part switch
+		{
+			SqlDatePart.Millisecond => $"CAST(ROUND((julianday({operand}) - CAST(julianday({operand}) AS INTEGER)) * 86400000) % 1000 AS INTEGER)",
+			SqlDatePart.Quarter => $"((CAST(strftime('%m', {operand}) AS INTEGER) + 2) / 3)",
+			_ => $"CAST(strftime('{format}', {operand}) AS INTEGER)"
+		};
+	}
+
+	/// <inheritdoc />
+	protected override string TranslateDateTruncate(string operand) => $"date({operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// The modifier is built by string concatenation, so only whole units round-trip: an
+	/// <c>AddDays(1.5)</c> is truncated by SQLite rather than rejected.
+	/// </remarks>
+	protected override string TranslateDateAdd(SqlDateInterval interval, string operand, string amount)
+	{
+		string unit = interval switch
+		{
+			SqlDateInterval.Year => "years",
+			SqlDateInterval.Month => "months",
+			SqlDateInterval.Day => "days",
+			SqlDateInterval.Hour => "hours",
+			SqlDateInterval.Minute => "minutes",
+			SqlDateInterval.Second => "seconds",
+			SqlDateInterval.Millisecond => "seconds",
+			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported.")
+		};
+
+		string value = interval == SqlDateInterval.Millisecond ? $"({amount}) / 1000.0" : amount;
+		return $"datetime({operand}, CAST({value} AS TEXT) || ' {unit}')";
+	}
+
+	/// <inheritdoc />
+	/// <remarks>SQLITE_MAX_VARIABLE_NUMBER defaulted to 999 before SQLite 3.32.</remarks>
+	protected override int MaxInClauseValues => 900;
 
 	/// <inheritdoc />
 	public override string QuoteIdentifier(string identifier)

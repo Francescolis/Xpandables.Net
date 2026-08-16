@@ -37,6 +37,22 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <summary>
+	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
+	/// </summary>
+	public MyDataSqlBuilder()
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance with explicit translation options.
+	/// </summary>
+	/// <param name="options">The options governing translation.</param>
+	public MyDataSqlBuilder(DataSqlBuilderOptions? options)
+		: base(options)
+	{
+	}
+
 	/// <inheritdoc />
 	public override SqlDialect Dialect => SqlDialect.MySql;
 
@@ -48,6 +64,62 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 
 	/// <inheritdoc />
 	protected override bool LimitBeforeColumns => false;
+
+	/// <inheritdoc />
+	protected override string TranslateStringLength(string operand) => $"CHAR_LENGTH({operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateIndexOf(string operand, string search)
+		=> $"(LOCATE({search}, {operand}) - 1)";
+
+	/// <inheritdoc />
+	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// <c>DAYOFWEEK</c> is 1 = Sunday, hence the <c>- 1</c> to match the CLR's <see cref="DayOfWeek"/>.
+	/// <c>WEEKDAY</c> is 0 = Monday and is the wrong function here.
+	/// </remarks>
+	protected override string TranslateDatePart(SqlDatePart part, string operand) => part switch
+	{
+		SqlDatePart.Year => $"YEAR({operand})",
+		SqlDatePart.Month => $"MONTH({operand})",
+		SqlDatePart.Day => $"DAYOFMONTH({operand})",
+		SqlDatePart.Hour => $"HOUR({operand})",
+		SqlDatePart.Minute => $"MINUTE({operand})",
+		SqlDatePart.Second => $"SECOND({operand})",
+		SqlDatePart.Millisecond => $"(MICROSECOND({operand}) DIV 1000)",
+		SqlDatePart.DayOfYear => $"DAYOFYEAR({operand})",
+		SqlDatePart.DayOfWeek => $"(DAYOFWEEK({operand}) - 1)",
+		SqlDatePart.Quarter => $"QUARTER({operand})",
+		_ => throw new NotSupportedException($"Date part '{part}' is not supported.")
+	};
+
+	/// <inheritdoc />
+	protected override string TranslateDateTruncate(string operand) => $"DATE({operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateDateAdd(SqlDateInterval interval, string operand, string amount)
+	{
+		string unit = interval switch
+		{
+			SqlDateInterval.Year => "YEAR",
+			SqlDateInterval.Month => "MONTH",
+			SqlDateInterval.Day => "DAY",
+			SqlDateInterval.Hour => "HOUR",
+			SqlDateInterval.Minute => "MINUTE",
+			SqlDateInterval.Second => "SECOND",
+			SqlDateInterval.Millisecond => "MICROSECOND",
+			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported.")
+		};
+
+		string value = interval == SqlDateInterval.Millisecond ? $"({amount}) * 1000" : amount;
+		return $"DATE_ADD({operand}, INTERVAL {value} {unit})";
+	}
+
+	/// <inheritdoc />
+	/// <remarks>MySQL has no IN-list limit of its own; <c>max_allowed_packet</c> governs.</remarks>
+	protected override int MaxInClauseValues => 10000;
 
 	/// <inheritdoc />
 	public override string QuoteIdentifier(string identifier)

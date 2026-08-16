@@ -38,6 +38,22 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <summary>
+	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
+	/// </summary>
+	public PostgreDataSqlBuilder()
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance with explicit translation options.
+	/// </summary>
+	/// <param name="options">The options governing translation.</param>
+	public PostgreDataSqlBuilder(DataSqlBuilderOptions? options)
+		: base(options)
+	{
+	}
+
 	/// <inheritdoc />
 	public override SqlDialect Dialect => SqlDialect.PostgreSql;
 
@@ -55,6 +71,123 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 
 	/// <inheritdoc />
 	protected override string FalseBooleanLiteral => "FALSE";
+
+	/// <inheritdoc />
+	/// <remarks>PostgreSQL spells bitwise exclusive-or <c>#</c>; <c>^</c> is exponentiation.</remarks>
+	protected override string TranslateBitwiseXor(string left, string right) => $"({left} # {right})";
+
+	/// <inheritdoc />
+	protected override string TranslateStringLength(string operand) => $"LENGTH({operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateSubstring(string operand, string oneBasedStart, string? length)
+		=> length is null
+			? $"SUBSTRING({operand} FROM {oneBasedStart})"
+			: $"SUBSTRING({operand} FROM {oneBasedStart} FOR {length})";
+
+	/// <inheritdoc />
+	protected override string TranslateIndexOf(string operand, string search)
+		=> $"(STRPOS({operand}, {search}) - 1)";
+
+	/// <inheritdoc />
+	protected override string TranslateTrim(string operand) => $"BTRIM({operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// The explicit integer cast is not cosmetic: PostgreSQL 14 changed <c>EXTRACT</c> to return
+	/// <c>numeric</c> rather than <c>double precision</c>, and without the cast a comparison against an
+	/// <c>int</c> parameter picks up a numeric coercion. <c>EXTRACT(DOW …)</c> already matches the CLR's
+	/// <see cref="DayOfWeek"/> exactly, so no adjustment is needed there.
+	/// </remarks>
+	protected override string TranslateDatePart(SqlDatePart part, string operand)
+	{
+		string field = part switch
+		{
+			SqlDatePart.DayOfYear => "DOY",
+			SqlDatePart.DayOfWeek => "DOW",
+			SqlDatePart.Millisecond => "MILLISECONDS",
+			_ => part.ToString().ToUpperInvariant()
+		};
+
+		return $"CAST(EXTRACT({field} FROM {operand}) AS integer)";
+	}
+
+	/// <inheritdoc />
+	protected override string TranslateDateTruncate(string operand) => $"DATE_TRUNC('day', {operand})";
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// <c>make_interval</c> is preferred over <c>n * INTERVAL '1 day'</c> because the multiplication
+	/// overload is ambiguous for an untyped parameter.
+	/// </remarks>
+	protected override string TranslateDateAdd(SqlDateInterval interval, string operand, string amount)
+	{
+		string field = interval switch
+		{
+			SqlDateInterval.Year => "years",
+			SqlDateInterval.Month => "months",
+			SqlDateInterval.Day => "days",
+			SqlDateInterval.Hour => "hours",
+			SqlDateInterval.Minute => "mins",
+			SqlDateInterval.Second => "secs",
+			SqlDateInterval.Millisecond => "secs",
+			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported.")
+		};
+
+		// make_interval has no milliseconds parameter; scale into fractional seconds instead.
+		string value = interval == SqlDateInterval.Millisecond ? $"({amount}) / 1000.0" : amount;
+		return $"({operand} + make_interval({field} => {value}))";
+	}
+
+	/// <inheritdoc />
+	/// <remarks>PostgreSQL's extended-query protocol carries the parameter count in an Int16 (65535).</remarks>
+	protected override int MaxInClauseValues => 10000;
+
+	/// <inheritdoc />
+	/// <remarks>
+	/// <para>
+	/// PostgreSQL is the only dialect where the automatic threshold works with no schema changes: an
+	/// array is a wire-level construct rather than a database object, so <c>= ANY(@p)</c> needs no DDL.
+	/// A <see cref="SqlFunctions.InTable{T}"/> call is honoured the same way — the table type name is
+	/// meaningless here, but binding an array achieves the same result, so it is not an error.
+	/// </para>
+	/// <para>
+	/// A <c>NULL</c> element behaves per SQL: <c>x = ANY(ARRAY[1, NULL])</c> yields <c>NULL</c> rather
+	/// than false for a non-matching <c>x</c>. That matches the inline <c>IN</c> list it replaces.
+	/// </para>
+	/// </remarks>
+	protected override string TranslateInCollection(
+		string column,
+		IReadOnlyList<object?> values,
+		Type elementType,
+		ColumnBinding? targetColumn,
+		string? tableTypeName,
+		bool requireProviderBinding,
+		List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(values);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		bool useArray = requireProviderBinding
+			|| (Options.UseCollectionParameters && values.Count >= Options.CollectionParameterThreshold);
+
+		if (!useArray)
+		{
+			return base.TranslateInCollection(
+				column, values, elementType, targetColumn, tableTypeName: null, requireProviderBinding: false, parameters);
+		}
+
+		string paramName = NextParameterName(parameters);
+		parameters.Add(new SqlParameter
+		{
+			Name = paramName,
+			Kind = SqlParameterKind.Array,
+			ElementType = elementType,
+			Values = values
+		});
+
+		return $"({column} = ANY({ParameterPrefix}{paramName}))";
+	}
 
 	/// <inheritdoc />
 	public override string QuoteIdentifier(string identifier)

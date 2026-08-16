@@ -413,6 +413,39 @@ public static class IDataExtensions
 	}
 
 	/// <summary>
+	/// Configures <see cref="DataSqlBuilderOptions"/> and registers the SQL builder factory.
+	/// </summary>
+	/// <param name="services">The service collection to register services into.</param>
+	/// <param name="configure">An optional action to configure <see cref="DataSqlBuilderOptions"/>.</param>
+	/// <remarks>
+	/// <para>
+	/// The configured options are also registered as a singleton <see cref="DataSqlBuilderOptions"/>,
+	/// which is the single injection point consumed by every builder's
+	/// <c>(DataSqlBuilderOptions?)</c> constructor — including custom builders registered through
+	/// <see cref="AddXDataSqlBuilder{TBuilder}"/>. Without this call, builders resolve their
+	/// parameterless constructor and use defaults.
+	/// </para>
+	/// <para>
+	/// This also registers <see cref="IDataSqlBuilderFactory"/>, which
+	/// <see cref="DataSqlServiceAccessorFactory"/> depends on.
+	/// </para>
+	/// </remarks>
+	/// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
+	[RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
+	public static IServiceCollection AddXDataSqlBuilderOptions(
+		this IServiceCollection services,
+		Action<DataSqlBuilderOptions>? configure = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.Configure(configure ?? (_ => { }));
+		services.TryAddSingleton(static provider =>
+			provider.GetRequiredService<Options.IOptions<DataSqlBuilderOptions>>().Value);
+		services.TryAddSingleton<IDataSqlBuilderFactory, DataSqlBuilderFactory>();
+		return services;
+	}
+
+	/// <summary>
 	/// Registers the default <see cref="DataLoggingCommandInterceptor"/> as a singleton
 	/// with optional configuration of <see cref="DataCommandInterceptorOptions"/>.
 	/// </summary>

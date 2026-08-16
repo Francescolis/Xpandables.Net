@@ -99,4 +99,114 @@ public static class SqlFunctions
 	/// <returns>This method is never executed; it serves as a translation marker.</returns>
 	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
 	public static T Max<T>(T column) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to SQL <c>column LIKE pattern</c>.
+	/// </summary>
+	/// <param name="column">The column expression to match.</param>
+	/// <param name="pattern">The LIKE pattern, with <c>%</c> and <c>_</c> wildcards. Bound as a parameter.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <remarks>
+	/// Unlike <see cref="string.Contains(string)"/> and friends, the pattern is passed through verbatim:
+	/// wildcards are the caller's to place, and are not escaped. Use
+	/// <see cref="Like(string, string, string)"/> when the pattern contains literal wildcards.
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool Like(string column, string pattern) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to SQL <c>column LIKE pattern ESCAPE escape</c>.
+	/// </summary>
+	/// <param name="column">The column expression to match.</param>
+	/// <param name="pattern">The LIKE pattern. Bound as a parameter.</param>
+	/// <param name="escape">The single-character escape sequence. Emitted as a SQL literal, so it must
+	/// be a constant and must not originate from untrusted input.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool Like(string column, string pattern, string escape) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to SQL <c>column NOT LIKE pattern</c>.
+	/// </summary>
+	/// <param name="column">The column expression to match.</param>
+	/// <param name="pattern">The LIKE pattern. Bound as a parameter.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool NotLike(string column, string pattern) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to SQL <c>column BETWEEN low AND high</c> (both bounds inclusive).
+	/// </summary>
+	/// <typeparam name="T">The type of the column expression.</typeparam>
+	/// <param name="column">The column expression to test.</param>
+	/// <param name="low">The inclusive lower bound.</param>
+	/// <param name="high">The inclusive upper bound.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool Between<T>(T column, T low, T high) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to SQL <c>column IN (...)</c>.
+	/// </summary>
+	/// <typeparam name="T">The element type.</typeparam>
+	/// <param name="column">The column expression to test.</param>
+	/// <param name="values">The values to test against.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <remarks>
+	/// Equivalent to <c>values.Contains(column)</c>, with the same batching behaviour, but reads in the
+	/// order the SQL does.
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool In<T>(T column, IEnumerable<T> values) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to a set membership test bound as a SQL Server table-valued parameter of the named
+	/// user-defined table type.
+	/// </summary>
+	/// <typeparam name="T">The element type.</typeparam>
+	/// <param name="column">The column expression to test.</param>
+	/// <param name="values">The values to test against.</param>
+	/// <param name="tableTypeName">
+	/// A pre-existing SQL Server user-defined table type, for example <c>"dbo.IntList"</c>. The type must
+	/// already exist in the database and expose a single column matching <typeparamref name="T"/>; this
+	/// library never creates it. The name is emitted into the parameter metadata, not the SQL text.
+	/// </param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <remarks>
+	/// Supported on SQL Server. PostgreSQL honours the call by binding a native array instead, since it
+	/// achieves the same result without a schema object. Every other dialect throws
+	/// <see cref="NotSupportedException"/> during translation.
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool InTable<T>(T column, IEnumerable<T> values, string tableTypeName) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to a set membership test bound as a native provider array
+	/// (PostgreSQL <c>column = ANY(@p)</c>).
+	/// </summary>
+	/// <typeparam name="T">The element type.</typeparam>
+	/// <param name="column">The column expression to test.</param>
+	/// <param name="values">The values to test against.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <remarks>
+	/// Supported on PostgreSQL. Every other dialect throws <see cref="NotSupportedException"/> during
+	/// translation.
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool InArray<T>(T column, IEnumerable<T> values) => throw new InvalidOperationException(s_markerMethodError);
+
+	/// <summary>
+	/// Translates to SQL <c>EXISTS (subquery)</c>.
+	/// </summary>
+	/// <param name="subquery">The raw SQL subquery, without the surrounding <c>EXISTS (...)</c>.</param>
+	/// <returns>This method is never executed; it serves as a translation marker.</returns>
+	/// <remarks>
+	/// <strong>SQL Injection Warning:</strong> the subquery is inserted into the generated SQL verbatim
+	/// and without parameterization, exactly like <see cref="IDataSpecification{TData, TResult}.Source"/>.
+	/// Callers must ensure it is a constant and does not originate from untrusted input. Correlate it
+	/// with the outer query using the table aliases the builder assigns (<c>t0</c> for the base entity,
+	/// <c>t1</c>, <c>t2</c>, ... for joins in declaration order).
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">Always thrown if called directly.</exception>
+	public static bool Exists(string subquery) => throw new InvalidOperationException(s_markerMethodError);
 }

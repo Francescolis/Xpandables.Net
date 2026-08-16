@@ -57,6 +57,71 @@ Expression<Func<Account, bool>> filter = account =>
 
 Boolean expressions, nullable values, enum comparisons, string methods, collection `Contains`, conditional expressions, and SQL aggregate markers are translated when their expression shape is supported.
 
+### Predicate Composition
+
+Multiple `Where` calls combine with `AND`. `OrWhere` combines with `OR` and applies to the whole accumulated predicate, so `.Where(a).Where(b).OrWhere(c)` yields `(a AND b) OR c`. `WhereNot` negates its argument and combines with `AND`. Each has an overload taking a joined entity, so a join can be filtered on:
+
+```csharp
+DataSpecification<Order, Order> specification = DataSpecification
+    .For<Order>()
+    .InnerJoin<Customer>((order, customer) => order.CustomerId == customer.Id)
+    .Where<Customer>((order, customer) => customer.Region == "EU")
+    .OrWhere(order => order.Total > 10_000m)
+    .Build();
+```
+
+### Supported Predicate Shapes
+
+| Category | Examples |
+| --- | --- |
+| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=`, `??` |
+| Logical | `&&`, `\|\|`, `!`, and the non-short-circuit `&`, `\|`, `^` over booleans |
+| Boolean | bare members, `bool?` via `.Value` / `.GetValueOrDefault()` / a cast, `== true`, `!= false` |
+| Bitwise | `&`, `\|`, `^` over integers and `[Flags]` enums, e.g. `(e.Permissions & Read) == Read` |
+| Arithmetic | `+`, `-`, `*`, `/`, `%`, unary `-` |
+| Null | `== null`, `!= null`, `.HasValue`, `!.HasValue` |
+| String | `Contains`, `StartsWith`, `EndsWith`, `Equals`, `ToLower`, `ToUpper`, `Trim`, `TrimStart`, `TrimEnd`, `Substring`, `Replace`, `IndexOf`, `Concat`, `Length`, `IsNullOrEmpty`, `IsNullOrWhiteSpace` |
+| Date | `.Year`, `.Month`, `.Day`, `.Hour`, `.Minute`, `.Second`, `.Millisecond`, `.DayOfYear`, `.DayOfWeek`, `.Date`, `AddYears`/`AddMonths`/`AddDays`/`AddHours`/`AddMinutes`/`AddSeconds`/`AddMilliseconds` |
+| Math | `Abs`, `Ceiling`, `Floor`, `Round`, `Sqrt`, `Pow`, `Exp`, `Log`, `Log10`, `Sign` |
+| Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
+| Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
+
+String and date functions are emitted per dialect. Two differences are inherent rather than papered over: T-SQL's `LEN` ignores trailing spaces while `LENGTH`/`CHAR_LENGTH` do not, and SQLite date translation relies on dates being stored as ISO-8601 text, which is how this library maps them.
+
+### Null Semantics
+
+By default `a != b` emits `(a <> b)`, which SQL's three-valued logic evaluates to `NULL` — and so excludes — when either side is `NULL`. `Where(p => p.Category != "x")` therefore drops rows whose `Category` is `NULL`, unlike the equivalent in-memory query. Enable Entity Framework Core's behaviour with:
+
+```csharp
+services.AddXDataSqlBuilderOptions(options => options.UseRelationalNullSemantics = true);
+```
+
+Comparisons involving a nullable column are then expanded to be null-aware. Column nullability comes from nullable reference type annotations and `[Required]`; an entity assembly compiled without NRT reports every reference-typed column as nullable, which over-expands the predicate but never returns wrong rows. The expansion applies to `WHERE`, `HAVING` and `JOIN ... ON` alike, so enabling it can change join cardinality.
+
+### Large `IN` Sets
+
+A set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, PostgreSQL and MySQL 10000). Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
+
+Above `CollectionParameterThreshold` (200 by default), a set can instead be bound as a single parameter:
+
+- **PostgreSQL** binds a native array and emits `col = ANY(@p0)`. This needs no schema changes, so the automatic path works out of the box.
+- **SQL Server** binds a table-valued parameter and emits `col IN (SELECT * FROM @p0)`. This requires a user-defined table type that already exists in the database, bound to one column type — so it is opt-in, either per call site with `SqlFunctions.InTable` or per element type:
+
+  ```sql
+  CREATE TYPE dbo.IntList AS TABLE (Value int NOT NULL PRIMARY KEY);
+  GRANT EXECUTE ON TYPE::dbo.IntList TO [app_user];  -- required, and routinely forgotten
+  ```
+
+  ```csharp
+  services.AddXDataSqlBuilderOptions(options =>
+      options.TableTypeNames[typeof(int)] = "dbo.IntList");
+  ```
+
+  Without a registered type the set degrades to chunked `IN` lists rather than emitting SQL that would fail at execution.
+- **MySQL, Oracle and SQLite** have no equivalent. They always use chunked `IN` lists, and throw `NotSupportedException` only for an explicit `SqlFunctions.InTable` or `InArray` call.
+
+Set `UseCollectionParameters = false` to disable the provider-binding path entirely.
+
 ## Table and Column Metadata
 
 `TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it.

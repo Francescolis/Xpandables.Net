@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
@@ -54,6 +55,26 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, ColumnBinding>> _columnBindingsCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
 
+	/// <summary>
+	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
+	/// </summary>
+	protected DataSqlBuilderBase()
+		: this(DataSqlBuilderOptions.Default)
+	{
+	}
+
+	/// <summary>
+	/// Initializes a new instance with explicit translation options.
+	/// </summary>
+	/// <param name="options">The options governing translation. When <see langword="null"/>, defaults are used.</param>
+	protected DataSqlBuilderBase(DataSqlBuilderOptions? options)
+		=> Options = options ?? DataSqlBuilderOptions.Default;
+
+	/// <summary>
+	/// Gets the options governing how expressions are translated to SQL.
+	/// </summary>
+	protected DataSqlBuilderOptions Options { get; }
+
 	/// <inheritdoc />
 	public abstract SqlDialect Dialect { get; }
 
@@ -82,6 +103,120 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// Gets the SQL literal used for a false boolean value.
 	/// </summary>
 	protected virtual string FalseBooleanLiteral => "0";
+
+	/// <summary>
+	/// Translates a bitwise exclusive-or between two integral operands.
+	/// </summary>
+	/// <remarks>
+	/// The base implementation emits the T-SQL/MySQL/SQLite <c>^</c> operator. PostgreSQL spells it
+	/// <c>#</c> and Oracle has no operator at all, only <c>BITXOR</c>.
+	/// </remarks>
+	/// <param name="left">The already-translated left operand.</param>
+	/// <param name="right">The already-translated right operand.</param>
+	protected virtual string TranslateBitwiseXor(string left, string right) => $"({left} ^ {right})";
+
+	// The hooks below take and return already-translated SQL fragments, so a dialect override never
+	// re-enters expression translation and cannot accidentally emit a parameter twice.
+
+	/// <summary>
+	/// Translates the length of a string expression.
+	/// </summary>
+	/// <remarks>
+	/// The T-SQL default, <c>LEN</c>, ignores trailing spaces; <c>LENGTH</c> and <c>CHAR_LENGTH</c> do
+	/// not. <c>string.Length</c> is therefore not strictly identical across dialects for values with
+	/// trailing whitespace. <c>DATALENGTH</c> counts bytes, so it is not the fix.
+	/// </remarks>
+	/// <param name="operand">The already-translated string expression.</param>
+	protected virtual string TranslateStringLength(string operand) => $"LEN({operand})";
+
+	/// <summary>
+	/// Translates a substring of a string expression.
+	/// </summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	/// <param name="oneBasedStart">The start offset, already adjusted to SQL's 1-based indexing.</param>
+	/// <param name="length">The length expression, or <see langword="null"/> for "to end of string".</param>
+	protected virtual string TranslateSubstring(string operand, string oneBasedStart, string? length)
+		=> $"SUBSTRING({operand}, {oneBasedStart}, {length ?? TranslateStringLength(operand)})";
+
+	/// <summary>
+	/// Translates the 0-based index of <paramref name="search"/> within <paramref name="operand"/>,
+	/// or <c>-1</c> when absent.
+	/// </summary>
+	/// <remarks>
+	/// The arguments are declared in logical order (haystack, then needle) precisely because the
+	/// dialects disagree: <c>CHARINDEX</c> and <c>LOCATE</c> take (needle, haystack) while <c>STRPOS</c>
+	/// and <c>INSTR</c> take (haystack, needle). Absorbing that flip is the point of this hook.
+	/// </remarks>
+	/// <param name="operand">The already-translated string being searched.</param>
+	/// <param name="search">The already-translated value being searched for.</param>
+	protected virtual string TranslateIndexOf(string operand, string search)
+		=> $"(CHARINDEX({search}, {operand}) - 1)";
+
+	/// <summary>
+	/// Translates removal of leading and trailing whitespace.
+	/// </summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	/// <remarks>
+	/// The base implementation uses <c>LTRIM(RTRIM(x))</c> rather than <c>TRIM(x)</c>, which SQL Server
+	/// only gained in 2017.
+	/// </remarks>
+	protected virtual string TranslateTrim(string operand) => $"LTRIM(RTRIM({operand}))";
+
+	/// <summary>
+	/// Translates removal of leading whitespace.
+	/// </summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	protected virtual string TranslateTrimStart(string operand) => $"LTRIM({operand})";
+
+	/// <summary>
+	/// Translates removal of trailing whitespace.
+	/// </summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	protected virtual string TranslateTrimEnd(string operand) => $"RTRIM({operand})";
+
+	/// <summary>
+	/// Translates extraction of an integer component from a date or time expression.
+	/// </summary>
+	/// <param name="part">The component to extract.</param>
+	/// <param name="operand">The already-translated date expression.</param>
+	/// <remarks>
+	/// <see cref="SqlDatePart.DayOfWeek"/> must match the CLR's <see cref="System.DayOfWeek"/>
+	/// (0 = Sunday). T-SQL's <c>DATEPART(weekday, …)</c> is 1-based and depends on the session's
+	/// <c>SET DATEFIRST</c>, so the <c>@@DATEFIRST</c> arithmetic below is the only deterministic
+	/// rendering — at the cost of not being SARGable.
+	/// </remarks>
+	protected virtual string TranslateDatePart(SqlDatePart part, string operand) => part switch
+	{
+		SqlDatePart.DayOfWeek => $"((DATEPART(weekday, {operand}) + @@DATEFIRST - 1) % 7)",
+		SqlDatePart.DayOfYear => $"DATEPART(dayofyear, {operand})",
+		SqlDatePart.Quarter => $"DATEPART(quarter, {operand})",
+		_ => $"DATEPART({part.ToString().ToUpperInvariant()}, {operand})"
+	};
+
+	/// <summary>
+	/// Translates truncation of a date or time expression to midnight (<see cref="DateTime.Date"/>).
+	/// </summary>
+	/// <param name="operand">The already-translated date expression.</param>
+	protected virtual string TranslateDateTruncate(string operand) => $"CAST({operand} AS date)";
+
+	/// <summary>
+	/// Translates addition of an offset to a date or time expression.
+	/// </summary>
+	/// <param name="interval">The unit of the offset.</param>
+	/// <param name="operand">The already-translated date expression.</param>
+	/// <param name="amount">The already-translated offset amount.</param>
+	protected virtual string TranslateDateAdd(SqlDateInterval interval, string operand, string amount)
+		=> $"DATEADD({interval.ToString().ToUpperInvariant()}, {amount}, {operand})";
+
+	/// <summary>
+	/// Gets the maximum number of values placed in a single <c>IN</c> list before the predicate is split
+	/// into OR-ed batches.
+	/// </summary>
+	/// <remarks>
+	/// This bounds the length of one <c>IN</c> list, not the total parameter count of a command. Several
+	/// batched <c>Contains</c> calls in one predicate can still exceed a provider's per-command limit.
+	/// </remarks>
+	protected virtual int MaxInClauseValues => 1000;
 
 	/// <inheritdoc />
 	public virtual IReadOnlyDictionary<string, string> GetColumnMappings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
@@ -125,10 +260,41 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 			ColumnAttribute? columnAttr = property.GetCustomAttribute<ColumnAttribute>();
 			string columnName = columnAttr?.Name ?? property.Name;
-			mappings[property.Name] = new(columnName, property.PropertyType, columnAttr?.TypeName);
+			mappings[property.Name] = new(columnName, property.PropertyType, columnAttr?.TypeName, IsNullableProperty(property));
 		}
 
 		return mappings;
+	}
+
+	// NullabilityInfoContext is not thread-safe, and this runs inside a ConcurrentDictionary.GetOrAdd
+	// that can execute concurrently for different entity types on a cold cache.
+	[ThreadStatic]
+	private static NullabilityInfoContext? _nullabilityContext;
+
+	/// <summary>
+	/// Determines whether a mapped property can hold <c>NULL</c>.
+	/// </summary>
+	/// <remarks>
+	/// Reference-type nullability is a compile-time construct: an entity assembly compiled with
+	/// <c>&lt;Nullable&gt;disable&lt;/Nullable&gt;</c> reports <see cref="NullabilityState.Unknown"/> for every
+	/// reference-typed property. Unknown is treated as nullable, which over-expands a comparison into a
+	/// longer, less SARGable predicate but never returns wrong rows. <c>[Required]</c> is the explicit
+	/// escape hatch.
+	/// </remarks>
+	private static bool IsNullableProperty(PropertyInfo property)
+	{
+		if (property.GetCustomAttribute<RequiredAttribute>() is not null)
+		{
+			return false;
+		}
+
+		if (property.PropertyType.IsValueType)
+		{
+			return Nullable.GetUnderlyingType(property.PropertyType) is not null;
+		}
+
+		_nullabilityContext ??= new NullabilityInfoContext();
+		return _nullabilityContext.Create(property).ReadState != NullabilityState.NotNull;
 	}
 
 	/// <summary>
@@ -635,7 +801,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <summary>
 	/// Stores CLR and database metadata for a mapped property.
 	/// </summary>
-	protected sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName);
+	/// <param name="Name">The database column name.</param>
+	/// <param name="ClrType">The declared CLR type of the property.</param>
+	/// <param name="SqlTypeName">The database type name from <see cref="ColumnAttribute.TypeName"/>, if any.</param>
+	/// <param name="IsNullable">Whether the column can hold <c>NULL</c>. Consumed only by
+	/// <see cref="DataSqlBuilderOptions.UseRelationalNullSemantics"/>. Defaults to <see langword="true"/>,
+	/// which over-expands comparisons rather than silently dropping rows.</param>
+	protected sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true);
 
 	/// <summary>
 	/// Builds table bindings for the base entity and joined entities.
@@ -1070,15 +1242,37 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return $"COALESCE({coalesceLeft}, {coalesceRight})";
 		}
 
-		// For logical operators, ensure bare boolean members are wrapped as SQL conditions
-		if (binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse)
+		// For logical operators, ensure bare boolean members are wrapped as SQL conditions.
+		// Non-short-circuit & and | over booleans mean exactly the same thing in SQL, which has no
+		// evaluation-order guarantee to lose.
+		if (binary.NodeType is ExpressionType.AndAlso or ExpressionType.OrElse
+			|| (binary.NodeType is ExpressionType.And or ExpressionType.Or && IsBooleanExpression(binary.Left)))
 		{
 			return TranslateLogicalExpression(binary, bindings, parameters);
+		}
+
+		if (binary.NodeType == ExpressionType.ExclusiveOr && IsBooleanExpression(binary.Left))
+		{
+			// SQL has no boolean XOR that is portable, and the operands are conditions rather than
+			// values, so they cannot simply be compared with <>. (a OR b) AND NOT (a AND b) is the
+			// standard equivalent. Re-interpolating the translated strings is safe: each already
+			// appended its parameters, and repeating a placeholder name does not add another.
+			string xorLeft = TranslateBooleanOperand(binary.Left, bindings, parameters);
+			string xorRight = TranslateBooleanOperand(binary.Right, bindings, parameters);
+			return $"(({xorLeft} OR {xorRight}) AND NOT ({xorLeft} AND {xorRight}))";
 		}
 
 		if (TryEvaluateConstant(binary, out object? evaluated))
 		{
 			return evaluated is bool boolean ? (boolean ? "(1 = 1)" : "(1 = 0)") : TranslateConstantValue(evaluated, parameters, null);
+		}
+
+		// `e.Flag == true` / `e.Flag != false` against a boolean column: emit the dialect's boolean
+		// literal directly rather than a parameter, so PostgreSQL gets TRUE/FALSE and not 1/0.
+		if (binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+			&& TryTranslateBooleanColumnComparison(binary, bindings, out string? booleanComparison))
+		{
+			return booleanComparison;
 		}
 
 		string left = TranslateExpression(binary.Left, bindings, parameters);
@@ -1095,13 +1289,22 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			ExpressionType.LessThanOrEqual => "<=",
 			ExpressionType.AndAlso => "AND",
 			ExpressionType.OrElse => "OR",
-			ExpressionType.Add => "+",
-			ExpressionType.Subtract => "-",
-			ExpressionType.Multiply => "*",
+			ExpressionType.Add or ExpressionType.AddChecked => "+",
+			ExpressionType.Subtract or ExpressionType.SubtractChecked => "-",
+			ExpressionType.Multiply or ExpressionType.MultiplyChecked => "*",
 			ExpressionType.Divide => "/",
 			ExpressionType.Modulo => "%",
+			// Non-boolean operands: these are genuine bitwise operators, as used by [Flags] enums.
+			ExpressionType.And => "&",
+			ExpressionType.Or => "|",
+			ExpressionType.ExclusiveOr => string.Empty,
 			_ => throw new NotSupportedException($"Binary operator '{binary.NodeType}' is not supported.")
 		};
+
+		if (binary.NodeType == ExpressionType.ExclusiveOr)
+		{
+			return TranslateBitwiseXor(left, right);
+		}
 
 		if (right == "NULL" && op == "=")
 		{
@@ -1123,14 +1326,94 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return $"({right} IS NOT NULL)";
 		}
 
+		if (Options.UseRelationalNullSemantics
+			&& binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual)
+		{
+			// left/right were produced above, and producing them appended their parameters to the list.
+			// Re-interpolating the strings repeats the same placeholder names; calling the translator
+			// again would silently duplicate parameters and shift every subsequent name.
+			bool leftNullable = IsNullableColumnOperand(binary.Left, bindings);
+			bool rightNullable = IsNullableColumnOperand(binary.Right, bindings);
+
+			if (leftNullable && rightNullable)
+			{
+				return binary.NodeType == ExpressionType.Equal
+					? $"(({left} = {right}) OR ({left} IS NULL AND {right} IS NULL))"
+					: $"(({left} <> {right}) OR ({left} IS NULL AND {right} IS NOT NULL)"
+						+ $" OR ({left} IS NOT NULL AND {right} IS NULL))";
+			}
+
+			// Nullable column against a non-null value. Only <> loses rows to three-valued logic:
+			// `col = @p` already excludes NULL, which is what C# does too.
+			if (binary.NodeType == ExpressionType.NotEqual && leftNullable != rightNullable)
+			{
+				return leftNullable
+					? $"(({left} <> {right}) OR {left} IS NULL)"
+					: $"(({left} <> {right}) OR {right} IS NULL)";
+			}
+		}
+
 		return $"({left} {op} {right})";
 	}
+
+	/// <summary>
+	/// Translates a comparison between a boolean column and a boolean constant into a direct comparison
+	/// against the dialect's boolean literal.
+	/// </summary>
+	private bool TryTranslateBooleanColumnComparison(
+		BinaryExpression binary,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		[NotNullWhen(true)] out string? sql)
+	{
+		sql = null;
+
+		(Expression columnSide, Expression constantSide) = (binary.Left, binary.Right);
+
+		if (!IsBooleanExpression(columnSide) || !IsBooleanExpression(constantSide))
+		{
+			return false;
+		}
+
+		if (!TryResolveColumnReference(columnSide, bindings, out string? column))
+		{
+			(columnSide, constantSide) = (binary.Right, binary.Left);
+			if (!TryResolveColumnReference(columnSide, bindings, out column))
+			{
+				return false;
+			}
+		}
+
+		if (!TryEvaluateConstant(UnwrapToColumnAccess(constantSide), out object? value) || value is not bool expected)
+		{
+			return false;
+		}
+
+		bool matchTrue = binary.NodeType == ExpressionType.Equal ? expected : !expected;
+		sql = $"({column} = {(matchTrue ? TrueBooleanLiteral : FalseBooleanLiteral)})";
+		return true;
+	}
+
+	/// <summary>
+	/// Determines whether an operand denotes a mapped column that can hold <c>NULL</c>.
+	/// </summary>
+	/// <remarks>
+	/// <see cref="TryGetColumnBinding"/> resolves only genuine entity columns, so constants and closure
+	/// captures answer <see langword="false"/> without any inspection of the generated SQL text.
+	/// </remarks>
+	private static bool IsNullableColumnOperand(
+		Expression expression,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
+		=> TryGetColumnBinding(expression, bindings) is { IsNullable: true };
 
 	private string TranslateLogicalExpression(
 		BinaryExpression binary,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
 		List<SqlParameter> parameters)
 	{
+		// && and & (likewise || and |) mean the same thing once translated: SQL guarantees no
+		// evaluation order, so the short-circuit distinction has nothing to preserve.
+		bool isAnd = binary.NodeType is ExpressionType.AndAlso or ExpressionType.And;
+
 		var operands = new List<Expression>();
 		CollectLogicalOperands(binary, binary.NodeType, operands);
 		var translated = new List<string>(operands.Count);
@@ -1138,12 +1421,12 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		{
 			if (TryEvaluateConstant(operand, out object? evaluated) && evaluated is bool boolean)
 			{
-				if (binary.NodeType == ExpressionType.AndAlso && !boolean)
+				if (isAnd && !boolean)
 				{
 					return "(1 = 0)";
 				}
 
-				if (binary.NodeType == ExpressionType.OrElse && boolean)
+				if (!isAnd && boolean)
 				{
 					return "(1 = 1)";
 				}
@@ -1152,7 +1435,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 
 			string translatedOperand = TranslateBooleanOperand(operand, bindings, parameters);
-			if (binary.NodeType == ExpressionType.AndAlso)
+			if (isAnd)
 			{
 				if (translatedOperand == "(1 = 0)")
 				{
@@ -1182,10 +1465,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		if (translated.Count == 0)
 		{
-			return binary.NodeType == ExpressionType.AndAlso ? "(1 = 1)" : "(1 = 0)";
+			return isAnd ? "(1 = 1)" : "(1 = 0)";
 		}
 
-		string op = binary.NodeType == ExpressionType.AndAlso ? " AND " : " OR ";
+		string op = isAnd ? " AND " : " OR ";
 		return translated.Count == 1 ? translated[0] : $"({string.Join(op, translated)})";
 	}
 
@@ -1315,7 +1598,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		Expression expression,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
 	{
-		Expression unwrapped = UnwrapConversion(expression);
+		Expression unwrapped = UnwrapToColumnAccess(expression);
 		if (unwrapped is MemberExpression { Expression: ParameterExpression parameter } member
 			&& bindings.TryGetValue(parameter, out TableBinding? binding)
 			&& binding.Columns.TryGetValue(member.Member.Name, out ColumnBinding? column))
@@ -1364,30 +1647,97 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// Translates an expression that must produce a SQL boolean condition.
 	/// Wraps bare boolean member references with = 1 for SQL Server compatibility.
 	/// </summary>
-	private string TranslateBooleanOperand(
+	protected virtual string TranslateBooleanOperand(
 		Expression expression,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
 		List<SqlParameter> parameters)
 	{
-		Expression unwrapped = expression;
-		while (unwrapped is UnaryExpression { NodeType: ExpressionType.Convert } conv)
-		{
-			unwrapped = conv.Operand;
-		}
+		Expression unwrapped = UnwrapToColumnAccess(expression);
 
 		if (TryEvaluateConstant(unwrapped, out object? evaluated) && evaluated is bool boolean)
 		{
 			return boolean ? "(1 = 1)" : "(1 = 0)";
 		}
 
-		if (unwrapped is MemberExpression { Expression: ParameterExpression } member
-			&& member.Type == typeof(bool))
+		if (IsBooleanExpression(unwrapped)
+			&& TryResolveColumnReference(unwrapped, bindings, out string? column))
 		{
-			string column = ResolveMemberColumn(member, bindings);
 			return $"({column} = {TrueBooleanLiteral})";
 		}
 
 		return TranslateExpression(expression, bindings, parameters);
+	}
+
+	/// <summary>
+	/// Strips the wrappers the C# compiler inserts around a column access in an expression tree:
+	/// <c>Convert</c>/<c>ConvertChecked</c>/<c>Quote</c> nodes, <c>Nullable&lt;T&gt;.Value</c> reads, and
+	/// <c>Nullable&lt;T&gt;.GetValueOrDefault()</c> calls with no fallback argument.
+	/// </summary>
+	/// <remarks>
+	/// A <c>bool?</c> column reaches a predicate as <c>e.Flag.Value</c>, <c>e.Flag.GetValueOrDefault()</c>
+	/// or <c>(bool)e.Flag</c> depending on how the caller wrote it. All three denote the same column, and
+	/// the boolean coercion below must recognise every one of them.
+	/// </remarks>
+	protected static Expression UnwrapToColumnAccess(Expression expression)
+	{
+		while (true)
+		{
+			switch (expression)
+			{
+				case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked or ExpressionType.Quote } unary:
+					expression = unary.Operand;
+					continue;
+
+				case MemberExpression { Member.Name: "Value", Expression: { } inner }
+					when Nullable.GetUnderlyingType(inner.Type) is not null:
+					expression = inner;
+					continue;
+
+				case MethodCallExpression { Method.Name: "GetValueOrDefault", Arguments.Count: 0, Object: { } target }
+					when Nullable.GetUnderlyingType(target.Type) is not null:
+					expression = target;
+					continue;
+
+				default:
+					return expression;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Determines whether an expression yields a boolean, ignoring nullability.
+	/// </summary>
+	protected static bool IsBooleanExpression(Expression expression)
+	{
+		ArgumentNullException.ThrowIfNull(expression);
+		return (Nullable.GetUnderlyingType(expression.Type) ?? expression.Type) == typeof(bool);
+	}
+
+	/// <summary>
+	/// Resolves an expression to a qualified, quoted column reference when it denotes a mapped column of
+	/// a query parameter, looking through the wrappers <see cref="UnwrapToColumnAccess"/> removes.
+	/// </summary>
+	/// <returns><see langword="true"/> when <paramref name="column"/> was resolved; otherwise
+	/// <see langword="false"/>, leaving the caller to translate the expression normally.</returns>
+	protected bool TryResolveColumnReference(
+		Expression expression,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		[NotNullWhen(true)] out string? column)
+	{
+		column = null;
+
+		if (UnwrapToColumnAccess(expression) is not MemberExpression { Expression: ParameterExpression parameter } member
+			|| !bindings.TryGetValue(parameter, out TableBinding? binding)
+			|| !binding.Columns.TryGetValue(member.Member.Name, out ColumnBinding? mapped))
+		{
+			return false;
+		}
+
+		column = string.IsNullOrEmpty(binding.Alias)
+			? QuoteIdentifier(mapped.Name)
+			: $"{binding.Alias}.{QuoteIdentifier(mapped.Name)}";
+
+		return true;
 	}
 
 	/// <summary>
@@ -1408,21 +1758,31 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return $"({column} IS NULL)";
 		}
 
-		// Handle !p.BoolProperty ? column = 0
+		// Handle !p.BoolProperty ? column = 0, including bool? written as .Value,
+		// .GetValueOrDefault() or an explicit (bool) cast.
 		if (unary.NodeType == ExpressionType.Not
-			&& unary.Operand is MemberExpression { Expression: ParameterExpression } boolMember
-			&& boolMember.Type == typeof(bool))
+			&& IsBooleanExpression(unary.Operand)
+			&& TryResolveColumnReference(unary.Operand, bindings, out string? boolColumn))
 		{
-			string column = ResolveMemberColumn(boolMember, bindings);
-			return $"({column} = {FalseBooleanLiteral})";
+			return $"({boolColumn} = {FalseBooleanLiteral})";
+		}
+
+		// A logical NOT over a composite predicate must negate a SQL *condition*, not a value: the
+		// operand has to go through the boolean coercion or `NOT [Flag]` reaches the server.
+		if (unary.NodeType == ExpressionType.Not && IsBooleanExpression(unary.Operand))
+		{
+			return $"(NOT {TranslateBooleanOperand(unary.Operand, bindings, parameters)})";
 		}
 
 		string operand = TranslateExpression(unary.Operand, bindings, parameters);
 
 		return unary.NodeType switch
 		{
+			// A bitwise complement on an integer arrives as Not as well; SQL spells it the same way.
 			ExpressionType.Not => $"(NOT {operand})",
-			ExpressionType.Convert => operand,
+			ExpressionType.Negate or ExpressionType.NegateChecked => $"(-{operand})",
+			ExpressionType.UnaryPlus => operand,
+			ExpressionType.Convert or ExpressionType.ConvertChecked => operand,
 			ExpressionType.Quote => operand,
 			_ => throw new NotSupportedException($"Unary operator '{unary.NodeType}' is not supported.")
 		};
@@ -1458,7 +1818,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		if (member.Member.Name == "Length" && member.Expression?.Type == typeof(string))
 		{
 			string column = TranslateExpression(member.Expression, bindings, parameters);
-			return $"LEN({column})";
+			return TranslateStringLength(column);
+		}
+
+		// Date/time components: p.Created.Year, p.Created.Date, ...
+		// For a DateTime? column the compiler emits p.Created.Value.Year; the Nullable<T>.Value unwrap
+		// above has already collapsed the inner node, so both shapes land here.
+		if (member.Expression is not null
+			&& IsDateTimeLike(member.Expression.Type)
+			&& TryMapDateMember(member.Member.Name, out SqlDatePart datePart, out bool isTruncation))
+		{
+			string operand = TranslateExpression(member.Expression, bindings, parameters);
+			return isTruncation ? TranslateDateTruncate(operand) : TranslateDatePart(datePart, operand);
 		}
 
 		if (member.Expression is ParameterExpression)
@@ -1585,10 +1956,20 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return column;
 		}
 
-		// Handle Sql aggregate functions (Count, Sum, Avg, Min, Max)
+		// Handle SqlFunctions markers: predicate constructs first, then the aggregates.
+		// None of these is named "Contains", so the collection-Contains dispatch above cannot claim them,
+		// and TryEvaluateConstant will not fold them away because their first argument is a column.
 		if (methodCall.Method.DeclaringType == typeof(SqlFunctions))
 		{
-			return TranslateSqlAggregate(methodCall, bindings, parameters);
+			return methodName switch
+			{
+				"Like" => TranslateLikeMarker(methodCall, bindings, parameters, negated: false),
+				"NotLike" => TranslateLikeMarker(methodCall, bindings, parameters, negated: true),
+				"Between" => TranslateBetweenMarker(methodCall, bindings, parameters),
+				"In" or "InTable" or "InArray" => TranslateInMarker(methodCall, bindings, parameters),
+				"Exists" => TranslateExistsMarker(methodCall),
+				_ => TranslateSqlAggregate(methodCall, bindings, parameters)
+			};
 		}
 
 		// Handle ToString() on enum types - convert to underlying integer value
@@ -1603,7 +1984,123 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return TranslateExpression(methodCall.Object, bindings, parameters, targetColumn);
 		}
 
+		// Date arithmetic: p.Created.AddDays(7), p.Created.AddMonths(-1), ...
+		if (methodCall.Object is not null
+			&& methodCall.Arguments.Count == 1
+			&& IsDateTimeLike(methodCall.Object.Type)
+			&& TryMapDateAdd(methodName, out SqlDateInterval interval))
+		{
+			string dateOperand = TranslateExpression(methodCall.Object, bindings, parameters);
+			string amount = TranslateExpression(methodCall.Arguments[0], bindings, parameters);
+			return TranslateDateAdd(interval, dateOperand, amount);
+		}
+
+		if (methodCall.Method.DeclaringType == typeof(Math)
+			&& TryTranslateMathCall(methodCall, bindings, parameters, out string? math))
+		{
+			return math;
+		}
+
 		throw new NotSupportedException($"Method '{methodCall.Method.DeclaringType?.Name}.{methodName}' is not supported.");
+	}
+
+	/// <summary>
+	/// Determines whether a type is a date/time type whose components can be extracted in SQL.
+	/// </summary>
+	protected static bool IsDateTimeLike(Type type)
+	{
+		ArgumentNullException.ThrowIfNull(type);
+		Type underlying = Nullable.GetUnderlyingType(type) ?? type;
+		return underlying == typeof(DateTime)
+			|| underlying == typeof(DateTimeOffset)
+			|| underlying == typeof(DateOnly);
+	}
+
+	private static bool TryMapDateMember(string memberName, out SqlDatePart part, out bool isTruncation)
+	{
+		isTruncation = memberName == "Date";
+		part = default;
+
+		if (isTruncation)
+		{
+			return true;
+		}
+
+		switch (memberName)
+		{
+			case "Year": part = SqlDatePart.Year; return true;
+			case "Month": part = SqlDatePart.Month; return true;
+			case "Day": part = SqlDatePart.Day; return true;
+			case "Hour": part = SqlDatePart.Hour; return true;
+			case "Minute": part = SqlDatePart.Minute; return true;
+			case "Second": part = SqlDatePart.Second; return true;
+			case "Millisecond": part = SqlDatePart.Millisecond; return true;
+			case "DayOfYear": part = SqlDatePart.DayOfYear; return true;
+			case "DayOfWeek": part = SqlDatePart.DayOfWeek; return true;
+			default: return false;
+		}
+	}
+
+	private static bool TryMapDateAdd(string methodName, out SqlDateInterval interval)
+	{
+		switch (methodName)
+		{
+			case "AddYears": interval = SqlDateInterval.Year; return true;
+			case "AddMonths": interval = SqlDateInterval.Month; return true;
+			case "AddDays": interval = SqlDateInterval.Day; return true;
+			case "AddHours": interval = SqlDateInterval.Hour; return true;
+			case "AddMinutes": interval = SqlDateInterval.Minute; return true;
+			case "AddSeconds": interval = SqlDateInterval.Second; return true;
+			case "AddMilliseconds": interval = SqlDateInterval.Millisecond; return true;
+			default: interval = default; return false;
+		}
+	}
+
+	/// <summary>
+	/// Translates the <see cref="Math"/> methods that map one-to-one onto standard SQL functions.
+	/// </summary>
+	private bool TryTranslateMathCall(
+		MethodCallExpression methodCall,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters,
+		[NotNullWhen(true)] out string? sql)
+	{
+		sql = null;
+
+		string? function = methodCall.Method.Name switch
+		{
+			"Abs" => "ABS",
+			"Ceiling" => "CEILING",
+			"Floor" => "FLOOR",
+			"Round" => "ROUND",
+			"Sqrt" => "SQRT",
+			"Pow" => "POWER",
+			"Exp" => "EXP",
+			"Log" when methodCall.Arguments.Count == 1 => "LOG",
+			"Log10" => "LOG10",
+			"Sign" => "SIGN",
+			_ => null
+		};
+
+		if (function is null || methodCall.Arguments.Count is not (1 or 2))
+		{
+			return false;
+		}
+
+		var arguments = new List<string>(methodCall.Arguments.Count);
+		foreach (Expression argument in methodCall.Arguments)
+		{
+			arguments.Add(TranslateExpression(argument, bindings, parameters));
+		}
+
+		// T-SQL's ROUND requires the precision argument; every other dialect defaults it to 0 anyway.
+		if (function == "ROUND" && arguments.Count == 1)
+		{
+			arguments.Add("0");
+		}
+
+		sql = $"{function}({string.Join(", ", arguments)})";
+		return true;
 	}
 
 	/// <summary>
@@ -1615,7 +2112,31 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		(Expression? collectionExpr, Expression? itemExpr) = GetCollectionContainsOperands(methodCall);
-		Expression unwrappedItem = UnwrapConversion(itemExpr);
+		return TranslateSetMembership(itemExpr, collectionExpr, tableTypeName: null, requireProviderBinding: false, bindings, parameters);
+	}
+
+	/// <summary>
+	/// Shared translation for every set-membership form: <c>Contains</c>, <see cref="SqlFunctions.In{T}"/>,
+	/// <see cref="SqlFunctions.InTable{T}"/> and <see cref="SqlFunctions.InArray{T}"/>.
+	/// </summary>
+	/// <param name="itemExpr">The column expression being tested.</param>
+	/// <param name="collectionExpr">The expression yielding the values to test against.</param>
+	/// <param name="tableTypeName">The user-supplied SQL Server table type name, or <see langword="null"/>.</param>
+	/// <param name="requireProviderBinding">
+	/// <see langword="true"/> when the caller explicitly asked for a table-valued or array parameter, so a
+	/// dialect that cannot provide one must throw rather than silently fall back to an <c>IN</c> list.
+	/// </param>
+	/// <param name="bindings">The parameter-to-table bindings in scope.</param>
+	/// <param name="parameters">The parameter list being accumulated for the current statement.</param>
+	private string TranslateSetMembership(
+		Expression itemExpr,
+		Expression collectionExpr,
+		string? tableTypeName,
+		bool requireProviderBinding,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters)
+	{
+		Expression unwrappedItem = UnwrapToColumnAccess(itemExpr);
 
 		if (!IsEntityMemberExpression(unwrappedItem))
 		{
@@ -1631,15 +2152,168 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return "(1 = 0)";
 		}
 
-		var placeholders = new List<string>(values.Count);
-		foreach (object? value in values)
+		Type elementType = Nullable.GetUnderlyingType(unwrappedItem.Type) ?? unwrappedItem.Type;
+
+		return TranslateInCollection(column, values, elementType, targetColumn, tableTypeName, requireProviderBinding, parameters);
+	}
+
+	/// <summary>
+	/// Emits a set-membership predicate. The base implementation produces one or more <c>IN</c> lists,
+	/// batched at <see cref="MaxInClauseValues"/>; dialects override to bind a table-valued parameter or
+	/// a native array instead.
+	/// </summary>
+	/// <param name="column">The already-translated, quoted column reference.</param>
+	/// <param name="values">The extracted values. Never empty.</param>
+	/// <param name="elementType">The CLR element type of the column.</param>
+	/// <param name="targetColumn">The column metadata, used to type the parameters.</param>
+	/// <param name="tableTypeName">The user-supplied SQL Server table type name, or <see langword="null"/>
+	/// when the call site did not name one.</param>
+	/// <param name="requireProviderBinding">
+	/// <see langword="true"/> when the caller explicitly requested a table-valued or array parameter.
+	/// A dialect that cannot honour that must throw rather than degrade.
+	/// </param>
+	/// <param name="parameters">The parameter list being accumulated for the current statement.</param>
+	/// <remarks>
+	/// Batching bounds the length of a single <c>IN</c> list. It does not bound the total parameter count
+	/// of the command, so several batched sets in one predicate can still exceed a provider's ceiling.
+	/// </remarks>
+	protected virtual string TranslateInCollection(
+		string column,
+		IReadOnlyList<object?> values,
+		Type elementType,
+		ColumnBinding? targetColumn,
+		string? tableTypeName,
+		bool requireProviderBinding,
+		List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(values);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		if (requireProviderBinding)
 		{
-			string paramName = NextParameterName(parameters);
-			parameters.Add(CreateSqlParameter(paramName, value, targetColumn));
-			placeholders.Add($"{ParameterPrefix}{paramName}");
+			throw new NotSupportedException(
+				$"Table-valued and array parameters are not supported for dialect '{Dialect}'. Use a plain " +
+				$"Contains or SqlFunctions.In, which is batched into IN lists of {MaxInClauseValues} values, " +
+				$"or stage the values in a temporary table.");
 		}
 
-		return $"({column} IN ({string.Join(", ", placeholders)}))";
+		int batchSize = Math.Min(MaxInClauseValues, Options.InClauseBatchSize ?? int.MaxValue);
+		var batches = new List<string>((values.Count / batchSize) + 1);
+
+		for (int offset = 0; offset < values.Count; offset += batchSize)
+		{
+			int count = Math.Min(batchSize, values.Count - offset);
+			var placeholders = new List<string>(count);
+			for (int i = 0; i < count; i++)
+			{
+				string paramName = NextParameterName(parameters);
+				parameters.Add(CreateSqlParameter(paramName, values[offset + i], targetColumn));
+				placeholders.Add($"{ParameterPrefix}{paramName}");
+			}
+
+			batches.Add($"({column} IN ({string.Join(", ", placeholders)}))");
+		}
+
+		// NOT composition stays correct: TranslateUnaryExpression wraps this in (NOT ...), and
+		// NOT (A OR B) is De Morgan-equivalent to (NOT A) AND (NOT B).
+		return batches.Count == 1 ? batches[0] : $"({string.Join(" OR ", batches)})";
+	}
+
+	/// <summary>
+	/// Translates <see cref="SqlFunctions.Like(string, string)"/> and its overloads.
+	/// </summary>
+	private string TranslateLikeMarker(
+		MethodCallExpression methodCall,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters,
+		bool negated)
+	{
+		string column = TranslateExpression(methodCall.Arguments[0], bindings, parameters);
+		object? pattern = ExtractConstantValue(methodCall.Arguments[1]);
+
+		string paramName = NextParameterName(parameters);
+		parameters.Add(new SqlParameter { Name = paramName, Value = pattern });
+
+		string op = negated ? "NOT LIKE" : "LIKE";
+		string sql = $"({column} {op} {ParameterPrefix}{paramName}";
+
+		if (methodCall.Arguments.Count == 3)
+		{
+			object? escape = ExtractConstantValue(methodCall.Arguments[2]);
+			string escapeText = escape?.ToString() ?? string.Empty;
+
+			if (escapeText.Length != 1)
+			{
+				throw new NotSupportedException(
+					"SqlFunctions.Like requires a single-character escape sequence.");
+			}
+
+			// The escape character is a SQL literal rather than a parameter because no dialect accepts a
+			// parameter after ESCAPE. It is validated to one character and doubled if it is a quote.
+			sql += $" ESCAPE '{escapeText.Replace("'", "''", StringComparison.Ordinal)}'";
+		}
+
+		return sql + ")";
+	}
+
+	/// <summary>
+	/// Translates <see cref="SqlFunctions.Between{T}"/> to a SQL <c>BETWEEN</c> predicate.
+	/// </summary>
+	private string TranslateBetweenMarker(
+		MethodCallExpression methodCall,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters)
+	{
+		string column = TranslateExpression(methodCall.Arguments[0], bindings, parameters);
+		ColumnBinding? targetColumn = TryGetColumnBinding(methodCall.Arguments[0], bindings);
+		string low = TranslateExpression(methodCall.Arguments[1], bindings, parameters, targetColumn);
+		string high = TranslateExpression(methodCall.Arguments[2], bindings, parameters, targetColumn);
+
+		return $"({column} BETWEEN {low} AND {high})";
+	}
+
+	/// <summary>
+	/// Translates <see cref="SqlFunctions.In{T}"/>, <see cref="SqlFunctions.InTable{T}"/> and
+	/// <see cref="SqlFunctions.InArray{T}"/>.
+	/// </summary>
+	private string TranslateInMarker(
+		MethodCallExpression methodCall,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters)
+	{
+		string methodName = methodCall.Method.Name;
+		string? tableTypeName = methodName == "InTable"
+			? ExtractConstantValue(methodCall.Arguments[2])?.ToString()
+			: null;
+
+		if (methodName == "InTable" && string.IsNullOrWhiteSpace(tableTypeName))
+		{
+			throw new NotSupportedException(
+				"SqlFunctions.InTable requires a constant, non-empty user-defined table type name.");
+		}
+
+		return TranslateSetMembership(
+			methodCall.Arguments[0],
+			methodCall.Arguments[1],
+			tableTypeName,
+			requireProviderBinding: methodName is "InTable" or "InArray",
+			bindings,
+			parameters);
+	}
+
+	/// <summary>
+	/// Translates <see cref="SqlFunctions.Exists(string)"/> to a SQL <c>EXISTS</c> predicate.
+	/// </summary>
+	private string TranslateExistsMarker(MethodCallExpression methodCall)
+	{
+		if (ExtractConstantValue(methodCall.Arguments[0]) is not string subquery
+			|| string.IsNullOrWhiteSpace(subquery))
+		{
+			throw new NotSupportedException(
+				"SqlFunctions.Exists requires a constant, non-empty subquery.");
+		}
+
+		return $"EXISTS ({subquery})";
 	}
 
 	/// <summary>
@@ -1760,7 +2434,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
-		return $"LTRIM(RTRIM({column}))";
+		return TranslateTrim(column);
 	}
 
 	/// <summary>
@@ -1772,7 +2446,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
-		return $"LTRIM({column})";
+		return TranslateTrimStart(column);
 	}
 
 	/// <summary>
@@ -1784,7 +2458,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
-		return $"RTRIM({column})";
+		return TranslateTrimEnd(column);
 	}
 
 	/// <summary>
@@ -1799,13 +2473,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
 		string startIndex = TranslateExpression(methodCall.Arguments[0], bindings, parameters);
 
-		if (methodCall.Arguments.Count == 2)
-		{
-			string length = TranslateExpression(methodCall.Arguments[1], bindings, parameters);
-			return $"SUBSTRING({column}, {startIndex} + 1, {length})";
-		}
+		string? length = methodCall.Arguments.Count == 2
+			? TranslateExpression(methodCall.Arguments[1], bindings, parameters)
+			: null;
 
-		return $"SUBSTRING({column}, {startIndex} + 1, LEN({column}))";
+		return TranslateSubstring(column, $"{startIndex} + 1", length);
 	}
 
 	/// <summary>
@@ -1836,8 +2508,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
 
 		return caseInsensitive
-			? $"(CHARINDEX(LOWER({searchValue}), LOWER({column})) - 1)"
-			: $"(CHARINDEX({searchValue}, {column}) - 1)";
+			? TranslateIndexOf($"LOWER({column})", $"LOWER({searchValue})")
+			: TranslateIndexOf(column, searchValue);
 	}
 
 	/// <summary>
@@ -2039,7 +2711,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Arguments[0], bindings, parameters);
-		return $"({column} IS NULL OR LTRIM(RTRIM({column})) = '')";
+		return $"({column} IS NULL OR {TranslateTrim(column)} = '')";
 	}
 
 	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]

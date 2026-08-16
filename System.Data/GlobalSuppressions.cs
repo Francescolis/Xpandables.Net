@@ -13,6 +13,8 @@ using System.Diagnostics.CodeAnalysis;
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlBuilderFactory._mySqlBuilder")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlBuilderFactory._postgreSqlBuilder")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlBuilderFactory._sqlServerBuilder")]
+[assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlBuilderFactory._oracleBuilder")]
+[assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlBuilderFactory._liteSqlBuilder")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlMapper._compiledSelectors")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlMapper._ctorDelegateCache")]
 [assembly: SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>", Scope = "member", Target = "~F:System.Data.DataSqlMapper._ctorParamNamesCache")]

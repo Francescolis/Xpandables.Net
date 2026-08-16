@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace System.Data;
@@ -136,21 +137,143 @@ public sealed class DataSpecificationBuilder<TData>
 	}
 
 	/// <summary>
-	/// Adds a predicate to filter data.
+	/// Adds a predicate to filter data, combined with any existing predicate using <c>AND</c>.
 	/// </summary>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>A new builder with the predicate applied.</returns>
+	/// <returns>The same builder with the predicate applied.</returns>
 	public DataSpecificationBuilder<TData> Where(Expression<Func<TData, bool>> predicate)
+		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
+
+	/// <summary>
+	/// Adds a predicate over the base entity and a joined entity, combined with any existing predicate
+	/// using <c>AND</c>.
+	/// </summary>
+	/// <typeparam name="TJoin">The joined entity type.</typeparam>
+	/// <param name="predicate">The filter expression.</param>
+	/// <returns>The same builder with the predicate applied.</returns>
+	/// <remarks>
+	/// The joined type must have been introduced by a matching <see cref="InnerJoin{TJoin}"/>,
+	/// <see cref="LeftJoin{TJoin}"/>, <see cref="RightJoin{TJoin}"/>, <see cref="FullJoin{TJoin}"/> or
+	/// <see cref="CrossJoin{TJoin}"/> call, in the same order as the lambda parameters.
+	/// </remarks>
+	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+	public DataSpecificationBuilder<TData> Where<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+		where TJoin : class
+		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
+
+	/// <summary>
+	/// Adds a predicate over the base entity and two joined entities, combined with any existing
+	/// predicate using <c>AND</c>.
+	/// </summary>
+	/// <typeparam name="TJoin1">The first joined entity type.</typeparam>
+	/// <typeparam name="TJoin2">The second joined entity type.</typeparam>
+	/// <param name="predicate">The filter expression.</param>
+	/// <returns>The same builder with the predicate applied.</returns>
+	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+	public DataSpecificationBuilder<TData> Where<TJoin1, TJoin2>(Expression<Func<TData, TJoin1, TJoin2, bool>> predicate)
+		where TJoin1 : class
+		where TJoin2 : class
+		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
+
+	/// <summary>
+	/// Adds a predicate over the base entity and three joined entities, combined with any existing
+	/// predicate using <c>AND</c>.
+	/// </summary>
+	/// <typeparam name="TJoin1">The first joined entity type.</typeparam>
+	/// <typeparam name="TJoin2">The second joined entity type.</typeparam>
+	/// <typeparam name="TJoin3">The third joined entity type.</typeparam>
+	/// <param name="predicate">The filter expression.</param>
+	/// <returns>The same builder with the predicate applied.</returns>
+	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+	public DataSpecificationBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(Expression<Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
+		where TJoin1 : class
+		where TJoin2 : class
+		where TJoin3 : class
+		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
+
+	/// <summary>
+	/// Adds a predicate combined with any existing predicate using <c>OR</c>.
+	/// </summary>
+	/// <param name="predicate">The filter expression.</param>
+	/// <returns>The same builder with the predicate applied.</returns>
+	/// <remarks>
+	/// The <c>OR</c> applies to the whole accumulated predicate, not just the previous term:
+	/// <c>.Where(a).Where(b).OrWhere(c)</c> yields <c>(a AND b) OR c</c>. Build tighter groupings inside
+	/// a single lambda.
+	/// </remarks>
+	public DataSpecificationBuilder<TData> OrWhere(Expression<Func<TData, bool>> predicate)
+		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
+
+	/// <summary>
+	/// Adds a predicate over the base entity and a joined entity, combined with any existing predicate
+	/// using <c>OR</c>.
+	/// </summary>
+	/// <typeparam name="TJoin">The joined entity type.</typeparam>
+	/// <param name="predicate">The filter expression.</param>
+	/// <returns>The same builder with the predicate applied.</returns>
+	/// <remarks>
+	/// The <c>OR</c> applies to the whole accumulated predicate. See <see cref="OrWhere(Expression{Func{TData, bool}})"/>.
+	/// </remarks>
+	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+	public DataSpecificationBuilder<TData> OrWhere<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+		where TJoin : class
+		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
+
+	/// <summary>
+	/// Adds the negation of a predicate, combined with any existing predicate using <c>AND</c>.
+	/// </summary>
+	/// <param name="predicate">The filter expression to negate.</param>
+	/// <returns>The same builder with the negated predicate applied.</returns>
+	public DataSpecificationBuilder<TData> WhereNot(Expression<Func<TData, bool>> predicate)
+		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
+
+	/// <summary>
+	/// Adds the negation of a predicate over the base entity and a joined entity, combined with any
+	/// existing predicate using <c>AND</c>.
+	/// </summary>
+	/// <typeparam name="TJoin">The joined entity type.</typeparam>
+	/// <param name="predicate">The filter expression to negate.</param>
+	/// <returns>The same builder with the negated predicate applied.</returns>
+	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+	public DataSpecificationBuilder<TData> WhereNot<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+		where TJoin : class
+		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
+
+	private DataSpecificationBuilder<TData> AddPredicate(
+		LambdaExpression predicate,
+		ExpressionType combineWith,
+		bool negate)
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
 
-		Expression<Func<TData, bool>> combined = _predicate is null
-			? predicate
-			: CombinePredicates((Expression<Func<TData, bool>>)_predicate, predicate);
+		LambdaExpression incoming = negate
+			? MakeLambda(Expression.Not(predicate.Body), predicate.Parameters)
+			: predicate;
 
-		_predicate = combined;
+		_predicate = _predicate is null
+			? incoming
+			: CombinePredicates(_predicate, incoming, combineWith);
+
 		return this;
 	}
+
+	/// <summary>
+	/// Builds a predicate lambda, preferring the statically-typed overload so that the common
+	/// single-entity case stays AOT-safe.
+	/// </summary>
+	private static LambdaExpression MakeLambda(Expression body, IReadOnlyList<ParameterExpression> parameters)
+		=> parameters.Count == 1 && parameters[0].Type == typeof(TData)
+			? Expression.Lambda<Func<TData, bool>>(body, parameters[0])
+			: BuildJoinedLambda(body, parameters);
+
+	/// <summary>
+	/// Builds a predicate lambda over more than one entity, whose delegate type is only known at runtime.
+	/// </summary>
+	[UnconditionalSuppressMessage("AOT", "IL3050:Requires dynamic code",
+		Justification = "A parameter list that is not a single TData can only come from the joined " +
+			"Where/OrWhere/WhereNot overloads, which are themselves annotated RequiresDynamicCode.")]
+	private static LambdaExpression BuildJoinedLambda(Expression body, IReadOnlyList<ParameterExpression> parameters)
+		=> Expression.Lambda(body, parameters);
 
 	/// <summary>
 	/// Adds an inner join to the query.
@@ -739,27 +862,73 @@ public sealed class DataSpecificationBuilder<TData>
 	public DataSpecification<TData, TData> Build()
 		=> Select(_identitySelector);
 
-	private static Expression<Func<TData, bool>> CombinePredicates(
-		Expression<Func<TData, bool>> left,
-		Expression<Func<TData, bool>> right)
+	/// <summary>
+	/// Combines two predicates that may name different sets of joined entities.
+	/// </summary>
+	/// <remarks>
+	/// The parameter lists are merged the same way the SQL builder resolves them: parameter 0 is always
+	/// the base entity, and every later parameter is identified by its CLR type. Two predicates that both
+	/// mention the same joined type therefore share one merged parameter, and the result is a single
+	/// lambda the builder can bind to table aliases.
+	/// </remarks>
+	private static LambdaExpression CombinePredicates(
+		LambdaExpression left,
+		LambdaExpression right,
+		ExpressionType combineWith)
 	{
-		ParameterExpression parameter = Expression.Parameter(typeof(TData), "x");
+		ParameterExpression baseParameter = Expression.Parameter(typeof(TData), "x");
+		var merged = new List<ParameterExpression> { baseParameter };
+		var byType = new Dictionary<Type, ParameterExpression>();
 
-		Expression leftBody = ReplaceParameter(left.Body, left.Parameters[0], parameter);
-		Expression rightBody = ReplaceParameter(right.Body, right.Parameters[0], parameter);
+		Dictionary<ParameterExpression, ParameterExpression> MapParameters(LambdaExpression lambda)
+		{
+			var map = new Dictionary<ParameterExpression, ParameterExpression>();
 
-		BinaryExpression combined = Expression.AndAlso(leftBody, rightBody);
-		return Expression.Lambda<Func<TData, bool>>(combined, parameter);
+			for (int i = 0; i < lambda.Parameters.Count; i++)
+			{
+				ParameterExpression parameter = lambda.Parameters[i];
+
+				if (i == 0)
+				{
+					map[parameter] = baseParameter;
+					continue;
+				}
+
+				if (!byType.TryGetValue(parameter.Type, out ParameterExpression? shared))
+				{
+					shared = Expression.Parameter(parameter.Type, $"j{merged.Count}");
+					byType[parameter.Type] = shared;
+					merged.Add(shared);
+				}
+
+				map[parameter] = shared;
+			}
+
+			return map;
+		}
+
+		Expression leftBody = ReplaceParameters(left.Body, MapParameters(left));
+		Expression rightBody = ReplaceParameters(right.Body, MapParameters(right));
+
+		BinaryExpression combined = combineWith == ExpressionType.OrElse
+			? Expression.OrElse(leftBody, rightBody)
+			: Expression.AndAlso(leftBody, rightBody);
+
+		return MakeLambda(combined, merged);
 	}
 
-	private static Expression ReplaceParameter(Expression expression, ParameterExpression oldParam, ParameterExpression newParam)
-		=> new ParameterReplacer(oldParam, newParam).Visit(expression);
+	private static Expression ReplaceParameters(
+		Expression expression,
+		IReadOnlyDictionary<ParameterExpression, ParameterExpression> replacements)
+		=> new ParameterReplacer(replacements).Visit(expression);
 
-	private sealed class ParameterReplacer(ParameterExpression oldParam, ParameterExpression newParam)
+	private sealed class ParameterReplacer(IReadOnlyDictionary<ParameterExpression, ParameterExpression> replacements)
 		: ExpressionVisitor
 	{
 		protected override Expression VisitParameter(ParameterExpression node)
-			=> node == oldParam ? newParam : base.VisitParameter(node);
+			=> replacements.TryGetValue(node, out ParameterExpression? replacement)
+				? replacement
+				: base.VisitParameter(node);
 	}
 }
 

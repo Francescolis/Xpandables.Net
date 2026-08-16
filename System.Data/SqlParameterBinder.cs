@@ -57,10 +57,22 @@ internal static class SqlParameterBinder
 		{
 			DbParameter dbParam = command.CreateParameter();
 			dbParam.ParameterName = param.Name;
-			dbParam.Value = UnwrapValue(param.Value) ?? DBNull.Value;
 
 			// Apply direction (Input, Output, InputOutput, ReturnValue)
 			dbParam.Direction = param.Direction;
+
+			if (param.Kind is not SqlParameterKind.Scalar)
+			{
+				// Collection payloads bypass UnwrapValue, DbType, Size, Precision and Scale entirely.
+				// Setting DbType here would clobber SqlDbType.Structured on SqlClient — its setter
+				// rewrites the internal metatype — and would defeat Npgsql's array inference, which
+				// only runs when nothing has been set.
+				ApplyCollection(dbParam, param);
+				command.Parameters.Add(dbParam);
+				continue;
+			}
+
+			dbParam.Value = UnwrapValue(param.Value) ?? DBNull.Value;
 
 			// Determine DbType
 			if (param.Type is not null)
@@ -90,6 +102,193 @@ internal static class SqlParameterBinder
 
 			command.Parameters.Add(dbParam);
 		}
+	}
+
+	/// <summary>
+	/// Binds a set-valued parameter as a provider array or a table-valued parameter.
+	/// </summary>
+	private static void ApplyCollection(DbParameter dbParam, in SqlParameter param)
+	{
+		IReadOnlyList<object?> values = param.Values
+			?? throw new InvalidOperationException(
+				$"Parameter '{param.Name}' has Kind '{param.Kind}' but no Values.");
+
+		switch (param.Kind)
+		{
+			case SqlParameterKind.Array:
+				dbParam.Value = BuildTypedArray(values, ResolveElementType(values, param.ElementType, param.Name));
+				return;
+
+			case SqlParameterKind.TableValued:
+				ApplyTableValued(dbParam, param, values);
+				return;
+
+			default:
+				throw new NotSupportedException($"Parameter kind '{param.Kind}' is not supported.");
+		}
+	}
+
+	private sealed record StructuredAccessor(MethodInvoker SetSqlDbType, MethodInvoker SetTypeName);
+
+	// Keyed on the concrete parameter type rather than the dialect: the same dialect can be served by
+	// Microsoft.Data.SqlClient, System.Data.SqlClient or ODBC. Negative results are cached too, so a
+	// non-conforming provider does not re-run the lookup on every command.
+	private static readonly ConcurrentDictionary<Type, StructuredAccessor?> _structuredAccessorCache = new();
+	private static readonly object _structuredBoxed = SqlDbType.Structured;
+
+	/// <summary>
+	/// Binds a table-valued parameter by setting the provider's <c>SqlDbType</c> and <c>TypeName</c>.
+	/// </summary>
+	/// <remarks>
+	/// <see cref="SqlDbType"/> itself lives in <c>System.Data.Common</c>, so only the properties need
+	/// reflection: they are declared on <c>Microsoft.Data.SqlClient.SqlParameter</c>, not on
+	/// <see cref="DbParameter"/>. <see cref="MethodInvoker"/> is used rather than a compiled delegate
+	/// because this type is reachable from code that is not annotated <c>RequiresDynamicCode</c>.
+	/// </remarks>
+	private static void ApplyTableValued(DbParameter dbParam, in SqlParameter param, IReadOnlyList<object?> values)
+	{
+		string typeName = param.TypeName
+			?? throw new InvalidOperationException(
+				$"Table-valued parameter '{param.Name}' requires a TypeName naming a user-defined table type.");
+
+		StructuredAccessor? accessor = _structuredAccessorCache.GetOrAdd(
+			dbParam.GetType(), static type => ResolveStructuredAccessor(type));
+
+		if (accessor is null)
+		{
+			// Deliberately a throw rather than a silent fallback: an inline IN list at this size would
+			// breach the provider's parameter ceiling anyway, just later and with a worse message.
+			// The fallback belongs at SQL-generation time, via DataSqlBuilderOptions.
+			throw new NotSupportedException(
+				$"Table-valued parameter '{param.Name}' (type '{typeName}') requires a provider whose " +
+				$"DbParameter exposes settable 'SqlDbType' and 'TypeName' properties. " +
+				$"'{dbParam.GetType().FullName}' does not. Use Microsoft.Data.SqlClient, or set " +
+				$"DataSqlBuilderOptions.UseCollectionParameters to false to fall back to chunked IN lists.");
+		}
+
+		dbParam.Value = BuildStructuredTable(values, ResolveElementType(values, param.ElementType, param.Name));
+
+		// TypeName first: SqlClient validates it when the metatype flips to Structured.
+		_ = accessor.SetTypeName.Invoke(dbParam, typeName);
+		_ = accessor.SetSqlDbType.Invoke(dbParam, _structuredBoxed);
+	}
+
+	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperty",
+		Justification = "Provider parameter types expose SqlDbType/TypeName as public instance properties; " +
+			"a provider that trims them degrades to the documented NotSupportedException.")]
+	private static StructuredAccessor? ResolveStructuredAccessor(Type parameterType)
+	{
+		PropertyInfo? sqlDbType = parameterType.GetProperty("SqlDbType", BindingFlags.Public | BindingFlags.Instance);
+		PropertyInfo? typeName = parameterType.GetProperty("TypeName", BindingFlags.Public | BindingFlags.Instance);
+
+		// The property types are checked strictly so that a provider carrying an unrelated SqlDbType
+		// property of its own enum type is rejected here, rather than throwing from inside Invoke.
+		if (sqlDbType?.PropertyType != typeof(SqlDbType)
+			|| typeName?.PropertyType != typeof(string)
+			|| sqlDbType.GetSetMethod() is not { } setSqlDbType
+			|| typeName.GetSetMethod() is not { } setTypeName)
+		{
+			return null;
+		}
+
+		return new StructuredAccessor(MethodInvoker.Create(setSqlDbType), MethodInvoker.Create(setTypeName));
+	}
+
+	/// <summary>
+	/// Materialises a single-column <see cref="DataTable"/> for a table-valued parameter.
+	/// </summary>
+	/// <remarks>
+	/// The column name is cosmetic: table-valued parameter columns bind by ordinal, and the real name is
+	/// fixed by the user-defined table type.
+	/// </remarks>
+	[UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers on DataColumn.ctor",
+		Justification = "ResolveElementType only ever yields a scalar database type — a primitive, string, " +
+			"Guid, DateTime, DateTimeOffset, TimeSpan, decimal or byte[] — whose members the trimmer keeps.")]
+	private static DataTable BuildStructuredTable(IReadOnlyList<object?> values, Type elementType)
+	{
+		var table = new DataTable { Locale = CultureInfo.InvariantCulture };
+		table.Columns.Add(new DataColumn("Value", elementType) { AllowDBNull = true });
+
+		// Reused across rows: DataRowCollection.Add copies the array, so one buffer avoids an
+		// allocation per element on a large set.
+		object?[] buffer = new object?[1];
+		for (int i = 0; i < values.Count; i++)
+		{
+			buffer[0] = UnwrapValue(values[i]) ?? DBNull.Value;
+			_ = table.Rows.Add(buffer);
+		}
+
+		return table;
+	}
+
+	/// <summary>
+	/// Builds a typed array for a provider that maps CLR arrays natively.
+	/// </summary>
+	/// <remarks>
+	/// The common element types are listed explicitly because <see cref="Array.CreateInstance(Type, int)"/>
+	/// needs the runtime to have <c>T[]</c> metadata, which NativeAOT only guarantees for statically
+	/// reachable array types. The general branch remains for enums and exotic types and works in every
+	/// non-AOT deployment, and under AOT wherever the array type is reachable.
+	/// </remarks>
+	[UnconditionalSuppressMessage("AOT", "IL3050:Requires dynamic code",
+		Justification = "The nine common element types are constructed statically and never reach " +
+			"Array.CreateInstance. The general branch is a documented best-effort fallback for enums and " +
+			"exotic types; under NativeAOT it succeeds only where the array type is otherwise reachable.")]
+	private static Array BuildTypedArray(IReadOnlyList<object?> values, Type elementType)
+	{
+		Array array =
+			elementType == typeof(int) ? new int[values.Count]
+			: elementType == typeof(long) ? new long[values.Count]
+			: elementType == typeof(short) ? new short[values.Count]
+			: elementType == typeof(Guid) ? new Guid[values.Count]
+			: elementType == typeof(string) ? new string[values.Count]
+			: elementType == typeof(DateTime) ? new DateTime[values.Count]
+			: elementType == typeof(decimal) ? new decimal[values.Count]
+			: elementType == typeof(double) ? new double[values.Count]
+			: elementType == typeof(bool) ? new bool[values.Count]
+			: Array.CreateInstance(elementType, values.Count);
+
+		for (int i = 0; i < values.Count; i++)
+		{
+			array.SetValue(UnwrapValue(values[i]), i);
+		}
+
+		return array;
+	}
+
+	/// <summary>
+	/// Determines the database-side element type of a value set.
+	/// </summary>
+	/// <remarks>
+	/// The unwrapped runtime type wins over the declared one: a strongly-typed ID must produce a
+	/// <see cref="Guid"/> or <see cref="int"/> column and an enum its underlying integer, or the provider
+	/// rejects every row against a column typed as the wrapper.
+	/// </remarks>
+	private static Type ResolveElementType(IReadOnlyList<object?> values, Type? declared, string paramName)
+	{
+		for (int i = 0; i < values.Count; i++)
+		{
+			if (UnwrapValue(values[i]) is { } unwrapped)
+			{
+				return unwrapped.GetType();
+			}
+		}
+
+		Type fallback = declared
+			?? throw new NotSupportedException(
+				$"Parameter '{paramName}' carries only null values and no ElementType; " +
+				$"the column type cannot be determined.");
+
+		fallback = Nullable.GetUnderlyingType(fallback) ?? fallback;
+		if (fallback.IsEnum)
+		{
+			fallback = Enum.GetUnderlyingType(fallback);
+		}
+
+		return IsAdoNetCompatible(fallback)
+			? fallback
+			: throw new NotSupportedException(
+				$"Parameter '{paramName}' has element type '{fallback}', which has no ADO.NET representation.");
 	}
 
 	/// <summary>
