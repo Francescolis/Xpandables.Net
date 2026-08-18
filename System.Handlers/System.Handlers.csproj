@@ -49,7 +49,6 @@
     <WarningLevel>9999</WarningLevel>
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
-    <IsAotCompatible>true</IsAotCompatible>
 
     <Version>10.0.11</Version>
     <AssemblyVersion>10.0.11.0</AssemblyVersion>
@@ -60,12 +59,6 @@
          published, so the comparison is opt-in until it is: publish 10.0.10, then build release
          with -p:ValidateAgainstBaseline=true. Off by default so that a local build does not
          require the baseline package to be restorable. -->
-    <PackageValidationBaselineVersion Condition="'$(ValidateAgainstBaseline)' == 'true'">10.0.10</PackageValidationBaselineVersion>
-
-    <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
-         published, so the comparison is opt-in until it is: publish 10.0.10, then build release
-         with -p:ValidateAgainstBaseline=true. Off by default so a local build does not require
-         the baseline package to be restorable. -->
     <PackageValidationBaselineVersion Condition="'$(ValidateAgainstBaseline)' == 'true'">10.0.10</PackageValidationBaselineVersion>
   </PropertyGroup>
 
@@ -80,11 +73,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" Version="10.0.11" />
     <!-- Needed so AddXCachingBehavior can register a working IMemoryCache rather than leaving the
          behavior unresolvable until the first request that uses it. -->
-    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.10" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
   </ItemGroup>
 
   <ItemGroup>

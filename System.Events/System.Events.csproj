@@ -49,7 +49,6 @@
     <WarningLevel>9999</WarningLevel>
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
-    <IsAotCompatible>true</IsAotCompatible>
 
     <Version>10.0.11</Version>
     <AssemblyVersion>10.0.11.0</AssemblyVersion>
@@ -74,11 +73,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
     <!-- Needed so SchedulerOptions.EnableHealthChecks can drive a real health check rather than
          being a setting nothing reads. -->
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.10" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
   </ItemGroup>
 
   <ItemGroup>

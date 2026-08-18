@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -202,8 +202,10 @@ internal static class SqlParameterBinder
 	/// fixed by the user-defined table type.
 	/// </remarks>
 	[UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers on DataColumn.ctor",
-		Justification = "ResolveElementType only ever yields a scalar database type — a primitive, string, " +
-			"Guid, DateTime, DateTimeOffset, TimeSpan, decimal or byte[] — whose members the trimmer keeps.")]
+		Justification = "elementType always comes from ResolveElementType, which admits a type only if " +
+			"IsAdoNetCompatible accepts it and throws NotSupportedException otherwise. That set is the " +
+			"primitives plus string, decimal, Guid, DateTime, DateTimeOffset, TimeSpan and byte[], whose " +
+			"members the trimmer keeps. The constraint is enforced in code, not assumed.")]
 	private static DataTable BuildStructuredTable(IReadOnlyList<object?> values, Type elementType)
 	{
 		var table = new DataTable { Locale = CultureInfo.InvariantCulture };
@@ -225,15 +227,19 @@ internal static class SqlParameterBinder
 	/// Builds a typed array for a provider that maps CLR arrays natively.
 	/// </summary>
 	/// <remarks>
-	/// The common element types are listed explicitly because <see cref="Array.CreateInstance(Type, int)"/>
-	/// needs the runtime to have <c>T[]</c> metadata, which NativeAOT only guarantees for statically
-	/// reachable array types. The general branch remains for enums and exotic types and works in every
-	/// non-AOT deployment, and under AOT wherever the array type is reachable.
+	/// Every element type is constructed statically. <see cref="Array.CreateInstance(Type, int)"/> would
+	/// need the runtime to have <c>T[]</c> metadata, which NativeAOT only guarantees for statically
+	/// reachable array types, so a reflective fallback here would throw at run time on a path the caller
+	/// gets no warning about — <c>BuildTypedArray</c> is reachable from public API that is not annotated
+	/// <see cref="RequiresDynamicCodeAttribute"/>.
+	/// <para>
+	/// The list below is exactly the set <see cref="IsAdoNetCompatible"/> admits: the primitives, plus
+	/// <see cref="string"/>, <see cref="decimal"/>, <see cref="Guid"/>, <see cref="DateTime"/>,
+	/// <see cref="DateTimeOffset"/>, <see cref="TimeSpan"/> and <see cref="byte"/><c>[]</c>. Enums never
+	/// arrive here — <see cref="ResolveElementType"/> and <see cref="UnwrapValue"/> reduce them to their
+	/// underlying integer first. Anything outside the set is rejected rather than reflected over.
+	/// </para>
 	/// </remarks>
-	[UnconditionalSuppressMessage("AOT", "IL3050:Requires dynamic code",
-		Justification = "The nine common element types are constructed statically and never reach " +
-			"Array.CreateInstance. The general branch is a documented best-effort fallback for enums and " +
-			"exotic types; under NativeAOT it succeeds only where the array type is otherwise reachable.")]
 	private static Array BuildTypedArray(IReadOnlyList<object?> values, Type elementType)
 	{
 		Array array =
@@ -246,7 +252,22 @@ internal static class SqlParameterBinder
 			: elementType == typeof(decimal) ? new decimal[values.Count]
 			: elementType == typeof(double) ? new double[values.Count]
 			: elementType == typeof(bool) ? new bool[values.Count]
-			: Array.CreateInstance(elementType, values.Count);
+			: elementType == typeof(byte) ? new byte[values.Count]
+			: elementType == typeof(sbyte) ? new sbyte[values.Count]
+			: elementType == typeof(char) ? new char[values.Count]
+			: elementType == typeof(float) ? new float[values.Count]
+			: elementType == typeof(uint) ? new uint[values.Count]
+			: elementType == typeof(ulong) ? new ulong[values.Count]
+			: elementType == typeof(ushort) ? new ushort[values.Count]
+			: elementType == typeof(nint) ? new nint[values.Count]
+			: elementType == typeof(nuint) ? new nuint[values.Count]
+			: elementType == typeof(DateTimeOffset) ? new DateTimeOffset[values.Count]
+			: elementType == typeof(TimeSpan) ? new TimeSpan[values.Count]
+			: elementType == typeof(byte[]) ? new byte[values.Count][]
+			: throw new NotSupportedException(
+				$"Element type '{elementType}' cannot be bound as a native array parameter. " +
+				$"Supported element types are the primitives, string, decimal, Guid, DateTime, " +
+				$"DateTimeOffset, TimeSpan and byte[].");
 
 		for (int i = 0; i < values.Count; i++)
 		{
@@ -314,8 +335,28 @@ internal static class SqlParameterBinder
 		return unwrapper?.Invoke(value) ?? value;
 	}
 
+	/// <remarks>
+	/// The type comes from <c>value.GetType()</c> on a caller-supplied parameter value, so it cannot be
+	/// annotated: there is no declaration site to put the requirement on.
+	/// <para>
+	/// What that costs is worth stating plainly, because the previous justification here ("wrapper types
+	/// are expected to have public implicit conversion operators") described an expectation rather than a
+	/// guarantee. If the trimmer removes <c>op_Implicit</c> from a wrapper type, this returns
+	/// <see langword="null"/> and <see cref="UnwrapValue"/> passes the wrapper through unchanged; the
+	/// provider then receives a value it cannot bind. The failure is the provider's, and it is not
+	/// obviously traceable back to trimming.
+	/// </para>
+	/// <para>
+	/// The pass-through is nonetheless deliberate rather than an oversight: some providers bind custom
+	/// types directly through their own type handlers, so refusing an unrecognised type here would break
+	/// a working configuration. A trimmed-away conversion operator and a provider-handled custom type are
+	/// indistinguishable at this point.
+	/// </para>
+	/// </remarks>
 	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetMethods",
-		Justification = "Parameter wrapper types are expected to have public implicit conversion operators.")]
+		Justification = "The type originates from value.GetType() and has no declaration site to annotate. " +
+			"A trimmed-away op_Implicit degrades to passing the value through unwrapped, which the provider " +
+			"then rejects. See the remarks above for why the pass-through is deliberate.")]
 	private static Func<object, object>? BuildUnwrapper(Type type)
 	{
 		// Enum → underlying integer type

@@ -708,7 +708,6 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create the data unit of work.</param>
 	/// <returns>The service collection for chaining.</returns>
 	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2066", Justification = "ADO.NET stores are referenced explicitly.")]
 	public static IServiceCollection AddXEventStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -771,7 +770,6 @@ public static class IEventExtensions
 	/// used.</param>
 	/// <returns>The same service collection so that multiple calls can be chained.</returns>
 	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2066", Justification = "ADO.NET stores are referenced explicitly.")]
 	public static IServiceCollection AddXOutboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -833,7 +831,6 @@ public static class IEventExtensions
 	/// <param name="factory">Optional factory to create the data unit of work instance.</param>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
 	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2066", Justification = "ADO.NET stores are referenced explicitly.")]
 	public static IServiceCollection AddXInboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);

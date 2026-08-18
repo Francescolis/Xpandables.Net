@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -48,7 +48,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	private static readonly ConcurrentDictionary<ConstructorInfo, HashSet<string>> _ctorParamNamesCache = new();
 
 	/// <inheritdoc/>
-	[UnconditionalSuppressMessage("Trimming", "IL2091:Target generic argument does not have matching annotations", Justification = "Selector mapping requires dynamic access to entity members.")]
 	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
 	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
@@ -169,8 +168,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		return columns;
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers on Type.GetProperty",
-		Justification = "Constructor parameter resolution requires property lookup for ColumnAttribute fallback.")]
 	private static ConstructorInfo? SelectConstructor(TypeMetadata metadata, Dictionary<string, int> columns)
 	{
 		ConstructorInfo? best = null;
@@ -336,15 +333,29 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			return Expression.Lambda<Func<object?[], object>>(body, argsParam).Compile();
 		});
 
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties",
-		Justification = "Callers guarantee the type has the required annotations.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers",
-		Justification = "Callers guarantee the type has the required annotations.")]
+	/// <remarks>
+	/// The metadata is built before it reaches the cache rather than inside a factory delegate. The
+	/// parameter annotation below already states the requirement, but a <see langword="static"/> lambda
+	/// handed to <c>GetOrAdd</c> is a separate method whose own parameter carries no annotation, so the
+	/// requirement stops at the delegate boundary and the trimmer reports IL2070. Reflecting directly on
+	/// the annotated parameter makes the guarantee real instead of asserted.
+	/// </remarks>
 	private static TypeMetadata GetOrCreateTypeMetadata(
 		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties
 			| DynamicallyAccessedMemberTypes.PublicConstructors
-			| DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type) =>
-		_typeMetadataCache.GetOrAdd(type, static t =>
+			| DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type type)
+	{
+		if (_typeMetadataCache.TryGetValue(type, out TypeMetadata? cached))
+		{
+			return cached;
+		}
+
+		return _typeMetadataCache.GetOrAdd(type, Build(type));
+
+		static TypeMetadata Build(
+			[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties
+				| DynamicallyAccessedMemberTypes.PublicConstructors
+				| DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type t)
 		{
 			PropertyInfo[] properties = t.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 			var propertyByName = new Dictionary<string, PropertyInfo>(properties.Length, StringComparer.OrdinalIgnoreCase);
@@ -363,7 +374,8 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			bool hasParameterlessCtor = t.IsValueType || t.GetConstructor(Type.EmptyTypes) is not null;
 
 			return new TypeMetadata(propertyByName, propertyByColumnName, constructors, hasParameterlessCtor);
-		});
+		}
+	}
 
 	private static HashSet<string> GetCachedCtorParamNames(ConstructorInfo constructor) =>
 		_ctorParamNamesCache.GetOrAdd(constructor, static ctor =>

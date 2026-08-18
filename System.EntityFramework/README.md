@@ -78,6 +78,14 @@ The available registrations are:
 
 Assembly scanning relies on reflection and is not suitable for trimmed or Native AOT applications. Prefer explicit registrations for those deployments.
 
+## Native AOT
+
+**This package does not support Native AOT.** It is the one library in the solution that does not set `IsAotCompatible`, and it is excluded from the solution's AOT acceptance gate.
+
+The reason is EF Core rather than anything in this assembly: EF Core compiles queries at run time, which Native AOT cannot do. That applies however this package is used, so no amount of care in the calling code removes it. The `DataContext` constructors are annotated `[RequiresDynamicCode]` and `[RequiresUnreferencedCode]` to make the cost visible at the call site.
+
+For a trimmed or Native AOT deployment, use `Xpandables.Data` instead — it is ADO.NET based, carries no EF dependency, and is covered by the AOT gate.
+
 ## Entity Lifecycle
 
 `DataContext` sets:

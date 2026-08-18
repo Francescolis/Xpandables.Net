@@ -479,15 +479,10 @@ public static class ServiceCollectionGeneratedHandlerExtensions
 				}
 				else if (string.IsNullOrEmpty(response))
 				{
-					// Void handler/behavior — only 2 type args for handler, 2 for behavior
-					if (kind is Kind.VoidHandler or Kind.VoidException)
-					{
-						args = $"<{request}, {item.TypeName}>";
-					}
-					else
-					{
-						args = $"<{request}, {item.TypeName}>";
-					}
+					// Void registrations — only 2 type args for handler, 2 for behavior
+					// Void handler, void exception handler and void behaviour all register with two type
+					// args, so the response check alone decides this; there is nothing left to branch on.
+					args = $"<{request}, {item.TypeName}>";
 				}
 				else
 				{

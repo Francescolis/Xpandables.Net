@@ -80,8 +80,6 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 #pragma warning restore CA1033 // Interface methods should be callable by child types
 
 	/// <inheritdoc />
-	[UnconditionalSuppressMessage("Trimming", "IL2091:Target generic argument does not have matching annotations",
-		Justification = "TResult is expected to have public properties and parameterless constructor for mapping.")]
 	public virtual async IAsyncEnumerable<TResult> QueryAsync<TResult>(
 		IDataSpecification<TData, TResult> specification,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -109,7 +107,14 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	}
 
 	/// <inheritdoc/>
-	[SuppressMessage("Trimming", "IL2091:Target generic argument does not satisfy 'DynamicallyAccessedMembersAttribute' in target method or type. The generic parameter of the source method or type does not have matching annotations.", Justification = "<Pending>")]
+	// TResult here is annotated PublicProperties | PublicParameterlessConstructor, while the mapper asks
+	// additionally for PublicConstructors. The gap is deliberate: widening this public virtual method's
+	// annotation would tighten the requirement on every caller and overrider. It is only reachable when a
+	// projection maps through a parameterised constructor, which the mapper itself declares by being
+	// annotated RequiresUnreferencedCode — so the caller is already warned at that point.
+	[SuppressMessage("Trimming", "IL2091:Target generic argument does not satisfy 'DynamicallyAccessedMembersAttribute' in target method or type. The generic parameter of the source method or type does not have matching annotations.",
+		Justification = "TResult is expected to have public properties and a parameterless constructor for mapping; " +
+			"constructor-based projection is covered by the mapper's own RequiresUnreferencedCode annotation.")]
 	[SuppressMessage(
 		"Reliability",
 		"CA2000:Dispose objects before losing scope",
@@ -347,8 +352,6 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	}
 
 	/// <inheritdoc />
-	[UnconditionalSuppressMessage("Trimming", "IL2091:Target generic argument does not have matching annotations",
-		Justification = "TResult is expected to have public properties and parameterless constructor for mapping.")]
 	public virtual async IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		IEnumerable<SqlParameter>? parameters = null,
@@ -403,8 +406,6 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	}
 
 	/// <inheritdoc />
-	[UnconditionalSuppressMessage("Trimming", "IL2091:Target generic argument does not have matching annotations",
-		Justification = "TResult is expected to have public properties and parameterless constructor for mapping.")]
 	public virtual async IAsyncEnumerable<TResult> QueryRawAsync<TResult>(
 		string sql,
 		Expression<Func<TData, TResult>> selector,

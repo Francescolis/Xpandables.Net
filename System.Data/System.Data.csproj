@@ -49,7 +49,6 @@
     <WarningLevel>9999</WarningLevel>
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
-    <IsAotCompatible>true</IsAotCompatible>
 
     <Version>10.0.11</Version>
     <AssemblyVersion>10.0.11.0</AssemblyVersion>
@@ -74,8 +73,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.10" />
-    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.10" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.11" />
   </ItemGroup>
 
   <ItemGroup>

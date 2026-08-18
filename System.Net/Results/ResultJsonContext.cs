@@ -55,8 +55,4 @@ namespace System.Results;
 [JsonSerializable(typeof(ElementCollection))]
 [JsonSerializable(typeof(ElementEntry))]
 [JsonSerializable(typeof(ElementEntry[]))]
-[UnconditionalSuppressMessage(
-	"Trimming",
-	"IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
-	Justification = "Exception property is marked with JsonIgnore and is not serialized.")]
 public partial class ResultJsonContext : JsonSerializerContext;

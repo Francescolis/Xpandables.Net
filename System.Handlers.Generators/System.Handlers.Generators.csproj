@@ -31,11 +31,43 @@
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!--
+      No separate symbol package. A .snupkg collects the PDBs belonging to the build output, and
+      IncludeBuildOutput=false means there is no build output for it to collect — so the symbol package
+      comes out empty and pack fails the whole build with NU5017. The PDB is packed next to the analyzer
+      assembly below instead, which is where a debugger attached to the compiler would look for it.
+    -->
+    <IncludeSymbols>false</IncludeSymbols>
     <IncludeSource>true</IncludeSource>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <EnablePackageValidation>true</EnablePackageValidation>
+
+    <!--
+      Analyzer packaging. A source generator must ship under analyzers/dotnet/cs, not lib/: NuGet only
+      loads it into the compiler from that path. Shipped under lib/ it becomes an ordinary reference that
+      never runs, and it drags Microsoft.CodeAnalysis into consumer applications as a runtime dependency.
+
+      That matters here beyond tidiness — HandlerServiceCollectionExtensions.AddXRequestHandlers is
+      annotated RequiresUnreferencedCode and directs callers to this generator as the trim-safe and
+      AOT-safe alternative. If the generator does not run for package consumers, that instruction cannot
+      be followed and the AOT story for Xpandables.Handlers has no implementation behind it.
+
+      In-repo consumers (the test projects) bypass all of this with
+      OutputItemType="Analyzer" ReferenceOutputAssembly="false", which is why the mis-packaging stayed
+      invisible: everything worked from a project reference and only the .nupkg was wrong.
+
+      The assembly is placed by the _PackAnalyzer target below rather than by BuildOutputTargetFolder,
+      because that property appends the target framework and yields analyzers/dotnet/cs/netstandard2.0/,
+      which does not match the path NuGet loads analyzers from. The folder has to be exactly
+      analyzers/dotnet/cs.
+
+      Package validation is off because it checks for lib/ framework assets, which an analyzer package
+      deliberately has none of.
+    -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <EnablePackageValidation>false</EnablePackageValidation>
     <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\Nugets</PackageOutputPath>
     <SignAssembly>true</SignAssembly>
     <AssemblyOriginatorKeyFile>Xpandables.Net.snk</AssemblyOriginatorKeyFile>
@@ -85,6 +117,30 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.6.0" />
+    <!-- PrivateAssets="all": Roslyn is a compile-time dependency of the generator itself and must not
+         flow to consumers of the package. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" PrivateAssets="all" />
   </ItemGroup>
+
+  <!--
+    IncludeBuildOutput=false suppresses the default lib/ placement, so the assembly is added here at the
+    analyzer path instead. This has to be a target rather than a plain ItemGroup: $(OutputPath) is not
+    defined during project evaluation — the SDK targets that define it are imported after the project
+    body — so an item declared at evaluation time would resolve against an empty path.
+
+    Returns is required, not decorative. Targets named by TargetsForTfmSpecificContentInPackage are read
+    through their return value; without it the target runs, populates the item, contributes nothing, and
+    pack fails with NU5017 ("no dependencies nor content").
+  -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackAnalyzer</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="_PackAnalyzer" Returns="@(TfmSpecificPackageFile)">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(OutputPath)$(AssemblyName).dll" PackagePath="analyzers/dotnet/cs" />
+      <TfmSpecificPackageFile Include="$(OutputPath)$(AssemblyName).pdb" PackagePath="analyzers/dotnet/cs" Condition="Exists('$(OutputPath)$(AssemblyName).pdb')" />
+    </ItemGroup>
+  </Target>
+
 </Project>

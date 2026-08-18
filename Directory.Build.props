@@ -1,0 +1,39 @@
+<Project>
+
+  <!--
+    Repository-wide defaults.
+
+    This file exists for one reason: IsAotCompatible was set individually in each shipped library's
+    .csproj, on line 52 of ten near-identical files. Nothing enforced that. A library added without the
+    property would compile with the trim and AOT analyzers silently off, ship, and be discovered only
+    when a consumer's Native AOT publish failed — which is how an AOT guarantee erodes in practice.
+
+    Setting it here inverts the default: a new library is analysed unless it deliberately opts out, and
+    an opt-out has to be written down next to a reason.
+
+    Only project-independent properties belong here. Packaging, signing, versioning and icon settings
+    stay in the individual .csproj files because they resolve against paths relative to each project
+    (PackageOutputPath, AssemblyOriginatorKeyFile, PackageIcon) and would silently change meaning if
+    evaluated from the repository root.
+  -->
+
+  <PropertyGroup>
+    <!--
+      Excluded, each for a different reason:
+
+      *.Tests / *.UnitTests  - test projects are never published AOT, and enabling the analyzers on them
+                               reports warnings about test scaffolding rather than shipped code.
+      System.Handlers.Generators - netstandard2.0. IsAotCompatible requires net6.0+, and a Roslyn source
+                               generator runs inside the compiler, never in a published application.
+      System.EntityFramework - depends on EF Core, which compiles queries at run time. See that project's
+                               README; the exclusion is the honest position, not an oversight.
+    -->
+    <IsAotCompatible Condition="
+      '$(IsAotCompatible)' == ''
+      And !$(MSBuildProjectName.EndsWith('.Tests'))
+      And !$(MSBuildProjectName.EndsWith('.UnitTests'))
+      And '$(MSBuildProjectName)' != 'System.Handlers.Generators'
+      And '$(MSBuildProjectName)' != 'System.EntityFramework'">true</IsAotCompatible>
+  </PropertyGroup>
+
+</Project>

@@ -45,8 +45,22 @@ public sealed class QueryableEmpty<T> : IQueryable<T>
     /// </summary>
     /// <remarks>The query provider enables the construction and execution of queries against the underlying
     /// data source. This property is typically used when implementing LINQ query operations.</remarks>
-    [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
-    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.", Justification = "<Pending>")]
+    // Constructing the provider is safe; what EnumerableQuery declares the warnings for is executing a
+    // composed query through it, which compiles the expression tree. The suppression is here rather than
+    // an annotation because this implements IQueryable.Provider — an interface member cannot carry
+    // RequiresUnreferencedCode/RequiresDynamicCode without breaking every caller that goes through the
+    // interface, which is how a query provider is always reached.
+    //
+    // So this is a real limitation rather than a discharged one: composing and executing LINQ over
+    // QueryableEmpty<T> under Native AOT can still fail. It is bounded by the source always being empty,
+    // which is why no caller in this solution composes over it — the type exists to hand back an empty
+    // IQueryable, not to be queried further.
+    [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
+        Justification = "Constructing the provider is safe. Executing a composed query through it is not, but " +
+            "IQueryable.Provider cannot be annotated without breaking interface callers. See the note above.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
+        Justification = "Constructing the provider is safe. Executing a composed query through it is not, but " +
+            "IQueryable.Provider cannot be annotated without breaking interface callers. See the note above.")]
     public IQueryProvider Provider => new EnumerableQuery<T>(_empty);
 
     /// <summary>

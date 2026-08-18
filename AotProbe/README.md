@@ -1,11 +1,16 @@
 # AotProbe
 
-The ahead-of-time acceptance gate for the seven shipped libraries.
+The ahead-of-time acceptance gate for the nine AOT-compatible shipped libraries.
 
-Every library sets `IsAotCompatible=true`. That property only enables the analyzers for the library's
-own source — it says nothing about whether a consumer can publish an application that calls into it.
-This project is that consumer: it references all seven packages, exercises each public entry point,
-and is published with `PublishAot` so ILCompiler analyses the whole program.
+Every library sets `IsAotCompatible=true`, now from the repository-root `Directory.Build.props` rather
+than one line per project. That property only enables the analyzers for the library's own source — it
+says nothing about whether a consumer can publish an application that calls into it. This project is
+that consumer: it references all nine packages, exercises each public entry point, and is published
+with `PublishAot` so ILCompiler analyses the whole program.
+
+`System.EntityFramework` is deliberately outside the gate and does not claim AOT compatibility: EF Core
+compiles queries at run time. `System.Handlers.Generators` is a `netstandard2.0` Roslyn generator that
+runs inside the compiler, never in a published application.
 
 It is deliberately **not** part of `Xpandables.Net.slnx`. It is a verification tool rather than a
 shipped artifact, and it has to be published for a specific runtime identifier rather than built
@@ -20,6 +25,10 @@ alongside the solution.
 toolchain collapses them into one warning per assembly, and a single unsafe call disappears into the
 summary.
 
+This runs in CI as the `aot` job in `.github/workflows/CI.yml`, which fails the build on any of the five
+warning codes below and then executes the published binary. Before that job existed the gate was
+manual, so nothing prevented a regression between runs.
+
 ## Running it
 
 ```powershell
@@ -27,16 +36,18 @@ dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release -p:TrimmerSingleWa
 .\AotProbe\bin\Release\net10.0\win-x64\publish\AotProbe.exe
 ```
 
+Check the exit code of the publish itself, not just the warning list — see below.
+
 ### If that fails with "Platform linker not found"
 
 This failure is worse than it looks: ILCompiler never runs, so the command emits **no analysis at
 all**. An empty warning list from a failed publish is not a clean result.
 
 The usual cause is a missing or incomplete "Desktop development with C++" workload. On this machine
-the workload is partially installed — `link.exe` and the Windows 11 SDK are present, but
-`VC\Auxiliary\Build\vcvarsall.bat` is missing and the MSVC toolset ships only its `lib\onecore`
-variant, with no `lib\x64`. As a result `VsDevCmd.bat`, `vcvars64.bat` and ILCompiler's own
-`findvcvarsall.bat` all fail to produce a usable linker environment.
+the workload is partially installed — `link.exe`, the Windows 11 SDK and the MSVC `lib\x64` toolset are
+all present, but `VC\Auxiliary\Build\vcvarsall.bat` is missing, so `VsDevCmd.bat`, `vcvars64.bat` and
+ILCompiler's own `findvcvarsall.bat` cannot produce a linker environment. The symptom is
+`'vswhere.exe' is not recognized`, followed by `MSB3073 ... exited with code 123`.
 
 Repairing the Visual Studio installation is the right fix. Until then, supply the environment
 directly and tell ILCompiler to use it (adjust the two version numbers to match the machine):
@@ -45,7 +56,7 @@ directly and tell ILCompiler to use it (adjust the two version numbers to match 
 $msvc = "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\MSVC\14.51.36231"
 $sdk  = "C:\Program Files (x86)\Windows Kits\10\Lib\10.0.26100.0"
 $env:PATH = "$msvc\bin\Hostx64\x64;$env:PATH"
-$env:LIB  = "$msvc\lib\onecore\x64;$sdk\um\x64;$sdk\ucrt\x64"
+$env:LIB  = "$msvc\lib\x64;$sdk\um\x64;$sdk\ucrt\x64"
 
 dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release `
     -p:PublishAot=true -p:TrimmerSingleWarn=false -p:IlcUseEnvironmentalTools=true

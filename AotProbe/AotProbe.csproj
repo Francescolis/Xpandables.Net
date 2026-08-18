@@ -3,10 +3,11 @@
   <!--
     The AOT acceptance gate.
 
-    Every library sets IsAotCompatible=true, which only turns on the analyzers for that library's own
-    source. It says nothing about whether a consumer can publish an app that calls into them. This
-    project is that consumer: it references all seven packages, touches each public entry point, and
-    is published with PublishAot so ILLink and ILCompiler analyse the whole program.
+    Every library sets IsAotCompatible (now from Directory.Build.props), which only turns on the
+    analyzers for that library's own source. It says nothing about whether a consumer can publish an app
+    that calls into them. This project is that consumer: it references all nine AOT-compatible packages,
+    touches each public entry point, and is published with PublishAot so ILLink and ILCompiler analyse
+    the whole program.
 
     Acceptance: zero IL2026/IL3050/IL2055/IL2067/IL2075 warnings, and the published binary runs the
     exercise successfully. TrimmerSingleWarn=false attributes every warning to its call site instead
@@ -43,12 +44,23 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!--
+    Every shipped library that claims IsAotCompatible is referenced here, including the two that used to
+    arrive only transitively. A transitive reference is not equivalent: the probe drives the gate through
+    the entry points it calls, and nothing called System.Net's or System.Validations' own public surface
+    directly, so their code was pulled in only where a referencing library happened to touch it.
+
+    System.EntityFramework is deliberately absent — it is the one library that does not claim AOT
+    compatibility, because EF Core compiles queries at run time. See its README.
+  -->
   <ItemGroup>
     <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
     <ProjectReference Include="..\System.Events\System.Events.csproj" />
     <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
+    <ProjectReference Include="..\System.Net\System.Net.csproj" />
     <ProjectReference Include="..\System.Rests\System.Rests.csproj" />
+    <ProjectReference Include="..\System.Validations\System.Validations.csproj" />
     <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
     <ProjectReference Include="..\AspNetCore.AsyncPaged\AspNetCore.AsyncPaged.csproj" />
   </ItemGroup>

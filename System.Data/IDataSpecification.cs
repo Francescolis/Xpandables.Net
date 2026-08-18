@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
 namespace System.Data;
@@ -176,11 +177,13 @@ public interface IJoinSpecification
 	/// <summary>
 	/// Gets the left side entity type of the join.
 	/// </summary>
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 	Type LeftType { get; }
 
 	/// <summary>
 	/// Gets the right side entity type of the join.
 	/// </summary>
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 	Type RightType { get; }
 
 	/// <summary>

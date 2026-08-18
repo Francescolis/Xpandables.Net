@@ -243,9 +243,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return mappings;
 	}
 
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperties",
-		Justification = "Mapped entity types expose public properties for column resolution.")]
-	private static IReadOnlyDictionary<string, ColumnBinding> BuildColumnBindingsFromType(Type type)
+	private static Dictionary<string, ColumnBinding> BuildColumnBindingsFromType(
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
 	{
 		PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 		var mappings = new Dictionary<string, ColumnBinding>();
@@ -300,12 +299,23 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <summary>
 	/// Resolves mapped column metadata for a runtime entity type.
 	/// </summary>
-	[UnconditionalSuppressMessage("Trimming", "IL2075:Requires unreferenced code",
-		Justification = "Runtime join binding requires reflection to resolve column metadata.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2060:Requires unreferenced code",
-		Justification = "Runtime join binding requires reflection to resolve column metadata.")]
-	protected virtual IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(Type entityType)
-		=> _columnBindingsCache.GetOrAdd(entityType, BuildColumnBindingsFromType);
+	/// <remarks>
+	/// The value is built before it is handed to the cache rather than passing
+	/// <see cref="BuildColumnBindingsFromType"/> as a factory delegate. A delegate cannot carry the
+	/// parameter's <see cref="DynamicallyAccessedMembersAttribute"/> through to its invocation, so the
+	/// method-group form drops the annotation and the trimmer reports IL2111. Building eagerly keeps the
+	/// requirement flowing from this method's own annotated parameter.
+	/// </remarks>
+	protected virtual IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type entityType)
+	{
+		if (_columnBindingsCache.TryGetValue(entityType, out IReadOnlyDictionary<string, ColumnBinding>? cached))
+		{
+			return cached;
+		}
+
+		return _columnBindingsCache.GetOrAdd(entityType, BuildColumnBindingsFromType(entityType));
+	}
 
 	/// <inheritdoc />
 	public virtual SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
@@ -992,10 +1002,6 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <summary>
 	/// Resolves a table name for a runtime type.
 	/// </summary>
-	[UnconditionalSuppressMessage("Trimming", "IL2075:Requires unreferenced code",
-		Justification = "Runtime join binding requires reflection to resolve table names.")]
-	[UnconditionalSuppressMessage("Trimming", "IL2060:Requires unreferenced code",
-		Justification = "Runtime join binding requires reflection to resolve table names.")]
 	protected virtual string GetTableNameForType(Type entityType)
 	{
 		return _tableNameCache.GetOrAdd(entityType, type =>

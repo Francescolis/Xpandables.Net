@@ -30,7 +30,12 @@ public sealed class DefaultValidator<[DynamicallyAccessedMembers(DynamicallyAcce
 	where TArgument : class, IRequiresValidation
 {
 	/// <inheritdoc/>
-	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
+	// TryValidateObject with validateAllProperties reflects over the instance's public properties and the
+	// validation attributes on them. TArgument is annotated DynamicallyAccessedMemberTypes.AllProperties
+	// on this class, which preserves exactly that set, so the members the call reaches survive trimming.
+	[UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code",
+		Justification = "TArgument is annotated DynamicallyAccessedMemberTypes.AllProperties, which preserves " +
+			"the properties TryValidateObject reflects over.")]
 	public override IReadOnlyCollection<ValidationResult> Validate(TArgument instance)
 	{
 		var validationResults = new List<ValidationResult>();

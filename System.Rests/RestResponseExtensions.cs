@@ -26,7 +26,6 @@ public static class RestResponseExtensions
 	/// <returns>A generic RestResponse{TResult} with validated type conversion, or throws if validation fails and throwOnMismatch is true.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when response is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when the Result value type is incompatible with TResult and throwOnMismatch is true.</exception>
-	[UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "We are accessing private properties on Result for validation; reflection is safe here.")]
 	public static RestResponse<TResult> ToRestResponseValidated<TResult>(
 		this RestResponse response,
 		bool throwOnMismatch = true)

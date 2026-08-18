@@ -44,7 +44,7 @@ public static class DataSpecification
 	/// </summary>
 	/// <typeparam name="TData">The type of data to query.</typeparam>
 	/// <returns>A new specification builder instance.</returns>
-	public static DataSpecificationBuilder<TData> For<TData>()
+	public static DataSpecificationBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
 		where TData : class
 		=> new(
 			source: null,
@@ -76,7 +76,7 @@ public static class DataSpecification
 	/// </para>
 	/// </param>
 	/// <returns>A new specification builder instance.</returns>
-	public static DataSpecificationBuilder<TData> For<TData>(string source)
+	public static DataSpecificationBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(string source)
 		where TData : class
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(source);
@@ -98,7 +98,7 @@ public static class DataSpecification
 /// A fluent builder for constructing query specifications.
 /// </summary>
 /// <typeparam name="TData">The type of entity to query.</typeparam>
-public sealed class DataSpecificationBuilder<TData>
+public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>
 	where TData : class
 {
 	private readonly string? _source;
@@ -278,7 +278,7 @@ public sealed class DataSpecificationBuilder<TData>
 	/// <summary>
 	/// Adds an inner join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> InnerJoin<TJoin>(
+	public DataSpecificationBuilder<TData> InnerJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -292,7 +292,7 @@ public sealed class DataSpecificationBuilder<TData>
 	/// <summary>
 	/// Adds a left join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> LeftJoin<TJoin>(
+	public DataSpecificationBuilder<TData> LeftJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -306,7 +306,7 @@ public sealed class DataSpecificationBuilder<TData>
 	/// <summary>
 	/// Adds a right join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> RightJoin<TJoin>(
+	public DataSpecificationBuilder<TData> RightJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -320,7 +320,7 @@ public sealed class DataSpecificationBuilder<TData>
 	/// <summary>
 	/// Adds a full outer join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> FullJoin<TJoin>(
+	public DataSpecificationBuilder<TData> FullJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -334,7 +334,7 @@ public sealed class DataSpecificationBuilder<TData>
 	/// <summary>
 	/// Adds a cross join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> CrossJoin<TJoin>(string? tableAlias = null)
+	public DataSpecificationBuilder<TData> CrossJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(string? tableAlias = null)
 		where TJoin : class
 	{
 		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Cross, null, tableAlias);
@@ -876,6 +876,10 @@ public sealed class DataSpecificationBuilder<TData>
 		LambdaExpression right,
 		ExpressionType combineWith)
 	{
+		// The merged list stays at exactly one parameter unless one of the two lambdas carried a join
+		// parameter, because only parameters after index 0 are added. That is what lets BuildJoinedLambda
+		// suppress IL3050: a merged count above one implies the predicate entered through a joined
+		// Where/OrWhere/WhereNot overload, and those are annotated RequiresDynamicCode.
 		ParameterExpression baseParameter = Expression.Parameter(typeof(TData), "x");
 		var merged = new List<ParameterExpression> { baseParameter };
 		var byType = new Dictionary<Type, ParameterExpression>();
@@ -1008,14 +1012,18 @@ public sealed record DataSpecification<TData, TResult> : IDataSpecification<TDat
 /// <summary>
 /// Represents a join specification for a SQL query.
 /// </summary>
-internal sealed record JoinSpecification<TLeft, TRight>(
+internal sealed record JoinSpecification<
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TLeft,
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>(
 	SqlJoinType JoinType,
 	LambdaExpression? OnExpression,
 	string? TableAlias) : IJoinSpecification
 	where TLeft : class
 	where TRight : class
 {
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 	public Type LeftType => typeof(TLeft);
+	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
 	public Type RightType => typeof(TRight);
 }
 

@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches:
+      - master
       - main
       - 'release/*'
   pull_request:
@@ -21,10 +22,66 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Restore
-        run: dotnet restore Xpandables.Net.sln
+        run: dotnet restore Xpandables.Net.slnx
 
       - name: Build
-        run: dotnet build Xpandables.Net.sln --configuration Release --no-restore
+        run: dotnet build Xpandables.Net.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test Xpandables.Net.sln --configuration Release --no-build --verbosity normal
+        run: dotnet test Xpandables.Net.slnx --configuration Release --no-build --verbosity normal
+
+  # The AOT acceptance gate. Every library sets IsAotCompatible, but that only enables the analyzers for
+  # each library's own source — it says nothing about whether a consumer can publish an application that
+  # calls into them. AotProbe is that consumer, and publishing it with PublishAot is what makes ILCompiler
+  # analyse the whole program. See AotProbe/README.md.
+  #
+  # Runs on Windows because Native AOT needs a platform linker and the MSVC toolchain is already present
+  # on the hosted image.
+  aot:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # TrimmerSingleWarn=false attributes every warning to its own call site. Without it the toolchain
+      # collapses them into one warning per assembly and a single unsafe call disappears into the summary.
+      - name: Publish AOT probe
+        shell: pwsh
+        run: |
+          dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release `
+            -p:TrimmerSingleWarn=false 2>&1 | Tee-Object -FilePath aot-publish.log
+          if ($LASTEXITCODE -ne 0) {
+            # A failed publish emits no analysis at all, so an empty warning list from one is not a clean
+            # result. Fail here rather than letting the next step read silence as success.
+            Write-Error "AOT publish failed with exit code $LASTEXITCODE - no analysis was produced."
+            exit 1
+          }
+
+      - name: Assert no trim or AOT warnings
+        shell: pwsh
+        run: |
+          $codes = 'IL2026', 'IL3050', 'IL2055', 'IL2067', 'IL2075'
+          $hits = Select-String -Path aot-publish.log -Pattern ($codes -join '|')
+          if ($hits) {
+            $hits | ForEach-Object { Write-Host $_.Line.Trim() }
+            Write-Error "Found $($hits.Count) trim/AOT warning(s). See AotProbe/README.md."
+            exit 1
+          }
+          Write-Host 'No trim or AOT warnings.'
+
+      # The warning list only covers code the probe actually reaches. Running the binary is what catches a
+      # break that surfaces as a PlatformNotSupportedException or missing metadata at run time instead.
+      - name: Run the published native binary
+        shell: pwsh
+        run: |
+          ./AotProbe/bin/Release/net10.0/win-x64/publish/AotProbe.exe
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "AOT probe exited with $LASTEXITCODE."
+            exit 1
+          }

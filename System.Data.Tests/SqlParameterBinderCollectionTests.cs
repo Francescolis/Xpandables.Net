@@ -186,6 +186,109 @@ public sealed class SqlParameterBinderCollectionTests
 		_ = Assert.IsType<string[]>(bound.Value);
 	}
 
+	/// <summary>
+	/// Every element type ADO.NET admits must produce its own strongly-typed array.
+	/// </summary>
+	/// <remarks>
+	/// The binder builds these arrays from a static <c>typeof</c> chain rather than
+	/// <c>Array.CreateInstance</c>, because the reflective call needs the runtime to hold <c>T[]</c>
+	/// metadata and NativeAOT only guarantees that for statically reachable array types — so it would
+	/// throw at run time, on a path whose callers get no build-time warning. This test pins the chain to
+	/// the set <c>IsAdoNetCompatible</c> accepts; a type admitted there but missing from the chain is the
+	/// regression it is meant to catch.
+	/// </remarks>
+	[Theory]
+	[InlineData(typeof(byte), typeof(byte[]))]
+	[InlineData(typeof(sbyte), typeof(sbyte[]))]
+	[InlineData(typeof(char), typeof(char[]))]
+	[InlineData(typeof(float), typeof(float[]))]
+	[InlineData(typeof(uint), typeof(uint[]))]
+	[InlineData(typeof(ulong), typeof(ulong[]))]
+	[InlineData(typeof(ushort), typeof(ushort[]))]
+	[InlineData(typeof(long), typeof(long[]))]
+	[InlineData(typeof(short), typeof(short[]))]
+	[InlineData(typeof(double), typeof(double[]))]
+	[InlineData(typeof(decimal), typeof(decimal[]))]
+	[InlineData(typeof(bool), typeof(bool[]))]
+	[InlineData(typeof(Guid), typeof(Guid[]))]
+	[InlineData(typeof(DateTime), typeof(DateTime[]))]
+	[InlineData(typeof(DateTimeOffset), typeof(DateTimeOffset[]))]
+	[InlineData(typeof(TimeSpan), typeof(TimeSpan[]))]
+	public void Array_Should_Bind_Every_AdoNet_Element_Type(Type elementType, Type expectedArrayType)
+	{
+		using var command = new FakeDbCommand();
+		var parameter = new SqlParameter
+		{
+			Name = "p0",
+			Kind = SqlParameterKind.Array,
+			ElementType = elementType,
+			Values = [SampleValue(elementType)]
+		};
+
+		DbParameter bound = BindSingle(command, parameter, SqlDialect.PostgreSql);
+
+		Assert.IsType(expectedArrayType, bound.Value);
+	}
+
+	[Fact]
+	public void Array_Of_Byte_Arrays_Should_Bind_A_Jagged_Byte_Array()
+	{
+		using var command = new FakeDbCommand();
+		var parameter = new SqlParameter
+		{
+			Name = "p0",
+			Kind = SqlParameterKind.Array,
+			ElementType = typeof(byte[]),
+			Values = [new byte[] { 1, 2 }, new byte[] { 3 }]
+		};
+
+		DbParameter bound = BindSingle(command, parameter, SqlDialect.PostgreSql);
+
+		byte[][] array = Assert.IsType<byte[][]>(bound.Value);
+		Assert.Equal([1, 2], array[0]);
+	}
+
+	/// <summary>
+	/// A type outside the supported set is rejected with a message naming it, rather than reaching a
+	/// reflective array construction that would fail only under AOT and only at run time.
+	/// </summary>
+	[Fact]
+	public void Array_Of_Unsupported_Element_Type_Should_Throw_Naming_The_Type()
+	{
+		using var command = new FakeDbCommand();
+		var parameter = new SqlParameter
+		{
+			Name = "p0",
+			Kind = SqlParameterKind.Array,
+			ElementType = typeof(Uri),
+			Values = [new Uri("https://example.test")]
+		};
+
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(
+			() => BindSingle(command, parameter, SqlDialect.PostgreSql));
+
+		Assert.Contains("Uri", exception.Message, StringComparison.Ordinal);
+	}
+
+	private static object SampleValue(Type elementType) =>
+		elementType == typeof(byte) ? (byte)1
+		: elementType == typeof(sbyte) ? (sbyte)1
+		: elementType == typeof(char) ? 'a'
+		: elementType == typeof(float) ? 1f
+		: elementType == typeof(uint) ? 1u
+		: elementType == typeof(ulong) ? 1ul
+		: elementType == typeof(ushort) ? (ushort)1
+		: elementType == typeof(long) ? 1L
+		: elementType == typeof(short) ? (short)1
+		: elementType == typeof(double) ? 1d
+		: elementType == typeof(decimal) ? 1m
+		: elementType == typeof(bool) ? true
+		: elementType == typeof(Guid) ? Guid.NewGuid()
+		: elementType == typeof(DateTime) ? new DateTime(2026, 8, 17, 0, 0, 0, DateTimeKind.Utc)
+		: elementType == typeof(DateTimeOffset) ? DateTimeOffset.UnixEpoch
+		: elementType == typeof(TimeSpan) ? TimeSpan.FromMinutes(1)
+		: throw new ArgumentOutOfRangeException(nameof(elementType), elementType, "No sample value.");
+
 	[Fact]
 	public void Array_Should_Not_Assign_DbType()
 	{
