@@ -254,6 +254,16 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		AsyncServiceScope batchScope = _serviceScopeFactory.CreateAsyncScope();
 		await using (batchScope.ConfigureAwait(false))
 		{
+			// Publish the events with the batch scope as the ambient provider. Event consumers — and
+			// any per-resolution IDataRepository they depend on — are resolved through
+			// EventConsumerRegistry / EventConsumerWrapper, which use RequestScopeAccessor.Current and
+			// fall back to the ROOT provider when it is null. On this background thread it is null, so
+			// without this line every consumer (and its connection scope) would be resolved from root
+			// and only disposed at application shutdown — the same connection leak the request path
+			// suffered, one per processed event. Binding the ambient scope here means those services
+			// resolve from batchScope and are disposed when it ends below.
+			using IDisposable ambientScope = RequestScopeAccessor.BeginScope(batchScope.ServiceProvider);
+
 			IEventPublisher eventPublisher = batchScope.ServiceProvider.GetRequiredService<IEventPublisher>();
 			IOutboxStore outbox = batchScope.ServiceProvider.GetRequiredService<IOutboxStore>();
 

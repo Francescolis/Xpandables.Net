@@ -745,13 +745,17 @@ public static class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(factory);
 
+		// Pass the scope through the Func-based constructor so the repository owns and disposes it.
+		// The scope produced here is dedicated to a single repository resolution and shared with
+		// nobody; created inside this delegate it is invisible to the container, so without an owner
+		// it — and the connection it rents — would leak once per resolution.
 		ObjectFactory<DataRepository<TData>> objectFactory =
-			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(IDataConnectionScope)]);
+			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(Func<IDataConnectionScope>)]);
 
 		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), provider =>
 		{
-			IDataConnectionScope dbConnectionScope = factory(provider);
-			return objectFactory(provider, [dbConnectionScope]);
+			Func<IDataConnectionScope> scopeFactory = () => factory(provider);
+			return objectFactory(provider, [scopeFactory]);
 		}, serviceLifetime));
 
 		return services;
@@ -810,13 +814,15 @@ public static class IDataExtensions
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(factory);
 
+		// See the non-keyed overload: the Func-based constructor gives the dedicated scope an owner
+		// so it is disposed with the repository instead of leaking.
 		ObjectFactory<DataRepository<TData>> objectFactory =
-			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(IDataConnectionScope)]);
+			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(Func<IDataConnectionScope>)]);
 
 		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) =>
 		{
-			IDataConnectionScope dbConnectionScope = factory(provider);
-			return objectFactory(provider, [dbConnectionScope]);
+			Func<IDataConnectionScope> scopeFactory = () => factory(provider);
+			return objectFactory(provider, [scopeFactory]);
 		}, serviceLifetime));
 
 		return services;
@@ -881,9 +887,15 @@ public static class IDataExtensions
 	/// connection scopes.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method is typically used in dependency injection setups to ensure that the repository is
+	/// <remarks><para>This method is typically used in dependency injection setups to ensure that the repository is
 	/// created with the appropriate database connection scope. It is important that the factory function does not return
-	/// null.</remarks>
+	/// null.</para>
+	/// <para>The scope produced by <paramref name="factory"/> is created per resolution and is invisible to the
+	/// container, so <typeparamref name="TImplementation"/> must dispose it (for example from its own
+	/// <see cref="IDisposable.Dispose"/>); otherwise the connection it holds leaks. The built-in
+	/// <see cref="DataRepository{TData}"/> does this when constructed through its
+	/// <see cref="DataRepository{TData}(Func{IDataConnectionScope}, IDataSqlServiceAccessor, IDataCommandInterceptor?)"/>
+	/// constructor.</para></remarks>
 	/// <typeparam name="TRepository">The type of the data repository interface that the implementation will adhere to.</typeparam>
 	/// <typeparam name="TImplementation">The concrete implementation type of the data repository that will be instantiated.</typeparam>
 	/// <param name="factory">A factory function that provides an instance of IDataConnectionScope, which is used to manage database

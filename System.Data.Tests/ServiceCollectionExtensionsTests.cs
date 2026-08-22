@@ -511,6 +511,61 @@ public sealed class ServiceCollectionExtensionsTests
 	}
 
 	[Fact]
+	public void AddXDataRepository_With_Factory_Should_Dispose_Connection_When_Scope_Ends()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<IDataSqlServiceAccessor>(new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
+
+		var connection = new TrackingDiConnection();
+		services.AddXDataRepository<DiEntity>(_ => new DataConnectionScope(connection, SqlDialect.SqlServer));
+
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		// Resolve the repository inside a request scope, then end the scope. The repository owns its
+		// dedicated connection scope (Func-based constructor), so disposal must reach the connection
+		// and return it to the pool. Before the fix, the scope was orphaned and the connection leaked.
+		using (IServiceScope scope = provider.CreateScope())
+		{
+			var repository = scope.ServiceProvider.GetRequiredService<IDataRepository<DiEntity>>();
+			Assert.NotNull(repository);
+			Assert.Equal(0, connection.DisposeCount);
+		}
+
+		Assert.Equal(1, connection.DisposeCount);
+	}
+
+	[Fact]
+	public void AddXDataRepository_With_Factory_Should_Dispose_Every_Resolution()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<IDataSqlServiceAccessor>(new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
+
+		var connections = new List<TrackingDiConnection>();
+		services.AddXDataRepository<DiEntity>(_ =>
+		{
+			var conn = new TrackingDiConnection();
+			connections.Add(conn);
+			return new DataConnectionScope(conn, SqlDialect.SqlServer);
+		});
+
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		// Transient repository: several resolutions in one scope each get their own connection, and
+		// all must be released when the scope ends — this is the exact "one leaked connection per
+		// request" pattern from the report, at repository granularity.
+		using (IServiceScope scope = provider.CreateScope())
+		{
+			for (int i = 0; i < 5; i++)
+			{
+				_ = scope.ServiceProvider.GetRequiredService<IDataRepository<DiEntity>>();
+			}
+		}
+
+		Assert.Equal(5, connections.Count);
+		Assert.All(connections, c => Assert.Equal(1, c.DisposeCount));
+	}
+
+	[Fact]
 	public void AddXDataSqlBuilder_Generic_Should_Throw_For_Null()
 	{
 		Assert.Throws<ArgumentNullException>(() =>
@@ -620,6 +675,41 @@ public sealed class DiFakeConnection : DbConnection
 	protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new FakeDbTransaction();
 	protected override DbCommand CreateDbCommand() => new FakeDiCommand();
 	protected override void Dispose(bool disposing) { base.Dispose(disposing); }
+}
+
+/// <summary>
+/// A <see cref="DbConnection"/> that counts how many times it is disposed, used to prove the
+/// factory-based repository registrations release their connection instead of leaking it.
+/// </summary>
+public sealed class TrackingDiConnection : DbConnection
+{
+	private ConnectionState _state;
+
+	public int DisposeCount { get; private set; }
+
+	[AllowNull]
+	public override string ConnectionString { get; set; } = "DataSource=:memory:";
+	public override string Database => "test";
+	public override string DataSource => ":memory:";
+	public override string ServerVersion => "1.0";
+	public override ConnectionState State => _state;
+
+	public override void Open() => _state = ConnectionState.Open;
+	public override void Close() => _state = ConnectionState.Closed;
+	public override void ChangeDatabase(string databaseName) { }
+	protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new FakeDbTransaction();
+	protected override DbCommand CreateDbCommand() => new FakeDiCommand();
+
+	protected override void Dispose(bool disposing)
+	{
+		if (disposing)
+		{
+			DisposeCount++;
+			_state = ConnectionState.Closed;
+		}
+
+		base.Dispose(disposing);
+	}
 }
 
 public sealed class FakeDiCommand : DbCommand

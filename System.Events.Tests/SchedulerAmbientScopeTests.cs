@@ -1,0 +1,173 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Events.Integration;
+using System.Events.IntegrationEvents;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace System.Events.Tests;
+
+/// <summary>
+/// Guards the scheduler's connection-safety contract: while a batch is being published, the batch's
+/// DI scope must be the ambient <see cref="RequestScopeAccessor"/> provider, so consumers — and any
+/// per-resolution repositories they depend on — resolve from that scope and are disposed when it
+/// ends, instead of leaking from the root provider.
+/// </summary>
+public sealed class SchedulerAmbientScopeTests
+{
+	[Fact]
+	public async Task ScheduleAsync_Publishes_With_Batch_Scope_As_Ambient_Provider()
+	{
+		var tracker = new DisposalTracker();
+		var publisher = new AmbientCapturingPublisher();
+
+		using Scheduler scheduler = CreateScheduler(tracker, publisher, eventCount: 1);
+
+		await scheduler.ScheduleAsync();
+
+		// The publisher observed a non-null ambient provider (the batch scope) — before the fix this
+		// was null on the background thread and consumers resolved from root.
+		Assert.True(publisher.AmbientProviderWasPresent);
+	}
+
+	[Fact]
+	public async Task ScheduleAsync_Disposes_Consumer_Scoped_Services_After_Each_Batch()
+	{
+		var tracker = new DisposalTracker();
+		var publisher = new AmbientCapturingPublisher();
+
+		using Scheduler scheduler = CreateScheduler(tracker, publisher, eventCount: 3);
+
+		await scheduler.ScheduleAsync();
+
+		// Each published event resolved a scoped service from the ambient (batch) scope; every one of
+		// them must have been disposed once the batch scope ended. A leak would leave these alive.
+		Assert.True(tracker.Created > 0, "Expected the publisher to resolve at least one scoped service.");
+		Assert.Equal(tracker.Created, tracker.Disposed);
+	}
+
+	private static Scheduler CreateScheduler(DisposalTracker tracker, AmbientCapturingPublisher publisher, int eventCount)
+	{
+		ServiceCollection services = new();
+		services.AddSingleton(tracker);
+		services.AddScoped<ScopedTrackedService>();
+		services.AddSingleton<IEventPublisher>(publisher);
+		services.AddSingleton<IOutboxStore>(new SeededOutboxStore(eventCount));
+
+		// ValidateScopes makes resolving a scoped service from the root provider throw. This is what
+		// turns "the ambient scope was not set" into a hard failure rather than a silent leak, so the
+		// test genuinely pins the fix.
+		ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions
+		{
+			ValidateScopes = true
+		});
+
+		return new Scheduler(
+			provider.GetRequiredService<IServiceScopeFactory>(),
+			new StaticOptionsMonitor(new SchedulerOptions { BatchSize = 16, MaxConcurrentProcessors = 1 }),
+			NullLogger<Scheduler>.Instance);
+	}
+
+	private sealed class StaticOptionsMonitor(SchedulerOptions value) : IOptionsMonitor<SchedulerOptions>
+	{
+		public SchedulerOptions CurrentValue => value;
+		public SchedulerOptions Get(string? name) => value;
+		public IDisposable? OnChange(Action<SchedulerOptions, string?> listener) => null;
+	}
+
+	/// <summary>
+	/// Stands in for a user event consumer: on publish it resolves a scoped service from the ambient
+	/// provider, exactly as <c>EventConsumerWrapper</c> resolves consumers.
+	/// </summary>
+	private sealed class AmbientCapturingPublisher : IEventPublisher
+	{
+		private int _ambientPresent;
+
+		public bool AmbientProviderWasPresent => Volatile.Read(ref _ambientPresent) == 1;
+
+		public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
+			where TEvent : class, IEvent
+		{
+			IServiceProvider? ambient = RequestScopeAccessor.Current;
+			if (ambient is not null)
+			{
+				Volatile.Write(ref _ambientPresent, 1);
+
+				// Resolve a scoped service from the ambient scope. Under ValidateScopes this throws if
+				// the ambient provider is the root — proving the scheduler bound the batch scope.
+				_ = ambient.GetRequiredService<ScopedTrackedService>();
+			}
+
+			return Task.CompletedTask;
+		}
+	}
+
+	private sealed class ScopedTrackedService : IDisposable
+	{
+		private readonly DisposalTracker _tracker;
+
+		public ScopedTrackedService(DisposalTracker tracker)
+		{
+			_tracker = tracker;
+			tracker.OnCreated();
+		}
+
+		public void Dispose() => _tracker.OnDisposed();
+	}
+
+	private sealed class DisposalTracker
+	{
+		private int _created;
+		private int _disposed;
+
+		public int Created => Volatile.Read(ref _created);
+		public int Disposed => Volatile.Read(ref _disposed);
+
+		public void OnCreated() => Interlocked.Increment(ref _created);
+		public void OnDisposed() => Interlocked.Increment(ref _disposed);
+	}
+
+	private sealed class SeededOutboxStore(int eventCount) : IOutboxStore
+	{
+		private readonly List<IIntegrationEvent> _pending =
+			[.. Enumerable.Range(0, eventCount).Select(_ => (IIntegrationEvent)new SchedulerTestEvent())];
+
+		public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) =>
+			Task.CompletedTask;
+
+		public Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
+			int maxEvents = 10,
+			TimeSpan? visibilityTimeout = default,
+			int? maxAttempts = null,
+			CancellationToken cancellationToken = default)
+		{
+			IReadOnlyList<IIntegrationEvent> claimed = [.. _pending.Take(maxEvents)];
+			_pending.RemoveRange(0, claimed.Count);
+			return Task.FromResult(claimed);
+		}
+
+		public Task CompleteAsync(IEnumerable<CompletedOutboxEvent> successes, CancellationToken cancellationToken = default) =>
+			Task.CompletedTask;
+
+		public Task FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default) =>
+			Task.CompletedTask;
+	}
+
+	private sealed record SchedulerTestEvent : IntegrationEvent;
+}

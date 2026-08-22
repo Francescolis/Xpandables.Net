@@ -9,7 +9,7 @@ public sealed class DataRepositoryTests
 	public void Constructor_Should_Throw_For_Null_ConnectionScope()
 	{
 		Assert.Throws<ArgumentNullException>(() =>
-			new DataRepository<RepoEntity>(null!, CreateSqlServiceAccessor()));
+			new DataRepository<RepoEntity>((IDataConnectionScope)null!, CreateSqlServiceAccessor()));
 	}
 
 	[Fact]
@@ -172,6 +172,84 @@ public sealed class DataRepositoryTests
 		await repo.DisposeAsync();
 	}
 
+	[Fact]
+	public void Func_Constructor_Should_Throw_For_Null_Factory()
+	{
+		Assert.Throws<ArgumentNullException>(() =>
+			new DataRepository<RepoEntity>((Func<IDataConnectionScope>)null!, CreateSqlServiceAccessor()));
+	}
+
+	[Fact]
+	public void Func_Constructor_Should_Invoke_Factory_Once()
+	{
+		int calls = 0;
+		var scope = new TrackingConnectionScope();
+
+		using var repo = new DataRepository<RepoEntity>(
+			() => { calls++; return scope; },
+			CreateSqlServiceAccessor());
+
+		Assert.Equal(1, calls);
+	}
+
+	[Fact]
+	public void Dispose_Should_Release_Owned_Scope()
+	{
+		var scope = new TrackingConnectionScope();
+		var repo = new DataRepository<RepoEntity>(() => scope, CreateSqlServiceAccessor());
+
+		repo.Dispose();
+
+		Assert.Equal(1, scope.DisposeCount);
+	}
+
+	[Fact]
+	public async Task DisposeAsync_Should_Release_Owned_Scope()
+	{
+		var scope = new TrackingConnectionScope();
+		var repo = new DataRepository<RepoEntity>(() => scope, CreateSqlServiceAccessor());
+
+		await repo.DisposeAsync();
+
+		Assert.Equal(1, scope.AsyncDisposeCount);
+	}
+
+	[Fact]
+	public void Dispose_Owned_Scope_Should_Be_Idempotent()
+	{
+		var scope = new TrackingConnectionScope();
+		var repo = new DataRepository<RepoEntity>(() => scope, CreateSqlServiceAccessor());
+
+		repo.Dispose();
+		repo.Dispose();
+
+		Assert.Equal(1, scope.DisposeCount);
+	}
+
+	[Fact]
+	public void Dispose_Should_Not_Release_Shared_Scope()
+	{
+		var scope = new TrackingConnectionScope();
+		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
+
+		repo.Dispose();
+
+		Assert.Equal(0, scope.DisposeCount);
+		Assert.Equal(0, scope.AsyncDisposeCount);
+	}
+
+	[Fact]
+	public async Task DisposeAsync_Should_Not_Release_Shared_Scope()
+	{
+		var scope = new TrackingConnectionScope();
+		var repo = new DataRepository<RepoEntity>(scope, CreateSqlServiceAccessor());
+
+		await repo.DisposeAsync();
+
+		Assert.Equal(0, scope.DisposeCount);
+		Assert.Equal(0, scope.AsyncDisposeCount);
+	}
+
 	private static (DataRepository<RepoEntity>, FakeRepoConnection) CreateRepoWithEmptyReader()
 	{
 		var connection = new FakeRepoConnection();
@@ -227,6 +305,39 @@ public sealed class RepoEntity
 {
 	public int Id { get; set; }
 	public string? Name { get; set; }
+}
+
+/// <summary>
+/// An <see cref="IDataConnectionScope"/> that records how many times it was disposed, used to assert
+/// which constructor path takes ownership of the scope.
+/// </summary>
+public sealed class TrackingConnectionScope : IDataConnectionScope
+{
+	public int DisposeCount { get; private set; }
+	public int AsyncDisposeCount { get; private set; }
+
+	public DbConnection Connection => throw new NotSupportedException();
+	public SqlDialect Dialect => SqlDialect.SqlServer;
+	public IDataTransaction? CurrentTransaction => null;
+	public bool HasActiveTransaction => false;
+
+	public Task<IDataTransaction> BeginTransactionAsync(
+		IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
+		CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+	public IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted) =>
+		throw new NotSupportedException();
+
+	public DbCommand CreateCommand() => throw new NotSupportedException();
+	public DbCommand CreateCommand(SqlQueryResult queryResult) => throw new NotSupportedException();
+
+	public void Dispose() => DisposeCount++;
+
+	public ValueTask DisposeAsync()
+	{
+		AsyncDisposeCount++;
+		return ValueTask.CompletedTask;
+	}
 }
 
 public sealed class FakeRepoConnection : DbConnection

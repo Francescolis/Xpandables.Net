@@ -68,12 +68,53 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	/// <remarks>The connection scope manages the lifetime and context of database connections for the
 	/// implementing class. This property is intended for use by derived classes to coordinate transactional or scoped
 	/// data access.</remarks>
-	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "")]
+	// Disposed only when this repository owns the scope (the Func-based constructor). In the shared
+	// case — the unit of work hands the same scope to every repository and disposes it itself — the
+	// scope is left untouched here, so CA2213 is suppressed rather than fixed.
+	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Disposed conditionally when owned; see _ownsConnectionScope and Dispose.")]
 	protected IDataConnectionScope ConnectionScope { get; } = connectionScope ?? throw new ArgumentNullException(nameof(connectionScope));
 	private readonly IDataSqlBuilder _sqlBuilder = dataSqlService.DataSqlBuilder ?? throw new ArgumentNullException(nameof(dataSqlService));
 	private readonly IDataSqlMapper _sqlMapper = dataSqlService.DataSqlMapper ?? throw new ArgumentNullException(nameof(dataSqlService));
 	private readonly IDataCommandInterceptor _interceptor = interceptor ?? DataCommandInterceptor.Default;
+
+	// False for the primary constructor: the scope is shared (unit of work) or owned by the DI
+	// container (plain registration), and disposing it here would be wrong. Set true only by the
+	// Func-based constructor, which creates a scope dedicated to this repository.
+	private readonly bool _ownsConnectionScope;
 	private bool _isDisposed;
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="DataRepository{TData}"/> class that
+	/// <em>owns</em> the connection scope produced by the supplied factory.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// This overload exists for repositories registered on their own — outside an
+	/// <see cref="IDataUnitOfWork"/> — through the factory-based <c>AddXDataRepository</c> /
+	/// <c>AddXDataRepositoryKeyed</c> extensions. Those registrations produce a scope dedicated to a
+	/// single repository resolution and shared with nobody, so the repository takes ownership of it
+	/// and disposes it in <see cref="Dispose"/> / <see cref="DisposeAsync"/>.
+	/// </para>
+	/// <para>
+	/// This is what closes the connection leak: without an owner, a per-resolution scope was created,
+	/// its connection rented from the pool, and then never disposed — one leaked connection per
+	/// resolution. Using the three-argument constructor instead keeps the previous shared-scope
+	/// semantics, where the caller (the unit of work or the container) owns disposal.
+	/// </para>
+	/// </remarks>
+	/// <param name="connectionScopeFactory">A factory producing the connection scope this repository owns. Invoked once. Must not be null.</param>
+	/// <param name="dataSqlService">The data SQL service accessor providing the SQL builder and mapper.</param>
+	/// <param name="interceptor">The optional command interceptor for logging and telemetry.
+	/// When <see langword="null"/>, <see cref="DataCommandInterceptor.Default"/> is used.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionScopeFactory"/> is null.</exception>
+	public DataRepository(
+		Func<IDataConnectionScope> connectionScopeFactory,
+		IDataSqlServiceAccessor dataSqlService,
+		IDataCommandInterceptor? interceptor = null)
+		: this(
+			(connectionScopeFactory ?? throw new ArgumentNullException(nameof(connectionScopeFactory)))(),
+			dataSqlService,
+			interceptor) => _ownsConnectionScope = true;
 
 #pragma warning disable CA1033 // Interface methods should be callable by child types
 	bool IDisposableCheck.IsDisposed => _isDisposed;
@@ -680,21 +721,34 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		}
 
 		_isDisposed = true;
-		// Connection is owned by the unit of work, not disposed here
+
+		// Release the scope only when this repository owns it (the Func-based constructor). A shared
+		// scope belongs to the unit of work or the DI container; disposing it here would close a
+		// connection still in use.
+		if (_ownsConnectionScope)
+		{
+			ConnectionScope.Dispose();
+		}
+
 		GC.SuppressFinalize(this);
 	}
 
 	/// <inheritdoc />
-	public ValueTask DisposeAsync()
+	public async ValueTask DisposeAsync()
 	{
 		if (_isDisposed)
 		{
-			return ValueTask.CompletedTask;
+			return;
 		}
 
 		_isDisposed = true;
-		// Connection is owned by the unit of work, not disposed here
+
+		// See Dispose: only an owned scope is released here.
+		if (_ownsConnectionScope)
+		{
+			await ConnectionScope.DisposeAsync().ConfigureAwait(false);
+		}
+
 		GC.SuppressFinalize(this);
-		return ValueTask.CompletedTask;
 	}
 }
