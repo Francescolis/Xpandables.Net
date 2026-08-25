@@ -106,7 +106,15 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	public ElementCollection()
 	{
 		_entries = [];
-		_keyIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+		// OrdinalIgnoreCase, not Ordinal: the collection's primary cargo is HTTP header entries,
+		// whose names are case-insensitive by RFC 9110. The distinction is invisible against
+		// Kestrel, which echoes the casing the server wrote - and fatal behind any Go-based
+		// reverse proxy (Caddy, Traefik), which canonicalises "ReturnToken" to "Returntoken" on
+		// HTTP/1.1 and to "returntoken" on HTTP/2. An Ordinal index made every such lookup miss,
+		// so a client behind the proxy read null headers from responses that carried them.
+		// Add() merges through this index, so a collection can never hold two keys differing
+		// only in case - which keeps ToDictionary conversions collision-free.
+		_keyIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 	}
 
 	/// <summary>
@@ -116,7 +124,8 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	private ElementCollection(int capacity)
 	{
 		_entries = new List<ElementEntry>(capacity);
-		_keyIndex = new Dictionary<string, int>(capacity, StringComparer.Ordinal);
+		// Same comparer as the parameterless constructor - see the comment there.
+		_keyIndex = new Dictionary<string, int>(capacity, StringComparer.OrdinalIgnoreCase);
 	}
 
 	/// <summary>
