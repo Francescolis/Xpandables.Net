@@ -17,8 +17,8 @@ public sealed class TimeOnlyJsonConverterTests
         var time = new TimeOnly(14, 30, 0);
         var json = JsonSerializer.Serialize(time, Options);
 
-        var expected = time.ToString(CultureInfo.CurrentCulture);
-        Assert.Equal($"\"{expected}\"", json);
+        // Persisted JSON must not depend on the writer's culture: always ISO-8601.
+        Assert.Equal("\"14:30:00.0000000\"", json);
     }
 
     [Fact]
@@ -63,8 +63,7 @@ public sealed class TimeOnlyJsonConverterTests
         TimeOnly? time = new TimeOnly(10, 0, 0);
         var json = JsonSerializer.Serialize(time, Options);
 
-        var expected = time.Value.ToString(CultureInfo.CurrentCulture);
-        Assert.Equal($"\"{expected}\"", json);
+        Assert.Equal("\"10:00:00.0000000\"", json);
     }
 
     [Fact]

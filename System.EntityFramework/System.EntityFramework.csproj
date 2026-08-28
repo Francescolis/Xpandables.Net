@@ -64,10 +64,10 @@
       well as untrue. See README.md.
     -->
 
-    <Version>10.0.11</Version>
-    <AssemblyVersion>10.0.11.0</AssemblyVersion>
-    <FileVersion>10.0.11.0</FileVersion>
-    <PackageVersion>10.0.11</PackageVersion>
+    <Version>10.0.12</Version>
+    <AssemblyVersion>10.0.12.0</AssemblyVersion>
+    <FileVersion>10.0.12.0</FileVersion>
+    <PackageVersion>10.0.12</PackageVersion>
 
     <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
          published, so the comparison is opt-in until it is: publish 10.0.10, then build release

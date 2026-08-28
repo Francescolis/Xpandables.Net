@@ -215,6 +215,18 @@ public static class JsonDeserializerExtensions
 		JsonReaderState sharedState = new(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
 		SemaphoreSlim readerGate = new(1, 1);
 
+		// True when a read ended in the middle of the items array. The property name that opened the
+		// array belongs to an earlier buffer, so the token loop below - which only enters the array
+		// through that property name - would walk over the remaining elements matching nothing and
+		// drop them silently. Whether this happens at all depends on where the transport splits the
+		// body, which is why it showed up as "the list sometimes loses its tail".
+		bool insideItemsArray = false;
+
+		// True when the items property name was consumed but its opening bracket had not arrived
+		// yet. Without it the resume sees a bare StartArray, which the token loop below only handles
+		// for top-level payloads - so the whole array would be skipped.
+		bool awaitingItemsArray = false;
+
 		async IAsyncEnumerable<TValue?> ItemsIterator(
 			[EnumeratorCancellation] CancellationToken ct = default)
 		{
@@ -242,7 +254,43 @@ public static class JsonDeserializerExtensions
 						var reader = new Utf8JsonReader(buffer, result.IsCompleted, sharedState);
 						needMoreData = false;
 
-						while (reader.Read())
+						if (insideItemsArray)
+						{
+							if (TryReadArrayItems(ref reader, buffer, jsonTypeInfo, items))
+							{
+								insideItemsArray = false;
+							}
+							else
+							{
+								needMoreData = true;
+							}
+						}
+						else if (awaitingItemsArray)
+						{
+							if (!reader.Read())
+							{
+								needMoreData = true;
+							}
+							else
+							{
+								awaitingItemsArray = false;
+
+								if (reader.TokenType == JsonTokenType.StartArray)
+								{
+									if (!TryReadArrayItems(ref reader, buffer, jsonTypeInfo, items))
+									{
+										insideItemsArray = true;
+										needMoreData = true;
+									}
+								}
+								else if (!reader.TrySkip())
+								{
+									needMoreData = true;
+								}
+							}
+						}
+
+						while (!needMoreData && reader.Read())
 						{
 							if (reader.TokenType == JsonTokenType.PropertyName)
 							{
@@ -267,6 +315,7 @@ public static class JsonDeserializerExtensions
 								{
 									if (!reader.Read())
 									{
+										awaitingItemsArray = true;
 										needMoreData = true;
 										break;
 									}
@@ -275,6 +324,7 @@ public static class JsonDeserializerExtensions
 									{
 										if (!TryReadArrayItems(ref reader, buffer, jsonTypeInfo, items))
 										{
+											insideItemsArray = true;
 											needMoreData = true;
 											break;
 										}
@@ -301,6 +351,7 @@ public static class JsonDeserializerExtensions
 							{
 								if (!TryReadArrayItems(ref reader, buffer, jsonTypeInfo, items))
 								{
+									insideItemsArray = true;
 									needMoreData = true;
 									break;
 								}
@@ -447,8 +498,16 @@ public static class JsonDeserializerExtensions
 	{
 		while (true)
 		{
+			// Snapshot before each element. Reading its opening token already moves the reader, so a
+			// buffer that ends mid-element would otherwise leave the caller advancing past that
+			// token: the next read then resumes inside the element and parses its first property as
+			// if it were the element itself. Utf8JsonReader is a struct, so restoring the copy
+			// rewinds both the position and the reader state to the element's first byte.
+			Utf8JsonReader elementStart = reader;
+
 			if (!reader.Read())
 			{
+				reader = elementStart;
 				return false;
 			}
 
@@ -459,6 +518,7 @@ public static class JsonDeserializerExtensions
 
 			if (!TryDeserializeValue(ref reader, buffer, jsonTypeInfo, out TValue? value))
 			{
+				reader = elementStart;
 				return false;
 			}
 
