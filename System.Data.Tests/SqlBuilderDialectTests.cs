@@ -511,8 +511,53 @@ public sealed class SqlBuilderDialectTests
         SqlQueryResult result = builder.BuildSelect(spec);
 
         Assert.Single(result.Parameters);
-        Assert.Equal("1", result.Parameters[0].Value);
+        // The NAME, not the underlying integer rendered as text. A filter has to speak the same
+        // dialect the writer stores, and a varchar column stores names.
+        Assert.Equal("Active", result.Parameters[0].Value);
         Assert.Contains("Status", result.Sql, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void StringEnumColumn_Should_Bind_The_Name_Not_The_Underlying_Number()
+    {
+        var builder = new PostgreDataSqlBuilder();
+
+        foreach (TestStatus status in Enum.GetValues<TestStatus>())
+        {
+            DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+                .Where(e => e.Status == status)
+                .Build();
+
+            SqlQueryResult result = builder.BuildSelect(spec);
+
+            Assert.Single(result.Parameters);
+            Assert.Equal(status.ToString(), result.Parameters[0].Value);
+
+            // Guards the regression directly: a numeric string is exactly what this used to emit,
+            // and it round-trips through Enum.Parse, so nothing else would catch it.
+            Assert.False(
+                int.TryParse(result.Parameters[0].Value as string, out _),
+                $"'{status}' bound as a number instead of its name.");
+        }
+    }
+
+    [Fact]
+    public void StringEnumColumn_Should_Round_Trip_Through_The_Scalar_Converter()
+    {
+        var builder = new PostgreDataSqlBuilder();
+
+        foreach (TestStatus status in Enum.GetValues<TestStatus>())
+        {
+            DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+                .Where(e => e.Status == status)
+                .Build();
+
+            string stored = (string)builder.BuildSelect(spec).Parameters[0].Value!;
+
+            // DataScalarConverter is internal, so this mirrors the one operation it performs on a
+            // text column: Enum.Parse with ignoreCase. What the writer stores must read back equal.
+            Assert.Equal(status, Enum.Parse<TestStatus>(stored, ignoreCase: true));
+        }
     }
 
     [Fact]
@@ -530,7 +575,7 @@ public sealed class SqlBuilderDialectTests
     }
 
     [Fact]
-    public void PostgreSqlBuilder_Should_Filter_NumericString_Enum_And_Remove_Inactive_Filters()
+    public void PostgreSqlBuilder_Should_Filter_StringEnum_And_Remove_Inactive_Filters()
     {
         var builder = new PostgreDataSqlBuilder();
         TestStatus? status = TestStatus.Activated;
@@ -554,7 +599,7 @@ public sealed class SqlBuilderDialectTests
         Assert.DoesNotContain("1 = 1", result.Sql, StringComparison.Ordinal);
         Assert.DoesNotContain("1 = 0", result.Sql, StringComparison.Ordinal);
         Assert.Single(result.Parameters);
-        Assert.Equal("4", result.Parameters[0].Value);
+        Assert.Equal("Activated", result.Parameters[0].Value);
     }
 }
 

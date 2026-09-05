@@ -1868,10 +1868,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 					value = parsed;
 				}
 
+				// A text column stores the NAME. That is what DataScalarConverter reads back with
+				// Enum.Parse, and what anyone querying the table by hand expects to see. Writing the
+				// underlying integer into a varchar ("0" rather than "Individual") round-tripped only
+				// because Enum.Parse also accepts numeric text, and it leaked into every hand-written
+				// query, every report and every raw-SQL filter against the column.
+				//
+				// A value with no declared name - a flags combination, or an integer outside the enum
+				// - still renders as its number, because that is what ToString() gives it. Nothing
+				// else can represent such a value, and Enum.Parse reads it back unchanged.
 				Type enumType = value.GetType().IsEnum ? value.GetType() : column.ClrType;
 				object enumValue = value.GetType().IsEnum ? value : Enum.ToObject(enumType, value);
-				Type underlyingType = Enum.GetUnderlyingType(enumType);
-				value = Convert.ChangeType(enumValue, underlyingType, CultureInfo.InvariantCulture)?.ToString();
+				value = enumValue.ToString();
 			}
 			else if (value is string enumText && Enum.TryParse(column.ClrType, enumText, ignoreCase: true, out object? parsed))
 			{
