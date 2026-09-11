@@ -241,6 +241,15 @@ public sealed class PagedExceptionBehavior<TRequest, TResponse>(
     where TRequest : class, IStreamPagedRequest<TResponse>
 {
     /// <inheritdoc/>
+    /// <remarks>
+    /// The inner sequence is resolved here, not at enumeration, and its pagination is forwarded as
+    /// is. Wrapping the stream without a pagination factory made the wrapper fall back to counting
+    /// what it enumerated: a page of 20 out of 200 came back as <c>TotalCount = 20</c>,
+    /// <c>HasNextPage = false</c>, and every consumer trusting the metadata stopped after the first
+    /// page — while the repository's own COUNT never ran. Resolving eagerly matches the rest of the
+    /// pipeline (the mediator builds it under the request scope; the authorization behavior calls
+    /// the next handler inline); a factory failure is still recovered at enumeration, as before.
+    /// </remarks>
     public IAsyncPagedEnumerable<TResponse> HandleAsync(
         TRequest request,
         StreamPagedRequestHandler<TResponse> nextHandler,
@@ -249,21 +258,27 @@ public sealed class PagedExceptionBehavior<TRequest, TResponse>(
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(nextHandler);
 
-        return AsyncPagedEnumerable.Create(Impl());
+        IAsyncPagedEnumerable<TResponse>? source = null;
+        Exception? factoryException = null;
+        try
+        {
+            source = nextHandler();
+        }
+        catch (Exception exception) when (exception is not ArgumentNullException)
+        {
+            factoryException = exception;
+        }
+
+        return AsyncPagedEnumerable.Create(Impl(), PaginationAsync);
+
+        // A failed factory yields the one recovered item, so the pagination says exactly that.
+        ValueTask<Pagination> PaginationAsync(CancellationToken ct) =>
+            source is null
+                ? ValueTask.FromResult(Pagination.FromTotalCount(1))
+                : new ValueTask<Pagination>(source.GetPaginationAsync(ct));
 
         async IAsyncEnumerable<TResponse> Impl()
         {
-            IAsyncPagedEnumerable<TResponse> source = null!;
-            Exception? factoryException = null;
-            try
-            {
-                source = nextHandler();
-            }
-            catch (Exception exception) when (exception is not ArgumentNullException)
-            {
-                factoryException = exception;
-            }
-
             if (factoryException is not null)
             {
                 TResponse recovered = await RecoverAsync(request, factoryException, cancellationToken).ConfigureAwait(false);
@@ -271,7 +286,7 @@ public sealed class PagedExceptionBehavior<TRequest, TResponse>(
                 yield break;
             }
 
-            IAsyncEnumerator<TResponse> enumerator = source.GetAsyncEnumerator(cancellationToken);
+            IAsyncEnumerator<TResponse> enumerator = source!.GetAsyncEnumerator(cancellationToken);
             await using (enumerator.ConfigureAwait(false))
             {
                 while (true)

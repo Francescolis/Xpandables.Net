@@ -137,6 +137,110 @@ public sealed class ExceptionBehaviorTests
     }
 }
 
+/// <summary>
+/// The paged variant wraps a stream whose pagination comes from elsewhere (a repository's COUNT, a
+/// remote page header). The wrapper must forward that pagination and stream the items: counting
+/// what it enumerated turned a page of 20 out of 200 into "20 in total, no next page", and every
+/// consumer trusting the metadata stopped after the first page.
+/// </summary>
+public sealed class PagedExceptionBehaviorTests
+{
+    [Fact]
+    public async Task HandleAsync_ForwardsTheSourcePagination()
+    {
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>();
+        int paginationCalls = 0;
+        IAsyncPagedEnumerable<string> source = AsyncPagedEnumerable.Create(
+            Items("a", "b", "c"),
+            _ =>
+            {
+                paginationCalls++;
+                return ValueTask.FromResult(Pagination.Create(pageSize: 3, currentPage: 2, totalCount: 200));
+            });
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(new PagedExceptionRequest(), () => source);
+        Pagination pagination = await paged.GetPaginationAsync();
+
+        Assert.Equal(200, pagination.TotalCount);
+        Assert.Equal(2, pagination.CurrentPage);
+        Assert.Equal(3, pagination.PageSize);
+        Assert.True(pagination.HasNextPage);
+        Assert.Equal(1, paginationCalls);
+        Assert.Equal(["a", "b", "c"], await paged.ToListAsync());
+    }
+
+    [Fact]
+    public async Task HandleAsync_DoesNotMaterializeTheStreamToPaginate()
+    {
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>();
+        int yielded = 0;
+
+        async IAsyncEnumerable<string> Counting()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                yielded++;
+                yield return i.ToString(Globalization.CultureInfo.InvariantCulture);
+                await Task.Yield();
+            }
+        }
+
+        IAsyncPagedEnumerable<string> source = AsyncPagedEnumerable.Create(
+            Counting(),
+            _ => ValueTask.FromResult(Pagination.Create(pageSize: 3, currentPage: 1, totalCount: 9)));
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(new PagedExceptionRequest(), () => source);
+        Pagination pagination = await paged.GetPaginationAsync();
+
+        Assert.Equal(9, pagination.TotalCount);
+        Assert.Equal(0, yielded);
+    }
+
+    [Fact]
+    public async Task HandleAsync_FactoryThrows_RecoversOneItemAndSaysSo()
+    {
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>(new FakePagedExceptionHandler("recovered"));
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(
+            new PagedExceptionRequest(),
+            () => throw new InvalidOperationException("fail"));
+
+        Assert.Equal(["recovered"], await paged.ToListAsync());
+        Pagination pagination = await paged.GetPaginationAsync();
+        Assert.Equal(1, pagination.TotalCount);
+        Assert.False(pagination.HasNextPage);
+    }
+
+    [Fact]
+    public async Task HandleAsync_FactoryThrowsWithoutHandler_RethrowsAtEnumeration()
+    {
+        var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>();
+
+        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(
+            new PagedExceptionRequest(),
+            () => throw new InvalidOperationException("fail"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await paged.ToListAsync());
+    }
+
+    private static async IAsyncEnumerable<string> Items(params string[] values)
+    {
+        foreach (string value in values)
+        {
+            yield return value;
+            await Task.Yield();
+        }
+    }
+}
+
+public sealed record PagedExceptionRequest : IStreamPagedRequest<string>;
+
+public sealed class FakePagedExceptionHandler(string response) : IRequestHandlerException<PagedExceptionRequest, string>
+{
+    public ValueTask<string> HandleAsync(PagedExceptionRequest request, Exception exception, CancellationToken cancellationToken = default) =>
+        ValueTask.FromResult(response);
+}
+
 public sealed record ExceptionRequest : IRequest<string>;
 
 public sealed class FakeExceptionHandler(string response) : IRequestHandlerException<ExceptionRequest, string>
