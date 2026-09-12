@@ -56,6 +56,7 @@
   <ItemGroup>
     <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\System.Events\System.Events.csproj" />
     <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
     <ProjectReference Include="..\System.Net\System.Net.csproj" />

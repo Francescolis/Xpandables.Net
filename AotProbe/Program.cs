@@ -56,6 +56,7 @@ internal static class Program
 			await StageAsync("optional-json", () => { ExerciseOptionalJson(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("validations", () => { ExerciseValidations(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-predicates", () => { ExerciseDataPredicates(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -319,6 +320,49 @@ internal static class Program
 	}
 
 	/// <summary>
+	/// Exercises compiled queries up to the point where SQL would be produced: the argument
+	/// placeholders, paging markers, <c>Bind</c>, and the three ways an argument type comes to exist.
+	/// </summary>
+	/// <remarks>
+	/// Three paths matter here, because each reaches the argument type differently: the generic
+	/// <see cref="DataQueryArgs{T1}"/> holder (no reflection), a <c>[DataQueryArgs]</c> record whose
+	/// plumbing the generator emitted (no reflection), and a plain <see cref="IDataQueryArgs"/> record
+	/// that goes through <see cref="DataQueryArgs.CreatePlaceholder{TArgs}"/> and the default
+	/// <see cref="IDataQueryArgs.ReadSlots"/> — the annotated reflection path whose annotations this
+	/// gate verifies. SQL translation is left out for the reason given on the previous stage.
+	/// </remarks>
+	private static void ExerciseCompiledQueries()
+	{
+		CompiledDataQuery<ProbeRow, int, int, ProbeRow> generic =
+			DataQuery.Compile<ProbeRow, int, int, ProbeRow>(args =>
+				DataQuery.For<ProbeRow>().Where(row => row.Id > args.Value1).OrderBy(row => row.Id).Take(args.Value2).Build());
+		IBoundDataQuery<ProbeRow, ProbeRow> boundGeneric = generic.Bind(3, 25);
+		Require(DataQueryArgs.IsPagingMarker(generic.Template.Take!.Value), "generic holder: take is a marker");
+		Require(boundGeneric.Take == 25, "generic holder: bound take");
+
+		CompiledDataQuery<ProbeRow, ProbeFilter, ProbeRow> generated =
+			DataQuery.Compile<ProbeRow, ProbeFilter, ProbeRow>(args =>
+				DataQuery.For<ProbeRow>().Where(row => row.Id > args.MinId && row.Name == args.Name).Page(args.PageIndex, args.PageSize).Build());
+		IBoundDataQuery<ProbeRow, ProbeRow> boundGenerated = generated.Bind(new ProbeFilter(1, "probe", 2, 10));
+		Require(boundGenerated.Skip == 20, "generated args: page offset");
+		Require(boundGenerated.Take == 10, "generated args: page size");
+		Require(new ProbeFilter(1, "probe", 2, 10).ReadSlots().Length == 4, "generated args: ReadSlots");
+
+		CompiledDataQuery<ProbeRow, ProbeReflectedArgs, ProbeRow> reflected =
+			DataQuery.Compile<ProbeRow, ProbeReflectedArgs, ProbeRow>(args =>
+				DataQuery.For<ProbeRow>().Where(row => row.Id == args.Id).Skip(args.Offset).Build());
+		IBoundDataQuery<ProbeRow, ProbeRow> boundReflected = reflected.Bind(new ProbeReflectedArgs(7, 40));
+		Require(boundReflected.Skip == 40, "reflected args: bound skip");
+		Require(((IDataQueryArgs)new ProbeReflectedArgs(7, 40)).ReadSlots()[0] is 7, "reflected args: default ReadSlots");
+
+		int customerId = 9;
+		Require(DataQuerySource.Table("vw_probe", schema: "dbo") is not null, "source: table");
+		Require(DataQuerySource.Raw($"dbo.GetRows({customerId})") is not null, "source: raw");
+		Require(DataQuerySource.Subquery(generic.Template) is not null, "source: subquery");
+		Require(DataQuery.For<ProbeRow>(DataQuerySource.Table("vw_probe")).Build().Source is not null, "source: attached to query");
+	}
+
+	/// <summary>
 	/// Round-trips <c>Optional&lt;T&gt;</c> over value types through the converter factory.
 	/// </summary>
 	/// <remarks>
@@ -474,6 +518,18 @@ internal sealed class ProbeRow
 	public int Id { get; init; }
 	public string? Name { get; init; }
 }
+
+/// <summary>
+/// Compiled-query arguments whose <see cref="IDataQueryArgs"/> plumbing the source generator emits.
+/// </summary>
+[DataQueryArgs]
+internal sealed partial record ProbeFilter(int MinId, string Name, int PageIndex, int PageSize);
+
+/// <summary>
+/// Compiled-query arguments left to the reflection-based placeholder and reader, so the gate covers
+/// the annotations on that path.
+/// </summary>
+internal sealed record ProbeReflectedArgs(int Id, int Offset) : IDataQueryArgs;
 
 [JsonSerializable(typeof(ProbeItem))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;

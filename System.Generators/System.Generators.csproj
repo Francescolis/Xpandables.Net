@@ -1,7 +1,14 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishAot">
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <!--
+      A consumer published with PublishAot=true passes that property globally to every referenced
+      project, this one included, and the SDK then fails with NETSDK1207 because netstandard2.0
+      cannot be AOT-compiled. The generator runs inside the compiler and is never published, so the
+      global value is overridden here (TreatAsLocalProperty above makes that possible).
+    -->
+    <PublishAot>false</PublishAot>
     <Platforms>AnyCPU</Platforms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

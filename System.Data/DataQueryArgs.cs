@@ -481,10 +481,13 @@ public static class DataQueryArgs
 		ArgumentNullException.ThrowIfNull(argsType);
 		return _slotsByType.GetOrAdd(argsType, static type =>
 		{
+			// GetProperties returns the members in metadata order - the declaration order - on both
+			// CoreCLR and Native AOT, and that is the order the [DataQueryArgs] generator emits.
+			// Sorting by MetadataToken would make it explicit, but the token is not available under
+			// Native AOT, where the read throws.
 			PropertyInfo[] properties = type
 				.GetProperties(BindingFlags.Public | BindingFlags.Instance)
 				.Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
-				.OrderBy(p => p.MetadataToken)
 				.ToArray();
 
 			if (properties.Length > MaxArity)
