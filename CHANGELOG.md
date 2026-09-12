@@ -1,4 +1,4 @@
-## Unreleased
+## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
 
@@ -11,7 +11,7 @@
   off the argument type — your own `IDataQueryArgs` record, or a ready-made `DataQueryArgs<T1..T8>`
   holder — become SQL parameter placeholders, and `Bind(...)` fills them at execution time. An `int` slot also drives `Skip`, `Take`, `Top` and `Page`, which are then
   parameterised rather than inlined. The SQL is produced once per `IDataSqlBuilder`; the repository
-  skips translation entirely. `BuildSelect` drops from 3.7 µs / 6 KB to about 100 ns / 300 B per call.
+  skips translation entirely. `BuildSelect` drops from 2.5 µs / 6 KB to about 100 ns / 0.5 KB per call.
 - **Replaced** `DataQuery.For<T>(string source)` by `For<T>(DataQuerySource)`. The string overload
   guessed the source's nature from its text — `Contains("SELECT")` — and quoted everything else as
   an identifier, so `For<T>("dbo.GetOrders()")` produced `FROM [dbo.GetOrders()]`. `DataQuerySource`
@@ -28,7 +28,7 @@
   placeholder to a command throws.
 - **Improved** the mapper: a client-side selector is now compiled once per expression instance and
   shared across readers, instead of once per `QueryAsync`. Materialising 100 rows through an
-  untranslatable selector drops from 353 µs to 34 µs when the query is compiled or held in a static
+  untranslatable selector drops from 203 µs to 22 µs when the query is compiled or held in a static
   field.
 - **Renamed** the `Xpandables.Handlers.Generators` package to `Xpandables.Generators`: one analyzer
   package now carries every Xpandables source generator. Generators have no runtime dependency and

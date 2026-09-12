@@ -178,12 +178,12 @@ Measured with BenchmarkDotNet (`System.Data.Benchmarks`, .NET 10, SQL Server dia
 
 | Operation | Per call | Allocated |
 |---|---:|---:|
-| `BuildSelect` on a pre-built `DataQuery` | 3.7 µs | 6.1 KB |
-| `Bind(4 args, paging included)` + `BuildSelect` on a compiled query | 106 ns | 528 B |
-| `Bind(ProductFilter record)` + `BuildSelect` on a compiled query | 129 ns | 576 B |
-| `Bind([DataQueryArgs] generated record)` + `BuildSelect` on a compiled query | 120 ns | 576 B |
-| Map 100 rows, client-side selector, query rebuilt per call | 353 µs | 39.9 KB |
-| Map 100 rows, client-side selector, compiled or static query | 34 µs | 31.3 KB |
+| `BuildSelect` on a pre-built `DataQuery` | 2.5 µs | 6.2 KB |
+| `Bind(4 args, paging included)` + `BuildSelect` on a compiled query | 96 ns | 528 B |
+| `Bind(ProductFilter record)` + `BuildSelect` on a compiled query | 99 ns | 576 B |
+| `Bind([DataQueryArgs] generated record)` + `BuildSelect` on a compiled query | 104 ns | 576 B |
+| Map 100 rows, client-side selector, query rebuilt per call | 203 µs | 39.9 KB |
+| Map 100 rows, client-side selector, compiled or static query | 22 µs | 31.3 KB |
 
 The second pair also applies to a plain `DataQuery` kept in a `static readonly` field: the mapper shares the compiled selector across readers as long as the same expression instance is reused.
 

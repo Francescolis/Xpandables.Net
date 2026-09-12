@@ -1,6 +1,6 @@
 # Breaking changes
 
-## Unreleased
+## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
 
