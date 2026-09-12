@@ -1,0 +1,10 @@
+; Unshipped analyzer release
+; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+XDQ001 | Usage | Error | [DataQueryArgs] type must be partial
+XDQ002 | Usage | Error | [DataQueryArgs] type shape not supported
+XDQ003 | Usage | Error | int property cannot carry a paging marker

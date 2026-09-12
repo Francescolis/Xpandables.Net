@@ -1,7 +1,14 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishAot">
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <!--
+      A consumer published with PublishAot=true passes that property globally to every referenced
+      project, this one included, and the SDK then fails with NETSDK1207 because netstandard2.0
+      cannot be AOT-compiled. The generator runs inside the compiler and is never published, so the
+      global value is overridden here (TreatAsLocalProperty above makes that possible).
+    -->
+    <PublishAot>false</PublishAot>
     <Platforms>AnyCPU</Platforms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,12 +20,12 @@
     <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
     <NeutralLanguage>en-US</NeutralLanguage>
 
-    <Title>Xpandables.Handlers.Generators</Title>
-    <Description>Handlers code generator.</Description>
-    <AssemblyName>Xpandables.Handlers.Generators</AssemblyName>
-    <RootNamespace>System.Handlers</RootNamespace>
-    <PackageId>Xpandables.Handlers.Generators</PackageId>
-    <PackageTags>IRequest, IRequestHandler, IPipelineBehavior</PackageTags>
+    <Title>Xpandables.Generators</Title>
+    <Description>Roslyn source generators for the Xpandables libraries: AOT-safe handler registration and mediator dispatch for Xpandables.Handlers, and compiled-query argument types for Xpandables.Data.</Description>
+    <AssemblyName>Xpandables.Generators</AssemblyName>
+    <RootNamespace>System</RootNamespace>
+    <PackageId>Xpandables.Generators</PackageId>
+    <PackageTags>source-generator, aot, IRequest, IRequestHandler, IPipelineBehavior, DataQuery</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -83,16 +90,15 @@
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
 
-    <Version>10.0.14</Version>
-    <AssemblyVersion>10.0.14.0</AssemblyVersion>
-    <FileVersion>10.0.14.0</FileVersion>
-    <PackageVersion>10.0.14</PackageVersion>
+    <Version>10.0.15</Version>
+    <AssemblyVersion>10.0.15.0</AssemblyVersion>
+    <FileVersion>10.0.15.0</FileVersion>
+    <PackageVersion>10.0.15</PackageVersion>
 
-    <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
-         published, so the comparison is opt-in until it is: publish 10.0.10, then build release
-         with -p:ValidateAgainstBaseline=true. Off by default so that a local build does not
-         require the baseline package to be restorable. -->
-    <PackageValidationBaselineVersion Condition="'$(ValidateAgainstBaseline)' == 'true'">10.0.10</PackageValidationBaselineVersion>
+    <!-- Package validation compares this package's API against its predecessor. The package was
+         renamed from Xpandables.Handlers.Generators, so there is no predecessor under this id yet:
+         once a version is published, set PackageValidationBaselineVersion to it and build release
+         with -p:ValidateAgainstBaseline=true. -->
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">
@@ -103,6 +109,12 @@
 
   <ItemGroup>
     <Content Include="Xpandables.Net.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Release tracking for the diagnostics the generators report (RS2008). -->
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
   </ItemGroup>
 
   <ItemGroup>

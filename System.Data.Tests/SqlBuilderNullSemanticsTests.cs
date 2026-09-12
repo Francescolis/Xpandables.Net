@@ -21,7 +21,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Disabled_NotEquals_On_Nullable_Column_Should_Emit_Plain_Comparison()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: false);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category != "x")
 			.Build();
 
@@ -35,7 +35,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_NotEquals_On_Nullable_Column_Should_Include_Null_Rows()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category != "x")
 			.Build();
 
@@ -49,7 +49,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_NotEquals_Should_Not_Duplicate_Parameters()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category != "x")
 			.Build();
 
@@ -64,7 +64,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_NotEquals_On_NonNullable_Column_Should_Not_Expand()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Name != "x")
 			.Build();
 
@@ -78,7 +78,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_Equals_Against_Constant_Should_Not_Expand()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category == "x")
 			.Build();
 
@@ -92,7 +92,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_Equals_Between_Two_Nullable_Columns_Should_Expand()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.ParentId == e.OtherId)
 			.Build();
 
@@ -105,7 +105,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_NotEquals_Between_Two_Nullable_Columns_Should_Expand_Three_Ways()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.ParentId != e.OtherId)
 			.Build();
 
@@ -119,7 +119,7 @@ public sealed class SqlBuilderNullSemanticsTests
 	public void Enabled_Comparison_Against_Null_Literal_Should_Stay_Is_Null()
 	{
 		MsDataSqlBuilder builder = CreateBuilder(relationalNulls: true);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category == null)
 			.Build();
 

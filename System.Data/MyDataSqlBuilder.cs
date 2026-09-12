@@ -126,31 +126,31 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing backticks and re-wrap
-		identifier = identifier.Trim('`');
+		// Remove any existing backticks, then escape an inner backtick so the identifier cannot end early.
+		identifier = identifier.Trim('`').Replace("`", "``", StringComparison.Ordinal);
 		return $"`{identifier}`";
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, int? skip, int? take)
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
 	{
 		// MySQL uses LIMIT/OFFSET
 		// Note: MySQL requires LIMIT when using OFFSET
-		if (take.HasValue || skip.HasValue)
+		if (take is not null || skip is not null)
 		{
-			if (take.HasValue)
+			if (take is not null)
 			{
-				sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take.Value}");
+				sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take}");
 			}
-			else if (skip.HasValue)
+			else if (skip is not null)
 			{
 				// MySQL requires LIMIT when using OFFSET, use a very large number
 				sql.Append(" LIMIT 18446744073709551615");
 			}
 
-			if (skip.HasValue && skip.Value > 0)
+			if (skip is not null && !IsZeroPagingValue(skip))
 			{
-				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip.Value}");
+				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip}");
 			}
 		}
 	}
@@ -221,12 +221,8 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
 			: $"({column} LIKE {paramRef})";
@@ -242,12 +238,8 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
 			: $"({column} LIKE {paramRef})";
@@ -263,12 +255,8 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
 			: $"({column} LIKE {paramRef})";

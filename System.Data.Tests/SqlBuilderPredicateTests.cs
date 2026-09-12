@@ -23,7 +23,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Negated_Bool_Or_Bool_Should_Translate_On_Every_Dialect(SqlDialect dialect)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => !e.IsDeleted || e.IsValid)
 			.Build();
 
@@ -41,7 +41,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_NonShortCircuit_And_Should_Translate_To_Sql_And(SqlDialect dialect)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsDeleted & e.IsValid)
 			.Build();
 
@@ -56,7 +56,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_NonShortCircuit_Or_Should_Translate_To_Sql_Or(SqlDialect dialect)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsDeleted | e.IsValid)
 			.Build();
 
@@ -70,7 +70,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Boolean_ExclusiveOr_Should_Expand_To_Or_And_Not_And()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsDeleted ^ e.IsValid)
 			.Build();
 
@@ -85,7 +85,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Nullable_Bool_Value_Should_Compare_Against_True_Literal()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsArchived!.Value)
 			.Build();
 
@@ -99,7 +99,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Negated_Nullable_Bool_Should_Compare_Against_False_Literal()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => !e.IsArchived!.Value)
 			.Build();
 
@@ -113,7 +113,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Nullable_Bool_GetValueOrDefault_Should_Compare_Against_True_Literal()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsArchived.GetValueOrDefault())
 			.Build();
 
@@ -126,7 +126,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Bool_Equals_True_Should_Emit_Literal_Not_Parameter()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsDeleted == true)
 			.Build();
 
@@ -140,7 +140,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Bool_NotEquals_True_Should_Compare_Against_False_Literal()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsDeleted != true)
 			.Build();
 
@@ -154,7 +154,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Bool_Equals_True_Should_Use_Postgres_Boolean_Literal()
 	{
 		var builder = new PostgreDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.IsDeleted == true)
 			.Build();
 
@@ -167,7 +167,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Flags_Enum_Bitwise_And_Should_Emit_Bitwise_Operator()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => (e.Permissions & TestPermissions.Read) == TestPermissions.Read)
 			.Build();
 
@@ -183,7 +183,7 @@ public sealed class SqlBuilderPredicateTests
 		var sqlServer = new MsDataSqlBuilder();
 		var postgres = new PostgreDataSqlBuilder();
 		var oracle = new OracleDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => (e.Rank ^ 3) == 1)
 			.Build();
 
@@ -196,7 +196,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Negated_Composite_Should_Coerce_Operands_To_Conditions()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => !(e.IsDeleted && e.IsValid))
 			.Build();
 
@@ -211,7 +211,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Negated_Amount_Should_Emit_Unary_Minus()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => -e.Rank > 5)
 			.Build();
 
@@ -224,7 +224,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_With_Math_Abs_Should_Translate_To_Abs_Function()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => Math.Abs(e.Rank) > 5)
 			.Build();
 
@@ -237,7 +237,7 @@ public sealed class SqlBuilderPredicateTests
 	public void Where_Called_Twice_Should_Combine_With_And()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => !e.IsDeleted)
 			.Where(e => e.IsValid)
 			.Build();

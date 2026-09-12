@@ -56,6 +56,7 @@ internal static class Program
 			await StageAsync("optional-json", () => { ExerciseOptionalJson(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("validations", () => { ExerciseValidations(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-predicates", () => { ExerciseDataPredicates(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -292,7 +293,7 @@ internal static class Program
 	}
 
 	/// <summary>
-	/// Exercises the predicate-composition surface added to <see cref="DataSpecificationBuilder{TData}"/>,
+	/// Exercises the predicate-composition surface added to <see cref="DataQueryBuilder{TData}"/>,
 	/// which had never been through the gate.
 	/// </summary>
 	/// <remarks>
@@ -304,7 +305,7 @@ internal static class Program
 	/// </remarks>
 	private static void ExerciseDataPredicates()
 	{
-		DataSpecification<ProbeRow, ProbeRow> specification = DataSpecification.For<ProbeRow>()
+		DataQuery<ProbeRow, ProbeRow> query = DataQuery.For<ProbeRow>()
 			.Where(row => row.Id > 0)
 			.OrWhere(row => row.Name == "probe")
 			.WhereNot(row => row.Name == null)
@@ -313,9 +314,54 @@ internal static class Program
 			.Take(10)
 			.Build();
 
-		Require(specification.Predicate is not null, "specification predicate composed");
-		Require(specification.Skip == 5, "specification skip");
-		Require(specification.Take == 10, "specification take");
+		Require(query.Predicate is not null, "query predicate composed");
+		Require(query.Skip == 5, "query skip");
+		Require(query.Take == 10, "query take");
+	}
+
+	/// <summary>
+	/// Exercises compiled queries up to the point where SQL would be produced: the argument
+	/// placeholders, paging markers, <c>Bind</c>, and the three ways an argument type comes to exist.
+	/// </summary>
+	/// <remarks>
+	/// Three paths matter here, because each reaches the argument type differently: the generic
+	/// <see cref="DataQueryArgs{T1}"/> holder, a <c>[DataQueryArgs]</c> record whose plumbing the
+	/// generator emitted, and a record registered by hand through
+	/// <see cref="DataQueryArgs.Register{TArgs}(Func{TArgs}, string[])"/>. None of them reflects on
+	/// the type; the gate confirms the trimmer keeps what the registrations reach. SQL translation is
+	/// left out for the reason given on the previous stage.
+	/// </remarks>
+	private static void ExerciseCompiledQueries()
+	{
+		CompiledDataQuery<ProbeRow, int, int, ProbeRow> generic =
+			DataQuery.Compile<ProbeRow, int, int, ProbeRow>(args =>
+				DataQuery.For<ProbeRow>().Where(row => row.Id > args.Value1).OrderBy(row => row.Id).Take(args.Value2).Build());
+		IBoundDataQuery<ProbeRow, ProbeRow> boundGeneric = generic.Bind(3, 25);
+		Require(DataQueryArgs.IsPagingMarker(generic.Template.Take!.Value), "generic holder: take is a marker");
+		Require(boundGeneric.Take == 25, "generic holder: bound take");
+
+		CompiledDataQuery<ProbeRow, ProbeFilter, ProbeRow> generated =
+			DataQuery.Compile<ProbeRow, ProbeFilter, ProbeRow>(args =>
+				DataQuery.For<ProbeRow>().Where(row => row.Id > args.MinId && row.Name == args.Name).Page(args.PageIndex, args.PageSize).Build());
+		IBoundDataQuery<ProbeRow, ProbeRow> boundGenerated = generated.Bind(new ProbeFilter(1, "probe", 2, 10));
+		Require(boundGenerated.Skip == 20, "generated args: page offset");
+		Require(boundGenerated.Take == 10, "generated args: page size");
+		Require(new ProbeFilter(1, "probe", 2, 10).ReadSlots().Length == 4, "generated args: ReadSlots");
+
+		DataQueryArgs.Register<ProbeManualArgs>(
+			static () => new ProbeManualArgs(DataQueryArgs.PagingMarker(0), DataQueryArgs.PagingMarker(1)),
+			nameof(ProbeManualArgs.Id), nameof(ProbeManualArgs.Offset));
+		CompiledDataQuery<ProbeRow, ProbeManualArgs, ProbeRow> manual =
+			DataQuery.Compile<ProbeRow, ProbeManualArgs, ProbeRow>(args =>
+				DataQuery.For<ProbeRow>().Where(row => row.Id == args.Id).Skip(args.Offset).Build());
+		IBoundDataQuery<ProbeRow, ProbeRow> boundManual = manual.Bind(new ProbeManualArgs(7, 40));
+		Require(boundManual.Skip == 40, "manual args: bound skip");
+
+		int customerId = 9;
+		Require(DataQuerySource.Table("vw_probe", schema: "dbo") is not null, "source: table");
+		Require(DataQuerySource.Raw($"dbo.GetRows({customerId})") is not null, "source: raw");
+		Require(DataQuerySource.Subquery(generic.Template) is not null, "source: subquery");
+		Require(DataQuery.For<ProbeRow>(DataQuerySource.Table("vw_probe")).Build().Source is not null, "source: attached to query");
 	}
 
 	/// <summary>
@@ -362,7 +408,7 @@ internal static class Program
 	}
 
 	/// <summary>
-	/// Exercises the explicit registration surface of the validation library and a specification
+	/// Exercises the explicit registration surface of the validation library and a query
 	/// evaluation, which compiles an expression tree.
 	/// </summary>
 	/// <remarks>
@@ -383,8 +429,8 @@ internal static class Program
 		Require(provider.GetService<IValidatorProvider>() is not null, "validator provider resolved");
 
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
-		Require(positive.IsSatisfiedBy(new ProbeRow { Id = 1, Name = "probe" }), "specification satisfied");
-		Require(!positive.IsSatisfiedBy(new ProbeRow { Id = 0, Name = "probe" }), "specification not satisfied");
+		Require(positive.IsSatisfiedBy(new ProbeRow { Id = 1, Name = "probe" }), "query satisfied");
+		Require(!positive.IsSatisfiedBy(new ProbeRow { Id = 0, Name = "probe" }), "query not satisfied");
 	}
 
 	private static System.Data.Common.DbDataReader SingleValueReader(
@@ -466,13 +512,28 @@ internal sealed record ProbeItem
 }
 
 /// <summary>
-/// Stand-in entity for the specification and validation stages. A class, because
-/// <see cref="DataSpecificationBuilder{TData}"/> constrains <c>TData</c> to reference types.
+/// Stand-in entity for the query and validation stages. A class, because
+/// <see cref="DataQueryBuilder{TData}"/> constrains <c>TData</c> to reference types.
 /// </summary>
 internal sealed class ProbeRow
 {
 	public int Id { get; init; }
 	public string? Name { get; init; }
+}
+
+/// <summary>
+/// Compiled-query arguments whose <see cref="IDataQueryArgs"/> plumbing the source generator emits.
+/// </summary>
+[DataQueryArgs]
+internal sealed partial record ProbeFilter(int MinId, string Name, int PageIndex, int PageSize);
+
+/// <summary>
+/// Compiled-query arguments registered by hand rather than generated, so the gate covers that
+/// entry point too.
+/// </summary>
+internal sealed record ProbeManualArgs(int Id, int Offset) : IDataQueryArgs
+{
+	public object?[] ReadSlots() => [Id, Offset];
 }
 
 [JsonSerializable(typeof(ProbeItem))]

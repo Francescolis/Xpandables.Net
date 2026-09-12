@@ -194,23 +194,23 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing quotes and re-wrap
-		identifier = identifier.Trim('"');
+		// Remove any existing quotes, then escape an inner quote so the identifier cannot end early.
+		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
 		return $"\"{identifier}\"";
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, int? skip, int? take)
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
 	{
 		// PostgreSQL uses LIMIT/OFFSET
-		if (take.HasValue)
+		if (take is not null)
 		{
-			sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take.Value}");
+			sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take}");
 		}
 
-		if (skip.HasValue && skip.Value > 0)
+		if (skip is not null && !IsZeroPagingValue(skip))
 		{
-			sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip.Value}");
+			sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip}");
 		}
 	}
 
@@ -280,13 +280,10 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
 		string op = caseInsensitive ? "ILIKE" : "LIKE";
-		return $"({column} {op} {ParameterPrefix}{paramName})";
+		return $"({column} {op} {paramRef})";
 	}
 
 	/// <summary>
@@ -299,13 +296,10 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
+		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
 		string op = caseInsensitive ? "ILIKE" : "LIKE";
-		return $"({column} {op} {ParameterPrefix}{paramName})";
+		return $"({column} {op} {paramRef})";
 	}
 
 	/// <summary>
@@ -318,13 +312,10 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
 		string op = caseInsensitive ? "ILIKE" : "LIKE";
-		return $"({column} {op} {ParameterPrefix}{paramName})";
+		return $"({column} {op} {paramRef})";
 	}
 
 	/// <summary>

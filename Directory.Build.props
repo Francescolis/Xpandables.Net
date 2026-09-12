@@ -23,7 +23,7 @@
 
       *.Tests / *.UnitTests  - test projects are never published AOT, and enabling the analyzers on them
                                reports warnings about test scaffolding rather than shipped code.
-      System.Handlers.Generators - netstandard2.0. IsAotCompatible requires net6.0+, and a Roslyn source
+      System.Generators - netstandard2.0. IsAotCompatible requires net6.0+, and a Roslyn source
                                generator runs inside the compiler, never in a published application.
       System.EntityFramework - depends on EF Core, which compiles queries at run time. See that project's
                                README; the exclusion is the honest position, not an oversight.
@@ -32,7 +32,7 @@
       '$(IsAotCompatible)' == ''
       And !$(MSBuildProjectName.EndsWith('.Tests'))
       And !$(MSBuildProjectName.EndsWith('.UnitTests'))
-      And '$(MSBuildProjectName)' != 'System.Handlers.Generators'
+      And '$(MSBuildProjectName)' != 'System.Generators'
       And '$(MSBuildProjectName)' != 'System.EntityFramework'">true</IsAotCompatible>
   </PropertyGroup>
 

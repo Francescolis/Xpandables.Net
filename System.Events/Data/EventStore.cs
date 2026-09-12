@@ -122,7 +122,7 @@ public sealed class EventStore<
 		DeleteStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		DataSpecification<TDataEventDomain, TDataEventDomain> specification = DataSpecification
+		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.StreamId == request.StreamId)
 			.Build();
@@ -130,7 +130,7 @@ public sealed class EventStore<
 		if (request.HardDelete)
 		{
 			await _domainRepository
-				.DeleteAsync(specification, cancellationToken)
+				.DeleteAsync(query, cancellationToken)
 				.ConfigureAwait(false);
 		}
 		else
@@ -140,7 +140,7 @@ public sealed class EventStore<
 				.SetProperty(e => e.Status, nameof(EventStatus.DELETED));
 
 			await _domainRepository
-				.UpdateAsync(specification, updater, cancellationToken)
+				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
 	}
@@ -150,7 +150,7 @@ public sealed class EventStore<
 		Guid ownerId,
 		CancellationToken cancellationToken = default)
 	{
-		DataSpecification<TDataEventSnapshot, TDataEventSnapshot> specification = DataSpecification
+		DataQuery<TDataEventSnapshot, TDataEventSnapshot> query = DataQuery
 			.For<TDataEventSnapshot>()
 			.Where(e => e.OwnerId == ownerId)
 			.OrderByDescending(e => e.Sequence)
@@ -158,7 +158,7 @@ public sealed class EventStore<
 			.Build();
 
 		TDataEventSnapshot? last = await _snapshotRepository
-			.QueryFirstOrDefaultAsync(specification, cancellationToken)
+			.QueryFirstOrDefaultAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 
 		if (last == null)
@@ -188,14 +188,14 @@ public sealed class EventStore<
 		ReadAllStreamsRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DataSpecification<TDataEventDomain, TDataEventDomain> specification = DataSpecification
+		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.Sequence > request.FromPosition)
 			.OrderBy(e => e.Sequence)
 			.Take(request.MaxCount)
 			.Build();
 
-		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			yield return new EnvelopeResult
 			{
@@ -218,14 +218,14 @@ public sealed class EventStore<
 		ReadStreamRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DataSpecification<TDataEventDomain, TDataEventDomain> specification = DataSpecification
+		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.StreamId == request.StreamId && e.StreamVersion > request.FromVersion)
 			.OrderBy(e => e.StreamVersion)
 			.Take(request.MaxCount)
 			.Build();
 
-		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			yield return new EnvelopeResult
 			{
@@ -246,13 +246,13 @@ public sealed class EventStore<
 	/// <inheritdoc/>
 	public async Task<bool> StreamExistsAsync(Guid streamId, CancellationToken cancellationToken = default)
 	{
-		DataSpecification<TDataEventDomain, TDataEventDomain> specification = DataSpecification
+		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.StreamId == streamId)
 			.Build();
 
 		return await _domainRepository
-			.ExistsAsync(specification, cancellationToken)
+			.ExistsAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 	}
 
@@ -269,13 +269,13 @@ public sealed class EventStore<
 			return;
 		}
 
-		DataSpecification<TDataEventDomain, TDataEventDomain> specification = DataSpecification
+		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.StreamId == request.StreamId && e.StreamVersion < request.TruncateBeforeVersion)
 			.Build();
 
 		await _domainRepository
-			.DeleteAsync(specification, cancellationToken)
+			.DeleteAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 	}
 
@@ -307,14 +307,14 @@ public sealed class EventStore<
 
 	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, CancellationToken cancellationToken)
 	{
-		DataSpecification<TDataEventDomain, TDataEventDomain> specification = DataSpecification
+		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.StreamId == streamId)
 			.OrderByDescending(e => e.StreamVersion)
 			.Build();
 
 		TDataEventDomain? @event = await _domainRepository
-			.QueryFirstOrDefaultAsync(specification, cancellationToken)
+			.QueryFirstOrDefaultAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 
 		return @event?.StreamVersion ?? -1;
@@ -359,7 +359,7 @@ internal sealed class StreamSubscription<
 		{
 			while (!_cts.Token.IsCancellationRequested)
 			{
-				DataSpecification<TEntityEventDomain, TEntityEventDomain> specification = DataSpecification
+				DataQuery<TEntityEventDomain, TEntityEventDomain> query = DataQuery
 					.For<TEntityEventDomain>()
 					.Where(e => e.StreamId == _request.StreamId && e.StreamVersion > lastProcessedVersion)
 					.OrderBy(e => e.StreamVersion)
@@ -367,7 +367,7 @@ internal sealed class StreamSubscription<
 					.Build();
 
 				var events = new List<TEntityEventDomain>();
-				await foreach (TEntityEventDomain? entity in _domainRepository.QueryAsync(specification, _cts.Token).ConfigureAwait(false))
+				await foreach (TEntityEventDomain? entity in _domainRepository.QueryAsync(query, _cts.Token).ConfigureAwait(false))
 				{
 					events.Add(entity);
 				}
@@ -444,7 +444,7 @@ internal sealed class AllStreamsSubscription<
 		{
 			while (!_cts.Token.IsCancellationRequested)
 			{
-				DataSpecification<TEntityEventDomain, TEntityEventDomain> specification = DataSpecification
+				DataQuery<TEntityEventDomain, TEntityEventDomain> query = DataQuery
 					.For<TEntityEventDomain>()
 					.Where(e => e.Sequence > lastProcessedSequence)
 					.OrderBy(e => e.Sequence)
@@ -452,7 +452,7 @@ internal sealed class AllStreamsSubscription<
 					.Build();
 
 				var events = new List<TEntityEventDomain>();
-				await foreach (TEntityEventDomain? entity in _domainRepository.QueryAsync(specification, _cts.Token).ConfigureAwait(false))
+				await foreach (TEntityEventDomain? entity in _domainRepository.QueryAsync(query, _cts.Token).ConfigureAwait(false))
 				{
 					events.Add(entity);
 				}

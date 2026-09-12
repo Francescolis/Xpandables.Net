@@ -9,7 +9,7 @@ that consumer: it references all nine packages, exercises each public entry poin
 with `PublishAot` so ILCompiler analyses the whole program.
 
 `System.EntityFramework` is deliberately outside the gate and does not claim AOT compatibility: EF Core
-compiles queries at run time. `System.Handlers.Generators` is a `netstandard2.0` Roslyn generator that
+compiles queries at run time. `System.Generators` is a `netstandard2.0` Roslyn generator that
 runs inside the compiler, never in a published application.
 
 It is deliberately **not** part of `Xpandables.Net.slnx`. It is a verification tool rather than a

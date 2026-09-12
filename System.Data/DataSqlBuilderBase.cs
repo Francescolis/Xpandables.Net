@@ -319,44 +319,65 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 	/// <inheritdoc />
 	public virtual SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
-		IDataSpecification<TEntity, TResult> specification)
+		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 		var parameters = new List<SqlParameter>();
+		return new SqlQueryResult(BuildSelectInto(query, parameters), parameters);
+	}
+
+	/// <summary>
+	/// Translates a SELECT statement, appending its parameters to a list the caller owns. This is
+	/// how a query becomes the derived table of another (<see cref="DataQuerySource.Subquery{TData, TResult}(IDataQuery{TData, TResult})"/>):
+	/// sharing the list keeps parameter names unique across the outer and inner statements.
+	/// </summary>
+	/// <param name="query">The query to translate.</param>
+	/// <param name="parameters">The parameter list to append to.</param>
+	/// <returns>The SELECT statement text.</returns>
+	protected internal string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query,
+		List<SqlParameter> parameters)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(query);
+		ArgumentNullException.ThrowIfNull(parameters);
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
-		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(specification, baseColumns);
-		IReadOnlyDictionary<ParameterExpression, TableBinding> selectorParameters = BuildParameterBindings(specification.Selector, bindings);
-		string columns = BuildSelectColumns(specification.Selector, selectorParameters, parameters, specification.SelectorEvaluation);
+		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(query, baseColumns);
+		IReadOnlyDictionary<ParameterExpression, TableBinding> selectorParameters = BuildParameterBindings(query.Selector, bindings);
+		string columns = BuildSelectColumns(query.Selector, selectorParameters, parameters, query.SelectorEvaluation);
 
 		// SELECT
 		sql.Append("SELECT ");
 
-		if (specification.IsDistinct)
+		if (query.IsDistinct)
 		{
 			sql.Append("DISTINCT ");
 		}
 
 		// Handle TOP for SQL Server
-		if (LimitBeforeColumns && (specification.Top.HasValue || specification.Take.HasValue && !specification.Skip.HasValue))
+		bool limitBeforeColumns = LimitBeforeColumns && (query.Top.HasValue || query.Take.HasValue && !query.Skip.HasValue);
+		if (limitBeforeColumns)
 		{
-			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {specification.Top ?? specification.Take!.Value} ");
+			string limit = RenderPagingValue(query.Top ?? query.Take!.Value, parameters, out bool isParameter);
+			// TOP 10 is valid; TOP @p0 is not — a parameter needs the parenthesised form.
+			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {(isParameter ? $"({limit})" : limit)} ");
 		}
 
 		sql.Append(FormatColumnList(columns));
 		sql.Append("\nFROM ");
-		AppendFromSource(sql, specification.Source, tableName, bindings[0].Alias);
+		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
 
-		AppendJoins(sql, specification.Joins, bindings, parameters);
+		AppendJoins(sql, query.Joins, bindings, parameters);
 
 		// WHERE
-		if (specification.Predicate != null)
+		if (query.Predicate != null)
 		{
-			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
-			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
+			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(query.Predicate, bindings);
+			string whereClause = TranslateBooleanOperand(query.Predicate.Body, predicateBindings, parameters);
 			if (whereClause != "(1 = 1)")
 			{
 				sql.Append("\nWHERE ");
@@ -364,10 +385,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 		}
 
-		if (specification.GroupBy.Count > 0)
+		if (query.GroupBy.Count > 0)
 		{
 			sql.Append("\nGROUP BY ");
-			IEnumerable<string> groupClauses = specification.GroupBy.SelectMany(group =>
+			IEnumerable<string> groupClauses = query.GroupBy.SelectMany(group =>
 			{
 				IReadOnlyDictionary<ParameterExpression, TableBinding> groupBindings = BuildParameterBindings(group, bindings);
 				return ExpandExpressionColumns(group.Body, groupBindings, parameters);
@@ -375,43 +396,48 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(string.Join(", ", groupClauses));
 		}
 
-		if (specification.Having != null)
+		if (query.Having != null)
 		{
 			sql.Append("\nHAVING ");
-			IReadOnlyDictionary<ParameterExpression, TableBinding> havingBindings = BuildParameterBindings(specification.Having, bindings);
-			string havingClause = TranslateBooleanOperand(specification.Having.Body, havingBindings, parameters);
+			IReadOnlyDictionary<ParameterExpression, TableBinding> havingBindings = BuildParameterBindings(query.Having, bindings);
+			string havingClause = TranslateBooleanOperand(query.Having.Body, havingBindings, parameters);
 			sql.Append(havingClause);
 		}
 
 		// ORDER BY
-		if (specification.OrderBy.Count > 0)
+		if (query.OrderBy.Count > 0)
 		{
 			sql.Append("\nORDER BY ");
-			IEnumerable<string> orderClauses = specification.OrderBy.Select(o => BuildOrderClause(o, bindings, parameters));
+			IEnumerable<string> orderClauses = query.OrderBy.Select(o => BuildOrderClause(o, bindings, parameters));
 			sql.Append(string.Join(", ", orderClauses));
 		}
 
 		// OFFSET/FETCH or LIMIT/OFFSET (depending on dialect)
-		AppendPaging(sql, specification.Skip, specification.Take ?? specification.Top);
+		// A limit already emitted before the columns is not rendered again: a second placeholder
+		// for the same slot would leave a parameter the SQL never references.
+		AppendPaging(
+			sql,
+			query.Skip is int skip ? RenderPagingValue(skip, parameters, out _) : null,
+			!limitBeforeColumns && (query.Take ?? query.Top) is int take ? RenderPagingValue(take, parameters, out _) : null);
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return sql.ToString();
 	}
 
 	/// <inheritdoc />
 	public virtual SqlQueryResult BuildCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
-		IDataSpecification<TEntity, TResult> specification)
+		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
 		var parameters = new List<SqlParameter>();
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
-		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(specification, baseColumns);
+		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(query, baseColumns);
 
-		bool requiresSubquery = specification.GroupBy.Count > 0 || specification.IsDistinct;
+		bool requiresSubquery = query.GroupBy.Count > 0 || query.IsDistinct;
 
 		if (requiresSubquery)
 		{
@@ -421,13 +447,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		sql.Append("SELECT ");
 		sql.Append(requiresSubquery ? "1" : "COUNT(*)");
 		sql.Append("\nFROM ");
-		AppendFromSource(sql, specification.Source, tableName, bindings[0].Alias);
-		AppendJoins(sql, specification.Joins, bindings, parameters);
+		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
+		AppendJoins(sql, query.Joins, bindings, parameters);
 
-		if (specification.Predicate != null)
+		if (query.Predicate != null)
 		{
-			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
-			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
+			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(query.Predicate, bindings);
+			string whereClause = TranslateBooleanOperand(query.Predicate.Body, predicateBindings, parameters);
 			if (whereClause != "(1 = 1)")
 			{
 				sql.Append("\nWHERE ");
@@ -435,10 +461,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 		}
 
-		if (specification.GroupBy.Count > 0)
+		if (query.GroupBy.Count > 0)
 		{
 			sql.Append("\nGROUP BY ");
-			IEnumerable<string> groupClauses = specification.GroupBy.SelectMany(group =>
+			IEnumerable<string> groupClauses = query.GroupBy.SelectMany(group =>
 			{
 				IReadOnlyDictionary<ParameterExpression, TableBinding> groupBindings = BuildParameterBindings(group, bindings);
 				return ExpandExpressionColumns(group.Body, groupBindings, parameters);
@@ -446,11 +472,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(string.Join(", ", groupClauses));
 		}
 
-		if (specification.Having != null)
+		if (query.Having != null)
 		{
 			sql.Append("\nHAVING ");
-			IReadOnlyDictionary<ParameterExpression, TableBinding> havingBindings = BuildParameterBindings(specification.Having, bindings);
-			string havingClause = TranslateBooleanOperand(specification.Having.Body, havingBindings, parameters);
+			IReadOnlyDictionary<ParameterExpression, TableBinding> havingBindings = BuildParameterBindings(query.Having, bindings);
+			string havingClause = TranslateBooleanOperand(query.Having.Body, havingBindings, parameters);
 			sql.Append(havingClause);
 		}
 
@@ -638,14 +664,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 	/// <inheritdoc />
 	public virtual SqlQueryResult BuildUpdate<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
-		IDataSpecification<TEntity, TEntity> specification,
+		IDataQuery<TEntity, TEntity> query,
 		DataUpdater<TEntity> updater)
 		where TEntity : class
 	{
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(updater);
 
-		if (!string.IsNullOrEmpty(specification.Source))
+		if (query.Source is not null)
 		{
 			throw new InvalidOperationException("UPDATE operations are not supported when a custom source is specified. Use the default table name instead.");
 		}
@@ -674,10 +700,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 		sql.Append(string.Join(",\n    ", setClauses));
 
-		if (specification.Predicate != null)
+		if (query.Predicate != null)
 		{
-			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
-			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
+			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(query.Predicate, bindings);
+			string whereClause = TranslateBooleanOperand(query.Predicate.Body, predicateBindings, parameters);
 			if (whereClause != "(1 = 1)")
 			{
 				sql.Append("\nWHERE ");
@@ -690,12 +716,12 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 	/// <inheritdoc />
 	public virtual SqlQueryResult BuildDelete<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
-		IDataSpecification<TEntity, TEntity> specification)
+		IDataQuery<TEntity, TEntity> query)
 		where TEntity : class
 	{
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		if (!string.IsNullOrEmpty(specification.Source))
+		if (query.Source is not null)
 		{
 			throw new InvalidOperationException("DELETE operations are not supported when a custom source is specified. Use the default table name instead.");
 		}
@@ -710,10 +736,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		sql.Append("DELETE FROM ");
 		sql.Append(tableName);
 
-		if (specification.Predicate != null)
+		if (query.Predicate != null)
 		{
-			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(specification.Predicate, bindings);
-			string whereClause = TranslateBooleanOperand(specification.Predicate.Body, predicateBindings, parameters);
+			IReadOnlyDictionary<ParameterExpression, TableBinding> predicateBindings = BuildParameterBindings(query.Predicate, bindings);
+			string whereClause = TranslateBooleanOperand(query.Predicate.Body, predicateBindings, parameters);
 			if (whereClause != "(1 = 1)")
 			{
 				sql.Append("\nWHERE ");
@@ -742,39 +768,74 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>
-	/// Appends the paging clause (OFFSET/FETCH or LIMIT/OFFSET) to the SQL.
+	/// Appends the dialect's paging clause. Each operand is already rendered: a literal such as
+	/// <c>"20"</c>, or a parameter reference such as <c>"@p2"</c> when the value comes from a
+	/// compiled-query argument. <see langword="null"/> means the value was not set.
 	/// </summary>
-	/// <param name="sql">The SQL builder.</param>
-	/// <param name="skip">The number of rows to skip.</param>
-	/// <param name="take">The number of rows to take.</param>
-	protected abstract void AppendPaging(StringBuilder sql, int? skip, int? take);
+	/// <param name="sql">The statement being built.</param>
+	/// <param name="skip">The rendered number of rows to skip, or <see langword="null"/>.</param>
+	/// <param name="take">The rendered maximum number of rows, or <see langword="null"/>.</param>
+	protected abstract void AppendPaging(StringBuilder sql, string? skip, string? take);
 
 	/// <summary>
-	/// Appends the FROM source clause to the SQL, using either a custom source or the default table name.
+	/// Renders a paging value as a SQL operand: the literal itself, or — when the value is the
+	/// marker of a compiled-query argument slot — a parameter placeholder bound at execution time.
 	/// </summary>
-	private void AppendFromSource(StringBuilder sql, string? source, string tableName, string alias)
+	/// <param name="value">The <c>Skip</c>, <c>Take</c> or <c>Top</c> value.</param>
+	/// <param name="parameters">The parameter list to append a placeholder to.</param>
+	/// <param name="isParameter"><see langword="true"/> when a placeholder was emitted.</param>
+	protected string RenderPagingValue(int value, List<SqlParameter> parameters, out bool isParameter)
 	{
-		if (!string.IsNullOrEmpty(source))
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		if (!DataQueryArgs.TryGetPagingSlot(value, out int slot, out int multiplierSlot))
 		{
-			if (source.Contains("SELECT", StringComparison.OrdinalIgnoreCase))
-			{
-				sql.Append('(');
-				sql.Append(source);
-				sql.Append(") ");
-			}
-			else
-			{
-				sql.Append(QuoteIdentifier(source));
-				sql.Append(' ');
-			}
-		}
-		else
-		{
-			sql.Append(tableName);
-			sql.Append('\n');
+			isParameter = false;
+			return value.ToString(CultureInfo.InvariantCulture);
 		}
 
+		string paramName = NextParameterName(parameters);
+		parameters.Add(new SqlParameter
+		{
+			Name = paramName,
+			Type = typeof(int),
+			ArgumentIndex = slot,
+			ArgumentTransform = multiplierSlot < 0
+				? null
+				: arguments => DataQueryArgs.ResolvePaging(value, arguments)
+		});
+
+		isParameter = true;
+		return $"{ParameterPrefix}{paramName}";
+	}
+
+	/// <summary>
+	/// Returns <see langword="true"/> when a rendered paging operand is the literal zero, so that a
+	/// dialect can omit an <c>OFFSET 0</c> exactly as it did for a literal value.
+	/// </summary>
+	protected static bool IsZeroPagingValue(string? operand) => operand == "0";
+
+	/// <summary>
+	/// Appends the FROM operand: the entity's table, or the query's <see cref="DataQuerySource"/>
+	/// rendered the way its kind dictates — the source says what it is, nothing is inferred from text.
+	/// </summary>
+	private void AppendFromSource(StringBuilder sql, DataQuerySource? source, string tableName, string alias, List<SqlParameter> parameters)
+	{
+		sql.Append(source is null ? tableName : source.Render(this, parameters));
+		sql.Append(' ');
 		sql.Append(alias);
+	}
+
+	/// <summary>
+	/// Appends a parameter for a value interpolated into a <see cref="DataQuerySource"/> and
+	/// returns its reference, so the value never becomes SQL text.
+	/// </summary>
+	protected internal string AddSourceParameter(object? value, List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(parameters);
+		string paramName = NextParameterName(parameters);
+		parameters.Add(CreateSqlParameter(paramName, value, null));
+		return $"{ParameterPrefix}{paramName}";
 	}
 
 	/// <summary>
@@ -823,7 +884,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// Builds table bindings for the base entity and joined entities.
 	/// </summary>
 	protected virtual List<TableBinding> BuildTableBindings<TEntity, TResult>(
-		IDataSpecification<TEntity, TResult> specification,
+		IDataQuery<TEntity, TResult> query,
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns)
 		where TEntity : class
 	{
@@ -832,9 +893,9 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			new(typeof(TEntity), "t0", baseColumns)
 		};
 
-		for (int i = 0; i < specification.Joins.Count; i++)
+		for (int i = 0; i < query.Joins.Count; i++)
 		{
-			IJoinSpecification join = specification.Joins[i];
+			IJoinClause join = query.Joins[i];
 			string alias = join.TableAlias ?? $"t{i + 1}";
 			IReadOnlyDictionary<string, ColumnBinding> columns = GetColumnBindingsForType(join.RightType);
 			bindings.Add(new TableBinding(join.RightType, alias, columns));
@@ -849,7 +910,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected virtual IReadOnlyDictionary<ParameterExpression, TableBinding> BuildParameterBindings(
 		LambdaExpression expression,
 		IReadOnlyList<TableBinding> bindings,
-		IJoinSpecification? join = null)
+		IJoinClause? join = null)
 	{
 		var map = new Dictionary<ParameterExpression, TableBinding>();
 
@@ -905,13 +966,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	protected virtual void AppendJoins(
 		StringBuilder sql,
-		IReadOnlyList<IJoinSpecification> joins,
+		IReadOnlyList<IJoinClause> joins,
 		IReadOnlyList<TableBinding> bindings,
 		List<SqlParameter> parameters)
 	{
 		for (int i = 0; i < joins.Count; i++)
 		{
-			IJoinSpecification join = joins[i];
+			IJoinClause join = joins[i];
 			TableBinding binding = bindings[i + 1];
 			string joinKeyword = join.JoinType switch
 			{
@@ -1147,10 +1208,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>
-	/// Builds an ORDER BY clause from an order specification.
+	/// Builds an ORDER BY clause from an ordering clause.
 	/// </summary>
 	protected virtual string BuildOrderClause(
-		OrderSpecification orderSpec,
+		OrderClause orderSpec,
 		IReadOnlyList<TableBinding> bindings,
 		List<SqlParameter> parameters)
 	{
@@ -1215,6 +1276,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters,
 		ColumnBinding? targetColumn = null)
 	{
+		if (DataQueryArgs.TryGetSlot(expression, out int slot, out Type? slotType))
+		{
+			return TranslateArgumentSlot(slot, slotType, parameters, targetColumn);
+		}
+
 		if (TryEvaluateConstant(expression, out object? evaluated))
 		{
 			return TranslateConstantValue(evaluated, parameters, targetColumn);
@@ -1591,7 +1657,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		public override Expression? Visit(Expression? node)
 		{
-			if (node is ParameterExpression)
+			// An argument slot of a compiled query is a value supplied at execution time, so any
+			// expression containing one is no more a constant than one containing a lambda parameter.
+			if (node is ParameterExpression
+				|| (node is MemberExpression member && DataQueryArgs.TryGetSlot(member.Member, out _)))
 			{
 				_hasParameter = true;
 			}
@@ -1663,6 +1732,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		if (TryEvaluateConstant(unwrapped, out object? evaluated) && evaluated is bool boolean)
 		{
 			return boolean ? "(1 = 1)" : "(1 = 0)";
+		}
+
+		if (DataQueryArgs.TryGetSlot(unwrapped, out int slot, out Type? slotType))
+		{
+			return $"({TranslateArgumentSlot(slot, slotType, parameters, null)} = {TrueBooleanLiteral})";
 		}
 
 		if (IsBooleanExpression(unwrapped)
@@ -2341,11 +2415,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		(Expression? columnExpr, Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{value}%" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{value}%", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
@@ -2363,11 +2434,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		(Expression? columnExpr, Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"{value}%" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"{value}%", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
@@ -2385,11 +2453,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		(Expression? columnExpr, Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{value}" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{value}", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
@@ -2563,6 +2628,70 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return TranslateConstantValue(constant.Value, parameters, targetColumn);
 	}
 
+	/// <summary>
+	/// Emits a parameter placeholder for a compiled-query argument slot. The value is not known
+	/// here; <see cref="CompiledDataQueryBase{TData, TResult}"/> fills it in at execution time.
+	/// </summary>
+	/// <remarks>
+	/// An enum bound to a text column is stored under its name, as <see cref="CreateSqlParameter"/>
+	/// does for a constant; here that conversion is deferred through the parameter's transform.
+	/// </remarks>
+	protected virtual string TranslateArgumentSlot(int slot, Type slotType, List<SqlParameter> parameters, ColumnBinding? targetColumn)
+	{
+		ArgumentNullException.ThrowIfNull(slotType);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		Type valueType = Nullable.GetUnderlyingType(slotType) ?? slotType;
+		bool enumAsText = valueType.IsEnum && targetColumn is not null && IsStringSqlType(targetColumn.SqlTypeName);
+
+		string paramName = NextParameterName(parameters);
+		parameters.Add(new SqlParameter
+		{
+			Name = paramName,
+			Type = enumAsText ? typeof(string) : valueType,
+			ArgumentIndex = slot,
+			ArgumentTransform = enumAsText ? arguments => arguments[slot]?.ToString() : null
+		});
+
+		return $"{ParameterPrefix}{paramName}";
+	}
+
+	/// <summary>
+	/// Adds the parameter carrying a <c>LIKE</c> pattern. <paramref name="pattern"/> escapes the raw
+	/// text and wraps it in wildcards; it is applied now to a constant, and at execution time to a
+	/// compiled-query argument.
+	/// </summary>
+	/// <param name="valueExpr">The expression supplying the text to match.</param>
+	/// <param name="pattern">Builds the final <c>LIKE</c> value from the raw text.</param>
+	/// <param name="parameters">The parameter list to append to.</param>
+	/// <returns>The parameter reference to splice into the SQL.</returns>
+	protected string AddPatternParameter(Expression valueExpr, Func<string, string> pattern, List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(valueExpr);
+		ArgumentNullException.ThrowIfNull(pattern);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		string paramName = NextParameterName(parameters);
+
+		if (DataQueryArgs.TryGetSlot(valueExpr, out int slot, out _))
+		{
+			parameters.Add(new SqlParameter
+			{
+				Name = paramName,
+				Type = typeof(string),
+				ArgumentIndex = slot,
+				ArgumentTransform = arguments => pattern(arguments[slot]?.ToString() ?? string.Empty)
+			});
+		}
+		else
+		{
+			object? value = ExtractConstantValue(valueExpr);
+			parameters.Add(new SqlParameter { Name = paramName, Value = pattern(value?.ToString() ?? string.Empty) });
+		}
+
+		return $"{ParameterPrefix}{paramName}";
+	}
+
 	private string TranslateConstantValue(object? value, List<SqlParameter> parameters, ColumnBinding? targetColumn)
 	{
 		if (value is null)
@@ -2620,6 +2749,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	protected virtual IReadOnlyList<object?> ExtractCollectionValues(Expression expression)
 	{
+		ArgumentNullException.ThrowIfNull(expression);
+		if (DataQueryArgs.ContainsSlot(expression))
+		{
+			throw new NotSupportedException(
+				"A compiled-query argument cannot supply the collection of an IN clause: the SQL text " +
+				"depends on how many values there are. Build the query with the values, or query per value.");
+		}
+
 		return ExtractCollectionValuesInternal(UnwrapConversion(expression));
 	}
 
@@ -2798,6 +2935,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	protected virtual object? ExtractConstantValue(Expression expression)
 	{
+		if (DataQueryArgs.ContainsSlot(expression))
+		{
+			throw new NotSupportedException(
+				"A compiled-query argument cannot be used here. An argument slot stands for one scalar " +
+				"value; it cannot supply a collection for an IN clause or a value the SQL text is built from.");
+		}
+
 		return expression switch
 		{
 			ConstantExpression constant => constant.Value,

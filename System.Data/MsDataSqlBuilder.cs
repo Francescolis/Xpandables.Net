@@ -158,31 +158,30 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing brackets and re-wrap
-		identifier = identifier.Trim('[', ']');
+		// Remove any existing brackets, then escape a closing bracket inside the name so the
+		// identifier cannot end early: [a]]b] is the identifier a]b.
+		identifier = identifier.Trim('[', ']').Replace("]", "]]", StringComparison.Ordinal);
 		return $"[{identifier}]";
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, int? skip, int? take)
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
 	{
 		// SQL Server uses OFFSET/FETCH (requires ORDER BY)
 		// For TOP without offset, it's already handled in BuildSelect
-
-		if (skip.HasValue || (take.HasValue && skip.HasValue))
+		if (skip is not null)
 		{
 			// OFFSET/FETCH requires an ORDER BY clause
-			// If no ORDER BY was specified, we need to add a default one
 			if (!sql.ToString().Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
 			{
 				sql.Append(" ORDER BY (SELECT NULL)");
 			}
 
-			sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip ?? 0} ROWS");
+			sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip} ROWS");
 
-			if (take.HasValue)
+			if (take is not null)
 			{
-				sql.Append(CultureInfo.InvariantCulture, $" FETCH NEXT {take.Value} ROWS ONLY");
+				sql.Append(CultureInfo.InvariantCulture, $" FETCH NEXT {take} ROWS ONLY");
 			}
 		}
 	}
@@ -197,12 +196,8 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
@@ -219,12 +214,8 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
@@ -241,12 +232,8 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
 		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
-		string paramRef = $"{ParameterPrefix}{paramName}";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"

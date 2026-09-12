@@ -87,13 +87,13 @@ var id = await repository.InsertAsync<int>(product, cancellationToken);
 #### ✅ Safe - Using QueryAsync with parameters
 
 ```csharp
-var spec = DataSpecification
+var query = DataQuery
 	.For<Product>()
 	.Where(p => p.Price > minPrice)
 	.OrderBy(p => p.Name);
 
-var products = await repository.FetchAsync(spec, cancellationToken);
-// Expression-based specifications use parameterized queries internally
+var products = await repository.QueryAsync(query, cancellationToken);
+// Expression-based queries use parameterized queries internally
 ```
 
 #### ✅ Safe - Using QueryRawAsync with SqlParameters
@@ -190,22 +190,28 @@ var products = await repository.QueryRawAsync<Product>(
 	cancellationToken);
 ```
 
-### Configuration-Based Source Selection
+### Query Sources
 
-The `DataSpecification.For<TData>(string source)` overload allows specifying a custom table/view/subquery source:
+`DataQuery.For<TData>(DataQuerySource source)` reads from something other than the entity's table. The source states what it is, and only two of its forms carry text of yours:
 
 ```csharp
-// ✅ SAFE: Source comes from trusted configuration
-var source = configuration["DataSources:ProductsView"] ?? "Products";
-// Value is validated against a whitelist in production
+// ✅ SAFE: a name is quoted by the dialect — [reporting].[vw_ActiveProducts]
+DataQuery.For<Product>(DataQuerySource.Table("vw_ActiveProducts", schema: "reporting"))
 
-var spec = DataSpecification
-	.For<Product>(source)
-	.Where(p => p.IsActive)
-	.OrderBy(p => p.Name);
+// ✅ SAFE: interpolated values become parameters — dbo.GetOrders(@p0, @p1)
+DataQuery.For<Product>(DataQuerySource.Raw($"dbo.GetOrders({customerId}, {since})"))
+DataQuery.For<Product>(DataQuerySource.Subquery($"SELECT * FROM Products WHERE Region = {region}"))
 
-var products = await repository.FetchAsync(spec, cancellationToken);
+// ✅ SAFE: another query, translated by the same builder with its own parameters
+DataQuery.For<Product>(DataQuerySource.Subquery(activeProducts))
+
+// ❌ UNSAFE: text built before interpolation is SQL, not a value
+string fn = $"dbo.GetOrders({customerId})";          // concatenated by you
+DataQuery.For<Product>(DataQuerySource.Raw($"{fn}"))  // the whole call becomes @p0 — a broken query, not an injection
+DataQuery.For<Product>(DataQuerySource.Raw(FormattableStringFactory.Create(fn)))  // this one IS an injection
 ```
+
+Only the literal text of the interpolated string reaches the statement. A `Raw` or `Subquery` whose *format* comes from user input is the same vulnerability as any dynamic SQL; a `Table` name from configuration is safe because it is quoted, never interpreted.
 
 ### Security Checklist
 

@@ -17,7 +17,7 @@
 namespace System.Data;
 
 /// <summary>
-/// Configuration options governing how <see cref="DataSqlBuilderBase"/> translates specifications to SQL.
+/// Configuration options governing how <see cref="DataSqlBuilderBase"/> translates queries to SQL.
 /// </summary>
 /// <remarks>
 /// <para>

@@ -6,8 +6,8 @@ namespace System.Data.Tests;
 /// </summary>
 public sealed class SqlBuilderInCollectionTests
 {
-	private static DataSpecification<PredicateEntity, PredicateEntity> SpecFor(IReadOnlyCollection<int> ids) =>
-		DataSpecification.For<PredicateEntity>()
+	private static DataQuery<PredicateEntity, PredicateEntity> SpecFor(IReadOnlyCollection<int> ids) =>
+		DataQuery.For<PredicateEntity>()
 			.Where(e => ids.Contains(e.Id))
 			.Build();
 
@@ -152,7 +152,7 @@ public sealed class SqlBuilderInCollectionTests
 	{
 		var builder = new MsDataSqlBuilder();
 		int[] ids = Ids(3);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => SqlFunctions.InTable(e.Id, ids, "dbo.IntList"))
 			.Build();
 
@@ -171,7 +171,7 @@ public sealed class SqlBuilderInCollectionTests
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
 		int[] ids = Ids(3);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => SqlFunctions.InTable(e.Id, ids, "dbo.IntList"))
 			.Build();
 
@@ -188,7 +188,7 @@ public sealed class SqlBuilderInCollectionTests
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
 		int[] ids = Ids(3);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => SqlFunctions.InArray(e.Id, ids))
 			.Build();
 
@@ -200,7 +200,7 @@ public sealed class SqlBuilderInCollectionTests
 	{
 		var builder = new PostgreDataSqlBuilder();
 		int[] ids = Ids(3);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => SqlFunctions.InArray(e.Id, ids))
 			.Build();
 
@@ -215,7 +215,7 @@ public sealed class SqlBuilderInCollectionTests
 	{
 		var builder = new MsDataSqlBuilder();
 		int[] ids = Ids(3);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => SqlFunctions.InArray(e.Id, ids))
 			.Build();
 
@@ -231,7 +231,7 @@ public sealed class SqlBuilderInCollectionTests
 			InClauseBatchSize = 10
 		});
 		int[] ids = Ids(25);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => !ids.Contains(e.Id))
 			.Build();
 

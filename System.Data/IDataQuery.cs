@@ -20,14 +20,14 @@ using System.Linq.Expressions;
 namespace System.Data;
 
 /// <summary>
-/// Defines a specification for querying data with SQL-specific filtering, joins, grouping, sorting, and paging.
+/// Defines a query over data with SQL-specific filtering, joins, grouping, sorting, and paging.
 /// </summary>
 /// <typeparam name="TData">The type of data to query.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
 /// <remarks>
-/// <para>Use <see cref="DataSpecification.For{TEntity}()"/> to create specifications using a fluent builder pattern.</para>
+/// <para>Use <see cref="DataQuery.For{TEntity}()"/> to create queries using a fluent builder pattern.</para>
 /// </remarks>
-public interface IDataSpecification<TData, TResult>
+public interface IDataQuery<TData, TResult>
 	where TData : class
 {
 	/// <summary>
@@ -42,9 +42,9 @@ public interface IDataSpecification<TData, TResult>
 	LambdaExpression Selector { get; }
 
 	/// <summary>
-	/// Gets the join specifications to apply in the query.
+	/// Gets the join clauses to apply in the query.
 	/// </summary>
-	IReadOnlyList<IJoinSpecification> Joins { get; }
+	IReadOnlyList<IJoinClause> Joins { get; }
 
 	/// <summary>
 	/// Gets the grouping expressions to apply to the query.
@@ -57,9 +57,9 @@ public interface IDataSpecification<TData, TResult>
 	LambdaExpression? Having { get; }
 
 	/// <summary>
-	/// Gets the collection of ordering specifications.
+	/// Gets the collection of ordering clauses.
 	/// </summary>
-	IReadOnlyList<OrderSpecification> OrderBy { get; }
+	IReadOnlyList<OrderClause> OrderBy { get; }
 
 	/// <summary>
 	/// Gets the number of data to skip.
@@ -85,27 +85,17 @@ public interface IDataSpecification<TData, TResult>
 	bool IsDistinct { get; }
 
 	/// <summary>
-	/// Gets the optional source table, view, or raw SQL subquery to use in the FROM clause
-	/// instead of the default table name derived from <typeparamref name="TData"/>.
+	/// Gets the <c>FROM</c> source replacing the table derived from <typeparamref name="TData"/>,
+	/// or <see langword="null"/> to read the entity's own table.
 	/// </summary>
 	/// <remarks>
-	/// <para>
-	/// When set, this value replaces the default <c>FROM [TableName]</c> clause.
-	/// It can be a simple view or table name (e.g., <c>"vw_ActiveProducts"</c>),
-	/// or a raw SQL subquery (e.g., <c>"SELECT * FROM Products WHERE Region = 'EU'"</c>).
-	/// </para>
-	/// <para>
-	/// <strong>SQL Injection Warning:</strong> The source string is inserted into the generated SQL
-	/// without parameterization. Callers must ensure the value is safe and does not originate from
-	/// untrusted user input.
-	/// </para>
-	/// <para>
-	/// <strong>Column Alignment:</strong> When using a raw SQL subquery, the subquery must select
-	/// all columns required by the <typeparamref name="TData"/> entity type (matching property names
-	/// or <see cref="System.ComponentModel.DataAnnotations.Schema.ColumnAttribute"/> names).
-	/// </para>
+	/// A source states what it is — a quoted table or view, SQL kept as written with its values
+	/// parameterised, or a derived table — so the builder renders it without inspecting any text.
+	/// Its columns must match the properties of <typeparamref name="TData"/> (by name, or by
+	/// <see cref="System.ComponentModel.DataAnnotations.Schema.ColumnAttribute"/>). UPDATE and DELETE
+	/// require the entity's own table and reject a query that has a source.
 	/// </remarks>
-	string? Source { get; }
+	DataQuerySource? Source { get; }
 
 	/// <summary>
 	/// Gets a value indicating how the selector expression is evaluated.
@@ -170,9 +160,9 @@ public enum SqlJoinType
 }
 
 /// <summary>
-/// Represents a join specification for a SQL query.
+/// Represents a join clause for a SQL query.
 /// </summary>
-public interface IJoinSpecification
+public interface IJoinClause
 {
 	/// <summary>
 	/// Gets the left side entity type of the join.
@@ -203,6 +193,6 @@ public interface IJoinSpecification
 }
 
 /// <summary>
-/// Represents an ordering specification for SQL queries.
+/// Represents an ordering clause for SQL queries.
 /// </summary>
-public readonly record struct OrderSpecification(LambdaExpression KeySelector, bool Descending);
+public readonly record struct OrderClause(LambdaExpression KeySelector, bool Descending);

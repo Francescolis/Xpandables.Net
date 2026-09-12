@@ -1,3 +1,48 @@
+## v10.0.15 - 2026-09-12
+
+### Xpandables.Data — compiled queries and a clearer name for the query object
+
+- **Renamed** `IDataSpecification` → `IDataQuery`, `DataSpecification` → `DataQuery`,
+  `DataSpecificationBuilder` → `DataQueryBuilder`, `IJoinSpecification` → `IJoinClause` and
+  `OrderSpecification` → `OrderClause`. The type describes a full query (projection, joins, grouping,
+  ordering, paging), not a predicate; the *Specification* name now belongs only to
+  `System.Validations`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** compiled queries: `DataQuery.Compile(...)` runs the fluent factory once, property reads
+  off the argument type — your own `IDataQueryArgs` record, or a ready-made `DataQueryArgs<T1..T8>`
+  holder — become SQL parameter placeholders, and `Bind(...)` fills them at execution time. An `int` slot also drives `Skip`, `Take`, `Top` and `Page`, which are then
+  parameterised rather than inlined. The SQL is produced once per `IDataSqlBuilder`; the repository
+  skips translation entirely. `BuildSelect` drops from 2.5 µs / 6 KB to about 100 ns / 0.5 KB per call.
+- **Replaced** `DataQuery.For<T>(string source)` by `For<T>(DataQuerySource)`. The string overload
+  guessed the source's nature from its text — `Contains("SELECT")` — and quoted everything else as
+  an identifier, so `For<T>("dbo.GetOrders()")` produced `FROM [dbo.GetOrders()]`. `DataQuerySource`
+  states the kind: `Table(name, schema)` is quoted by the dialect, `Raw($"…")` and `Subquery($"…")`
+  keep their text and turn interpolated values into parameters, `Subquery(IDataQuery)` translates a
+  nested query with shared parameters. The SQL-injection caveat on the source is gone with the
+  unparameterised path. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `QuoteIdentifier` in the five dialects to escape the closing quote character inside a
+  name (`a]b` → `[a]]b]`) instead of only trimming outer quotes.
+- **Changed** `DataSqlBuilderBase.AppendPaging` to receive rendered operands (`string?`) instead of
+  `int?`, so a dialect emits a parameter reference and a literal the same way. Custom dialects must
+  update the override. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `SqlParameter.ArgumentIndex`, `ArgumentTransform` and `IsArgument`; applying an unbound
+  placeholder to a command throws.
+- **Improved** the mapper: a client-side selector is now compiled once per expression instance and
+  shared across readers, instead of once per `QueryAsync`. Materialising 100 rows through an
+  untranslatable selector drops from 203 µs to 22 µs when the query is compiled or held in a static
+  field.
+- **Renamed** the `Xpandables.Handlers.Generators` package to `Xpandables.Generators`: one analyzer
+  package now carries every Xpandables source generator. Generators have no runtime dependency and
+  react only to the types of their own library, so a single package costs nothing for libraries a
+  project does not use. Update the package reference; the generated code is unchanged.
+- **Added** `[DataQueryArgs]` and the `DataQueryArgsGenerator` in `Xpandables.Generators`: a
+  `partial` argument type gets its `IDataQueryArgs` implementation, `ReadSlots()` and a registration
+  of its slot order with a constructor-based placeholder factory, all generated at build time, with
+  diagnostics XDQ001–XDQ003 for shapes that could not work. The library discovers nothing about an
+  argument type at run time — no reflection, no `GetUninitializedObject`, no compiled lambda — so
+  Native AOT behaves exactly like the JIT. A type written without the generator is registered with
+  `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile`.
+- **Added** the `System.Data.Benchmarks` project (BenchmarkDotNet) behind these numbers.
+
 ## v11.1.0 - 2026-08-10
 
 ### Xpandables.AsyncPaged — paged LINQ now shadows the BCL names

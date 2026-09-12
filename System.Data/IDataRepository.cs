@@ -31,7 +31,7 @@ public interface IDataRepository : IDisposable, IAsyncDisposable;
 /// <remarks>
 /// <para>
 /// This interface provides methods for querying, inserting, updating, and deleting data
-/// using ADO.NET with parameterized SQL. It supports <see cref="IDataSpecification{Tdata, TResult}"/>
+/// using ADO.NET with parameterized SQL. It supports <see cref="IDataQuery{Tdata, TResult}"/>
 /// for type-safe query building and <see cref="DataUpdater{TSource}"/> for bulk updates.
 /// </para>
 /// <para>
@@ -44,84 +44,84 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	where TData : class
 {
 	/// <summary>
-	/// Asynchronously retrieves data matching the specification.
+	/// Asynchronously retrieves data matching the query.
 	/// </summary>
-	/// <typeparam name="TResult">The type of the result projected by the specification.</typeparam>
-	/// <param name="specification">The query specification defining filtering, ordering, and paging.</param>
+	/// <typeparam name="TResult">The type of the result projected by the query.</typeparam>
+	/// <param name="query">The query defining filtering, ordering, and paging.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>An async enumerable of matching results.</returns>
-	IAsyncEnumerable<TResult> QueryAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	IAsyncEnumerable<TResult> QueryAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Executes an asynchronous, paged query using the specified query specification and returns a sequence of results.
+	/// Executes an asynchronous, paged query using the specified query and returns a sequence of results.
 	/// </summary>
 	/// <remarks>Use this method to efficiently retrieve large datasets in pages without loading all results
 	/// into memory at once. The returned enumerable supports asynchronous iteration and paging, which is suitable for
 	/// scenarios where data volume may be significant.</remarks>
 	/// <typeparam name="TResult">The type of the result elements returned by the query.</typeparam>
-	/// <param name="specification">The query specification that defines the criteria and projection for the query operation.</param>
+	/// <param name="query">The query that defines the criteria and projection for the query operation.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous query operation.</param>
 	/// <returns>An asynchronous paged enumerable that yields result elements of type TResult according to the specified query
-	/// specification.</returns>
+	/// query.</returns>
 	IAsyncPagedEnumerable<TResult> QueryPagedAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(
-		IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+		IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously retrieves a single data matching the specification, or throws if not exactly one.
+	/// Asynchronously retrieves a single data matching the query, or throws if not exactly one.
 	/// </summary>
 	/// <typeparam name="TResult">The type of the result.</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The single matching result.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when zero or more than one result exists.</exception>
-	Task<TResult> QuerySingleAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	Task<TResult> QuerySingleAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously retrieves a single data matching the specification, or default if none exists.
+	/// Asynchronously retrieves a single data matching the query, or default if none exists.
 	/// </summary>
 	/// <typeparam name="TResult">The type of the result.</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The single matching result, or default if none found.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when more than one result exists.</exception>
-	Task<TResult?> QuerySingleOrDefaultAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	Task<TResult?> QuerySingleOrDefaultAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously retrieves the first data matching the specification.
+	/// Asynchronously retrieves the first data matching the query.
 	/// </summary>
 	/// <typeparam name="TResult">The type of the result.</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The first matching result.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when no results exist.</exception>
-	Task<TResult> QueryFirstAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	Task<TResult> QueryFirstAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously retrieves the first data matching the specification, or default if none exists.
+	/// Asynchronously retrieves the first data matching the query, or default if none exists.
 	/// </summary>
 	/// <typeparam name="TResult">The type of the result.</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The first matching result, or default if none found.</returns>
-	Task<TResult?> QueryFirstOrDefaultAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	Task<TResult?> QueryFirstOrDefaultAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously counts data matching the specification.
+	/// Asynchronously counts data matching the query.
 	/// </summary>
-	/// <typeparam name="TResult">The result type (used for specification compatibility).</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <typeparam name="TResult">The result type (used for query compatibility).</typeparam>
+	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The count of matching data.</returns>
-	Task<long> CountAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	Task<long> CountAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously checks if any data matches the specification.
+	/// Asynchronously checks if any data matches the query.
 	/// </summary>
-	/// <typeparam name="TResult">The result type (used for specification compatibility).</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <typeparam name="TResult">The result type (used for query compatibility).</typeparam>
+	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns><see langword="true"/> if any data matches; otherwise, <see langword="false"/>.</returns>
-	Task<bool> ExistsAsync<TResult>(IDataSpecification<TData, TResult> specification, CancellationToken cancellationToken = default);
+	Task<bool> ExistsAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Executes a raw SQL query and returns results.
@@ -157,7 +157,7 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 
 	/// <summary>
 	/// Executes a raw SQL query and maps each row using an expression selector,
-	/// reusing the same mapping pipeline as <see cref="DataSpecification"/>-based queries.
+	/// reusing the same mapping pipeline as <see cref="DataQuery"/>-based queries.
 	/// </summary>
 	/// <remarks>
 	/// <para>
@@ -220,19 +220,19 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Updates data matching the specification using the provided updater.
+	/// Updates data matching the query using the provided updater.
 	/// </summary>
-	/// <param name="specification">The specification defining which data to update.</param>
+	/// <param name="query">The query defining which data to update.</param>
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
-	Task<int> UpdateAsync(IDataSpecification<TData, TData> specification, DataUpdater<TData> updater, CancellationToken cancellationToken = default);
+	Task<int> UpdateAsync(IDataQuery<TData, TData> query, DataUpdater<TData> updater, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Deletes data matching the specification.
+	/// Deletes data matching the query.
 	/// </summary>
-	/// <param name="specification">The specification defining which data to delete.</param>
+	/// <param name="query">The query defining which data to delete.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
-	Task<int> DeleteAsync(IDataSpecification<TData, TData> specification, CancellationToken cancellationToken = default);
+	Task<int> DeleteAsync(IDataQuery<TData, TData> query, CancellationToken cancellationToken = default);
 }
