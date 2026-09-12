@@ -30,7 +30,7 @@ dotnet add package Microsoft.Data.Sqlite
 
 ## Queries
 
-`DataQuery` supports filtering, projection, joins, grouping, HAVING, ordering, paging, distinct queries, and custom table/view sources.
+`DataQuery` supports filtering, projection, joins, grouping, HAVING, ordering, paging, distinct queries, and custom sources — a view, a table-valued function, a derived table or another query.
 
 ```csharp
 using System.Data;
@@ -56,6 +56,20 @@ Expression<Func<Account, bool>> filter = account =>
 ```
 
 Boolean expressions, nullable values, enum comparisons, string methods, collection `Contains`, conditional expressions, and SQL aggregate markers are translated when their expression shape is supported.
+
+### Sources
+
+`For<T>()` reads the entity's table (from `[Table]` or the type name). `For<T>(DataQuerySource)` reads from something else, and the source says what it is — the builder never inspects text to decide:
+
+```csharp
+DataQuerySource.Table("vw_ActiveProducts", schema: "reporting")          // quoted by the dialect
+DataQuerySource.Raw($"dbo.GetOrders({customerId}, {since})")              // as written; values → @p0, @p1
+DataQuerySource.Raw($"[dbo].[Products] WITH (NOLOCK)")                    // as written, no values
+DataQuerySource.Subquery($"SELECT * FROM Products WHERE Region = {region}") // parenthesised; values → parameters
+DataQuerySource.Subquery(activeProducts)                                   // another IDataQuery, translated with the same builder
+```
+
+Interpolated values in `Raw` and `Subquery` are always parameters; the text of the string is yours and is dialect-specific by nature (Oracle wants `TABLE(fn())`, for instance). `Subquery(IDataQuery)` merges the inner query's parameters — compiled-query slots included — with the outer statement's. A query with a source can be read and counted but not updated or deleted. The columns a source exposes must match the entity's properties.
 
 ### Predicate Composition
 
@@ -287,7 +301,7 @@ Use the keyed overloads when the application has more than one connection or dat
 - `DataUnitOfWork`
 - `DataConnectionScope`
 - `DataTransaction`
-- `DataQuery`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
+- `DataQuery`, `DataQuerySource`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
 - `DataUpdater<TEntity>`
 - `IDataSqlBuilder` and the five dialect builders
 - `DataSqlMapper`

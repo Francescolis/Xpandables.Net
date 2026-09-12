@@ -150,7 +150,8 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		identifier = identifier.Trim('"');
+		// Escape an inner quote so the identifier cannot end early.
+		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
 		return $"\"{identifier}\"";
 	}
 

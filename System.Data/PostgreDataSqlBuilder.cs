@@ -194,8 +194,8 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing quotes and re-wrap
-		identifier = identifier.Trim('"');
+		// Remove any existing quotes, then escape an inner quote so the identifier cannot end early.
+		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
 		return $"\"{identifier}\"";
 	}
 

@@ -448,6 +448,6 @@ internal sealed class BoundDataQuery<[DynamicallyAccessedMembers(DynamicallyAcce
 	public int? Take => DataQueryArgs.ResolvePaging(Template.Take, arguments);
 	public int? Top => DataQueryArgs.ResolvePaging(Template.Top, arguments);
 	public bool IsDistinct => Template.IsDistinct;
-	public string? Source => Template.Source;
+	public DataQuerySource? Source => Template.Source;
 	public SelectorEvaluation SelectorEvaluation => Template.SelectorEvaluation;
 }

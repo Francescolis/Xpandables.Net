@@ -12,6 +12,15 @@
   holder — become SQL parameter placeholders, and `Bind(...)` fills them at execution time. An `int` slot also drives `Skip`, `Take`, `Top` and `Page`, which are then
   parameterised rather than inlined. The SQL is produced once per `IDataSqlBuilder`; the repository
   skips translation entirely. `BuildSelect` drops from 3.7 µs / 6 KB to about 100 ns / 300 B per call.
+- **Replaced** `DataQuery.For<T>(string source)` by `For<T>(DataQuerySource)`. The string overload
+  guessed the source's nature from its text — `Contains("SELECT")` — and quoted everything else as
+  an identifier, so `For<T>("dbo.GetOrders()")` produced `FROM [dbo.GetOrders()]`. `DataQuerySource`
+  states the kind: `Table(name, schema)` is quoted by the dialect, `Raw($"…")` and `Subquery($"…")`
+  keep their text and turn interpolated values into parameters, `Subquery(IDataQuery)` translates a
+  nested query with shared parameters. The SQL-injection caveat on the source is gone with the
+  unparameterised path. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `QuoteIdentifier` in the five dialects to escape the closing quote character inside a
+  name (`a]b` → `[a]]b]`) instead of only trimming outer quotes.
 - **Changed** `DataSqlBuilderBase.AppendPaging` to receive rendered operands (`string?`) instead of
   `int?`, so a dialect emits a parameter reference and a literal the same way. Custom dialects must
   update the override. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).

@@ -324,6 +324,24 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(query);
 		var parameters = new List<SqlParameter>();
+		return new SqlQueryResult(BuildSelectInto(query, parameters), parameters);
+	}
+
+	/// <summary>
+	/// Translates a SELECT statement, appending its parameters to a list the caller owns. This is
+	/// how a query becomes the derived table of another (<see cref="DataQuerySource.Subquery{TData, TResult}(IDataQuery{TData, TResult})"/>):
+	/// sharing the list keeps parameter names unique across the outer and inner statements.
+	/// </summary>
+	/// <param name="query">The query to translate.</param>
+	/// <param name="parameters">The parameter list to append to.</param>
+	/// <returns>The SELECT statement text.</returns>
+	protected internal string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query,
+		List<SqlParameter> parameters)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(query);
+		ArgumentNullException.ThrowIfNull(parameters);
 		var sql = new StringBuilder();
 
 		string tableName = GetTableName<TEntity>();
@@ -351,7 +369,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		sql.Append(FormatColumnList(columns));
 		sql.Append("\nFROM ");
-		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias);
+		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
 
 		AppendJoins(sql, query.Joins, bindings, parameters);
 
@@ -402,7 +420,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			query.Skip is int skip ? RenderPagingValue(skip, parameters, out _) : null,
 			!limitBeforeColumns && (query.Take ?? query.Top) is int take ? RenderPagingValue(take, parameters, out _) : null);
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return sql.ToString();
 	}
 
 	/// <inheritdoc />
@@ -429,7 +447,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		sql.Append("SELECT ");
 		sql.Append(requiresSubquery ? "1" : "COUNT(*)");
 		sql.Append("\nFROM ");
-		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias);
+		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
 		AppendJoins(sql, query.Joins, bindings, parameters);
 
 		if (query.Predicate != null)
@@ -653,7 +671,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(updater);
 
-		if (!string.IsNullOrEmpty(query.Source))
+		if (query.Source is not null)
 		{
 			throw new InvalidOperationException("UPDATE operations are not supported when a custom source is specified. Use the default table name instead.");
 		}
@@ -703,7 +721,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
-		if (!string.IsNullOrEmpty(query.Source))
+		if (query.Source is not null)
 		{
 			throw new InvalidOperationException("DELETE operations are not supported when a custom source is specified. Use the default table name instead.");
 		}
@@ -798,31 +816,26 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected static bool IsZeroPagingValue(string? operand) => operand == "0";
 
 	/// <summary>
-	/// Appends the FROM source clause to the SQL, using either a custom source or the default table name.
+	/// Appends the FROM operand: the entity's table, or the query's <see cref="DataQuerySource"/>
+	/// rendered the way its kind dictates — the source says what it is, nothing is inferred from text.
 	/// </summary>
-	private void AppendFromSource(StringBuilder sql, string? source, string tableName, string alias)
+	private void AppendFromSource(StringBuilder sql, DataQuerySource? source, string tableName, string alias, List<SqlParameter> parameters)
 	{
-		if (!string.IsNullOrEmpty(source))
-		{
-			if (source.Contains("SELECT", StringComparison.OrdinalIgnoreCase))
-			{
-				sql.Append('(');
-				sql.Append(source);
-				sql.Append(") ");
-			}
-			else
-			{
-				sql.Append(QuoteIdentifier(source));
-				sql.Append(' ');
-			}
-		}
-		else
-		{
-			sql.Append(tableName);
-			sql.Append('\n');
-		}
-
+		sql.Append(source is null ? tableName : source.Render(this, parameters));
+		sql.Append(' ');
 		sql.Append(alias);
+	}
+
+	/// <summary>
+	/// Appends a parameter for a value interpolated into a <see cref="DataQuerySource"/> and
+	/// returns its reference, so the value never becomes SQL text.
+	/// </summary>
+	protected internal string AddSourceParameter(object? value, List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(parameters);
+		string paramName = NextParameterName(parameters);
+		parameters.Add(CreateSqlParameter(paramName, value, null));
+		return $"{ParameterPrefix}{paramName}";
 	}
 
 	/// <summary>

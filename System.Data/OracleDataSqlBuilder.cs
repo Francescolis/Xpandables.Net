@@ -136,8 +136,8 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing double quotes and re-wrap
-		identifier = identifier.Trim('"');
+		// Remove any existing double quotes, then escape an inner quote so the identifier cannot end early.
+		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
 		return $"\"{identifier}\"";
 	}
 

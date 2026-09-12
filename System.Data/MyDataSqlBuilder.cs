@@ -126,8 +126,8 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing backticks and re-wrap
-		identifier = identifier.Trim('`');
+		// Remove any existing backticks, then escape an inner backtick so the identifier cannot end early.
+		identifier = identifier.Trim('`').Replace("`", "``", StringComparison.Ordinal);
 		return $"`{identifier}`";
 	}
 

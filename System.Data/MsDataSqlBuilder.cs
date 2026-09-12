@@ -158,8 +158,9 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
 
-		// Remove any existing brackets and re-wrap
-		identifier = identifier.Trim('[', ']');
+		// Remove any existing brackets, then escape a closing bracket inside the name so the
+		// identifier cannot end early: [a]]b] is the identifier a]b.
+		identifier = identifier.Trim('[', ']').Replace("]", "]]", StringComparison.Ordinal);
 		return $"[{identifier}]";
 	}
 

@@ -23,16 +23,17 @@ public sealed class DataQueryTests
     [Fact]
     public void For_With_Source_Should_Set_Source()
     {
-		DataQuery<TestEntity, TestEntity> spec = DataQuery.For<TestEntity>("vw_Active").Build();
-        Assert.Equal("vw_Active", spec.Source);
+		DataQuerySource source = DataQuerySource.Table("vw_Active");
+		DataQuery<TestEntity, TestEntity> spec = DataQuery.For<TestEntity>(source).Build();
+        Assert.Same(source, spec.Source);
     }
 
     [Fact]
     public void For_With_Null_Or_Whitespace_Source_Should_Throw()
     {
-        Assert.Throws<ArgumentNullException>(() => DataQuery.For<TestEntity>(null!));
-        Assert.Throws<ArgumentException>(() => DataQuery.For<TestEntity>(""));
-        Assert.Throws<ArgumentException>(() => DataQuery.For<TestEntity>("   "));
+        Assert.Throws<ArgumentNullException>(() => DataQuery.For<TestEntity>((DataQuerySource)null!));
+        Assert.Throws<ArgumentException>(() => DataQuerySource.Table(""));
+        Assert.Throws<ArgumentException>(() => DataQuerySource.Table("   "));
     }
 
     [Fact]

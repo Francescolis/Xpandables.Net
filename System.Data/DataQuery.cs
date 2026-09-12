@@ -59,27 +59,22 @@ public static class DataQuery
 			isDistinct: false);
 
 	/// <summary>
-	/// Creates a new query builder for the specified entity type,
-	/// using the given source as the FROM clause instead of the default table name.
+	/// Creates a new query builder for the specified entity type, reading from
+	/// <paramref name="source"/> instead of the entity's own table.
 	/// </summary>
 	/// <typeparam name="TData">The type of data to query.</typeparam>
 	/// <param name="source">
-	/// The table name, view name, or raw SQL subquery to use in the FROM clause.
-	/// <para>
-	/// <strong>SQL Injection Warning:</strong> This value is inserted into the generated SQL
-	/// without parameterization. Callers must ensure the value is safe and does not originate from
-	/// untrusted user input.
-	/// </para>
-	/// <para>
-	/// <strong>Column Alignment:</strong> When using a raw SQL subquery, the subquery must select
-	/// all columns required by the <typeparamref name="TData"/> entity type.
-	/// </para>
+	/// What to read from: <see cref="DataQuerySource.Table"/> for a table or view,
+	/// <see cref="DataQuerySource.Raw(FormattableString)"/> for a table-valued function or any SQL
+	/// operand, <see cref="DataQuerySource.Subquery(FormattableString)"/> or
+	/// <see cref="DataQuerySource.Subquery{TData, TResult}(IDataQuery{TData, TResult})"/> for a derived table.
+	/// Its columns must match the properties of <typeparamref name="TData"/>.
 	/// </param>
 	/// <returns>A new query builder instance.</returns>
-	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(string source)
+	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(DataQuerySource source)
 		where TData : class
 	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(source);
+		ArgumentNullException.ThrowIfNull(source);
 		return new(
 			source: source,
 			predicate: null,
@@ -339,7 +334,7 @@ public static class DataQuery
 public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>
 	where TData : class
 {
-	private readonly string? _source;
+	private readonly DataQuerySource? _source;
 	private LambdaExpression? _predicate;
 	private readonly List<IJoinClause> _joins;
 	private readonly List<LambdaExpression> _groupBy;
@@ -351,7 +346,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	private bool _isDistinct;
 
 	internal DataQueryBuilder(
-		string? source,
+		DataQuerySource? source,
 		LambdaExpression? predicate,
 		List<IJoinClause> joins,
 		List<LambdaExpression> groupBy,
@@ -1248,13 +1243,13 @@ public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 	public bool IsDistinct { get; }
 
 	/// <inheritdoc />
-	public string? Source { get; }
+	public DataQuerySource? Source { get; }
 
 	/// <inheritdoc />
 	public SelectorEvaluation SelectorEvaluation { get; }
 
 	internal DataQuery(
-		string? source,
+		DataQuerySource? source,
 		LambdaExpression? predicate,
 		LambdaExpression selector,
 		ImmutableArray<IJoinClause> joins,
