@@ -21,6 +21,9 @@
   <Project Path="System.AsyncPaged/System.AsyncPaged.csproj" Id="20aebbf3-10d4-4889-bd07-4c71f3e5d6e6">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.Data.Benchmarks/System.Data.Benchmarks.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Data.Tests/System.Data.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>

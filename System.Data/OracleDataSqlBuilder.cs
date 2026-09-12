@@ -142,10 +142,10 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, int? skip, int? take)
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
 	{
 		// Oracle 12c+ uses OFFSET/FETCH NEXT (requires ORDER BY)
-		if (skip.HasValue || take.HasValue)
+		if (skip is not null || take is not null)
 		{
 			// OFFSET/FETCH requires an ORDER BY clause in Oracle
 			if (!sql.ToString().Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
@@ -153,18 +153,18 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 				sql.Append(" ORDER BY NULL");
 			}
 
-			if (skip.HasValue && skip.Value > 0)
+			if (skip is not null && !IsZeroPagingValue(skip))
 			{
-				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip.Value} ROWS");
+				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip} ROWS");
 			}
-			else if (take.HasValue)
+			else if (take is not null)
 			{
 				sql.Append(" OFFSET 0 ROWS");
 			}
 
-			if (take.HasValue)
+			if (take is not null)
 			{
-				sql.Append(CultureInfo.InvariantCulture, $" FETCH NEXT {take.Value} ROWS ONLY");
+				sql.Append(CultureInfo.InvariantCulture, $" FETCH NEXT {take} ROWS ONLY");
 			}
 		}
 	}
@@ -237,11 +237,8 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
-		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
+		return $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>
@@ -254,11 +251,8 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
-		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
+		return $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>
@@ -271,11 +265,8 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
-		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
+		return $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>

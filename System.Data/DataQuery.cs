@@ -21,30 +21,30 @@ using System.Linq.Expressions;
 namespace System.Data;
 
 /// <summary>
-/// Provides factory methods for creating query specifications using a fluent builder pattern.
+/// Provides factory methods for creating queries using a fluent builder pattern.
 /// <example>
 /// <code>
-/// var spec = QuerySpecification
+/// var query = DataQuery
 ///     .For&lt;Product&gt;()
 ///     .Where(p =&gt; p.IsActive)
 ///     .OrderBy(p =&gt; p.Name)
 ///     .Select(p =&gt; new ProductDto(p.Id, p.Name));
 ///     
-/// var products = await repository.FetchAsync(spec, cancellationToken);
+/// var products = await repository.QueryAsync(query, cancellationToken);
 /// </code>
 /// </example>
 /// </summary>
 /// <remarks>
-/// <para>Query specifications provide a type-safe way to define queries.</para>
+/// <para>Queries provide a type-safe, composable way to describe what to read from the database.</para>
 /// </remarks>
-public static class DataSpecification
+public static class DataQuery
 {
 	/// <summary>
-	/// Creates a new query specification builder for the specified entity type.
+	/// Creates a new query builder for the specified entity type.
 	/// </summary>
 	/// <typeparam name="TData">The type of data to query.</typeparam>
-	/// <returns>A new specification builder instance.</returns>
-	public static DataSpecificationBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
+	/// <returns>A new query builder instance.</returns>
+	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
 		where TData : class
 		=> new(
 			source: null,
@@ -59,7 +59,7 @@ public static class DataSpecification
 			isDistinct: false);
 
 	/// <summary>
-	/// Creates a new query specification builder for the specified entity type,
+	/// Creates a new query builder for the specified entity type,
 	/// using the given source as the FROM clause instead of the default table name.
 	/// </summary>
 	/// <typeparam name="TData">The type of data to query.</typeparam>
@@ -75,8 +75,8 @@ public static class DataSpecification
 	/// all columns required by the <typeparamref name="TData"/> entity type.
 	/// </para>
 	/// </param>
-	/// <returns>A new specification builder instance.</returns>
-	public static DataSpecificationBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(string source)
+	/// <returns>A new query builder instance.</returns>
+	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(string source)
 		where TData : class
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(source);
@@ -92,33 +92,271 @@ public static class DataSpecification
 			top: null,
 			isDistinct: false);
 	}
+
+	/// <summary>
+	/// Compiles a query with no runtime arguments. The SQL is produced once per
+	/// <see cref="IDataSqlBuilder"/> and reused on every execution.
+	/// </summary>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+		Func<DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory());
+	}
+
+	/// <summary>
+	/// Compiles a query with one runtime argument. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A slot can stand anywhere a scalar value can: comparisons, arithmetic, <c>string.Contains</c>,
+	/// <c>StartsWith</c> and <c>EndsWith</c> patterns. An <see cref="int"/> slot can also be passed to
+	/// <c>Skip</c>, <c>Take</c>, <c>Top</c> and <c>Page</c>. It cannot supply a collection for an
+	/// <c>IN</c> clause.
+	/// </para>
+	/// <para>
+	/// Every other value in the query — captured locals, <c>DateTime.UtcNow</c>, literal paging — is
+	/// evaluated once, when the SQL is first produced.
+	/// </para>
+	/// </remarks>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg">The argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
+		Func<DataQueryArgs<TArg>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg>()), static arg => [arg], arity: 1);
+	}
+
+	/// <summary>
+	/// Compiles a query whose arguments are the properties of <typeparamref name="TArgs"/>, a type
+	/// of your own implementing <see cref="IDataQueryArgs"/>. Inside <paramref name="factory"/>,
+	/// reading a property emits a parameter placeholder; an <see cref="int"/> property can also be
+	/// passed to <c>Skip</c>, <c>Take</c>, <c>Top</c> and <c>Page</c>. At execution time
+	/// <c>Bind(args)</c> reads the same properties off the instance you pass.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArgs">The argument type; its public instance properties are the slots.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	/// <exception cref="InvalidOperationException">
+	/// An <see cref="int"/> property of <typeparamref name="TArgs"/> has neither a setter nor an
+	/// auto-property backing field, so it cannot carry the paging marker.
+	/// </exception>
+	public static CompiledDataQuery<TData, TArgs, TResult> Compile<
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)] TArgs,
+		TResult>(
+		Func<TArgs, DataQuery<TData, TResult>> factory)
+		where TData : class
+		where TArgs : IDataQueryArgs
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		TArgs placeholder = DataQueryArgs.CreatePlaceholder<TArgs>();
+		DataQueryArgs.ValidateReader(placeholder, typeof(TArgs));
+		return new(factory(placeholder), static args => args.ReadSlots(), DataQueryArgs.GetSlots(typeof(TArgs)).Length);
+	}
+
+	/// <summary>
+	/// Compiles a query with 2 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2>()));
+	}
+
+	/// <summary>
+	/// Compiles a query with 3 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2, T3}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TArg3">The third argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2, TArg3>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2, TArg3>()));
+	}
+
+	/// <summary>
+	/// Compiles a query with 4 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2, T3, T4}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TArg3">The third argument type.</typeparam>
+	/// <typeparam name="TArg4">The fourth argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2, TArg3, TArg4>()));
+	}
+
+	/// <summary>
+	/// Compiles a query with 5 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2, T3, T4, T5}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TArg3">The third argument type.</typeparam>
+	/// <typeparam name="TArg4">The fourth argument type.</typeparam>
+	/// <typeparam name="TArg5">The fifth argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>()));
+	}
+
+	/// <summary>
+	/// Compiles a query with 6 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2, T3, T4, T5, T6}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TArg3">The third argument type.</typeparam>
+	/// <typeparam name="TArg4">The fourth argument type.</typeparam>
+	/// <typeparam name="TArg5">The fifth argument type.</typeparam>
+	/// <typeparam name="TArg6">The sixth argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>()));
+	}
+
+	/// <summary>
+	/// Compiles a query with 7 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2, T3, T4, T5, T6, T7}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TArg3">The third argument type.</typeparam>
+	/// <typeparam name="TArg4">The fourth argument type.</typeparam>
+	/// <typeparam name="TArg5">The fifth argument type.</typeparam>
+	/// <typeparam name="TArg6">The sixth argument type.</typeparam>
+	/// <typeparam name="TArg7">The seventh argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>()));
+	}
+
+	/// <summary>
+	/// Compiles a query with 8 runtime arguments. Inside <paramref name="factory"/>, reading a
+	/// slot of <see cref="DataQueryArgs{T1, T2, T3, T4, T5, T6, T7, T8}"/> emits a parameter placeholder instead of a value;
+	/// the value is supplied by <c>Bind</c> on the returned query.
+	/// </summary>
+	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
+	/// <typeparam name="TData">The type of data to query.</typeparam>
+	/// <typeparam name="TArg1">The first argument type.</typeparam>
+	/// <typeparam name="TArg2">The second argument type.</typeparam>
+	/// <typeparam name="TArg3">The third argument type.</typeparam>
+	/// <typeparam name="TArg4">The fourth argument type.</typeparam>
+	/// <typeparam name="TArg5">The fifth argument type.</typeparam>
+	/// <typeparam name="TArg6">The sixth argument type.</typeparam>
+	/// <typeparam name="TArg7">The seventh argument type.</typeparam>
+	/// <typeparam name="TArg8">The eighth argument type.</typeparam>
+	/// <typeparam name="TResult">The type of the projected result.</typeparam>
+	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
+	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
+		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, DataQuery<TData, TResult>> factory)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(factory);
+		return new(factory(new DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>()));
+	}
 }
 
 /// <summary>
-/// A fluent builder for constructing query specifications.
+/// A fluent builder for constructing queries.
 /// </summary>
 /// <typeparam name="TData">The type of entity to query.</typeparam>
-public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>
+public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>
 	where TData : class
 {
 	private readonly string? _source;
 	private LambdaExpression? _predicate;
-	private readonly List<IJoinSpecification> _joins;
+	private readonly List<IJoinClause> _joins;
 	private readonly List<LambdaExpression> _groupBy;
 	private LambdaExpression? _having;
-	private readonly List<OrderSpecification> _orderBy;
+	private readonly List<OrderClause> _orderBy;
 	private int? _skip;
 	private int? _take;
 	private int? _top;
 	private bool _isDistinct;
 
-	internal DataSpecificationBuilder(
+	internal DataQueryBuilder(
 		string? source,
 		LambdaExpression? predicate,
-		List<IJoinSpecification> joins,
+		List<IJoinClause> joins,
 		List<LambdaExpression> groupBy,
 		LambdaExpression? having,
-		List<OrderSpecification> orderBy,
+		List<OrderClause> orderBy,
 		int? skip,
 		int? take,
 		int? top,
@@ -141,7 +379,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// </summary>
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
-	public DataSpecificationBuilder<TData> Where(Expression<Func<TData, bool>> predicate)
+	public DataQueryBuilder<TData> Where(Expression<Func<TData, bool>> predicate)
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
 
 	/// <summary>
@@ -157,7 +395,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <see cref="CrossJoin{TJoin}"/> call, in the same order as the lambda parameters.
 	/// </remarks>
 	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
-	public DataSpecificationBuilder<TData> Where<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+	public DataQueryBuilder<TData> Where<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
 
@@ -170,7 +408,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
 	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
-	public DataSpecificationBuilder<TData> Where<TJoin1, TJoin2>(Expression<Func<TData, TJoin1, TJoin2, bool>> predicate)
+	public DataQueryBuilder<TData> Where<TJoin1, TJoin2>(Expression<Func<TData, TJoin1, TJoin2, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
@@ -185,7 +423,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
 	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
-	public DataSpecificationBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(Expression<Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
+	public DataQueryBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(Expression<Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
 		where TJoin3 : class
@@ -201,7 +439,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <c>.Where(a).Where(b).OrWhere(c)</c> yields <c>(a AND b) OR c</c>. Build tighter groupings inside
 	/// a single lambda.
 	/// </remarks>
-	public DataSpecificationBuilder<TData> OrWhere(Expression<Func<TData, bool>> predicate)
+	public DataQueryBuilder<TData> OrWhere(Expression<Func<TData, bool>> predicate)
 		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
 
 	/// <summary>
@@ -215,7 +453,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// The <c>OR</c> applies to the whole accumulated predicate. See <see cref="OrWhere(Expression{Func{TData, bool}})"/>.
 	/// </remarks>
 	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
-	public DataSpecificationBuilder<TData> OrWhere<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+	public DataQueryBuilder<TData> OrWhere<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
 
@@ -224,7 +462,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// </summary>
 	/// <param name="predicate">The filter expression to negate.</param>
 	/// <returns>The same builder with the negated predicate applied.</returns>
-	public DataSpecificationBuilder<TData> WhereNot(Expression<Func<TData, bool>> predicate)
+	public DataQueryBuilder<TData> WhereNot(Expression<Func<TData, bool>> predicate)
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
 
 	/// <summary>
@@ -235,11 +473,11 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <param name="predicate">The filter expression to negate.</param>
 	/// <returns>The same builder with the negated predicate applied.</returns>
 	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
-	public DataSpecificationBuilder<TData> WhereNot<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+	public DataQueryBuilder<TData> WhereNot<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
 
-	private DataSpecificationBuilder<TData> AddPredicate(
+	private DataQueryBuilder<TData> AddPredicate(
 		LambdaExpression predicate,
 		ExpressionType combineWith,
 		bool negate)
@@ -278,13 +516,13 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds an inner join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> InnerJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> InnerJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
-		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Inner, onExpression, tableAlias);
+		var join = new JoinClause<TData, TJoin>(SqlJoinType.Inner, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
 	}
@@ -292,13 +530,13 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds a left join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> LeftJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> LeftJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
-		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Left, onExpression, tableAlias);
+		var join = new JoinClause<TData, TJoin>(SqlJoinType.Left, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
 	}
@@ -306,13 +544,13 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds a right join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> RightJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> RightJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
-		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Right, onExpression, tableAlias);
+		var join = new JoinClause<TData, TJoin>(SqlJoinType.Right, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
 	}
@@ -320,13 +558,13 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds a full outer join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> FullJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> FullJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
-		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Full, onExpression, tableAlias);
+		var join = new JoinClause<TData, TJoin>(SqlJoinType.Full, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
 	}
@@ -334,10 +572,10 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds a cross join to the query.
 	/// </summary>
-	public DataSpecificationBuilder<TData> CrossJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(string? tableAlias = null)
+	public DataQueryBuilder<TData> CrossJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(string? tableAlias = null)
 		where TJoin : class
 	{
-		var join = new JoinSpecification<TData, TJoin>(SqlJoinType.Cross, null, tableAlias);
+		var join = new JoinClause<TData, TJoin>(SqlJoinType.Cross, null, tableAlias);
 		_joins.Add(join);
 		return this;
 	}
@@ -348,11 +586,11 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
-	public DataSpecificationBuilder<TData> OrderBy<TKey>(Expression<Func<TData, TKey>> keySelector)
+	public DataQueryBuilder<TData> OrderBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
-		var order = new OrderSpecification(keySelector, Descending: false);
+		var order = new OrderClause(keySelector, Descending: false);
 		_orderBy.Add(order);
 		return this;
 	}
@@ -360,12 +598,12 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds ascending ordering by the specified property from a joined entity.
 	/// </summary>
-	public DataSpecificationBuilder<TData> OrderBy<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
+	public DataQueryBuilder<TData> OrderBy<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
-		var order = new OrderSpecification(keySelector, Descending: false);
+		var order = new OrderClause(keySelector, Descending: false);
 		_orderBy.Add(order);
 		return this;
 	}
@@ -376,11 +614,11 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
-	public DataSpecificationBuilder<TData> OrderByDescending<TKey>(Expression<Func<TData, TKey>> keySelector)
+	public DataQueryBuilder<TData> OrderByDescending<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
-		var order = new OrderSpecification(keySelector, Descending: true);
+		var order = new OrderClause(keySelector, Descending: true);
 		_orderBy.Add(order);
 		return this;
 	}
@@ -388,12 +626,12 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Adds descending ordering by the specified property from a joined entity.
 	/// </summary>
-	public DataSpecificationBuilder<TData> OrderByDescending<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
+	public DataQueryBuilder<TData> OrderByDescending<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
-		var order = new OrderSpecification(keySelector, Descending: true);
+		var order = new OrderClause(keySelector, Descending: true);
 		_orderBy.Add(order);
 		return this;
 	}
@@ -404,7 +642,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
-	public DataSpecificationBuilder<TData> ThenBy<TKey>(Expression<Func<TData, TKey>> keySelector)
+	public DataQueryBuilder<TData> ThenBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 		=> OrderBy(keySelector);
 
 	/// <summary>
@@ -413,7 +651,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
-	public DataSpecificationBuilder<TData> ThenByDescending<TKey>(Expression<Func<TData, TKey>> keySelector)
+	public DataQueryBuilder<TData> ThenByDescending<TKey>(Expression<Func<TData, TKey>> keySelector)
 		=> OrderByDescending(keySelector);
 
 	/// <summary>
@@ -421,9 +659,9 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// </summary>
 	/// <param name="count">The number of entities to skip.</param>
 	/// <returns>A new builder with skip applied.</returns>
-	public DataSpecificationBuilder<TData> Skip(int count)
+	public DataQueryBuilder<TData> Skip(int count)
 	{
-		ArgumentOutOfRangeException.ThrowIfNegative(count);
+		ThrowIfNegativePagingValue(count);
 		if (_top.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Skip.");
@@ -438,9 +676,9 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// </summary>
 	/// <param name="count">The maximum number of entities to return.</param>
 	/// <returns>A new builder with take applied.</returns>
-	public DataSpecificationBuilder<TData> Take(int count)
+	public DataQueryBuilder<TData> Take(int count)
 	{
-		ArgumentOutOfRangeException.ThrowIfNegative(count);
+		ThrowIfNegativePagingValue(count);
 		if (_top.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Take.");
@@ -455,9 +693,9 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// </summary>
 	/// <param name="count">The maximum number of entities to return.</param>
 	/// <returns>A new builder with TOP applied.</returns>
-	public DataSpecificationBuilder<TData> Top(int count)
+	public DataQueryBuilder<TData> Top(int count)
 	{
-		ArgumentOutOfRangeException.ThrowIfNegative(count);
+		ThrowIfNegativePagingValue(count);
 		if (_skip.HasValue || _take.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Skip, Take, or Page.");
@@ -473,14 +711,37 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <param name="pageIndex">The zero-based page index.</param>
 	/// <param name="pageSize">The number of items per page.</param>
 	/// <returns>A new builder with paging applied.</returns>
-	public DataSpecificationBuilder<TData> Page(int pageIndex, int pageSize)
+	/// <remarks>
+	/// In a compiled query both values must come from argument slots, or neither: the offset is
+	/// <c>pageIndex * pageSize</c>, and a slot multiplied by a literal has no representation. Pass
+	/// the page size as an argument too, or use <c>Skip(args.Value).Take(size)</c>.
+	/// </remarks>
+	public DataQueryBuilder<TData> Page(int pageIndex, int pageSize)
 	{
-		ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
-		ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
 		if (_top.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Page.");
 		}
+
+		bool indexIsSlot = DataQueryArgs.TryGetPagingSlot(pageIndex, out int indexSlot, out _);
+		bool sizeIsSlot = DataQueryArgs.TryGetPagingSlot(pageSize, out int sizeSlot, out _);
+
+		if (indexIsSlot != sizeIsSlot)
+		{
+			throw new NotSupportedException(
+				"Page(pageIndex, pageSize) in a compiled query needs both values from argument slots, or " +
+				"neither. Pass the page size as an argument as well, or use Skip(args.Value).Take(size).");
+		}
+
+		if (indexIsSlot)
+		{
+			_skip = DataQueryArgs.PagingProductMarker(indexSlot, sizeSlot);
+			_take = pageSize;
+			return this;
+		}
+
+		ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
+		ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
 
 		_skip = pageIndex * pageSize;
 		_take = pageSize;
@@ -488,10 +749,22 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	}
 
 	/// <summary>
+	/// Rejects a negative paging value, unless it is the marker an <see cref="int"/> argument slot
+	/// of a compiled query evaluates to.
+	/// </summary>
+	private static void ThrowIfNegativePagingValue(int count)
+	{
+		if (count < 0 && !DataQueryArgs.IsPagingMarker(count))
+		{
+			throw new ArgumentOutOfRangeException(nameof(count), count, "The paging value must be non-negative.");
+		}
+	}
+
+	/// <summary>
 	/// Applies distinct to the result set.
 	/// </summary>
 	/// <returns>A new builder with distinct applied.</returns>
-	public DataSpecificationBuilder<TData> Distinct()
+	public DataQueryBuilder<TData> Distinct()
 	{
 		_isDistinct = true;
 		return this;
@@ -501,7 +774,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// Adds a grouping expression to the query.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the grouping.</remarks>
-	public DataSpecificationBuilder<TData> GroupBy<TKey>(Expression<Func<TData, TKey>> keySelector)
+	public DataQueryBuilder<TData> GroupBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 		_groupBy.Add(keySelector);
@@ -512,7 +785,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// Adds a grouping expression to the query with a joined entity.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the grouping.</remarks>
-	public DataSpecificationBuilder<TData> GroupBy<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
+	public DataQueryBuilder<TData> GroupBy<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
@@ -524,7 +797,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// Adds a HAVING predicate applied after grouping.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the HAVING clause.</remarks>
-	public DataSpecificationBuilder<TData> Having(Expression<Func<TData, bool>> predicate)
+	public DataQueryBuilder<TData> Having(Expression<Func<TData, bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
 		_having = predicate;
@@ -535,7 +808,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// Adds a HAVING predicate applied after grouping with a joined entity.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the HAVING clause.</remarks>
-	public DataSpecificationBuilder<TData> Having<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
+	public DataQueryBuilder<TData> Having<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
@@ -544,12 +817,12 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	}
 
 	/// <summary>
-	/// Projects the entities to the specified result type and builds the specification.
+	/// Projects the entities to the specified result type and builds the query.
 	/// </summary>
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="selector">The projection expression.</param>
-	/// <returns>A completed query specification.</returns>
-	public DataSpecification<TData, TResult> Select<TResult>(Expression<Func<TData, TResult>> selector)
+	/// <returns>A completed query.</returns>
+	public DataQuery<TData, TResult> Select<TResult>(Expression<Func<TData, TResult>> selector)
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
@@ -571,7 +844,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and a joined entity to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin, TResult>(Expression<Func<TData, TJoin, TResult>> selector)
+	public DataQuery<TData, TResult> Select<TJoin, TResult>(Expression<Func<TData, TJoin, TResult>> selector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(selector);
@@ -594,7 +867,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -619,7 +892,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -645,7 +918,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -672,7 +945,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -700,7 +973,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -729,7 +1002,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -759,7 +1032,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -790,7 +1063,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -822,7 +1095,7 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	/// <summary>
 	/// Projects the entities and joined entities to the specified result type.
 	/// </summary>
-	public DataSpecification<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TJoin10, TResult>(
+	public DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TJoin10, TResult>(
 		Expression<Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TJoin10, TResult>> selector)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -856,10 +1129,10 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 	private static readonly Expression<Func<TData, TData>> _identitySelector = static e => e;
 
 	/// <summary>
-	/// Builds the specification returning the entity itself (identity projection).
+	/// Builds the query returning the entity itself (identity projection).
 	/// </summary>
-	/// <returns>A completed query specification.</returns>
-	public DataSpecification<TData, TData> Build()
+	/// <returns>A completed query.</returns>
+	public DataQuery<TData, TData> Build()
 		=> Select(_identitySelector);
 
 	/// <summary>
@@ -937,11 +1210,11 @@ public sealed class DataSpecificationBuilder<[DynamicallyAccessedMembers(Dynamic
 }
 
 /// <summary>
-/// An immutable query specification that defines how to query entities.
+/// An immutable query that defines how to query entities.
 /// </summary>
 /// <typeparam name="TData">The type of data to query.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed record DataSpecification<TData, TResult> : IDataSpecification<TData, TResult>
+public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 	where TData : class
 {
 	/// <inheritdoc />
@@ -951,7 +1224,7 @@ public sealed record DataSpecification<TData, TResult> : IDataSpecification<TDat
 	public LambdaExpression Selector { get; }
 
 	/// <inheritdoc />
-	public IReadOnlyList<IJoinSpecification> Joins { get; }
+	public IReadOnlyList<IJoinClause> Joins { get; }
 
 	/// <inheritdoc />
 	public IReadOnlyList<LambdaExpression> GroupBy { get; }
@@ -960,7 +1233,7 @@ public sealed record DataSpecification<TData, TResult> : IDataSpecification<TDat
 	public LambdaExpression? Having { get; }
 
 	/// <inheritdoc />
-	public IReadOnlyList<OrderSpecification> OrderBy { get; }
+	public IReadOnlyList<OrderClause> OrderBy { get; }
 
 	/// <inheritdoc />
 	public int? Skip { get; }
@@ -980,14 +1253,14 @@ public sealed record DataSpecification<TData, TResult> : IDataSpecification<TDat
 	/// <inheritdoc />
 	public SelectorEvaluation SelectorEvaluation { get; }
 
-	internal DataSpecification(
+	internal DataQuery(
 		string? source,
 		LambdaExpression? predicate,
 		LambdaExpression selector,
-		ImmutableArray<IJoinSpecification> joins,
+		ImmutableArray<IJoinClause> joins,
 		ImmutableArray<LambdaExpression> groupBy,
 		LambdaExpression? having,
-		ImmutableArray<OrderSpecification> orderBy,
+		ImmutableArray<OrderClause> orderBy,
 		int? skip,
 		int? take,
 		int? top,
@@ -1010,14 +1283,14 @@ public sealed record DataSpecification<TData, TResult> : IDataSpecification<TDat
 }
 
 /// <summary>
-/// Represents a join specification for a SQL query.
+/// Represents a join clause for a SQL query.
 /// </summary>
-internal sealed record JoinSpecification<
+internal sealed record JoinClause<
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TLeft,
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>(
 	SqlJoinType JoinType,
 	LambdaExpression? OnExpression,
-	string? TableAlias) : IJoinSpecification
+	string? TableAlias) : IJoinClause
 	where TLeft : class
 	where TRight : class
 {

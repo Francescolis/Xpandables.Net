@@ -51,11 +51,11 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
 	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		DbDataReader reader)
 		where TData : class
 	{
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(reader);
 
 		ReaderPlans plans = _readerPlans.GetOrCreateValue(reader);
@@ -64,13 +64,13 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		// Server-side evaluation: the SQL already projected the result columns
 		// with proper aliases. Map directly to TResult without creating an
 		// intermediate TData entity.
-		if (specification.SelectorEvaluation == SelectorEvaluation.Server)
+		if (query.SelectorEvaluation == SelectorEvaluation.Server)
 		{
 			// Scalar member projection (e.g., p => p.Name): read the column by name
 			// since the result set may contain it at any ordinal. The name and the
 			// ordinal behind it are resolved once per reader.
 			if (IsScalarType(typeof(TResult))
-				&& specification.Selector.Body is MemberExpression scalarMember)
+				&& query.Selector.Body is MemberExpression scalarMember)
 			{
 				int ordinal = plans.GetScalarOrdinal(scalarMember.Member, reader);
 				return DataScalarConverter.Convert<TResult>(reader.GetValue(ordinal));
@@ -86,15 +86,15 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		// Multi-parameter selector (joins): materialize each entity from the
 		// flat reader and invoke the selector with all of them.
-		if (specification.Selector.Parameters.Count > 1)
+		if (query.Selector.Parameters.Count > 1)
 		{
-			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(specification.Selector, reader);
+			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(query.Selector, reader);
 			return (TResult)multi.Invoke(reader);
 		}
 
 		TData entity = MapEntity<TData>(plans, reader);
 
-		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(specification.Selector);
+		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(query.Selector);
 
 		// Identity projection: no work to do beyond the materialised entity.
 		return projector is null ? (TResult)(object)entity : projector(entity);
@@ -487,6 +487,15 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		private readonly Dictionary<MemberInfo, int> _scalarOrdinals = [];
 		private readonly Dictionary<LambdaExpression, object?> _projectors = new(ReferenceEqualityComparer.Instance);
 		private readonly Dictionary<LambdaExpression, MultiSelectorPlan> _multiSelectors = new(ReferenceEqualityComparer.Instance);
+
+		/// <summary>
+		/// Compiled selectors shared by every reader, keyed by the selector instance. Compiling a
+		/// lambda costs hundreds of microseconds — more than materialising a hundred rows — and a
+		/// query kept in a static field, or a compiled query, hands the same instance to every
+		/// execution. The table lets the instance go once the query does.
+		/// </summary>
+		private static readonly ConditionalWeakTable<LambdaExpression, StrongBox<Delegate?>> _sharedProjectors = [];
+		private static readonly ConditionalWeakTable<LambdaExpression, Func<object?[], object>> _sharedInvokers = [];
 		private string[] _shape = [];
 
 		/// <summary>
@@ -575,6 +584,12 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				return (Func<TData, TResult>?)cached;
 			}
 
+			if (_sharedProjectors.TryGetValue(selector, out StrongBox<Delegate?>? shared))
+			{
+				_projectors[selector] = shared.Value;
+				return (Func<TData, TResult>?)shared.Value;
+			}
+
 			if (selector is not Expression<Func<TData, TResult>> typedSelector)
 			{
 				ParameterExpression parameter = selector.Parameters[0];
@@ -599,6 +614,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 					: typedSelector.Compile();
 
 			_projectors[selector] = projector;
+			_sharedProjectors.AddOrUpdate(selector, new StrongBox<Delegate?>(projector));
 			return projector;
 		}
 
@@ -617,7 +633,13 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				parameters[i] = BuildParameterPlan(selector.Parameters[i].Type, reader);
 			}
 
-			plan = new MultiSelectorPlan(BuildInvoker(selector), parameters);
+			if (!_sharedInvokers.TryGetValue(selector, out Func<object?[], object>? invoker))
+			{
+				invoker = BuildInvoker(selector);
+				_sharedInvokers.AddOrUpdate(selector, invoker);
+			}
+
+			plan = new MultiSelectorPlan(invoker, parameters);
 			_multiSelectors[selector] = plan;
 			return plan;
 		}

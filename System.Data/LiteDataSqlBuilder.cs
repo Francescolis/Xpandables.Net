@@ -155,21 +155,21 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, int? skip, int? take)
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
 	{
-		if (take.HasValue)
+		if (take is not null)
 		{
-			sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take.Value}");
+			sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take}");
 
-			if (skip.HasValue)
+			if (skip is not null)
 			{
-				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip.Value}");
+				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip}");
 			}
 		}
-		else if (skip.HasValue)
+		else if (skip is not null)
 		{
 			// SQLite requires LIMIT before OFFSET; -1 means no limit
-			sql.Append(CultureInfo.InvariantCulture, $" LIMIT -1 OFFSET {skip.Value}");
+			sql.Append(CultureInfo.InvariantCulture, $" LIMIT -1 OFFSET {skip}");
 		}
 	}
 
@@ -180,7 +180,7 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	/// </exception>
 	protected override void AppendJoins(
 		StringBuilder sql,
-		IReadOnlyList<IJoinSpecification> joins,
+		IReadOnlyList<IJoinClause> joins,
 		IReadOnlyList<TableBinding> bindings,
 		List<SqlParameter> parameters)
 	{
@@ -263,11 +263,8 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}%" });
-		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
+		return $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>
@@ -280,11 +277,8 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"{escapedValue}%" });
-		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
+		return $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>
@@ -297,11 +291,8 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		object? value = ExtractConstantValue(valueExpr);
-		string escapedValue = EscapeLikePattern(value?.ToString() ?? string.Empty);
-		string paramName = NextParameterName(parameters);
-		parameters.Add(new SqlParameter { Name = paramName, Value = $"%{escapedValue}" });
-		return $"({column} LIKE {ParameterPrefix}{paramName} ESCAPE '\\')";
+		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
+		return $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>

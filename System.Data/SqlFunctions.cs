@@ -17,13 +17,13 @@
 namespace System.Data;
 
 /// <summary>
-/// Provides SQL aggregate function markers for use in <see cref="DataSpecification"/> selector expressions.
+/// Provides SQL aggregate function markers for use in <see cref="DataQuery"/> selector expressions.
 /// These methods are never executed at runtime; they are translated to SQL aggregate functions
 /// by <see cref="DataSqlBuilderBase"/>.
 /// </summary>
 /// <example>
 /// <code>
-/// var spec = DataSpecification.For&lt;OrderData&gt;()
+/// var spec = DataQuery.For&lt;OrderData&gt;()
 ///     .GroupBy(o =&gt; o.Status)
 ///     .Select(o =&gt; new
 ///     {
@@ -36,7 +36,7 @@ namespace System.Data;
 public static class SqlFunctions
 {
 	private const string s_markerMethodError =
-		"This method is a SQL translation marker and must only be used inside DataSpecification selector expressions. " +
+		"This method is a SQL translation marker and must only be used inside DataQuery selector expressions. " +
 		"It cannot be invoked directly.";
 
 	/// <summary>
@@ -202,7 +202,7 @@ public static class SqlFunctions
 	/// <returns>This method is never executed; it serves as a translation marker.</returns>
 	/// <remarks>
 	/// <strong>SQL Injection Warning:</strong> the subquery is inserted into the generated SQL verbatim
-	/// and without parameterization, exactly like <see cref="IDataSpecification{TData, TResult}.Source"/>.
+	/// and without parameterization, exactly like <see cref="IDataQuery{TData, TResult}.Source"/>.
 	/// Callers must ensure it is a constant and does not originate from untrusted input. Correlate it
 	/// with the outer query using the table aliases the builder assigns (<c>t0</c> for the base entity,
 	/// <c>t1</c>, <c>t2</c>, ... for joins in declaration order).

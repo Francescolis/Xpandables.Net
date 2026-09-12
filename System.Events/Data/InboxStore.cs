@@ -63,13 +63,13 @@ public sealed class InboxStore<
 		ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
 
 		// Check for existing entry
-		DataSpecification<TDataEventInbox, TDataEventInbox> specification = DataSpecification
+		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
 			.For<TDataEventInbox>()
 			.Where(e => e.KeyId == @event.EventId && e.Consumer == consumer)
 			.Build();
 
 		TDataEventInbox? existing = await _inboxRepository
-			.QueryFirstOrDefaultAsync(specification, cancellationToken)
+			.QueryFirstOrDefaultAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 
 		if (existing is not null)
@@ -102,7 +102,7 @@ public sealed class InboxStore<
 					.SetProperty(e => e.UpdatedOn, DateTime.UtcNow);
 
 				await _inboxRepository
-					.UpdateAsync(specification, updater, cancellationToken)
+					.UpdateAsync(query, updater, cancellationToken)
 					.ConfigureAwait(false);
 
 				return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
@@ -136,7 +136,7 @@ public sealed class InboxStore<
 
 		foreach (CompletedInboxEvent evt in events)
 		{
-			DataSpecification<TDataEventInbox, TDataEventInbox> specification = DataSpecification
+			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
 				.For<TDataEventInbox>()
 				.Where(e => e.KeyId == evt.EventId && e.Consumer == evt.Consumer)
 				.Build();
@@ -150,7 +150,7 @@ public sealed class InboxStore<
 				.SetProperty(e => e.UpdatedOn, now);
 
 			await _inboxRepository
-				.UpdateAsync(specification, updater, cancellationToken)
+				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
 	}
@@ -168,7 +168,7 @@ public sealed class InboxStore<
 		foreach (FailedInboxEvent failure in failures)
 		{
 			// Get current attempt count
-			DataSpecification<TDataEventInbox, int> getSpec = DataSpecification
+			DataQuery<TDataEventInbox, int> getSpec = DataQuery
 				.For<TDataEventInbox>()
 				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
 				.Select(e => e.AttemptCount);
@@ -184,7 +184,7 @@ public sealed class InboxStore<
 								 nextAttempt < 4 ? 80 :
 								 nextAttempt < 5 ? 160 : 320;
 
-			DataSpecification<TDataEventInbox, TDataEventInbox> specification = DataSpecification
+			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
 				.For<TDataEventInbox>()
 				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
 				.Build();
@@ -199,7 +199,7 @@ public sealed class InboxStore<
 				.SetProperty(e => e.UpdatedOn, now);
 
 			await _inboxRepository
-				.UpdateAsync(specification, updater, cancellationToken)
+				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
 	}

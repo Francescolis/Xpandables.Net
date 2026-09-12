@@ -20,14 +20,14 @@ using System.Linq.Expressions;
 namespace System.Data;
 
 /// <summary>
-/// Defines a specification for querying data with SQL-specific filtering, joins, grouping, sorting, and paging.
+/// Defines a query over data with SQL-specific filtering, joins, grouping, sorting, and paging.
 /// </summary>
 /// <typeparam name="TData">The type of data to query.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
 /// <remarks>
-/// <para>Use <see cref="DataSpecification.For{TEntity}()"/> to create specifications using a fluent builder pattern.</para>
+/// <para>Use <see cref="DataQuery.For{TEntity}()"/> to create queries using a fluent builder pattern.</para>
 /// </remarks>
-public interface IDataSpecification<TData, TResult>
+public interface IDataQuery<TData, TResult>
 	where TData : class
 {
 	/// <summary>
@@ -42,9 +42,9 @@ public interface IDataSpecification<TData, TResult>
 	LambdaExpression Selector { get; }
 
 	/// <summary>
-	/// Gets the join specifications to apply in the query.
+	/// Gets the join clauses to apply in the query.
 	/// </summary>
-	IReadOnlyList<IJoinSpecification> Joins { get; }
+	IReadOnlyList<IJoinClause> Joins { get; }
 
 	/// <summary>
 	/// Gets the grouping expressions to apply to the query.
@@ -57,9 +57,9 @@ public interface IDataSpecification<TData, TResult>
 	LambdaExpression? Having { get; }
 
 	/// <summary>
-	/// Gets the collection of ordering specifications.
+	/// Gets the collection of ordering clauses.
 	/// </summary>
-	IReadOnlyList<OrderSpecification> OrderBy { get; }
+	IReadOnlyList<OrderClause> OrderBy { get; }
 
 	/// <summary>
 	/// Gets the number of data to skip.
@@ -170,9 +170,9 @@ public enum SqlJoinType
 }
 
 /// <summary>
-/// Represents a join specification for a SQL query.
+/// Represents a join clause for a SQL query.
 /// </summary>
-public interface IJoinSpecification
+public interface IJoinClause
 {
 	/// <summary>
 	/// Gets the left side entity type of the join.
@@ -203,6 +203,6 @@ public interface IJoinSpecification
 }
 
 /// <summary>
-/// Represents an ordering specification for SQL queries.
+/// Represents an ordering clause for SQL queries.
 /// </summary>
-public readonly record struct OrderSpecification(LambdaExpression KeySelector, bool Descending);
+public readonly record struct OrderClause(LambdaExpression KeySelector, bool Descending);

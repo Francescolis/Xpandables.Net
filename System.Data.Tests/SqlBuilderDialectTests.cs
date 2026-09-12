@@ -31,7 +31,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_Should_Generate_Select_SQL()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Id > 0)
             .Build();
 
@@ -122,7 +122,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildDelete_Should_Generate_Delete_SQL()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Id == 5)
             .Build();
 
@@ -138,7 +138,7 @@ public sealed class SqlBuilderDialectTests
         var builder = new MsDataSqlBuilder();
 		DataUpdater<DialectTestEntity> updater = DataUpdater.For<DialectTestEntity>()
             .SetProperty(e => e.Name, "Updated");
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Id == 1)
             .Build();
 
@@ -153,7 +153,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildCount_Should_Generate_Count_SQL()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>().Build();
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>().Build();
 
 		SqlQueryResult result = builder.BuildCount<DialectTestEntity, DialectTestEntity>(spec);
 
@@ -164,7 +164,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_AppendPaging_With_Skip_And_Take()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .OrderBy(e => e.Id)
             .Skip(5)
             .Take(10)
@@ -180,7 +180,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_AppendPaging_With_Take_Only()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Take(10)
             .Build();
 
@@ -193,7 +193,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_With_Top_Should_Generate_Top_SQL()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Top(10)
             .Build();
 
@@ -210,7 +210,7 @@ public sealed class SqlBuilderDialectTests
     public void NonSqlServerBuilder_BuildSelect_With_Top_Should_Use_Dialect_Limit(SqlDialect dialect)
     {
         IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Top(10)
             .Build();
 
@@ -236,7 +236,7 @@ public sealed class SqlBuilderDialectTests
     public void MySqlBuilder_BuildSelect_Should_Generate_Select_SQL()
     {
         var builder = new MyDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>().Build();
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>().Build();
 
 		SqlQueryResult result = builder.BuildSelect(spec);
 
@@ -247,7 +247,7 @@ public sealed class SqlBuilderDialectTests
     public void OracleBuilder_AppendPaging_Should_Use_OFFSET_FETCH()
     {
         var builder = new OracleDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .OrderBy(e => e.Id)
             .Skip(5)
             .Take(10)
@@ -263,7 +263,7 @@ public sealed class SqlBuilderDialectTests
     public void LiteSqlBuilder_AppendPaging_Should_Use_LIMIT_OFFSET()
     {
         var builder = new LiteDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Skip(5)
             .Take(10)
             .Build();
@@ -278,7 +278,7 @@ public sealed class SqlBuilderDialectTests
     public void PostgreSqlBuilder_AppendPaging_Should_Use_LIMIT_OFFSET()
     {
         var builder = new PostgreDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Skip(5)
             .Take(10)
             .Build();
@@ -293,7 +293,7 @@ public sealed class SqlBuilderDialectTests
     public void MySqlBuilder_AppendPaging_Should_Use_LIMIT_OFFSET()
     {
         var builder = new MyDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Skip(5)
             .Take(10)
             .Build();
@@ -308,7 +308,7 @@ public sealed class SqlBuilderDialectTests
     public void BuildSelect_With_Distinct_Should_Include_DISTINCT()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Distinct()
             .Build();
 
@@ -321,7 +321,7 @@ public sealed class SqlBuilderDialectTests
     public void BuildDelete_Without_Predicate_Should_Have_No_Where()
     {
         var builder = new MsDataSqlBuilder();
-		DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>().Build();
+		DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>().Build();
 
 		SqlQueryResult result = builder.BuildDelete(spec);
 
@@ -350,7 +350,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_With_Boolean_Where_Clause_Should_Generate_Correct_SQL()
     {
         var builder = new MsDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.IsDeleted)
             .Build();
 
@@ -367,7 +367,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_With_Enum_Where_Clause_Should_Generate_Correct_SQL()
     {
         var builder = new MsDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Status == TestStatus.Active)
             .Build();
 
@@ -387,7 +387,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_With_Combined_Boolean_And_Enum_Where_Clause_Should_Generate_Correct_SQL()
     {
         var builder = new MsDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.IsDeleted || e.Status == TestStatus.Active)
             .Build();
 
@@ -403,7 +403,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_With_Not_Boolean_Where_Clause_Should_Generate_Correct_SQL()
     {
         var builder = new MsDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => !e.IsDeleted)
             .Build();
 
@@ -420,7 +420,7 @@ public sealed class SqlBuilderDialectTests
     public void MsSqlBuilder_BuildSelect_With_Enum_NotEqual_Where_Clause_Should_Generate_Correct_SQL()
     {
         var builder = new MsDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Status != TestStatus.Inactive)
             .Build();
 
@@ -437,7 +437,7 @@ public sealed class SqlBuilderDialectTests
     public void PostgreSqlBuilder_BuildSelect_With_Enum_Where_Clause_Should_Generate_Correct_SQL()
     {
         var builder = new PostgreDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Status == TestStatus.Active)
             .Build();
 
@@ -472,7 +472,7 @@ public sealed class SqlBuilderDialectTests
         var selectToString = Expression.Call(selectProperty, nameof(Enum.ToString), Type.EmptyTypes);
         var selectLambda = Expression.Lambda<Func<DialectTestEntity, string>>(selectToString, selectParam);
 
-        DataSpecification<DialectTestEntity, string> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, string> spec = DataQuery.For<DialectTestEntity>()
             .Select(selectLambda);
 
         SqlQueryResult result = builder.BuildSelect(spec);
@@ -489,7 +489,7 @@ public sealed class SqlBuilderDialectTests
         TestStatus? status = null;
         string? title = null;
 
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => status == null && (title == null || e.Name!.Contains(title)))
             .Build();
 
@@ -504,7 +504,7 @@ public sealed class SqlBuilderDialectTests
     public void PostgreSqlBuilder_Should_Use_Column_TypeName_For_String_Enum_Parameters()
     {
         var builder = new PostgreDataSqlBuilder();
-        DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+        DataQuery<StringEnumEntity, StringEnumEntity> spec = DataQuery.For<StringEnumEntity>()
             .Where(e => e.Status == TestStatus.Active)
             .Build();
 
@@ -524,7 +524,7 @@ public sealed class SqlBuilderDialectTests
 
         foreach (TestStatus status in Enum.GetValues<TestStatus>())
         {
-            DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+            DataQuery<StringEnumEntity, StringEnumEntity> spec = DataQuery.For<StringEnumEntity>()
                 .Where(e => e.Status == status)
                 .Build();
 
@@ -548,7 +548,7 @@ public sealed class SqlBuilderDialectTests
 
         foreach (TestStatus status in Enum.GetValues<TestStatus>())
         {
-            DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+            DataQuery<StringEnumEntity, StringEnumEntity> spec = DataQuery.For<StringEnumEntity>()
                 .Where(e => e.Status == status)
                 .Build();
 
@@ -564,7 +564,7 @@ public sealed class SqlBuilderDialectTests
     public void PostgreSqlBuilder_Should_Flatten_And_Expressions()
     {
         var builder = new PostgreDataSqlBuilder();
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Id > 0 && e.Name != null && e.Status == TestStatus.Active)
             .Build();
 
@@ -584,7 +584,7 @@ public sealed class SqlBuilderDialectTests
         DateOnly? birthDateTo = null;
         TestStatus? role = null;
 
-        DataSpecification<StringEnumEntity, StringEnumEntity> spec = DataSpecification.For<StringEnumEntity>()
+        DataQuery<StringEnumEntity, StringEnumEntity> spec = DataQuery.For<StringEnumEntity>()
             .Where(e =>
                 (phone == null || e.Id.ToString() == phone)
                 && (birthDateFrom == null || e.Id >= birthDateFrom.Value.Day)

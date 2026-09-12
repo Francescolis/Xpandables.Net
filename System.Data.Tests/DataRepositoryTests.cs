@@ -27,7 +27,7 @@ public sealed class DataRepositoryTests
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithEmptyReader();
 
 		var results = new List<RepoEntity>();
-		await foreach (RepoEntity? item in repo.QueryAsync(DataSpecification.For<RepoEntity>().Build()))
+		await foreach (RepoEntity? item in repo.QueryAsync(DataQuery.For<RepoEntity>().Build()))
 		{
 			results.Add(item);
 		}
@@ -40,7 +40,7 @@ public sealed class DataRepositoryTests
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithEmptyReader();
 
-		RepoEntity? result = await repo.QuerySingleOrDefaultAsync(DataSpecification.For<RepoEntity>().Build());
+		RepoEntity? result = await repo.QuerySingleOrDefaultAsync(DataQuery.For<RepoEntity>().Build());
 
 		Assert.Null(result);
 	}
@@ -50,7 +50,7 @@ public sealed class DataRepositoryTests
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithEmptyReader();
 
-		RepoEntity? result = await repo.QueryFirstOrDefaultAsync(DataSpecification.For<RepoEntity>().Build());
+		RepoEntity? result = await repo.QueryFirstOrDefaultAsync(DataQuery.For<RepoEntity>().Build());
 
 		Assert.Null(result);
 	}
@@ -61,7 +61,7 @@ public sealed class DataRepositoryTests
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithEmptyReader();
 
 		await Assert.ThrowsAsync<InvalidOperationException>(() =>
-			repo.QueryFirstAsync(DataSpecification.For<RepoEntity>().Build()));
+			repo.QueryFirstAsync(DataQuery.For<RepoEntity>().Build()));
 	}
 
 	[Fact]
@@ -70,7 +70,7 @@ public sealed class DataRepositoryTests
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithEmptyReader();
 
 		await Assert.ThrowsAsync<InvalidOperationException>(() =>
-			repo.QuerySingleAsync(DataSpecification.For<RepoEntity>().Build()));
+			repo.QuerySingleAsync(DataQuery.For<RepoEntity>().Build()));
 	}
 
 	[Fact]
@@ -78,7 +78,7 @@ public sealed class DataRepositoryTests
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithScalarReader(0);
 
-		long count = await repo.CountAsync(DataSpecification.For<RepoEntity>().Build());
+		long count = await repo.CountAsync(DataQuery.For<RepoEntity>().Build());
 
 		Assert.Equal(0, count);
 	}
@@ -88,7 +88,7 @@ public sealed class DataRepositoryTests
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithScalarReader(0);
 
-		bool exists = await repo.ExistsAsync(DataSpecification.For<RepoEntity>().Build());
+		bool exists = await repo.ExistsAsync(DataQuery.For<RepoEntity>().Build());
 
 		Assert.False(exists);
 	}
@@ -98,7 +98,7 @@ public sealed class DataRepositoryTests
 	{
 		(DataRepository<RepoEntity>? repo, FakeRepoConnection? connection) = CreateRepoWithScalarReader(1);
 
-		bool exists = await repo.ExistsAsync(DataSpecification.For<RepoEntity>().Build());
+		bool exists = await repo.ExistsAsync(DataQuery.For<RepoEntity>().Build());
 
 		Assert.True(exists);
 	}
@@ -391,10 +391,23 @@ public sealed class FakeRepoConnection : DbConnection
 
 	protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => new FakeDbTransaction();
 
+	/// <summary>
+	/// The values of every parameter applied to a command this connection executed, in order.
+	/// </summary>
+	public List<object?> ExecutedParameterValues { get; } = [];
+
 	protected override DbCommand CreateDbCommand()
 	{
 		Func<DbCommand, object?>? behavior = _behaviors.Count > 0 ? _behaviors.Dequeue() : null;
-		return new FakeRepoCommand(this, behavior);
+		return new FakeRepoCommand(this, behavior is null ? null : command =>
+		{
+			foreach (DbParameter parameter in command.Parameters)
+			{
+				ExecutedParameterValues.Add(parameter.Value);
+			}
+
+			return behavior(command);
+		});
 	}
 
 	protected override void Dispose(bool disposing)

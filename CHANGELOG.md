@@ -1,3 +1,34 @@
+## Unreleased
+
+### Xpandables.Data — compiled queries and a clearer name for the query object
+
+- **Renamed** `IDataSpecification` → `IDataQuery`, `DataSpecification` → `DataQuery`,
+  `DataSpecificationBuilder` → `DataQueryBuilder`, `IJoinSpecification` → `IJoinClause` and
+  `OrderSpecification` → `OrderClause`. The type describes a full query (projection, joins, grouping,
+  ordering, paging), not a predicate; the *Specification* name now belongs only to
+  `System.Validations`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** compiled queries: `DataQuery.Compile(...)` runs the fluent factory once, property reads
+  off the argument type — your own `IDataQueryArgs` record, or a ready-made `DataQueryArgs<T1..T8>`
+  holder — become SQL parameter placeholders, and `Bind(...)` fills them at execution time. An `int` slot also drives `Skip`, `Take`, `Top` and `Page`, which are then
+  parameterised rather than inlined. The SQL is produced once per `IDataSqlBuilder`; the repository
+  skips translation entirely. `BuildSelect` drops from 3.7 µs / 6 KB to about 100 ns / 300 B per call.
+- **Changed** `DataSqlBuilderBase.AppendPaging` to receive rendered operands (`string?`) instead of
+  `int?`, so a dialect emits a parameter reference and a literal the same way. Custom dialects must
+  update the override. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `SqlParameter.ArgumentIndex`, `ArgumentTransform` and `IsArgument`; applying an unbound
+  placeholder to a command throws.
+- **Improved** the mapper: a client-side selector is now compiled once per expression instance and
+  shared across readers, instead of once per `QueryAsync`. Materialising 100 rows through an
+  untranslatable selector drops from 353 µs to 34 µs when the query is compiled or held in a static
+  field.
+- **Added** `[DataQueryArgs]` and the `DataQueryArgsGenerator` in `Xpandables.Handlers.Generators`: a
+  `partial` argument type gets its `IDataQueryArgs` implementation, `ReadSlots()` and a
+  constructor-based placeholder factory generated at build time, with diagnostics XDQ001–XDQ003 for
+  shapes that could not work. `IDataQueryArgs.ReadSlots()` is a default interface method, so a
+  hand-written override is also possible; the default compiles one reader lambda per type under a
+  JIT and falls back to reflection under Native AOT.
+- **Added** the `System.Data.Benchmarks` project (BenchmarkDotNet) behind these numbers.
+
 ## v11.1.0 - 2026-08-10
 
 ### Xpandables.AsyncPaged — paged LINQ now shadows the BCL names

@@ -28,14 +28,14 @@ dotnet add package Microsoft.Data.Sqlite
 | Oracle | `OracleDataSqlBuilder` | `"Name"` | `OFFSET/FETCH` |
 | SQLite | `LiteDataSqlBuilder` | `"Name"` | `LIMIT/OFFSET` |
 
-## Specifications
+## Queries
 
-`DataSpecification` supports filtering, projection, joins, grouping, HAVING, ordering, paging, distinct queries, and custom table/view sources.
+`DataQuery` supports filtering, projection, joins, grouping, HAVING, ordering, paging, distinct queries, and custom table/view sources.
 
 ```csharp
 using System.Data;
 
-DataSpecification<Order, OrderSummary> specification = DataSpecification
+DataQuery<Order, OrderSummary> query = DataQuery
     .For<Order>()
     .Where(order => order.CustomerId == customerId
         && order.IsDeleted == false)
@@ -43,7 +43,7 @@ DataSpecification<Order, OrderSummary> specification = DataSpecification
     .Page(pageIndex, pageSize)
     .Select(order => new OrderSummary(order.Id, order.Total));
 
-IAsyncEnumerable<OrderSummary> orders = repository.QueryAsync(specification);
+IAsyncEnumerable<OrderSummary> orders = repository.QueryAsync(query);
 ```
 
 Optional filters should be expressed in the predicate. Closure-only branches are simplified before SQL is emitted:
@@ -62,7 +62,7 @@ Boolean expressions, nullable values, enum comparisons, string methods, collecti
 Multiple `Where` calls combine with `AND`. `OrWhere` combines with `OR` and applies to the whole accumulated predicate, so `.Where(a).Where(b).OrWhere(c)` yields `(a AND b) OR c`. `WhereNot` negates its argument and combines with `AND`. Each has an overload taking a joined entity, so a join can be filtered on:
 
 ```csharp
-DataSpecification<Order, Order> specification = DataSpecification
+DataQuery<Order, Order> query = DataQuery
     .For<Order>()
     .InnerJoin<Customer>((order, customer) => order.CustomerId == customer.Id)
     .Where<Customer>((order, customer) => customer.Region == "EU")
@@ -122,6 +122,73 @@ Above `CollectionParameterThreshold` (200 by default), a set can instead be boun
 
 Set `UseCollectionParameters = false` to disable the provider-binding path entirely.
 
+### Compiled Queries
+
+Translating a query to SQL costs a few microseconds per call, and a client-side selector costs a `Compile()` per reader — hundreds of microseconds. On a hot path, compile the query once and bind its arguments at execution time:
+
+```csharp
+public sealed record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize) : IDataQueryArgs;
+
+private static readonly CompiledDataQuery<Product, ProductFilter, ProductDto> ActiveAbove =
+    DataQuery.Compile<Product, ProductFilter, ProductDto>(args =>
+        DataQuery.For<Product>()
+            .Where(p => p.IsActive && p.Price > args.MinPrice && p.CategoryId == args.CategoryId)
+            .OrderBy(p => p.Name)
+            .Page(args.PageIndex, args.PageSize)
+            .Select(p => new ProductDto(p.Id, p.Name, p.Price)));
+
+await foreach (ProductDto dto in repository.QueryAsync(ActiveAbove, new ProductFilter(100m, categoryId, pageIndex, 20), cancellationToken))
+{
+    // ...
+}
+```
+
+The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours: any type implementing `IDataQueryArgs`, whose public properties are the slots (a positional `record` is the natural fit; an `int` property needs a `set`/`init` accessor or an auto-property backing field, because the placeholder instance carries the paging marker there). `Bind(filter)` reads the properties through `IDataQueryArgs.ReadSlots()`, whose default is a lambda compiled once per type (reflection under Native AOT); override it with `public object?[] ReadSlots() => [MinPrice, CategoryId, PageIndex, PageSize];` for a reflection-free read — `Compile` verifies the order. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
+
+```csharp
+DataQuery.Compile<Product, decimal, ProductDto>(args =>
+    DataQuery.For<Product>().Where(p => p.Price > args.Value).Select(p => new ProductDto(p.Id, p.Name, p.Price)));
+``` The SQL is produced the first time the query meets a `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up.
+
+`Bind(...)` returns an `IBoundDataQuery<TData, TResult>` accepted by every repository method, so `QuerySingleAsync`, `QueryPagedAsync`, `DeleteAsync` and `UpdateAsync` work too. The extension methods `QueryAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync` and `CountAsync` take the compiled query and its arguments directly.
+
+A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Contains`/`StartsWith`/`EndsWith` patterns (wildcards are escaped at bind time), enums against text columns. An `int` slot can also be passed to `Skip`, `Take`, `Top` and `Page`, which then emit `OFFSET @p ROWS` / `LIMIT @p` / `TOP (@p)` instead of a literal; `Page(args.PageIndex, args.PageSize)` binds the offset as `index * size`, so both values must be arguments (or both literals). It cannot supply the set of an `IN` clause — the SQL text depends on the number of values — and a `null` argument is sent as `NULL`, which `=` never matches. An unbound placeholder that reaches a command throws rather than running with a missing value.
+
+Outside an expression an `int` slot evaluates to a reserved negative marker (`DataQueryArgs.PagingMarker`), which is how `Skip(args.Value)` is recognised; `compiled.Template.Skip` shows that marker, while a bound query reports the real value.
+
+#### Generated argument types
+
+With the `Xpandables.Handlers.Generators` package referenced, mark the argument type `[DataQueryArgs]` and `partial` and write nothing else:
+
+```csharp
+[DataQueryArgs]
+public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize);
+```
+
+The generator emits the `IDataQueryArgs` implementation, a `ReadSlots()` listing the properties in declaration order, and a module initializer registering a placeholder factory that calls the real constructor with the paging markers in place. Nothing about the type is reflected on at run time — no `GetUninitializedObject`, no backing-field write, no compiled lambda — which makes it the form to use under Native AOT. The generator reports an error at build time when the type is not `partial` (XDQ001), is generic or abstract (XDQ002), or has an `int` property that is neither a constructor parameter nor settable (XDQ003) — the one case where `Skip(args.X)` could silently read `0`.
+
+Measured with BenchmarkDotNet (`System.Data.Benchmarks`, .NET 10, SQL Server dialect, 3-term predicate with ordering and paging):
+
+| Operation | Per call | Allocated |
+|---|---:|---:|
+| `BuildSelect` on a pre-built `DataQuery` | 3.7 µs | 6.1 KB |
+| `Bind(4 args, paging included)` + `BuildSelect` on a compiled query | 106 ns | 528 B |
+| `Bind(ProductFilter record)` + `BuildSelect` on a compiled query | 129 ns | 576 B |
+| `Bind([DataQueryArgs] generated record)` + `BuildSelect` on a compiled query | 120 ns | 576 B |
+| Map 100 rows, client-side selector, query rebuilt per call | 353 µs | 39.9 KB |
+| Map 100 rows, client-side selector, compiled or static query | 34 µs | 31.3 KB |
+
+The second pair also applies to a plain `DataQuery` kept in a `static readonly` field: the mapper shares the compiled selector across readers as long as the same expression instance is reused.
+
+Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`; the 400 B are the array and the boxed values, identical everywhere):
+
+| `ReadSlots()` strategy | Per call |
+|---|---:|
+| `PropertyInfo.GetValue` per property (the Native AOT fallback) | 108 ns |
+| Default: one lambda compiled per type (JIT) | 48 ns |
+| Hand-written override | 41 ns |
+| `[DataQueryArgs]` generated | 40 ns |
+
 ## Table and Column Metadata
 
 `TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it.
@@ -143,16 +210,16 @@ The SQL builder uses this metadata consistently for predicates, joins, inserts, 
 
 ```csharp
 IAsyncEnumerable<Order> query = repository.QueryAsync(
-    DataSpecification.For<Order>().Build());
+    DataQuery.For<Order>().Build());
 
 long count = await repository.CountAsync(
-    DataSpecification.For<Order>().Where(order => order.CustomerId == customerId).Build());
+    DataQuery.For<Order>().Where(order => order.CustomerId == customerId).Build());
 
 DataUpdater<Order> updater = DataUpdater.For<Order>()
     .SetProperty(order => order.Status, OrderStatus.Paid)
     .SetProperty(order => order.UpdatedAt, DateTime.UtcNow);
 
-DataSpecification<Order, Order> target = DataSpecification.For<Order>()
+DataQuery<Order, Order> target = DataQuery.For<Order>()
     .Where(order => order.Id == orderId)
     .Build();
 
@@ -220,7 +287,7 @@ Use the keyed overloads when the application has more than one connection or dat
 - `DataUnitOfWork`
 - `DataConnectionScope`
 - `DataTransaction`
-- `DataSpecification`
+- `DataQuery`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
 - `DataUpdater<TEntity>`
 - `IDataSqlBuilder` and the five dialect builders
 - `DataSqlMapper`

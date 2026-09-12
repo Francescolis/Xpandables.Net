@@ -15,7 +15,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void Year_Should_Use_Dialect_Function(SqlDialect dialect, string expected)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.Year == 2026)
 			.Build();
 
@@ -33,7 +33,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void Month_Should_Use_Dialect_Function(SqlDialect dialect, string expected)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.Month == 3)
 			.Build();
 
@@ -51,7 +51,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void Date_Truncation_Should_Use_Dialect_Function(SqlDialect dialect, string expected)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.Date == DateTime.UnixEpoch)
 			.Build();
 
@@ -69,7 +69,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void AddDays_Should_Use_Dialect_Function(SqlDialect dialect, string expected)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.AddDays(7) > DateTime.UnixEpoch)
 			.Build();
 
@@ -84,7 +84,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void AddMonths_Should_Use_Oracle_Specific_Function(SqlDialect dialect, string marker, bool expected)
 	{
 		IDataSqlBuilder builder = new DataSqlBuilderFactory().Create(dialect);
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.AddMonths(1) > DateTime.UnixEpoch)
 			.Build();
 
@@ -97,7 +97,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void DayOfWeek_Should_Be_Session_Independent_On_SqlServer()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.DayOfWeek == DayOfWeek.Monday)
 			.Build();
 
@@ -111,7 +111,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void DayOfWeek_Should_Be_Territory_Independent_On_Oracle()
 	{
 		var builder = new OracleDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.DayOfWeek == DayOfWeek.Monday)
 			.Build();
 
@@ -126,7 +126,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void DayOfWeek_Should_Offset_MySql_One_Based_Result()
 	{
 		var builder = new MyDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.DayOfWeek == DayOfWeek.Monday)
 			.Build();
 
@@ -141,7 +141,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void Postgres_DatePart_Should_Cast_To_Integer()
 	{
 		var builder = new PostgreDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.CreatedOn.Year == 2026)
 			.Build();
 
@@ -155,7 +155,7 @@ public sealed class SqlBuilderDateFunctionTests
 	public void Nullable_Date_Component_Should_Translate()
 	{
 		var builder = new MsDataSqlBuilder();
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.ModifiedOn!.Value.Year == 2026)
 			.Build();
 

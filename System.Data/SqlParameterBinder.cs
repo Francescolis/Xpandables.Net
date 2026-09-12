@@ -55,6 +55,13 @@ internal static class SqlParameterBinder
 
 		foreach (SqlParameter param in parameters)
 		{
+			if (param.IsArgument)
+			{
+				throw new InvalidOperationException(
+					$"Parameter '{param.Name}' is a compiled-query placeholder for argument {param.ArgumentIndex} " +
+					"and has no value. Bind the compiled query with its arguments before executing it.");
+			}
+
 			DbParameter dbParam = command.CreateParameter();
 			dbParam.ParameterName = param.Name;
 

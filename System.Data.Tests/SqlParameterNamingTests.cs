@@ -53,7 +53,7 @@ public sealed class SqlParameterNamingTests
     {
         foreach (IDataSqlBuilder builder in AllBuilders())
         {
-            DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+            DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
                 .Where(e => e.Id > 0)
                 .Where(e => e.Name!.Contains("a"))
                 .Where(e => e.Name!.StartsWith("b"))
@@ -108,7 +108,7 @@ public sealed class SqlParameterNamingTests
         // statement's names are still being consumed.
         var builder = new MsDataSqlBuilder();
 
-        DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+        DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
             .Where(e => e.Name!.Contains("x"))
             .Where(e => e.Name!.StartsWith("y"))
             .Build();
@@ -134,7 +134,7 @@ public sealed class SqlParameterNamingTests
         SqlQueryResult[] results = await Task.WhenAll(
             Enumerable.Range(0, 32).Select(_ => Task.Run(() =>
             {
-                DataSpecification<DialectTestEntity, DialectTestEntity> spec = DataSpecification.For<DialectTestEntity>()
+                DataQuery<DialectTestEntity, DialectTestEntity> spec = DataQuery.For<DialectTestEntity>()
                     .Where(e => e.Id > 0)
                     .Where(e => e.Name!.Contains("a"))
                     .Where(e => e.Name!.EndsWith("z"))

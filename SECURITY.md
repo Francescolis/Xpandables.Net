@@ -87,13 +87,13 @@ var id = await repository.InsertAsync<int>(product, cancellationToken);
 #### ✅ Safe - Using QueryAsync with parameters
 
 ```csharp
-var spec = DataSpecification
+var query = DataQuery
 	.For<Product>()
 	.Where(p => p.Price > minPrice)
 	.OrderBy(p => p.Name);
 
-var products = await repository.FetchAsync(spec, cancellationToken);
-// Expression-based specifications use parameterized queries internally
+var products = await repository.QueryAsync(query, cancellationToken);
+// Expression-based queries use parameterized queries internally
 ```
 
 #### ✅ Safe - Using QueryRawAsync with SqlParameters
@@ -192,19 +192,19 @@ var products = await repository.QueryRawAsync<Product>(
 
 ### Configuration-Based Source Selection
 
-The `DataSpecification.For<TData>(string source)` overload allows specifying a custom table/view/subquery source:
+The `DataQuery.For<TData>(string source)` overload allows specifying a custom table/view/subquery source:
 
 ```csharp
 // ✅ SAFE: Source comes from trusted configuration
 var source = configuration["DataSources:ProductsView"] ?? "Products";
 // Value is validated against a whitelist in production
 
-var spec = DataSpecification
+var query = DataQuery
 	.For<Product>(source)
 	.Where(p => p.IsActive)
 	.OrderBy(p => p.Name);
 
-var products = await repository.FetchAsync(spec, cancellationToken);
+var products = await repository.QueryAsync(query, cancellationToken);
 ```
 
 ### Security Checklist

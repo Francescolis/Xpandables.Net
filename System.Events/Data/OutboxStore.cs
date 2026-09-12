@@ -113,7 +113,7 @@ public sealed class OutboxStore<
 		// claimed PROCESSING row behind, and the lease expiry is the only evidence it was abandoned.
 		// Without it such rows are stranded permanently, since every other branch requires ClaimId to
 		// be null.
-		DataSpecification<TDataEventOutbox, TDataEventOutbox> specification = DataSpecification
+		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => e.AttemptCount < attemptCeiling)
 			.Where(e =>
@@ -126,7 +126,7 @@ public sealed class OutboxStore<
 
 		var candidates = new List<Guid>();
 		await foreach (TDataEventOutbox? entity in _outboxRepository
-			.QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+			.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			candidates.Add(entity.KeyId);
 		}
@@ -148,7 +148,7 @@ public sealed class OutboxStore<
 		// The claim stays atomic for reclaimed rows too: a competing worker that won the race has
 		// already pushed NextAttemptOn into the future, so the expiry test fails and the row is not
 		// stolen from it.
-		DataSpecification<TDataEventOutbox, TDataEventOutbox> updateSpec = DataSpecification
+		DataQuery<TDataEventOutbox, TDataEventOutbox> updateSpec = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => candidates.Contains(e.KeyId)
 				&& (e.ClaimId == null
@@ -165,7 +165,7 @@ public sealed class OutboxStore<
 		}
 
 		// Step 3: Fetch the claimed events and convert them individually
-		DataSpecification<TDataEventOutbox, TDataEventOutbox> selectSpec = DataSpecification
+		DataQuery<TDataEventOutbox, TDataEventOutbox> selectSpec = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => e.ClaimId == claimId)
 			.OrderBy(e => e.Sequence)
@@ -211,7 +211,7 @@ public sealed class OutboxStore<
 
 		var eventIds = countSuccesses.Select(e => e.EventId).ToList();
 		DateTime now = DateTime.UtcNow;
-		DataSpecification<TDataEventOutbox, TDataEventOutbox> specification = DataSpecification
+		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => eventIds.Contains(e.KeyId))
 			.Build();
@@ -225,7 +225,7 @@ public sealed class OutboxStore<
 			.SetProperty(e => e.UpdatedOn, now);
 
 		await _outboxRepository
-			.UpdateAsync(specification, updater, cancellationToken)
+			.UpdateAsync(query, updater, cancellationToken)
 			.ConfigureAwait(false);
 	}
 
@@ -243,7 +243,7 @@ public sealed class OutboxStore<
 		foreach (FailedOutboxEvent failure in failuresList)
 		{
 			// Get current attempt count
-			DataSpecification<TDataEventOutbox, int> getSpec = DataSpecification
+			DataQuery<TDataEventOutbox, int> getSpec = DataQuery
 				.For<TDataEventOutbox>()
 				.Where(e => e.KeyId == failure.EventId)
 				.Select(e => e.AttemptCount);
@@ -259,7 +259,7 @@ public sealed class OutboxStore<
 								 nextAttempt < 4 ? 80 :
 								 nextAttempt < 5 ? 160 : 320;
 
-			DataSpecification<TDataEventOutbox, TDataEventOutbox> specification = DataSpecification
+			DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
 				.For<TDataEventOutbox>()
 				.Where(e => e.KeyId == failure.EventId)
 				.Build();
@@ -274,7 +274,7 @@ public sealed class OutboxStore<
 				.SetProperty(e => e.UpdatedOn, now);
 
 			await _outboxRepository
-				.UpdateAsync(specification, updater, cancellationToken)
+				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
 	}

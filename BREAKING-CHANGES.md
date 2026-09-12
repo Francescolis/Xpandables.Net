@@ -1,5 +1,42 @@
 # Breaking changes
 
+## Unreleased
+
+### `IDataSpecification` and friends renamed to `IDataQuery`
+
+| Before | After |
+|---|---|
+| `IDataSpecification<TData, TResult>` | `IDataQuery<TData, TResult>` |
+| `DataSpecification<TData, TResult>` | `DataQuery<TData, TResult>` |
+| `DataSpecification.For<T>()` | `DataQuery.For<T>()` |
+| `DataSpecificationBuilder<TData>` | `DataQueryBuilder<TData>` |
+| `IJoinSpecification` | `IJoinClause` |
+| `OrderSpecification` | `OrderClause` |
+
+Parameters named `specification` on `IDataRepository<TData>` and `IDataSqlBuilder` are now named
+`query`; named arguments must follow.
+
+**Why.** The Specification pattern names a composable predicate — `IsSatisfiedBy`, `And`, `Or` —
+which is exactly what `ISpecification<T>` in `System.Validations` is. `IDataSpecification` carried a
+projection, joins, grouping, ordering and paging: a query object. Two "Specification"s with two
+meanings in one solution invited confusion; the query object now says what it is.
+
+**Migration.** A find-and-replace of the identifiers above is sufficient; no behaviour changed.
+
+### `DataSqlBuilderBase.AppendPaging` takes rendered operands
+
+`protected abstract void AppendPaging(StringBuilder sql, int? skip, int? take)` became
+`AppendPaging(StringBuilder sql, string? skip, string? take)`. Each operand is either the literal
+(`"20"`) or a parameter reference (`"@p2"`) when a compiled query supplies the value at execution
+time; `IsZeroPagingValue(operand)` replaces the `skip.Value > 0` test.
+
+**Why.** Paging values of a compiled query are bound per execution, so the SQL has to carry a
+placeholder there. Rendering in the base class keeps the placeholder logic in one place; a dialect
+only splices the operand into its clause.
+
+**Migration.** Change the override's parameter types, replace `skip.Value` / `take.Value` by the
+strings, and `skip.Value > 0` by `!IsZeroPagingValue(skip)`. The five built-in dialects are updated.
+
 ## 11.1.0
 
 ### Paged LINQ operators dropped the `Paged` suffix

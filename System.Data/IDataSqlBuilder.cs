@@ -103,6 +103,35 @@ public readonly record struct SqlParameter
 	public byte Scale { get; init; }
 
 	/// <summary>
+	/// Gets the zero-based index of the compiled-query argument that supplies this parameter's value
+	/// at execution time, or <c>-1</c> when <see cref="Value"/> is already final.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A parameter with an argument index is a placeholder: it is emitted when a query built with
+	/// <see cref="DataQuery.Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})"/>
+	/// references one of its <see cref="DataQueryArgs{T1}"/> slots. The placeholder is resolved by
+	/// <see cref="CompiledDataQuery{TData, TArg, TResult}.Bind(TArg)"/>; applying it to a command
+	/// before that throws, because the SQL would otherwise run with a <see langword="null"/> value.
+	/// </para>
+	/// </remarks>
+	public int ArgumentIndex { get; init; } = -1;
+
+	/// <summary>
+	/// Gets the function that computes the parameter value from the bound arguments, when the
+	/// argument is not used as-is: wrapping and escaping a <c>LIKE</c> pattern, rendering an enum
+	/// under its name for a text column, or multiplying a page index by a page size.
+	/// <see langword="null"/> when the value is the argument at <see cref="ArgumentIndex"/> itself.
+	/// </summary>
+	/// <remarks>Only meaningful when <see cref="ArgumentIndex"/> is not <c>-1</c>.</remarks>
+	public Func<IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
+
+	/// <summary>
+	/// Gets a value indicating whether this parameter is an unresolved compiled-query placeholder.
+	/// </summary>
+	public bool IsArgument => ArgumentIndex >= 0;
+
+	/// <summary>
 	/// Gets the kind of payload this parameter carries.
 	/// </summary>
 	/// <remarks>
@@ -351,11 +380,11 @@ internal static class SqlParameterTypeMapperFactory
 }
 
 /// <summary>
-/// Defines a contract for building SQL queries from specifications and entity operations.
+/// Defines a contract for building SQL queries from queries and entity operations.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Implementations of this interface translate <see cref="IDataSpecification{TEntity, TResult}"/>
+/// Implementations of this interface translate <see cref="IDataQuery{TEntity, TResult}"/>
 /// and entity operations into provider-specific SQL statements with parameterized queries.
 /// </para>
 /// <para>
@@ -377,25 +406,25 @@ public interface IDataSqlBuilder
 	SqlDialect Dialect { get; }
 
 	/// <summary>
-	/// Builds a SELECT query from a query specification.
+	/// Builds a SELECT query from a query.
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type to query.</typeparam>
 	/// <typeparam name="TResult">The result type after projection.</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <param name="query">The query.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
 	SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
-		IDataSpecification<TEntity, TResult> specification)
+		IDataQuery<TEntity, TResult> query)
 		where TEntity : class;
 
 	/// <summary>
-	/// Builds a COUNT query from a query specification.
+	/// Builds a COUNT query from a query.
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type to query.</typeparam>
-	/// <typeparam name="TResult">The result type (used for specification compatibility).</typeparam>
-	/// <param name="specification">The query specification.</param>
+	/// <typeparam name="TResult">The result type (used for query compatibility).</typeparam>
+	/// <param name="query">The query.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
 	SqlQueryResult BuildCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
-		IDataSpecification<TEntity, TResult> specification)
+		IDataQuery<TEntity, TResult> query)
 		where TEntity : class;
 
 	/// <summary>
@@ -430,24 +459,24 @@ public interface IDataSqlBuilder
 		where TEntity : class;
 
 	/// <summary>
-	/// Builds an UPDATE statement from a specification and updater.
+	/// Builds an UPDATE statement from a query and updater.
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type.</typeparam>
-	/// <param name="specification">The specification defining which entities to update.</param>
+	/// <param name="query">The query defining which entities to update.</param>
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
 	SqlQueryResult BuildUpdate<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
-		IDataSpecification<TEntity, TEntity> specification,
+		IDataQuery<TEntity, TEntity> query,
 		DataUpdater<TEntity> updater)
 		where TEntity : class;
 
 	/// <summary>
-	/// Builds a DELETE statement from a specification.
+	/// Builds a DELETE statement from a query.
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type.</typeparam>
-	/// <param name="specification">The specification defining which entities to delete.</param>
+	/// <param name="query">The query defining which entities to delete.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
 	SqlQueryResult BuildDelete<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
-		IDataSpecification<TEntity, TEntity> specification)
+		IDataQuery<TEntity, TEntity> query)
 		where TEntity : class;
 }

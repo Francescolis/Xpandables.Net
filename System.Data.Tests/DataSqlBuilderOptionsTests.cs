@@ -59,7 +59,7 @@ public sealed class DataSqlBuilderOptionsTests
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IDataSqlBuilder builder = provider.GetRequiredService<IDataSqlBuilder>();
 
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category != "x")
 			.Build();
 
@@ -75,7 +75,7 @@ public sealed class DataSqlBuilderOptionsTests
 		using ServiceProvider provider = services.BuildServiceProvider();
 		IDataSqlBuilder builder = provider.GetRequiredService<IDataSqlBuilder>();
 
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => e.Category != "x")
 			.Build();
 
@@ -91,7 +91,7 @@ public sealed class DataSqlBuilderOptionsTests
 
 		IDataSqlBuilder builder = factory.Create(SqlDialect.SqlServer);
 		int[] ids = [1, 2, 3];
-		DataSpecification<PredicateEntity, PredicateEntity> spec = DataSpecification.For<PredicateEntity>()
+		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => ids.Contains(e.Id))
 			.Build();
 

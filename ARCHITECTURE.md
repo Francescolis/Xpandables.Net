@@ -319,15 +319,15 @@ Because each database has different:
 
 ```csharp
 // SQL Server - OFFSET/FETCH
-builder.BuildSelect(spec.Skip(10).Take(5))
+builder.BuildSelect(query.Skip(10).Take(5))
   // SELECT ... OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY
 
 // PostgreSQL - LIMIT/OFFSET
-builder.BuildSelect(spec.Skip(10).Take(5))
+builder.BuildSelect(query.Skip(10).Take(5))
   // SELECT ... LIMIT 5 OFFSET 10
 
 // MySQL - LIMIT/OFFSET
-builder.BuildSelect(spec.Skip(10).Take(5))
+builder.BuildSelect(query.Skip(10).Take(5))
   // SELECT ... LIMIT 5 OFFSET 10
 ```
 
@@ -337,7 +337,7 @@ builder.BuildSelect(spec.Skip(10).Take(5))
 
 ```csharp
 // Input
-var spec = DataSpecification.For<Order>()
+var query = DataQuery.For<Order>()
 	.Where(o => o.Status == "Active" && o.Total > 100m);
 
 // Output SQL (safe)

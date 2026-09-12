@@ -31,7 +31,7 @@ namespace System.Data;
 /// <remarks>
 /// <para>
 /// This implementation uses <see cref="IDataSqlBuilder"/> to generate SQL queries from
-/// <see cref="IDataSpecification{Tdata, TResult}"/> and executes them using ADO.NET.
+/// <see cref="IDataQuery{Tdata, TResult}"/> and executes them using ADO.NET.
 /// </para>
 /// <para>
 /// All operations are executed immediately against the database. For transactional
@@ -122,13 +122,13 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async IAsyncEnumerable<TResult> QueryAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		SqlQueryResult queryResult = _sqlBuilder.BuildSelect(specification);
+		SqlQueryResult queryResult = BuildSelect(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
@@ -141,7 +141,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			{
 				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 				{
-					yield return _sqlMapper.MapToResult(specification, reader);
+					yield return _sqlMapper.MapToResult(query, reader);
 				}
 			}
 		}
@@ -163,13 +163,13 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			"here. SemaphoreSlim allocates no unmanaged resource unless AvailableWaitHandle is read, which it " +
 			"is not, so collection is sufficient.")]
 	public virtual IAsyncPagedEnumerable<TResult> QueryPagedAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		SqlQueryResult selectResult = _sqlBuilder.BuildSelect(specification);
+		SqlQueryResult selectResult = BuildSelect(query);
 
 		// The item reader and the COUNT are two commands on one connection. Without MARS a provider
 		// cannot run them at once, so opening the reader while the count is in flight (or vice versa)
@@ -211,7 +211,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					{
 						while (await reader.ReadAsync(token).ConfigureAwait(false))
 						{
-							yield return _sqlMapper.MapToResult(specification, reader);
+							yield return _sqlMapper.MapToResult(query, reader);
 						}
 					}
 				}
@@ -234,9 +234,9 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			ReadPagedAsync(cancellationToken),
 			async ct =>
 			{
-				int pageSize = specification.Take ?? 0;
-				int currentPage = pageSize > 0 && specification.Skip.HasValue
-					? (specification.Skip.Value / pageSize) + 1
+				int pageSize = query.Take ?? 0;
+				int currentPage = pageSize > 0 && query.Skip.HasValue
+					? (query.Skip.Value / pageSize) + 1
 					: pageSize > 0 ? 1 : 0;
 
 				await commandGate.WaitAsync(ct).ConfigureAwait(false);
@@ -253,7 +253,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 							totalCount: null);
 					}
 
-					long count = await CountAsync(specification, ct).ConfigureAwait(false);
+					long count = await CountAsync(query, ct).ConfigureAwait(false);
 
 					// A table larger than int.MaxValue rows must not throw from inside a pagination
 					// factory; clamp as the queryable factory does.
@@ -278,16 +278,16 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<TResult> QuerySingleAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
 		TResult? first = default;
 		int count = 0;
 
-		await foreach (TResult? result in QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			count++;
 			if (count == 1)
@@ -307,16 +307,16 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<TResult?> QuerySingleOrDefaultAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
 		TResult? first = default;
 		int count = 0;
 
-		await foreach (TResult? result in QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			count++;
 			if (count == 1)
@@ -334,13 +334,13 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<TResult> QueryFirstAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		await foreach (TResult? result in QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			return result;
 		}
@@ -350,13 +350,13 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<TResult?> QueryFirstOrDefaultAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		await foreach (TResult? result in QueryAsync(specification, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
 			return result;
 		}
@@ -366,13 +366,13 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<long> CountAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		SqlQueryResult queryResult = _sqlBuilder.BuildCount(specification);
+		SqlQueryResult queryResult = BuildCount(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
@@ -385,10 +385,10 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<bool> ExistsAsync<TResult>(
-		IDataSpecification<TData, TResult> specification,
+		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
 	{
-		long count = await CountAsync(specification, cancellationToken).ConfigureAwait(false);
+		long count = await CountAsync(query, cancellationToken).ConfigureAwait(false);
 		return count > 0;
 	}
 
@@ -457,7 +457,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 		ArgumentNullException.ThrowIfNull(selector);
 
-		DataSpecification<TData, TResult> specification = DataSpecification.For<TData>().Select(selector);
+		DataQuery<TData, TResult> query = DataQuery.For<TData>().Select(selector);
 
 		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
 
@@ -470,7 +470,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			{
 				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 				{
-					yield return _sqlMapper.MapToResult(specification, reader);
+					yield return _sqlMapper.MapToResult(query, reader);
 				}
 			}
 		}
@@ -562,12 +562,12 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<int> UpdateAsync(
-		IDataSpecification<TData, TData> specification,
+		IDataQuery<TData, TData> query,
 		DataUpdater<TData> updater,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(updater);
 
 		if (updater.Updates.Count == 0)
@@ -575,7 +575,9 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			throw new InvalidOperationException("The updater must contain at least one property update.");
 		}
 
-		SqlQueryResult queryResult = _sqlBuilder.BuildUpdate(specification, updater);
+		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundUpdate
+			? boundUpdate.BuildUpdate(_sqlBuilder, updater)
+			: _sqlBuilder.BuildUpdate(query, updater);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
@@ -587,13 +589,15 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 	/// <inheritdoc />
 	public virtual async Task<int> DeleteAsync(
-		IDataSpecification<TData, TData> specification,
+		IDataQuery<TData, TData> query,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(query);
 
-		SqlQueryResult queryResult = _sqlBuilder.BuildDelete(specification);
+		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundDelete
+			? boundDelete.BuildDelete(_sqlBuilder)
+			: _sqlBuilder.BuildDelete(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
@@ -602,6 +606,19 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
 		}
 	}
+
+	/// <summary>
+	/// A compiled query already holds its SQL for this builder; anything else is translated now.
+	/// </summary>
+	private SqlQueryResult BuildSelect<TResult>(IDataQuery<TData, TResult> query) =>
+		query is IBoundDataQuery<TData, TResult> bound
+			? bound.BuildSelect(_sqlBuilder)
+			: _sqlBuilder.BuildSelect(query);
+
+	private SqlQueryResult BuildCount<TResult>(IDataQuery<TData, TResult> query) =>
+		query is IBoundDataQuery<TData, TResult> bound
+			? bound.BuildCount(_sqlBuilder)
+			: _sqlBuilder.BuildCount(query);
 
 	private async ValueTask<Common.DbDataReader> ExecuteReaderInterceptedAsync(
 		Common.DbCommand command,

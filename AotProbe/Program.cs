@@ -292,7 +292,7 @@ internal static class Program
 	}
 
 	/// <summary>
-	/// Exercises the predicate-composition surface added to <see cref="DataSpecificationBuilder{TData}"/>,
+	/// Exercises the predicate-composition surface added to <see cref="DataQueryBuilder{TData}"/>,
 	/// which had never been through the gate.
 	/// </summary>
 	/// <remarks>
@@ -304,7 +304,7 @@ internal static class Program
 	/// </remarks>
 	private static void ExerciseDataPredicates()
 	{
-		DataSpecification<ProbeRow, ProbeRow> specification = DataSpecification.For<ProbeRow>()
+		DataQuery<ProbeRow, ProbeRow> query = DataQuery.For<ProbeRow>()
 			.Where(row => row.Id > 0)
 			.OrWhere(row => row.Name == "probe")
 			.WhereNot(row => row.Name == null)
@@ -313,9 +313,9 @@ internal static class Program
 			.Take(10)
 			.Build();
 
-		Require(specification.Predicate is not null, "specification predicate composed");
-		Require(specification.Skip == 5, "specification skip");
-		Require(specification.Take == 10, "specification take");
+		Require(query.Predicate is not null, "query predicate composed");
+		Require(query.Skip == 5, "query skip");
+		Require(query.Take == 10, "query take");
 	}
 
 	/// <summary>
@@ -362,7 +362,7 @@ internal static class Program
 	}
 
 	/// <summary>
-	/// Exercises the explicit registration surface of the validation library and a specification
+	/// Exercises the explicit registration surface of the validation library and a query
 	/// evaluation, which compiles an expression tree.
 	/// </summary>
 	/// <remarks>
@@ -383,8 +383,8 @@ internal static class Program
 		Require(provider.GetService<IValidatorProvider>() is not null, "validator provider resolved");
 
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
-		Require(positive.IsSatisfiedBy(new ProbeRow { Id = 1, Name = "probe" }), "specification satisfied");
-		Require(!positive.IsSatisfiedBy(new ProbeRow { Id = 0, Name = "probe" }), "specification not satisfied");
+		Require(positive.IsSatisfiedBy(new ProbeRow { Id = 1, Name = "probe" }), "query satisfied");
+		Require(!positive.IsSatisfiedBy(new ProbeRow { Id = 0, Name = "probe" }), "query not satisfied");
 	}
 
 	private static System.Data.Common.DbDataReader SingleValueReader(
@@ -466,8 +466,8 @@ internal sealed record ProbeItem
 }
 
 /// <summary>
-/// Stand-in entity for the specification and validation stages. A class, because
-/// <see cref="DataSpecificationBuilder{TData}"/> constrains <c>TData</c> to reference types.
+/// Stand-in entity for the query and validation stages. A class, because
+/// <see cref="DataQueryBuilder{TData}"/> constrains <c>TData</c> to reference types.
 /// </summary>
 internal sealed class ProbeRow
 {

@@ -19,6 +19,8 @@
 
 ## 🚀 Getting Started
 
+The package also carries the `[DataQueryArgs]` generator for **Xpandables.Data** compiled queries: mark a `partial` argument type and the generator emits its `IDataQueryArgs` implementation, `ReadSlots()` and constructor-based placeholder factory, so nothing is reflected on at run time. See the Xpandables.Data README, section *Compiled Queries*.
+
 ```bash
 dotnet add package Xpandables.Handlers.Generators
 ```

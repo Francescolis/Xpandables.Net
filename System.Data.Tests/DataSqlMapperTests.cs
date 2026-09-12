@@ -80,10 +80,10 @@ public sealed class DataSqlMapperTests
     }
 
     [Fact]
-    public void MapToResult_With_Specification_Identity_Should_Map_Entity()
+    public void MapToResult_With_Query_Identity_Should_Map_Entity()
     {
         using DbDataReader reader = CreateReader(new[] { "Id", "Name" }, new object[] { 10, "Spec" });
-		DataSpecification<MapEntity, MapEntity> spec = DataSpecification.For<MapEntity>().Build();
+		DataQuery<MapEntity, MapEntity> spec = DataQuery.For<MapEntity>().Build();
 
         reader.Read();
 		MapEntity result = _mapper.MapToResult(spec, reader);
@@ -97,7 +97,7 @@ public sealed class DataSqlMapperTests
     public void MapToResult_With_Projection_Should_Apply_Client_Selector()
     {
         using DbDataReader reader = CreateReader(new[] { "EntityId", "EntityName" }, new object[] { 5, "Project" });
-		DataSpecification<MapEntity, Projection> spec = DataSpecification.For<MapEntity>()
+		DataQuery<MapEntity, Projection> spec = DataQuery.For<MapEntity>()
             .Select(e => new Projection { EntityId = e.Id, EntityName = e.Name });
 
         reader.Read();
@@ -120,7 +120,7 @@ public sealed class DataSqlMapperTests
     }
 
     [Fact]
-    public void MapToResult_Should_Throw_For_Null_Specification()
+    public void MapToResult_Should_Throw_For_Null_Query()
     {
         using DbDataReader reader = CreateReader(new[] { "Id" }, new object[] { 1 });
 

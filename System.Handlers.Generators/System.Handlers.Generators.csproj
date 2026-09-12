@@ -106,6 +106,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Release tracking for the diagnostics the generators report (RS2008). -->
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Update="README.md">
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
