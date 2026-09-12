@@ -157,7 +157,7 @@ await foreach (ProductDto dto in repository.QueryAsync(ActiveAbove, new ProductF
 }
 ```
 
-The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours: any type implementing `IDataQueryArgs`, whose public properties are the slots (a positional `record` is the natural fit; an `int` property needs a `set`/`init` accessor or an auto-property backing field, because the placeholder instance carries the paging marker there). `Bind(filter)` reads the properties through `IDataQueryArgs.ReadSlots()`, whose default is a lambda compiled once per type (reflection under Native AOT); override it with `public object?[] ReadSlots() => [MinPrice, CategoryId, PageIndex, PageSize];` for a reflection-free read — `Compile` verifies the order. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
+The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours — a `partial` type marked `[DataQueryArgs]`, a positional `record` being the natural fit — and the `Xpandables.Generators` package emits everything the machinery needs: the `IDataQueryArgs` implementation, `ReadSlots()`, and a registration of the slot order with a placeholder factory that calls the real constructor. Nothing about the type is discovered at run time, so there is no reflection to trim and no behaviour that differs under Native AOT. A type written without the generator is registered by hand with `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile`. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
 
 ```csharp
 DataQuery.Compile<Product, decimal, ProductDto>(args =>
@@ -170,16 +170,9 @@ A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Conta
 
 Outside an expression an `int` slot evaluates to a reserved negative marker (`DataQueryArgs.PagingMarker`), which is how `Skip(args.Value)` is recognised; `compiled.Template.Skip` shows that marker, while a bound query reports the real value.
 
-#### Generated argument types
+#### What the generator emits
 
-With the `Xpandables.Generators` package referenced, mark the argument type `[DataQueryArgs]` and `partial` and write nothing else:
-
-```csharp
-[DataQueryArgs]
-public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize);
-```
-
-The generator emits the `IDataQueryArgs` implementation, a `ReadSlots()` listing the properties in declaration order, and a module initializer registering a placeholder factory that calls the real constructor with the paging markers in place. Nothing about the type is reflected on at run time — no `GetUninitializedObject`, no backing-field write, no compiled lambda — which makes it the form to use under Native AOT. The generator reports an error at build time when the type is not `partial` (XDQ001), is generic or abstract (XDQ002), or has an `int` property that is neither a constructor parameter nor settable (XDQ003) — the one case where `Skip(args.X)` could silently read `0`.
+For a `[DataQueryArgs] partial` type, the generator adds the `IDataQueryArgs` implementation, a `ReadSlots()` listing the public properties in declaration order (kept if you wrote one), and a module initializer calling `DataQueryArgs.Register<T>(placeholder, slotNames)` with a factory that runs the real constructor and puts the paging marker in every `int` slot. It reports an error at build time when the type is not `partial` (XDQ001), is generic or abstract (XDQ002), or has an `int` property that is neither a constructor parameter nor settable (XDQ003) — the one case where `Skip(args.X)` could silently read `0`. `Compile` still checks, once, that `ReadSlots()` and the registration agree on the slot order.
 
 Measured with BenchmarkDotNet (`System.Data.Benchmarks`, .NET 10, SQL Server dialect, 3-term predicate with ordering and paging):
 
@@ -194,14 +187,7 @@ Measured with BenchmarkDotNet (`System.Data.Benchmarks`, .NET 10, SQL Server dia
 
 The second pair also applies to a plain `DataQuery` kept in a `static readonly` field: the mapper shares the compiled selector across readers as long as the same expression instance is reused.
 
-Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`; the 400 B are the array and the boxed values, identical everywhere):
-
-| `ReadSlots()` strategy | Per call |
-|---|---:|
-| `PropertyInfo.GetValue` per property (the Native AOT fallback) | 108 ns |
-| Default: one lambda compiled per type (JIT) | 48 ns |
-| Hand-written override | 41 ns |
-| `[DataQueryArgs]` generated | 40 ns |
+Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`) costs about 40 ns whether `ReadSlots()` is generated or hand-written; the 400 B allocated are the array and the boxed values, which `DbParameter.Value` needs anyway. An earlier reflection-based reader measured 108 ns for the same record and was removed, along with its Native AOT hazards.
 
 ## Table and Column Metadata
 

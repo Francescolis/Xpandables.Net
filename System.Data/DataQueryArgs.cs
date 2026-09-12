@@ -18,7 +18,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace System.Data;
 
@@ -29,10 +28,14 @@ namespace System.Data;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Implement it on your own type to name the arguments after what they are:
+/// Name the arguments after what they are by marking a <c>partial</c> type <c>[DataQueryArgs]</c>;
+/// the <c>Xpandables.Generators</c> package emits everything else — this interface, a
+/// <see cref="ReadSlots"/> listing the properties, and a placeholder factory that calls the real
+/// constructor with the paging markers in place:
 /// </para>
 /// <code>
-/// public sealed record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize) : IDataQueryArgs;
+/// [DataQueryArgs]
+/// public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize);
 ///
 /// DataQuery.Compile&lt;Product, ProductFilter, ProductDto&gt;(args =&gt;
 ///     DataQuery.For&lt;Product&gt;()
@@ -41,39 +44,19 @@ namespace System.Data;
 ///         .Select(p =&gt; new ProductDto(p.Id, p.Name)));
 /// </code>
 /// <para>
-/// Every public instance property is a slot. The factory receives an instance created without
-/// running a constructor, whose <see cref="int"/> properties hold paging markers; those properties
-/// therefore need a setter (<c>set</c> or <c>init</c>) or an auto-property backing field. At
-/// execution time <c>Bind(filter)</c> reads the properties of the instance you pass through
-/// <see cref="ReadSlots"/>.
-/// </para>
-/// <para>
-/// Mark the type <c>[DataQueryArgs]</c> and <c>partial</c> to have the <c>Xpandables.Generators</c>
-/// package emit both pieces at compile time — a <see cref="ReadSlots"/> that lists the properties
-/// and a placeholder factory that calls the real constructor — so that nothing is reflected on at
-/// run time.
+/// Nothing about the type is discovered at run time: the slot order, the placeholder and the reader
+/// all come from the generated code, or from an explicit
+/// <see cref="DataQueryArgs.Register{TArgs}(Func{TArgs}, string[])"/> call for a type written by hand.
+/// A type that is neither is rejected by <c>DataQuery.Compile</c>.
 /// </para>
 /// </remarks>
 public interface IDataQueryArgs
 {
 	/// <summary>
-	/// Returns the slot values, one per public instance property in declaration order.
+	/// Returns the slot values, one per registered slot, in slot order — the public properties in
+	/// declaration order for a generated type.
 	/// </summary>
-	/// <remarks>
-	/// <para>
-	/// The default reads the properties through getters compiled once per type when the runtime
-	/// can compile code, and through reflection otherwise (Native AOT). Override it to remove that
-	/// cost entirely — the body is one line:
-	/// </para>
-	/// <code>
-	/// public object?[] ReadSlots() => [MinPrice, CategoryId, PageIndex, PageSize];
-	/// </code>
-	/// <para>
-	/// <see cref="DataQuery.Compile{TData, TArgs, TResult}(Func{TArgs, DataQuery{TData, TResult}})"/>
-	/// checks an override against the property order, so a misplaced value fails at start-up.
-	/// </para>
-	/// </remarks>
-	object?[] ReadSlots() => DataQueryArgs.ReadSlots(this);
+	object?[] ReadSlots();
 }
 
 /// <summary>
@@ -91,6 +74,9 @@ public sealed class DataQueryArgs<T1> : IDataQueryArgs
 	/// <see cref="CompiledDataQuery{TData, TArg, TResult}.Bind(TArg)"/>.
 	/// </summary>
 	public T1 Value => DataQueryArgs.Placeholder<T1>(0);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value];
 }
 
 /// <summary>
@@ -107,6 +93,9 @@ public sealed class DataQueryArgs<T1, T2> : IDataQueryArgs
 
 	/// <summary>Gets the second argument placeholder.</summary>
 	public T2 Value2 => DataQueryArgs.Placeholder<T2>(1);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2];
 }
 
 /// <summary>
@@ -127,6 +116,9 @@ public sealed class DataQueryArgs<T1, T2, T3> : IDataQueryArgs
 
 	/// <summary>Gets the third argument placeholder.</summary>
 	public T3 Value3 => DataQueryArgs.Placeholder<T3>(2);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2, Value3];
 }
 
 /// <summary>
@@ -151,6 +143,9 @@ public sealed class DataQueryArgs<T1, T2, T3, T4> : IDataQueryArgs
 
 	/// <summary>Gets the fourth argument placeholder.</summary>
 	public T4 Value4 => DataQueryArgs.Placeholder<T4>(3);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2, Value3, Value4];
 }
 
 /// <summary>
@@ -179,6 +174,9 @@ public sealed class DataQueryArgs<T1, T2, T3, T4, T5> : IDataQueryArgs
 
 	/// <summary>Gets the fifth argument placeholder.</summary>
 	public T5 Value5 => DataQueryArgs.Placeholder<T5>(4);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2, Value3, Value4, Value5];
 }
 
 /// <summary>
@@ -211,6 +209,9 @@ public sealed class DataQueryArgs<T1, T2, T3, T4, T5, T6> : IDataQueryArgs
 
 	/// <summary>Gets the sixth argument placeholder.</summary>
 	public T6 Value6 => DataQueryArgs.Placeholder<T6>(5);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2, Value3, Value4, Value5, Value6];
 }
 
 /// <summary>
@@ -247,6 +248,9 @@ public sealed class DataQueryArgs<T1, T2, T3, T4, T5, T6, T7> : IDataQueryArgs
 
 	/// <summary>Gets the seventh argument placeholder.</summary>
 	public T7 Value7 => DataQueryArgs.Placeholder<T7>(6);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2, Value3, Value4, Value5, Value6, Value7];
 }
 
 /// <summary>
@@ -287,6 +291,9 @@ public sealed class DataQueryArgs<T1, T2, T3, T4, T5, T6, T7, T8> : IDataQueryAr
 
 	/// <summary>Gets the eighth argument placeholder.</summary>
 	public T8 Value8 => DataQueryArgs.Placeholder<T8>(7);
+
+	/// <inheritdoc />
+	public object?[] ReadSlots() => [Value1, Value2, Value3, Value4, Value5, Value6, Value7, Value8];
 }
 
 /// <summary>
@@ -317,22 +324,60 @@ public static class DataQueryArgs
 	private const int SingleBase = int.MinValue;
 	private const int ProductBase = int.MinValue + MaxArity;
 
-	private static readonly ConcurrentDictionary<Type, PropertyInfo[]> _slotsByType = new();
-	private static readonly ConcurrentDictionary<Type, Func<IDataQueryArgs, object?[]>> _readersByType = new();
-	private static readonly ConcurrentDictionary<Type, Func<IDataQueryArgs>> _placeholderFactories = new();
+	private static readonly ConcurrentDictionary<Type, Registration> _registrations = new();
 
 	/// <summary>
-	/// Registers the factory that builds the placeholder instance of <typeparamref name="TArgs"/>,
-	/// replacing the reflection-based construction. Called by the code the
-	/// <c>[DataQueryArgs]</c> source generator emits; a hand-written factory must return an
-	/// instance whose <see cref="int"/> properties hold <see cref="PagingMarker(int)"/> of their slot.
+	/// Registers an argument type: the names of its slots, in order, and the factory that builds the
+	/// placeholder instance the compiled-query factory receives. The <c>[DataQueryArgs]</c> source
+	/// generator emits this call from a module initializer; call it yourself only for a type written
+	/// without the generator.
 	/// </summary>
-	public static void RegisterPlaceholder<TArgs>(Func<TArgs> factory)
+	/// <typeparam name="TArgs">The argument type.</typeparam>
+	/// <param name="placeholder">
+	/// Builds the placeholder. Every <see cref="int"/> slot must hold <see cref="PagingMarker(int)"/>
+	/// of its own index; every other slot may hold its default.
+	/// </param>
+	/// <param name="slotNames">The property names, in the order <see cref="IDataQueryArgs.ReadSlots"/> returns them.</param>
+	public static void Register<TArgs>(Func<TArgs> placeholder, params string[] slotNames)
 		where TArgs : IDataQueryArgs
 	{
-		ArgumentNullException.ThrowIfNull(factory);
-		_placeholderFactories[typeof(TArgs)] = () => factory();
+		ArgumentNullException.ThrowIfNull(placeholder);
+		ArgumentNullException.ThrowIfNull(slotNames);
+		if (slotNames.Length > MaxArity)
+		{
+			throw new ArgumentException($"A compiled query supports at most {MaxArity} argument slots; '{typeof(TArgs).Name}' declares {slotNames.Length}.", nameof(slotNames));
+		}
+
+		_registrations[typeof(TArgs)] = new Registration(() => placeholder(), slotNames);
 	}
+
+	/// <summary>
+	/// Returns <see langword="true"/> when <paramref name="argsType"/> was registered, by the
+	/// generator or by hand.
+	/// </summary>
+	public static bool IsRegistered(Type argsType)
+	{
+		ArgumentNullException.ThrowIfNull(argsType);
+		return _registrations.ContainsKey(argsType);
+	}
+
+	/// <summary>
+	/// Gets the slot names of a registered argument type, in slot order.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">The type is not registered.</exception>
+	public static IReadOnlyList<string> GetSlotNames(Type argsType) => GetRegistration(argsType).SlotNames;
+
+	private static Registration GetRegistration(Type argsType)
+	{
+		ArgumentNullException.ThrowIfNull(argsType);
+		return _registrations.TryGetValue(argsType, out Registration? registration)
+			? registration
+			: throw new InvalidOperationException(
+				$"'{argsType.Name}' is not a registered compiled-query argument type. Mark it [DataQueryArgs] and partial " +
+				"with the Xpandables.Generators package referenced, or call DataQueryArgs.Register<T>(placeholder, slotNames).");
+	}
+
+	private sealed record Registration(Func<IDataQueryArgs> Placeholder, string[] SlotNames);
 
 	internal static T Placeholder<T>(int index) =>
 		typeof(T) == typeof(int) ? (T)(object)PagingMarker(index) : default!;
@@ -448,22 +493,12 @@ public static class DataQueryArgs
 			return false;
 		}
 
-		index = Array.IndexOf(GetSlots(declaring), property);
-		if (index < 0)
+		if (!_registrations.TryGetValue(declaring, out Registration? registration))
 		{
-			// The expression may reference the property through a base type or an interface map;
-			// match on name as a fallback.
-			PropertyInfo[] slots = GetSlots(declaring);
-			for (int i = 0; i < slots.Length; i++)
-			{
-				if (slots[i].Name == property.Name)
-				{
-					index = i;
-					break;
-				}
-			}
+			return false;
 		}
 
+		index = Array.IndexOf(registration.SlotNames, property.Name);
 		return index >= 0;
 	}
 
@@ -471,164 +506,41 @@ public static class DataQueryArgs
 		type.IsGenericType && type.Namespace == typeof(DataQueryArgs).Namespace && type.Name.StartsWith("DataQueryArgs`", StringComparison.Ordinal);
 
 	/// <summary>
-	/// Gets the slots of a custom <see cref="IDataQueryArgs"/> type: its public instance readable
-	/// properties, in declaration order.
+	/// Creates the placeholder instance a compiled-query factory receives, through the factory the
+	/// type registered: the real constructor runs, with every <see cref="int"/> slot holding the
+	/// paging marker of its index so that <c>Skip(args.PageIndex)</c> can be recognised.
 	/// </summary>
-	[UnconditionalSuppressMessage("Trimming", "IL2070:UnrecognizedReflectionPattern",
-		Justification = "Reached only for a type that was a TArgs of DataQuery.Compile, whose annotation preserves the public properties.")]
-	public static PropertyInfo[] GetSlots(Type argsType)
-	{
-		ArgumentNullException.ThrowIfNull(argsType);
-		return _slotsByType.GetOrAdd(argsType, static type =>
-		{
-			// GetProperties returns the members in metadata order - the declaration order - on both
-			// CoreCLR and Native AOT, and that is the order the [DataQueryArgs] generator emits.
-			// Sorting by MetadataToken would make it explicit, but the token is not available under
-			// Native AOT, where the read throws.
-			PropertyInfo[] properties = type
-				.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-				.Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
-				.ToArray();
-
-			if (properties.Length > MaxArity)
-			{
-				throw new NotSupportedException($"'{type.Name}' declares {properties.Length} properties; a compiled query supports at most {MaxArity} argument slots.");
-			}
-
-			return properties;
-		});
-	}
-
-	/// <summary>
-	/// Creates the placeholder instance a compiled-query factory receives: no constructor runs, and
-	/// every <see cref="int"/> property holds the paging marker of its slot so that
-	/// <c>Skip(args.PageIndex)</c> can be recognised.
-	/// </summary>
-	/// <exception cref="InvalidOperationException">
-	/// An <see cref="int"/> property can be neither set nor written through an auto-property backing
-	/// field. Such a property could reach <c>Skip</c> as a plain <c>0</c> and silently page wrong.
-	/// </exception>
-	[UnconditionalSuppressMessage("Trimming", "IL2072:UnrecognizedReflectionPattern",
-		Justification = "The TArgs annotation on DataQuery.Compile preserves the public properties and the non-public fields read here.")]
-	public static TArgs CreatePlaceholder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)] TArgs>()
+	/// <exception cref="InvalidOperationException">The type is not registered.</exception>
+	public static TArgs CreatePlaceholder<TArgs>()
 		where TArgs : IDataQueryArgs
-	{
-		Type type = typeof(TArgs);
-
-		// A generated (or registered) factory runs the real constructor with the markers in place:
-		// no uninitialised object, no backing-field write.
-		if (_placeholderFactories.TryGetValue(type, out Func<IDataQueryArgs>? factory))
-		{
-			return (TArgs)factory();
-		}
-
-		object instance = RuntimeHelpers.GetUninitializedObject(type);
-		PropertyInfo[] slots = GetSlots(type);
-
-		for (int i = 0; i < slots.Length; i++)
-		{
-			PropertyInfo property = slots[i];
-			if (property.PropertyType != typeof(int))
-			{
-				continue;
-			}
-
-			object marker = PagingMarker(i);
-			if (property.SetMethod is not null)
-			{
-				property.SetValue(instance, marker);
-				continue;
-			}
-
-			FieldInfo? backingField = type.GetField($"<{property.Name}>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance);
-			if (backingField is null)
-			{
-				throw new InvalidOperationException(
-					$"'{type.Name}.{property.Name}' is an int property without a setter or an auto-property backing field, " +
-					"so it cannot carry a paging marker. Give it a set or init accessor.");
-			}
-
-			backingField.SetValue(instance, marker);
-		}
-
-		return (TArgs)instance;
-	}
+		=> (TArgs)GetRegistration(typeof(TArgs)).Placeholder();
 
 	/// <summary>
-	/// Reads the slots of a custom <see cref="IDataQueryArgs"/> instance into the argument array a
-	/// bound query consumes: the default body of <see cref="IDataQueryArgs.ReadSlots"/>.
-	/// </summary>
-	/// <remarks>
-	/// The reader is built once per type. With a JIT it is a single compiled lambda that fills the
-	/// array — about as fast as a hand-written override; under Native AOT, where no code can be
-	/// generated, it falls back to <see cref="PropertyInfo.GetValue(object)"/>, roughly 10 ns per
-	/// property.
-	/// </remarks>
-	[UnconditionalSuppressMessage("Trimming", "IL2072:UnrecognizedReflectionPattern",
-		Justification = "Reached only for a TArgs of DataQuery.Compile, whose annotation preserves the public properties.")]
-	public static object?[] ReadSlots(IDataQueryArgs args)
-	{
-		ArgumentNullException.ThrowIfNull(args);
-		return _readersByType.GetOrAdd(args.GetType(), static type => BuildReader(type))(args);
-	}
-
-	[UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode",
-		Justification = "The Expression.Compile path runs only when RuntimeFeature.IsDynamicCodeSupported; AOT takes the reflection path.")]
-	private static Func<IDataQueryArgs, object?[]> BuildReader(Type type)
-	{
-		PropertyInfo[] slots = GetSlots(type);
-
-		if (!RuntimeFeature.IsDynamicCodeSupported)
-		{
-			return args =>
-			{
-				var values = new object?[slots.Length];
-				for (int i = 0; i < values.Length; i++)
-				{
-					values[i] = slots[i].GetValue(args);
-				}
-
-				return values;
-			};
-		}
-
-		// args => new object?[] { (object)((T)args).P1, (object)((T)args).P2, ... }
-		ParameterExpression parameter = Expression.Parameter(typeof(IDataQueryArgs), "args");
-		UnaryExpression typed = Expression.Convert(parameter, type);
-		var reads = new Expression[slots.Length];
-		for (int i = 0; i < reads.Length; i++)
-		{
-			reads[i] = Expression.Convert(Expression.Property(typed, slots[i]), typeof(object));
-		}
-
-		NewArrayExpression body = Expression.NewArrayInit(typeof(object), reads);
-		return Expression.Lambda<Func<IDataQueryArgs, object?[]>>(body, parameter).Compile();
-	}
-
-	/// <summary>
-	/// Checks that <see cref="IDataQueryArgs.ReadSlots"/> on the placeholder instance returns one
-	/// value per slot, with each <see cref="int"/> slot's paging marker at its own position — which
-	/// is how a hand-written override that lists the properties in the wrong order is caught.
+	/// Checks that <see cref="IDataQueryArgs.ReadSlots"/> on the placeholder returns one value per
+	/// registered slot, with every <see cref="int"/> value being the paging marker of its own
+	/// position — which is how a hand-written reader or placeholder that disagrees with the slot
+	/// order is caught before any SQL is produced.
 	/// </summary>
 	internal static void ValidateReader(IDataQueryArgs placeholder, Type type)
 	{
-		PropertyInfo[] slots = GetSlots(type);
+		string[] names = GetRegistration(type).SlotNames;
 		object?[] values = placeholder.ReadSlots();
 
-		if (values.Length != slots.Length)
+		if (values.Length != names.Length)
 		{
 			throw new InvalidOperationException(
-				$"'{type.Name}.ReadSlots()' returned {values.Length} value(s) for {slots.Length} public properties. " +
-				"Return one value per property, in declaration order.");
+				$"'{type.Name}.ReadSlots()' returned {values.Length} value(s) for {names.Length} registered slot(s). " +
+				"Return one value per slot, in slot order.");
 		}
 
-		for (int i = 0; i < slots.Length; i++)
+		for (int i = 0; i < names.Length; i++)
 		{
-			if (slots[i].PropertyType == typeof(int) && !Equals(values[i], PagingMarker(i)))
+			if (values[i] is int value && !Equals(value, PagingMarker(i)))
 			{
 				throw new InvalidOperationException(
-					$"'{type.Name}.ReadSlots()' does not return '{slots[i].Name}' at position {i}. " +
-					"Return the properties in declaration order.");
+					$"'{type.Name}.ReadSlots()' returns an int at position {i} ('{names[i]}') that is not that slot's paging marker. " +
+					"Either the reader lists the slots in a different order than they were registered, or the placeholder " +
+					"does not put DataQueryArgs.PagingMarker(i) in its int slots.");
 			}
 		}
 	}

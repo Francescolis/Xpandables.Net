@@ -3,8 +3,9 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace System.Data.Tests;
 
 /// <summary>
-/// Covers compiled queries whose arguments are a user type implementing <see cref="IDataQueryArgs"/>:
-/// properties become slots, <c>int</c> properties drive paging, and <c>Bind</c> reads the instance.
+/// Covers compiled queries whose arguments are a <c>[DataQueryArgs]</c> type of the user's:
+/// properties become slots, <c>int</c> properties drive paging, <c>Bind</c> reads the instance, and
+/// a type the generator did not process must be registered by hand or is rejected.
 /// </summary>
 public sealed class CompiledDataQueryTypedArgsTests
 {
@@ -119,17 +120,32 @@ public sealed class CompiledDataQueryTypedArgsTests
 			DataQuery.Compile<TypedProduct, MisorderedFilter, TypedProduct>(args =>
 				DataQuery.For<TypedProduct>().Page(args.PageIndex, args.PageSize).Build()));
 
-		Assert.Contains("declaration order", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("paging marker", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]
-	public void Computed_Int_Property_Should_Be_Rejected_At_Compile()
+	public void Unregistered_Type_Should_Be_Rejected_At_Compile()
 	{
 		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
-			DataQuery.Compile<TypedProduct, ComputedFilter, TypedProduct>(args =>
-				DataQuery.For<TypedProduct>().Skip(args.Offset).Build()));
+			DataQuery.Compile<TypedProduct, UnregisteredFilter, TypedProduct>(args =>
+				DataQuery.For<TypedProduct>().Top(args.Top).Build()));
 
-		Assert.Contains("ComputedFilter.Offset", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("not a registered", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("[DataQueryArgs]", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void Manually_Registered_Type_Should_Work_Without_The_Generator()
+	{
+		DataQueryArgs.Register<ManualFilter>(static () => new ManualFilter(DataQueryArgs.PagingMarker(0), default!), "Top", "Term");
+		var builder = new MsDataSqlBuilder();
+		CompiledDataQuery<TypedProduct, ManualFilter, TypedProduct> compiled =
+			DataQuery.Compile<TypedProduct, ManualFilter, TypedProduct>(args =>
+				DataQuery.For<TypedProduct>().Where(p => p.Name.StartsWith(args.Term)).Top(args.Top).Build());
+
+		SqlQueryResult bound = compiled.Bind(new ManualFilter(5, "ab")).BuildSelect(builder);
+
+		Assert.Equal([5, "ab%"], bound.Parameters.Select(p => p.Value).ToArray());
 	}
 
 	[Fact]
@@ -185,30 +201,39 @@ public sealed class CompiledDataQueryTypedArgsTests
 	}
 }
 
-public sealed record ProductFilter(decimal MinPrice, int CategoryId, string NamePart, int PageIndex, int PageSize) : IDataQueryArgs;
+[DataQueryArgs]
+public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, string NamePart, int PageIndex, int PageSize);
 
-public sealed class MutableFilter : IDataQueryArgs
+[DataQueryArgs]
+public sealed partial class MutableFilter
 {
 	public bool OnlyActive { get; set; }
 	public int Offset { get; set; }
 	public int Limit { get; set; }
 }
 
-public sealed record HandReadFilter(int PageIndex, int PageSize, string Term) : IDataQueryArgs
+[DataQueryArgs]
+public sealed partial record HandReadFilter(int PageIndex, int PageSize, string Term)
 {
 	public object?[] ReadSlots() => [PageIndex, PageSize, Term];
 }
 
-public sealed record MisorderedFilter(int PageIndex, int PageSize) : IDataQueryArgs
+[DataQueryArgs]
+public sealed partial record MisorderedFilter(int PageIndex, int PageSize)
 {
 	public object?[] ReadSlots() => [PageSize, PageIndex];
 }
 
-public sealed class ComputedFilter : IDataQueryArgs
+/// <summary>Registered by hand, without the generator.</summary>
+public sealed record ManualFilter(int Top, string Term) : IDataQueryArgs
 {
-	public int PageIndex { get; init; }
-	public int PageSize { get; init; }
-	public int Offset => PageIndex * PageSize;
+	public object?[] ReadSlots() => [Top, Term];
+}
+
+/// <summary>Neither generated nor registered.</summary>
+public sealed record UnregisteredFilter(int Top) : IDataQueryArgs
+{
+	public object?[] ReadSlots() => [Top];
 }
 
 [Table("Products")]

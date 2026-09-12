@@ -135,11 +135,11 @@ public static class DataQuery
 	}
 
 	/// <summary>
-	/// Compiles a query whose arguments are the properties of <typeparamref name="TArgs"/>, a type
-	/// of your own implementing <see cref="IDataQueryArgs"/>. Inside <paramref name="factory"/>,
-	/// reading a property emits a parameter placeholder; an <see cref="int"/> property can also be
-	/// passed to <c>Skip</c>, <c>Take</c>, <c>Top</c> and <c>Page</c>. At execution time
-	/// <c>Bind(args)</c> reads the same properties off the instance you pass.
+	/// Compiles a query whose arguments are the properties of <typeparamref name="TArgs"/>, a
+	/// <c>[DataQueryArgs]</c> type of your own. Inside <paramref name="factory"/>, reading a property
+	/// emits a parameter placeholder; an <see cref="int"/> property can also be passed to
+	/// <c>Skip</c>, <c>Take</c>, <c>Top</c> and <c>Page</c>. At execution time <c>Bind(args)</c>
+	/// reads the same properties off the instance you pass.
 	/// </summary>
 	/// <inheritdoc cref="Compile{TData, TArg, TResult}(Func{DataQueryArgs{TArg}, DataQuery{TData, TResult}})" path="/remarks"/>
 	/// <typeparam name="TData">The type of data to query.</typeparam>
@@ -148,13 +148,11 @@ public static class DataQuery
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
 	/// <exception cref="InvalidOperationException">
-	/// An <see cref="int"/> property of <typeparamref name="TArgs"/> has neither a setter nor an
-	/// auto-property backing field, so it cannot carry the paging marker.
+	/// <typeparamref name="TArgs"/> is not registered — it is neither a <c>[DataQueryArgs]</c> type
+	/// compiled with the <c>Xpandables.Generators</c> package nor registered by hand — or its
+	/// <see cref="IDataQueryArgs.ReadSlots"/> disagrees with the registered slot order.
 	/// </exception>
-	public static CompiledDataQuery<TData, TArgs, TResult> Compile<
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData,
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)] TArgs,
-		TResult>(
+	public static CompiledDataQuery<TData, TArgs, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArgs, TResult>(
 		Func<TArgs, DataQuery<TData, TResult>> factory)
 		where TData : class
 		where TArgs : IDataQueryArgs
@@ -162,7 +160,7 @@ public static class DataQuery
 		ArgumentNullException.ThrowIfNull(factory);
 		TArgs placeholder = DataQueryArgs.CreatePlaceholder<TArgs>();
 		DataQueryArgs.ValidateReader(placeholder, typeof(TArgs));
-		return new(factory(placeholder), static args => args.ReadSlots(), DataQueryArgs.GetSlots(typeof(TArgs)).Length);
+		return new(factory(placeholder), static args => args.ReadSlots(), DataQueryArgs.GetSlotNames(typeof(TArgs)).Count);
 	}
 
 	/// <summary>

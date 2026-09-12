@@ -27,9 +27,9 @@ namespace System.Data;
 /// <summary>
 /// Incremental source generator for types marked <c>[System.Data.DataQueryArgs]</c>: emits the
 /// <c>IDataQueryArgs</c> implementation — a <c>ReadSlots()</c> listing the public properties in
-/// declaration order — and a module initializer registering a placeholder factory that calls the
-/// real constructor with the paging markers in place. The compiled-query machinery then needs no
-/// reflection on the type at run time.
+/// declaration order — and a module initializer registering the slot names and a placeholder
+/// factory that calls the real constructor with the paging markers in place. The compiled-query
+/// machinery discovers nothing about the type at run time.
 /// </summary>
 [Generator]
 public sealed class DataQueryArgsGenerator : IIncrementalGenerator
@@ -257,11 +257,11 @@ public sealed class DataQueryArgsGenerator : IIncrementalGenerator
 			sb.AppendLine();
 		}
 
-		Indent(sb, indent).AppendLine("/// <summary>Registers the placeholder factory the compiled-query machinery uses instead of reflection.</summary>");
+		Indent(sb, indent).AppendLine("/// <summary>Registers the slot order and the placeholder factory the compiled-query machinery relies on.</summary>");
 		Indent(sb, indent).AppendLine("[global::System.Runtime.CompilerServices.ModuleInitializer]");
 		Indent(sb, indent).AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-		Indent(sb, indent).AppendLine("internal static void RegisterDataQueryArgsPlaceholder() =>");
-		Indent(sb, indent + 1).Append("global::System.Data.DataQueryArgs.RegisterPlaceholder<").Append(info.FullName).AppendLine(">(static () =>");
+		Indent(sb, indent).AppendLine("internal static void RegisterDataQueryArgs() =>");
+		Indent(sb, indent + 1).Append("global::System.Data.DataQueryArgs.Register<").Append(info.FullName).AppendLine(">(static () =>");
 		Indent(sb, indent + 2).Append("new ").Append(info.FullName).Append('(');
 
 		// Constructor arguments, in parameter order: the marker of the matching int slot, default otherwise.
@@ -298,7 +298,8 @@ public sealed class DataQueryArgsGenerator : IIncrementalGenerator
 			sb.Append(" { ").Append(string.Join(", ", initializers)).Append(" }");
 		}
 
-		sb.AppendLine(");");
+		sb.AppendLine(",");
+		Indent(sb, indent + 2).Append(string.Join(", ", info.Slots.Select(static s => $"\"{s.Name}\""))).AppendLine(");");
 
 		indent--;
 		Indent(sb, indent).AppendLine("}");

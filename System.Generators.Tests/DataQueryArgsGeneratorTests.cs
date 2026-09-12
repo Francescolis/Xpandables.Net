@@ -22,14 +22,13 @@ public sealed class DataQueryArgsGeneratorTests
 
 			public interface IDataQueryArgs
 			{
-				object?[] ReadSlots() => DataQueryArgs.ReadSlots(this);
+				object?[] ReadSlots();
 			}
 
 			public static class DataQueryArgs
 			{
 				public static int PagingMarker(int index) => int.MinValue + index;
-				public static object?[] ReadSlots(IDataQueryArgs args) => System.Array.Empty<object?>();
-				public static void RegisterPlaceholder<TArgs>(System.Func<TArgs> factory) where TArgs : IDataQueryArgs { }
+				public static void Register<TArgs>(System.Func<TArgs> placeholder, params string[] slotNames) where TArgs : IDataQueryArgs { }
 			}
 		}
 		""";
@@ -52,8 +51,9 @@ public sealed class DataQueryArgsGeneratorTests
 		Assert.Contains("public object?[] ReadSlots() => new object?[] { MinPrice, CategoryId, NamePart, PageIndex, PageSize };", output);
 		Assert.Contains("[global::System.Runtime.CompilerServices.ModuleInitializer]", output);
 		Assert.Contains(
-			"new global::App.ProductFilter(default!, global::System.Data.DataQueryArgs.PagingMarker(1), default!, global::System.Data.DataQueryArgs.PagingMarker(3), global::System.Data.DataQueryArgs.PagingMarker(4))",
+			"new global::App.ProductFilter(default!, global::System.Data.DataQueryArgs.PagingMarker(1), default!, global::System.Data.DataQueryArgs.PagingMarker(3), global::System.Data.DataQueryArgs.PagingMarker(4)),",
 			output);
+		Assert.Contains("\"MinPrice\", \"CategoryId\", \"NamePart\", \"PageIndex\", \"PageSize\");", output);
 		AssertCompiles(source);
 	}
 
@@ -99,7 +99,8 @@ public sealed class DataQueryArgsGeneratorTests
 
 		Assert.DoesNotContain(": global::System.Data.IDataQueryArgs", output);
 		Assert.DoesNotContain("public object?[] ReadSlots()", output);
-		Assert.Contains("RegisterPlaceholder<global::App.Filter>", output);
+		Assert.Contains("Register<global::App.Filter>", output);
+		Assert.Contains("\"Top\");", output);
 		AssertCompiles(source);
 	}
 

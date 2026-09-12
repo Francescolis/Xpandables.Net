@@ -16,7 +16,7 @@
 **Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
 
 - **HandlerSourceGenerator** scans the compilation for request handlers and pipeline behaviors and emits `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` plus an AOT-safe `IMediator`, replacing the reflection-based `AddXRequestHandlers()`.
-- **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()` and a constructor-based placeholder factory — so compiled queries never reflect on their argument type.
+- **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
 
 ---
 

@@ -35,11 +35,12 @@
   react only to the types of their own library, so a single package costs nothing for libraries a
   project does not use. Update the package reference; the generated code is unchanged.
 - **Added** `[DataQueryArgs]` and the `DataQueryArgsGenerator` in `Xpandables.Generators`: a
-  `partial` argument type gets its `IDataQueryArgs` implementation, `ReadSlots()` and a
-  constructor-based placeholder factory generated at build time, with diagnostics XDQ001–XDQ003 for
-  shapes that could not work. `IDataQueryArgs.ReadSlots()` is a default interface method, so a
-  hand-written override is also possible; the default compiles one reader lambda per type under a
-  JIT and falls back to reflection under Native AOT.
+  `partial` argument type gets its `IDataQueryArgs` implementation, `ReadSlots()` and a registration
+  of its slot order with a constructor-based placeholder factory, all generated at build time, with
+  diagnostics XDQ001–XDQ003 for shapes that could not work. The library discovers nothing about an
+  argument type at run time — no reflection, no `GetUninitializedObject`, no compiled lambda — so
+  Native AOT behaves exactly like the JIT. A type written without the generator is registered with
+  `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile`.
 - **Added** the `System.Data.Benchmarks` project (BenchmarkDotNet) behind these numbers.
 
 ## v11.1.0 - 2026-08-10

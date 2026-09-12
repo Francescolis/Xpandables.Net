@@ -325,11 +325,11 @@ internal static class Program
 	/// </summary>
 	/// <remarks>
 	/// Three paths matter here, because each reaches the argument type differently: the generic
-	/// <see cref="DataQueryArgs{T1}"/> holder (no reflection), a <c>[DataQueryArgs]</c> record whose
-	/// plumbing the generator emitted (no reflection), and a plain <see cref="IDataQueryArgs"/> record
-	/// that goes through <see cref="DataQueryArgs.CreatePlaceholder{TArgs}"/> and the default
-	/// <see cref="IDataQueryArgs.ReadSlots"/> — the annotated reflection path whose annotations this
-	/// gate verifies. SQL translation is left out for the reason given on the previous stage.
+	/// <see cref="DataQueryArgs{T1}"/> holder, a <c>[DataQueryArgs]</c> record whose plumbing the
+	/// generator emitted, and a record registered by hand through
+	/// <see cref="DataQueryArgs.Register{TArgs}(Func{TArgs}, string[])"/>. None of them reflects on
+	/// the type; the gate confirms the trimmer keeps what the registrations reach. SQL translation is
+	/// left out for the reason given on the previous stage.
 	/// </remarks>
 	private static void ExerciseCompiledQueries()
 	{
@@ -348,12 +348,14 @@ internal static class Program
 		Require(boundGenerated.Take == 10, "generated args: page size");
 		Require(new ProbeFilter(1, "probe", 2, 10).ReadSlots().Length == 4, "generated args: ReadSlots");
 
-		CompiledDataQuery<ProbeRow, ProbeReflectedArgs, ProbeRow> reflected =
-			DataQuery.Compile<ProbeRow, ProbeReflectedArgs, ProbeRow>(args =>
+		DataQueryArgs.Register<ProbeManualArgs>(
+			static () => new ProbeManualArgs(DataQueryArgs.PagingMarker(0), DataQueryArgs.PagingMarker(1)),
+			nameof(ProbeManualArgs.Id), nameof(ProbeManualArgs.Offset));
+		CompiledDataQuery<ProbeRow, ProbeManualArgs, ProbeRow> manual =
+			DataQuery.Compile<ProbeRow, ProbeManualArgs, ProbeRow>(args =>
 				DataQuery.For<ProbeRow>().Where(row => row.Id == args.Id).Skip(args.Offset).Build());
-		IBoundDataQuery<ProbeRow, ProbeRow> boundReflected = reflected.Bind(new ProbeReflectedArgs(7, 40));
-		Require(boundReflected.Skip == 40, "reflected args: bound skip");
-		Require(((IDataQueryArgs)new ProbeReflectedArgs(7, 40)).ReadSlots()[0] is 7, "reflected args: default ReadSlots");
+		IBoundDataQuery<ProbeRow, ProbeRow> boundManual = manual.Bind(new ProbeManualArgs(7, 40));
+		Require(boundManual.Skip == 40, "manual args: bound skip");
 
 		int customerId = 9;
 		Require(DataQuerySource.Table("vw_probe", schema: "dbo") is not null, "source: table");
@@ -526,10 +528,13 @@ internal sealed class ProbeRow
 internal sealed partial record ProbeFilter(int MinId, string Name, int PageIndex, int PageSize);
 
 /// <summary>
-/// Compiled-query arguments left to the reflection-based placeholder and reader, so the gate covers
-/// the annotations on that path.
+/// Compiled-query arguments registered by hand rather than generated, so the gate covers that
+/// entry point too.
 /// </summary>
-internal sealed record ProbeReflectedArgs(int Id, int Offset) : IDataQueryArgs;
+internal sealed record ProbeManualArgs(int Id, int Offset) : IDataQueryArgs
+{
+	public object?[] ReadSlots() => [Id, Offset];
+}
 
 [JsonSerializable(typeof(ProbeItem))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;

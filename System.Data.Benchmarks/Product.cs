@@ -12,7 +12,11 @@ public sealed class Product
 
 public sealed record ProductDto(int Id, string Name, decimal Price);
 
-public sealed record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize) : IDataQueryArgs;
+[DataQueryArgs]
+public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize)
+{
+	public object?[] ReadSlots() => [MinPrice, CategoryId, PageIndex, PageSize];
+}
 
 [DataQueryArgs]
 public sealed partial record ProductFilterGenerated(decimal MinPrice, int CategoryId, int PageIndex, int PageSize);
