@@ -1,4 +1,4 @@
-namespace System.Handlers.Generators.Tests;
+namespace System.Generators.Tests;
 
 using System.Collections.Generic;
 using System.Data;

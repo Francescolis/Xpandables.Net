@@ -18,7 +18,7 @@ namespace System.Data;
 
 /// <summary>
 /// Marks a <c>partial</c> type as a compiled-query argument type whose <see cref="IDataQueryArgs"/>
-/// plumbing is emitted at compile time by the <c>Xpandables.Handlers.Generators</c> package: the
+/// plumbing is emitted at compile time by the <c>Xpandables.Generators</c> package: the
 /// interface itself, a <see cref="IDataQueryArgs.ReadSlots"/> listing the public properties in
 /// declaration order, and a placeholder factory that calls the real constructor with the paging
 /// markers in place. Nothing about the type is reflected on at run time.

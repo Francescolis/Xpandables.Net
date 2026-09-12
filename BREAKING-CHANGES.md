@@ -23,6 +23,19 @@ meanings in one solution invited confusion; the query object now says what it is
 
 **Migration.** A find-and-replace of the identifiers above is sufficient; no behaviour changed.
 
+### `Xpandables.Handlers.Generators` is now `Xpandables.Generators`
+
+The analyzer package was renamed; it now carries every Xpandables source generator (handlers
+registration and mediator, `[DataQueryArgs]` argument types).
+
+**Migration.** Replace the package reference:
+
+```xml
+<PackageReference Include="Xpandables.Generators" Version="..." PrivateAssets="all" />
+```
+
+The generated code, hint names and `AddXHandlersGenerated()` are unchanged.
+
 ### `DataSqlBuilderBase.AppendPaging` takes rendered operands
 
 `protected abstract void AppendPaging(StringBuilder sql, int? skip, int? take)` became

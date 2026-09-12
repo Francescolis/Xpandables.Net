@@ -48,7 +48,7 @@ namespace System.Data;
 /// <see cref="ReadSlots"/>.
 /// </para>
 /// <para>
-/// Mark the type <c>[DataQueryArgs]</c> and <c>partial</c> to have the <c>Xpandables.Handlers.Generators</c>
+/// Mark the type <c>[DataQueryArgs]</c> and <c>partial</c> to have the <c>Xpandables.Generators</c>
 /// package emit both pieces at compile time — a <see cref="ReadSlots"/> that lists the properties
 /// and a placeholder factory that calls the real constructor — so that nothing is reflected on at
 /// run time.

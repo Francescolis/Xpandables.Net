@@ -21,7 +21,11 @@
   shared across readers, instead of once per `QueryAsync`. Materialising 100 rows through an
   untranslatable selector drops from 353 µs to 34 µs when the query is compiled or held in a static
   field.
-- **Added** `[DataQueryArgs]` and the `DataQueryArgsGenerator` in `Xpandables.Handlers.Generators`: a
+- **Renamed** the `Xpandables.Handlers.Generators` package to `Xpandables.Generators`: one analyzer
+  package now carries every Xpandables source generator. Generators have no runtime dependency and
+  react only to the types of their own library, so a single package costs nothing for libraries a
+  project does not use. Update the package reference; the generated code is unchanged.
+- **Added** `[DataQueryArgs]` and the `DataQueryArgsGenerator` in `Xpandables.Generators`: a
   `partial` argument type gets its `IDataQueryArgs` implementation, `ReadSlots()` and a
   constructor-based placeholder factory generated at build time, with diagnostics XDQ001–XDQ003 for
   shapes that could not work. `IDataQueryArgs.ReadSlots()` is a default interface method, so a

@@ -1,6 +1,7 @@
-﻿namespace System.Handlers.Generators.Tests;
+﻿namespace System.Generators.Tests;
 
 using System.Collections.Generic;
+using System.Handlers;
 using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
@@ -434,7 +435,7 @@ public sealed class HandlerSourceGeneratorTests
                 try
                 {
                     var n = asm.GetName().Name;
-                    if (n is "Xpandables.Handlers" or "Xpandables.Handlers.Generators")
+                    if (n is "Xpandables.Handlers" or "Xpandables.Generators")
                         continue;
                 }
                 catch { }

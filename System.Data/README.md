@@ -158,7 +158,7 @@ Outside an expression an `int` slot evaluates to a reserved negative marker (`Da
 
 #### Generated argument types
 
-With the `Xpandables.Handlers.Generators` package referenced, mark the argument type `[DataQueryArgs]` and `partial` and write nothing else:
+With the `Xpandables.Generators` package referenced, mark the argument type `[DataQueryArgs]` and `partial` and write nothing else:
 
 ```csharp
 [DataQueryArgs]

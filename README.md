@@ -11,7 +11,7 @@ Xpandables.Net is a modular .NET 10 library collection for data access, event-dr
 | [System.EntityFramework](./System.EntityFramework/README.md) | `Xpandables.EntityFramework` | Entity Framework Core context, repositories, and units of work |
 | [System.Events](./System.Events/README.md) | `Xpandables.Events` | In-process events, domain events, event stores, aggregates, outbox/inbox, and scheduling |
 | [System.Handlers](./System.Handlers/README.md) | `Xpandables.Handlers` | Mediator, request handlers, stream handlers, and pipeline behaviors |
-| [System.Handlers.Generators](./System.Handlers.Generators/README.md) | `Xpandables.Handlers.Generators` | AOT-friendly source generation for handler registration and mediator dispatch |
+| [System.Generators](./System.Generators/README.md) | `Xpandables.Generators` | AOT-friendly source generators: handler registration and mediator dispatch, compiled-query argument types |
 | [System.Rests](./System.Rests/README.md) | `Xpandables.Rests` | Attribute-based REST requests, response composition, streaming, patching, and resilience |
 | [System.Validations](./System.Validations/README.md) | `Xpandables.Validations` | DataAnnotations validators and expression-based specifications |
 | [System.AsyncPaged](./System.AsyncPaged/README.md) | `Xpandables.AsyncPaged` | Async enumerable pagination, cursor pagination, LINQ, and JSON support |

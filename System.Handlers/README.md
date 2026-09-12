@@ -22,7 +22,7 @@
 | Stream | `IStreamRequest<TResponse>` | `IStreamRequestHandler<TRequest, TResponse>` |
 | Paged Stream | `IStreamPagedRequest<TResponse>` | `IStreamPagedRequestHandler<TRequest, TResponse>` |
 
-The library includes an extensible pipeline system (`IPipelineBehavior`, `IPipelinePreBehavior`, `IPipelinePostBehavior`) with built-in behaviors for authorization, caching, and exception handling. A companion source generator (`Xpandables.Handlers.Generators`) eliminates runtime reflection — it generates a complete AOT-safe `IMediator` implementation and handler registrations at compile time.
+The library includes an extensible pipeline system (`IPipelineBehavior`, `IPipelinePreBehavior`, `IPipelinePostBehavior`) with built-in behaviors for authorization, caching, and exception handling. A companion source generator (`Xpandables.Generators`) eliminates runtime reflection — it generates a complete AOT-safe `IMediator` implementation and handler registrations at compile time.
 
 ---
 
@@ -349,10 +349,10 @@ IAsyncPagedEnumerable<Product> page = mediator.CreateStreamPagedAsync<Product>(r
 
 ## ⚡ Source Generator
 
-The companion package `Xpandables.Handlers.Generators` generates AOT-safe mediator and registration code at compile time. It eliminates all runtime reflection, `MakeGenericMethod`, and `ConcurrentDictionary` dispatch — every call becomes a direct typed invocation through the pipeline caches.
+The companion package `Xpandables.Generators` generates AOT-safe mediator and registration code at compile time. It eliminates all runtime reflection, `MakeGenericMethod`, and `ConcurrentDictionary` dispatch — every call becomes a direct typed invocation through the pipeline caches.
 
 ```bash
-dotnet add package Xpandables.Handlers.Generators
+dotnet add package Xpandables.Generators
 ```
 
 ### How it works

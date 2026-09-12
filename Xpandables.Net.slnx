@@ -39,10 +39,10 @@
   <Project Path="System.Events/System.Events.csproj" Id="b323f772-3ce6-48f5-b4a7-082c86e162ae">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
-  <Project Path="System.Handlers.Generators.Tests/System.Handlers.Generators.Tests.csproj">
+  <Project Path="System.Generators.Tests/System.Generators.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
-  <Project Path="System.Handlers.Generators/System.Handlers.Generators.csproj" Id="fb66c473-e6c2-4b42-b5c6-4ed6832f8224">
+  <Project Path="System.Generators/System.Generators.csproj" Id="fb66c473-e6c2-4b42-b5c6-4ed6832f8224">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
   <Project Path="System.Handlers.Tests/System.Handlers.Tests.csproj">

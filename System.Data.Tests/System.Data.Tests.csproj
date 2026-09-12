@@ -23,7 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
-    <ProjectReference Include="..\System.Handlers.Generators\System.Handlers.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

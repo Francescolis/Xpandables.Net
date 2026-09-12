@@ -13,12 +13,12 @@
     <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
     <NeutralLanguage>en-US</NeutralLanguage>
 
-    <Title>Xpandables.Handlers.Generators</Title>
-    <Description>Handlers code generator.</Description>
-    <AssemblyName>Xpandables.Handlers.Generators</AssemblyName>
-    <RootNamespace>System.Handlers</RootNamespace>
-    <PackageId>Xpandables.Handlers.Generators</PackageId>
-    <PackageTags>IRequest, IRequestHandler, IPipelineBehavior</PackageTags>
+    <Title>Xpandables.Generators</Title>
+    <Description>Roslyn source generators for the Xpandables libraries: AOT-safe handler registration and mediator dispatch for Xpandables.Handlers, and compiled-query argument types for Xpandables.Data.</Description>
+    <AssemblyName>Xpandables.Generators</AssemblyName>
+    <RootNamespace>System</RootNamespace>
+    <PackageId>Xpandables.Generators</PackageId>
+    <PackageTags>source-generator, aot, IRequest, IRequestHandler, IPipelineBehavior, DataQuery</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -88,11 +88,10 @@
     <FileVersion>10.0.14.0</FileVersion>
     <PackageVersion>10.0.14</PackageVersion>
 
-    <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
-         published, so the comparison is opt-in until it is: publish 10.0.10, then build release
-         with -p:ValidateAgainstBaseline=true. Off by default so that a local build does not
-         require the baseline package to be restorable. -->
-    <PackageValidationBaselineVersion Condition="'$(ValidateAgainstBaseline)' == 'true'">10.0.10</PackageValidationBaselineVersion>
+    <!-- Package validation compares this package's API against its predecessor. The package was
+         renamed from Xpandables.Handlers.Generators, so there is no predecessor under this id yet:
+         once a version is published, set PackageValidationBaselineVersion to it and build release
+         with -p:ValidateAgainstBaseline=true. -->
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Debug' Or '$(Configuration)' == 'Release'">

@@ -1,11 +1,11 @@
-﻿# 📦 System.Handlers.Generators
+﻿# 📦 System.Generators (Xpandables.Generators)
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/download)
-[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Handlers.Generators.svg)](https://www.nuget.org/packages/Xpandables.Handlers.Generators)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Handlers.Generators.svg)](https://www.nuget.org/packages/Xpandables.Handlers.Generators)
+[![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 
-**Roslyn incremental source generator for compile-time registration of Xpandables.Handlers — eliminates runtime reflection and enables AOT compatibility**
+**Roslyn incremental source generators for the Xpandables libraries — handler registration and mediator dispatch for Xpandables.Handlers, compiled-query argument types for Xpandables.Data — eliminating runtime reflection and enabling Native AOT**
 
 [Features](#-key-features) • [Getting Started](#-getting-started)
 
@@ -13,16 +13,19 @@
 
 ## 📋 Overview
 
-**Xpandables.Handlers.Generators** is a Roslyn incremental source generator (implementing `IIncrementalGenerator`) that scans your compilation at build time for request handlers and pipeline behaviors, and emits a `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method. This replaces the runtime reflection-based `AddXRequestHandlers()` call, enabling full Native AOT and trimming compatibility.
+**Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
+
+- **HandlerSourceGenerator** scans the compilation for request handlers and pipeline behaviors and emits `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` plus an AOT-safe `IMediator`, replacing the reflection-based `AddXRequestHandlers()`.
+- **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()` and a constructor-based placeholder factory — so compiled queries never reflect on their argument type.
 
 ---
 
 ## 🚀 Getting Started
 
-The package also carries the `[DataQueryArgs]` generator for **Xpandables.Data** compiled queries: mark a `partial` argument type and the generator emits its `IDataQueryArgs` implementation, `ReadSlots()` and constructor-based placeholder factory, so nothing is reflected on at run time. See the Xpandables.Data README, section *Compiled Queries*.
+For **Xpandables.Data** compiled queries, mark a `partial` argument type `[DataQueryArgs]`; the generator emits its `IDataQueryArgs` implementation, `ReadSlots()` and constructor-based placeholder factory. See the Xpandables.Data README, section *Compiled Queries*.
 
 ```bash
-dotnet add package Xpandables.Handlers.Generators
+dotnet add package Xpandables.Generators
 ```
 
 The generator runs automatically at compile time — no configuration needed.
