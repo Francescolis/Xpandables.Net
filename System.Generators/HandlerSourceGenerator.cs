@@ -1,695 +1,386 @@
-﻿using System.Collections.Immutable;
-using System.Text;
-
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+using System.Generators;
 
 namespace System.Handlers;
 
 /// <summary>
-/// Incremental source generator that creates handler dispatcher registrations for classes implementing
-/// handler-related interfaces.
+/// Incremental source generator that registers the request handlers and pipeline behaviors declared in the
+/// assembly (<c>AddXHandlersGenerated()</c>), and emits a mediator that dispatches the known request types without
+/// a lookup (<c>AddMediator()</c>).
 /// </summary>
+/// <remarks>
+/// <para>The generated types are <see langword="internal"/> and their names carry the assembly name: two
+/// assemblies of one application that both run the generator no longer emit the same public types.</para>
+/// <para>The generated mediator dispatches through <c>MediatorDispatch</c>, the same scoped paths the built-in
+/// mediator uses, and falls back to the registered handlers for request types it does not know.</para>
+/// <para>The pipeline holds only value-equatable models: an edit that does not change a handler leaves the output
+/// cached.</para>
+/// </remarks>
 [Generator]
 public sealed class HandlerSourceGenerator : IIncrementalGenerator
 {
+	private const string HandlersNamespace = "System.Handlers";
+
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		IncrementalValuesProvider<ImmutableArray<RegistrationInfo>> candidates = context.SyntaxProvider.CreateSyntaxProvider(
-			static (node, _) => node is ClassDeclarationSyntax cds && cds.BaseList != null,
-			static (ctx, _) => Analyze(ctx))
-			.Where(static x => !x.IsEmpty);
+		IncrementalValueProvider<string> assemblyId = context.CompilationProvider
+			.Select(static (compilation, _) => NameHelpers.ToIdentifier(compilation.AssemblyName ?? "Assembly"))
+			.WithTrackingName(TrackingNames.AssemblyId);
 
-		IncrementalValueProvider<(Compilation Left, ImmutableArray<ImmutableArray<RegistrationInfo>> Right)> combined = context.CompilationProvider.Combine(candidates.Collect());
+		IncrementalValuesProvider<EquatableArray<RegistrationInfo>> registrations = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (node, _) => node is ClassDeclarationSyntax { BaseList: not null }
+					or RecordDeclarationSyntax { BaseList: not null, ClassOrStructKeyword.RawKind: not (int)SyntaxKind.StructKeyword },
+				static (ctx, cancellationToken) => Analyze(ctx, cancellationToken))
+			.Where(static registrations => registrations.Count > 0)
+			.WithTrackingName(TrackingNames.Registrations);
 
-		context.RegisterSourceOutput(combined,
-			static (spc, source) => Execute(source.Left, source.Right, spc));
+		IncrementalValueProvider<HandlersModel> model = registrations
+			.Collect()
+			.Combine(assemblyId)
+			.Select(static (pair, _) => new HandlersModel(
+				pair.Right,
+				pair.Left.SelectMany(static r => r).Distinct().ToEquatableArray()))
+			.WithTrackingName(TrackingNames.Model);
+
+		context.RegisterSourceOutput(model, static (spc, model) => Execute(spc, model));
 	}
 
-	private static ImmutableArray<RegistrationInfo> Analyze(GeneratorSyntaxContext ctx)
+	/// <summary>The tracking names of the pipeline steps, for the caching tests.</summary>
+	public static class TrackingNames
 	{
-		Compilation compilation = ctx.SemanticModel.Compilation;
+		/// <summary>The identifier made of the assembly name.</summary>
+		public const string AssemblyId = "Handlers.AssemblyId";
 
-		// Response interfaces
-		INamedTypeSymbol? requestHandler = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`2");
-		INamedTypeSymbol? requestVoidHandler = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`1");
-		INamedTypeSymbol? responseGeneric = compilation.GetTypeByMetadataName("System.Handlers.IRequest`1");
-		INamedTypeSymbol? behavior = compilation.GetTypeByMetadataName("System.Handlers.IPipelineBehavior`2");
-		INamedTypeSymbol? voidBehavior = compilation.GetTypeByMetadataName("System.Handlers.IPipelineBehavior`1");
-		INamedTypeSymbol? pre = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePreBehavior`1");
-		INamedTypeSymbol? post = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePostBehavior`2");
-		INamedTypeSymbol? voidPost = compilation.GetTypeByMetadataName("System.Handlers.IPipelinePostBehavior`1");
-		INamedTypeSymbol? exception = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandlerException`2");
-		INamedTypeSymbol? voidException = compilation.GetTypeByMetadataName("System.Handlers.IRequestHandlerException`1");
+		/// <summary>The registrations of one type declaration.</summary>
+		public const string Registrations = "Handlers.Registrations";
 
-		// Stream interfaces
-		INamedTypeSymbol? streamHandler = compilation.GetTypeByMetadataName("System.Handlers.IStreamRequestHandler`2");
-		INamedTypeSymbol? streamBehavior = compilation.GetTypeByMetadataName("System.Handlers.IStreamPipelineBehavior`2");
-		INamedTypeSymbol? streamPost = compilation.GetTypeByMetadataName("System.Handlers.IStreamPipelinePostBehavior`2");
+		/// <summary>The model the sources are emitted from.</summary>
+		public const string Model = "Handlers.Model";
+	}
 
-		// Paged stream interfaces
-		INamedTypeSymbol? pagedHandler = compilation.GetTypeByMetadataName("System.Handlers.IStreamPagedRequestHandler`2");
-		INamedTypeSymbol? pagedBehavior = compilation.GetTypeByMetadataName("System.Handlers.IStreamPagedPipelineBehavior`2");
-		INamedTypeSymbol? pagedPost = compilation.GetTypeByMetadataName("System.Handlers.IStreamPagedPipelinePostBehavior`2");
-
-		// Built-in behavior definitions
-		INamedTypeSymbol? exceptionBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.ExceptionBehavior`2");
-		INamedTypeSymbol? cachingBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.CachingBehavior`2");
-		INamedTypeSymbol? authorizationBehaviorDef = compilation.GetTypeByMetadataName("System.Handlers.AuthorizationBehavior`2");
-
-		ISymbol? symbol = ctx.SemanticModel.GetDeclaredSymbol((ClassDeclarationSyntax)ctx.Node);
-		if (symbol is not INamedTypeSymbol type)
+	private static EquatableArray<RegistrationInfo> Analyze(GeneratorSyntaxContext ctx, CancellationToken cancellationToken)
+	{
+		if (ctx.SemanticModel.GetDeclaredSymbol((TypeDeclarationSyntax)ctx.Node, cancellationToken) is not INamedTypeSymbol type)
 		{
-			return [];
+			return EquatableArray<RegistrationInfo>.Empty;
 		}
 
-		ImmutableArray<RegistrationInfo>.Builder builder = ImmutableArray.CreateBuilder<RegistrationInfo>();
+		BuiltInKind builtIn = GetBuiltInKind(type);
+
+		// The registration methods take a closed, constructible type that the generated code can name: an
+		// abstract or open generic type is skipped (assembly scanning closes open generics at run time), and so is
+		// a type nested where the assembly cannot reach it. The built-in behaviors are open generics registered by
+		// their own methods.
+		if (builtIn == BuiltInKind.None && (type.IsAbstract || type.IsStatic || type.TypeParameters.Length > 0 || !IsReachable(type)))
+		{
+			return EquatableArray<RegistrationInfo>.Empty;
+		}
+
+		string typeName = NameHelpers.FullyQualified(type);
+		var builder = new List<RegistrationInfo>();
 
 		foreach (INamedTypeSymbol iface in type.AllInterfaces)
 		{
-			if (!iface.IsGenericType)
+			if (!iface.IsGenericType || iface.ContainingNamespace?.ToDisplayString() != HandlersNamespace)
 			{
 				continue;
 			}
 
-			INamedTypeSymbol def = iface.OriginalDefinition;
+			Kind? kind = iface.OriginalDefinition.MetadataName switch
+			{
+				"IRequestHandler`2" => Kind.Handler,
+				"IRequestHandler`1" => Kind.VoidHandler,
+				"IPipelineBehavior`2" => Kind.Behavior,
+				"IPipelineBehavior`1" => Kind.VoidBehavior,
+				"IPipelinePreBehavior`1" => Kind.Pre,
+				"IPipelinePostBehavior`2" => Kind.Post,
+				"IPipelinePostBehavior`1" => Kind.VoidPost,
+				"IRequestHandlerException`2" => Kind.Exception,
+				"IRequestHandlerException`1" => Kind.VoidException,
+				"IStreamRequestHandler`2" => Kind.StreamHandler,
+				"IStreamPipelineBehavior`2" => Kind.StreamBehavior,
+				"IStreamPipelinePostBehavior`2" => Kind.StreamPost,
+				"IStreamPagedRequestHandler`2" => Kind.StreamPagedHandler,
+				"IStreamPagedPipelineBehavior`2" => Kind.StreamPagedBehavior,
+				"IStreamPagedPipelinePostBehavior`2" => Kind.StreamPagedPost,
+				_ => null
+			};
 
-			// Response handler
-			if (requestHandler is not null && SymbolEqualityComparer.Default.Equals(def, requestHandler))
+			if (kind is null || (builtIn != BuiltInKind.None && kind is not (Kind.Behavior or Kind.VoidBehavior)))
 			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.Handler
-				});
+				continue;
 			}
-			// Void handler
-			else if (requestVoidHandler is not null && SymbolEqualityComparer.Default.Equals(def, requestVoidHandler))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = "",
-					Kind = Kind.VoidHandler
-				});
-			}
-			// Response pipeline behavior
-			else if (behavior is not null && SymbolEqualityComparer.Default.Equals(def, behavior))
-			{
-				BuiltInKind builtIn = GetBuiltInKind(type.OriginalDefinition, exceptionBehaviorDef, cachingBehaviorDef, authorizationBehaviorDef);
 
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.Behavior,
-					BuiltInKind = builtIn
-				});
-			}
-			// Void pipeline behavior
-			else if (voidBehavior is not null && SymbolEqualityComparer.Default.Equals(def, voidBehavior))
-			{
-				BuiltInKind builtIn = GetBuiltInKind(type.OriginalDefinition, exceptionBehaviorDef, cachingBehaviorDef, authorizationBehaviorDef);
-
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = "",
-					Kind = Kind.VoidBehavior,
-					BuiltInKind = builtIn
-				});
-			}
-			// Pre-behavior (shared: void, response, stream, paged)
-			else if (pre is not null && SymbolEqualityComparer.Default.Equals(def, pre))
-			{
-				string responseName = "";
-				if (responseGeneric is not null && iface.TypeArguments[0] is INamedTypeSymbol requestType)
-				{
-					foreach (INamedTypeSymbol ri in requestType.AllInterfaces)
-					{
-						if (ri.IsGenericType && SymbolEqualityComparer.Default.Equals(ri.OriginalDefinition, responseGeneric))
-						{
-							responseName = ri.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-							break;
-						}
-					}
-				}
-
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = responseName,
-					Kind = Kind.Pre
-				});
-			}
-			// Response pipeline post-behavior
-			else if (post is not null && SymbolEqualityComparer.Default.Equals(def, post))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.Post
-				});
-			}
-			// Void pipeline post-behavior
-			else if (voidPost is not null && SymbolEqualityComparer.Default.Equals(def, voidPost))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = "",
-					Kind = Kind.VoidPost
-				});
-			}
-			// Response exception handler
-			else if (exception is not null && SymbolEqualityComparer.Default.Equals(def, exception))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.Exception
-				});
-			}
-			// Void exception handler
-			else if (voidException is not null && SymbolEqualityComparer.Default.Equals(def, voidException))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = "",
-					Kind = Kind.VoidException
-				});
-			}
-			// Stream handler
-			else if (streamHandler is not null && SymbolEqualityComparer.Default.Equals(def, streamHandler))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.StreamHandler
-				});
-			}
-			// Stream pipeline behavior
-			else if (streamBehavior is not null && SymbolEqualityComparer.Default.Equals(def, streamBehavior))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.StreamBehavior
-				});
-			}
-			// Stream pipeline post-behavior
-			else if (streamPost is not null && SymbolEqualityComparer.Default.Equals(def, streamPost))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.StreamPost
-				});
-			}
-			// Paged stream handler
-			else if (pagedHandler is not null && SymbolEqualityComparer.Default.Equals(def, pagedHandler))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.StreamPagedHandler
-				});
-			}
-			// Paged stream pipeline behavior
-			else if (pagedBehavior is not null && SymbolEqualityComparer.Default.Equals(def, pagedBehavior))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.StreamPagedBehavior
-				});
-			}
-			// Paged stream pipeline post-behavior
-			else if (pagedPost is not null && SymbolEqualityComparer.Default.Equals(def, pagedPost))
-			{
-				builder.Add(new RegistrationInfo
-				{
-					TypeName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					RequestName = iface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					ResponseName = iface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-					Kind = Kind.StreamPagedPost
-				});
-			}
+			builder.Add(new RegistrationInfo(
+				typeName,
+				NameHelpers.FullyQualified(iface.TypeArguments[0]),
+				iface.TypeArguments.Length > 1 ? NameHelpers.FullyQualified(iface.TypeArguments[1]) : string.Empty,
+				kind.Value,
+				builtIn));
 		}
 
-		return builder.ToImmutable();
+		return builder.ToEquatableArray();
 	}
 
-	private static BuiltInKind GetBuiltInKind(
-		INamedTypeSymbol typeDef,
-		INamedTypeSymbol? exceptionBehaviorDef,
-		INamedTypeSymbol? cachingBehaviorDef,
-		INamedTypeSymbol? authorizationBehaviorDef)
+	private static BuiltInKind GetBuiltInKind(INamedTypeSymbol type)
 	{
-		if (exceptionBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(typeDef, exceptionBehaviorDef))
+		if (type.ContainingNamespace?.ToDisplayString() != HandlersNamespace || type.ContainingType is not null)
 		{
-			return BuiltInKind.ExceptionBehavior;
+			return BuiltInKind.None;
 		}
 
-		if (cachingBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(typeDef, cachingBehaviorDef))
+		return type.MetadataName switch
 		{
-			return BuiltInKind.CachingBehavior;
-		}
-
-		if (authorizationBehaviorDef is not null && SymbolEqualityComparer.Default.Equals(typeDef, authorizationBehaviorDef))
-		{
-			return BuiltInKind.AuthorizationBehavior;
-		}
-
-		return BuiltInKind.None;
+			"ExceptionBehavior`2" => BuiltInKind.ExceptionBehavior,
+			"CachingBehavior`2" => BuiltInKind.CachingBehavior,
+			"AuthorizationBehavior`2" => BuiltInKind.AuthorizationBehavior,
+			_ => BuiltInKind.None
+		};
 	}
 
-	private static void Execute(
-		Compilation compilation,
-		ImmutableArray<ImmutableArray<RegistrationInfo>> items,
-		SourceProductionContext context)
+	private static bool IsReachable(INamedTypeSymbol type)
 	{
-		List<RegistrationInfo> valid = [];
-
-		foreach (ImmutableArray<RegistrationInfo> arr in items)
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
 		{
-			valid.AddRange(arr);
-		}
-
-		IEnumerable<IGrouping<(string RequestName, string ResponseName), RegistrationInfo>> grouped = valid.GroupBy(x => (x.RequestName, x.ResponseName));
-
-		if (valid.Count == 0)
-		{
-			context.ReportDiagnostic(
-				Diagnostic.Create(
-					new DiagnosticDescriptor(
-						"HNR001",
-						"No handler types found",
-						"The HandlerSourceGenerator did not find any types implementing handler-related interfaces.",
-						"Usage",
-						DiagnosticSeverity.Hidden,
-						isEnabledByDefault: true),
-					location: null));
-		}
-		else
-		{
-			var sb = new StringBuilder();
-
-			sb.Append("""
-using Microsoft.Extensions.DependencyInjection;
-using System.Handlers;
-
-namespace System.Handlers.Generated;
-
-public static class ServiceCollectionGeneratedHandlerExtensions
-{
-    public static IServiceCollection AddXHandlersGenerated(this IServiceCollection services)
-    {
-""");
-
-			foreach (IGrouping<(string RequestName, string ResponseName), RegistrationInfo> group in grouped)
+			if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
 			{
-				GenerateGroup(sb, group);
-			}
-
-			sb.Append("""
-        return services;
-    }
-}
-""");
-
-			context.AddSource("Handlers.GeneratedRegistration.g.cs", sb.ToString());
-		}
-
-		GenerateMediator(valid, context);
-	}
-
-	private static void GenerateGroup(
-		StringBuilder sb,
-		IGrouping<(string RequestName, string ResponseName), RegistrationInfo> group)
-	{
-		string request = group.Key.RequestName;
-		string response = group.Key.ResponseName;
-
-		bool hasAny = false;
-		StringBuilder section = new();
-
-		// Response handler (with response type)
-		RegistrationInfo? responseHandler = group.FirstOrDefault(x => x.Kind == Kind.Handler);
-		if (responseHandler is not null)
-		{
-			hasAny = true;
-			section.AppendLine($"""
-        // ===== {request} -> {response} =====
-        services.AddXRequestHandler<{request}, {response}, {responseHandler.TypeName}>();
-""");
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Pre)], request, response, "AddXPipelinePreBehavior", Kind.Pre);
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Behavior)], request, response, "AddXPipelineBehavior", Kind.Behavior);
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Post)], request, response, "AddXPipelinePostBehavior", Kind.Post);
-
-			foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.Exception))
-			{
-				section.AppendLine($"""
-        services.AddXRequestHandlerException<{request}, {response}, {ex.TypeName}>();
-""");
+				return false;
 			}
 		}
 
-		// Void handler
-		RegistrationInfo? voidHandler = group.FirstOrDefault(x => x.Kind == Kind.VoidHandler);
-		if (voidHandler is not null)
-		{
-			hasAny = true;
-			section.AppendLine($"""
-        // ===== {request} (void) =====
-        services.AddXRequestHandler<{request}, {voidHandler.TypeName}>();
-""");
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.Pre)], request, response, "AddXPipelinePreBehavior", Kind.Pre);
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.VoidBehavior)], request, response, "AddXPipelineBehavior", Kind.VoidBehavior);
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.VoidPost)], request, response, "AddXPipelinePostBehavior", Kind.VoidPost);
-
-			foreach (RegistrationInfo ex in group.Where(x => x.Kind == Kind.VoidException))
-			{
-				section.AppendLine($"""
-        services.AddXRequestHandlerException<{request}, {ex.TypeName}>();
-""");
-			}
-		}
-
-		// Stream handler
-		RegistrationInfo? streamHandler = group.FirstOrDefault(x => x.Kind == Kind.StreamHandler);
-		if (streamHandler is not null)
-		{
-			hasAny = true;
-			section.AppendLine($"""
-        // ===== {request} -> {response} (stream) =====
-        services.AddXStreamRequestHandler<{request}, {response}, {streamHandler.TypeName}>();
-""");
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamBehavior)], request, response, "AddXStreamPipelineBehavior", Kind.StreamBehavior);
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPost)], request, response, "AddXStreamPipelinePostBehavior", Kind.StreamPost);
-		}
-
-		// Paged stream handler
-		RegistrationInfo? pagedHandler = group.FirstOrDefault(x => x.Kind == Kind.StreamPagedHandler);
-		if (pagedHandler is not null)
-		{
-			hasAny = true;
-			section.AppendLine($"""
-        // ===== {request} -> {response} (paged) =====
-        services.AddXStreamPagedRequestHandler<{request}, {response}, {pagedHandler.TypeName}>();
-""");
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPagedBehavior)], request, response, "AddXStreamPagedPipelineBehavior", Kind.StreamPagedBehavior);
-			GenerateOrdered(section, [.. group.Where(x => x.Kind == Kind.StreamPagedPost)], request, response, "AddXStreamPagedPipelinePostBehavior", Kind.StreamPagedPost);
-		}
-
-		if (hasAny)
-		{
-			sb.Append(section);
-		}
+		return true;
 	}
 
-	private static void GenerateOrdered(
-		StringBuilder sb,
-		RegistrationInfo[] items,
-		string request,
-		string response,
-		string method,
-		Kind kind)
+	private static void Execute(SourceProductionContext context, HandlersModel model)
 	{
-		if (items.Length == 0)
+		if (model.Registrations.Count == 0)
 		{
+			context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.HandlersNotFound, location: null));
 			return;
 		}
 
-		foreach (RegistrationInfo item in items)
+		context.AddSource("Handlers.GeneratedRegistration.g.cs", EmitRegistrations(model));
+
+		string? mediator = EmitMediator(model);
+		if (mediator is not null)
 		{
-			Emit(sb, item, request, response, method, kind);
+			context.AddSource("Handlers.GeneratedMediator.g.cs", mediator);
 		}
 	}
 
-	private static void Emit(
-		StringBuilder sb,
-		RegistrationInfo item,
-		string request,
-		string response,
-		string method,
-		Kind kind)
+	private static string EmitRegistrations(HandlersModel model)
 	{
-		switch (item.BuiltInKind)
+		var writer = new SourceWriter();
+		writer.Line("using Microsoft.Extensions.DependencyInjection;");
+		writer.Line();
+		writer.Open("namespace System.Handlers.Generated");
+		writer.Line("/// <summary>Registers the request handlers and pipeline behaviors declared in this assembly.</summary>");
+		writer.Open($"internal static class ServiceCollectionGeneratedHandlerExtensions_{model.AssemblyId}");
+		writer.Line("/// <summary>Registers the request handlers and pipeline behaviors declared in this assembly.</summary>");
+		writer.Line("/// <param name=\"services\">The service collection.</param>");
+		writer.Line("/// <returns>The service collection for chaining.</returns>");
+		writer.Open("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXHandlersGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)");
+		writer.Line("global::System.ArgumentNullException.ThrowIfNull(services);");
+		writer.Line();
+
+		foreach (BuiltInKind builtIn in model.Registrations.Select(static r => r.BuiltInKind).Where(static b => b != BuiltInKind.None).Distinct())
 		{
-			case BuiltInKind.ExceptionBehavior:
-				sb.AppendLine("            services.AddXExceptionBehavior();");
-				break;
-			case BuiltInKind.CachingBehavior:
-				sb.AppendLine("            services.AddXCachingBehavior();");
-				break;
-			case BuiltInKind.AuthorizationBehavior:
-				sb.AppendLine("            services.AddXAuthorizationBehavior();");
-				break;
-			default:
-				// Pre-behaviors use 2 type args; void registrations have empty response; others use 3
-				string args;
-				if (kind == Kind.Pre)
-				{
-					args = $"<{request}, {item.TypeName}>";
-				}
-				else if (string.IsNullOrEmpty(response))
-				{
-					// Void registrations — only 2 type args for handler, 2 for behavior
-					// Void handler, void exception handler and void behaviour all register with two type
-					// args, so the response check alone decides this; there is nothing left to branch on.
-					args = $"<{request}, {item.TypeName}>";
-				}
-				else
-				{
-					args = $"<{request}, {response}, {item.TypeName}>";
-				}
-
-				sb.AppendLine($"""
-            services.{method}{args}();
-""");
-				break;
-		}
-	}
-
-	private static void GenerateMediator(
-		List<RegistrationInfo> valid,
-		SourceProductionContext context)
-	{
-		var responsePairs = valid
-			.Where(x => x.Kind == Kind.Handler)
-			.Select(x => (x.RequestName, x.ResponseName))
-			.Distinct()
-			.ToList();
-
-		var streamPairs = valid
-			.Where(x => x.Kind == Kind.StreamHandler)
-			.Select(x => (x.RequestName, x.ResponseName))
-			.Distinct()
-			.ToList();
-
-		var pagedPairs = valid
-			.Where(x => x.Kind == Kind.StreamPagedHandler)
-			.Select(x => (x.RequestName, x.ResponseName))
-			.Distinct()
-			.ToList();
-
-		if (responsePairs.Count == 0 && streamPairs.Count == 0 && pagedPairs.Count == 0)
-		{
-			return;
+			writer.Line($"services.AddX{builtIn}();");
 		}
 
-		var sb = new StringBuilder();
-
-		sb.Append("""
-using System;
-using System.Collections.Generic;
-using System.Handlers;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
-
-namespace System.Handlers.Generated;
-
-public sealed class GeneratedMediator : IMediator
-{
-    private readonly IServiceProvider _provider;
-
-    public GeneratedMediator(IServiceProvider provider)
-    {
-        _provider = provider;
-    }
-
-    public ValueTask SendAsync<TRequest>(TRequest request, CancellationToken cancellationToken = default)
-        where TRequest : class, IRequest
-    {
-        return RequestPipelineCache<TRequest>.HandlerAsync(_provider, request, cancellationToken);
-    }
-
-    public ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
-        where TRequest : class, IRequest<TResponse>
-    {
-        return RequestPipelineCache<TRequest, TResponse>.HandlerAsync(_provider, request, cancellationToken);
-    }
-
-""");
-
-		// Response convenience
-		EmitSendAsyncConvenience(sb, responsePairs);
-
-		sb.Append("""
-    public IAsyncEnumerable<TResponse> CreateStreamAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
-        where TRequest : class, IStreamRequest<TResponse>
-    {
-        return StreamPipelineCache<TRequest, TResponse>.HandlerAsync(_provider, request, cancellationToken);
-    }
-
-""");
-
-		// Stream convenience
-		EmitCreateStreamConvenience(sb, streamPairs);
-
-		sb.Append("""
-    public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
-        where TRequest : class, IStreamPagedRequest<TResponse>
-    {
-        return StreamPagedPipelineCache<TRequest, TResponse>.HandlerAsync(_provider, request, cancellationToken);
-    }
-
-""");
-
-		// Paged convenience
-		EmitCreateStreamPagedConvenience(sb, pagedPairs);
-
-		sb.Append("""
-}
-
-public static class GeneratedMediatorRegistration
-{
-    public static IServiceCollection AddMediator(this IServiceCollection services)
-    {
-        services.AddScoped<IMediator, GeneratedMediator>();
-        return services;
-    }
-}
-""");
-
-		context.AddSource("Handlers.GeneratedMediator.g.cs", sb.ToString());
-	}
-
-	private static void EmitSendAsyncConvenience(
-		StringBuilder sb,
-		List<(string RequestName, string ResponseName)> pairs)
-	{
-		sb.Append("""
-    public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-""");
-
-		for (int i = 0; i < pairs.Count; i++)
+		foreach (RegistrationInfo registration in model.Registrations.Where(static r => r.BuiltInKind == BuiltInKind.None))
 		{
-			sb.Append($"""
-        if (request is {pairs[i].RequestName} r{i})
-            return (ValueTask<TResponse>)(object)RequestPipelineCache<{pairs[i].RequestName}, {pairs[i].ResponseName}>.HandlerAsync(_provider, r{i}, cancellationToken);
-
-""");
+			writer.Line(registration.Kind switch
+			{
+				Kind.Handler => Call("AddXRequestHandler", registration, withResponse: true),
+				Kind.VoidHandler => Call("AddXRequestHandler", registration, withResponse: false),
+				Kind.Behavior => Call("AddXPipelineBehavior", registration, withResponse: true),
+				Kind.VoidBehavior => Call("AddXPipelineBehavior", registration, withResponse: false),
+				Kind.Pre => Call("AddXPipelinePreBehavior", registration, withResponse: false),
+				Kind.Post => Call("AddXPipelinePostBehavior", registration, withResponse: true),
+				Kind.VoidPost => Call("AddXPipelinePostBehavior", registration, withResponse: false),
+				Kind.Exception => Call("AddXRequestHandlerException", registration, withResponse: true),
+				Kind.VoidException => Call("AddXRequestHandlerException", registration, withResponse: false),
+				Kind.StreamHandler => Call("AddXStreamRequestHandler", registration, withResponse: true),
+				Kind.StreamBehavior => Call("AddXStreamPipelineBehavior", registration, withResponse: true),
+				Kind.StreamPost => Call("AddXStreamPipelinePostBehavior", registration, withResponse: true),
+				Kind.StreamPagedHandler => Call("AddXStreamPagedRequestHandler", registration, withResponse: true),
+				Kind.StreamPagedBehavior => Call("AddXStreamPagedPipelineBehavior", registration, withResponse: true),
+				Kind.StreamPagedPost => Call("AddXStreamPagedPipelinePostBehavior", registration, withResponse: true),
+				_ => throw new InvalidOperationException($"Unknown registration kind {registration.Kind}.")
+			});
 		}
 
-		sb.Append("""
-        throw new InvalidOperationException($"No handler registered for request type '{request.GetType()}'.");
-    }
+		writer.Line();
+		writer.Line("return services;");
+		writer.Close();
+		writer.Close();
+		writer.Close();
 
-""");
+		return writer.ToString();
 	}
 
-	private static void EmitCreateStreamConvenience(
-		StringBuilder sb,
-		List<(string RequestName, string ResponseName)> pairs)
+	private static string Call(string method, RegistrationInfo registration, bool withResponse) =>
+		withResponse
+			? $"services.{method}<{registration.RequestName}, {registration.ResponseName}, {registration.TypeName}>();"
+			: $"services.{method}<{registration.RequestName}, {registration.TypeName}>();";
+
+	private static string? EmitMediator(HandlersModel model)
 	{
-		sb.Append("""
-    public IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
+		(string Request, string Response)[] Pairs(Kind kind) =>
+			[.. model.Registrations
+				.Where(r => r.Kind == kind && r.BuiltInKind == BuiltInKind.None)
+				.Select(static r => (r.RequestName, r.ResponseName))
+				.Distinct()];
 
-""");
+		(string Request, string Response)[] responsePairs = Pairs(Kind.Handler);
+		(string Request, string Response)[] streamPairs = Pairs(Kind.StreamHandler);
+		(string Request, string Response)[] pagedPairs = Pairs(Kind.StreamPagedHandler);
 
-		for (int i = 0; i < pairs.Count; i++)
+		if (responsePairs.Length == 0 && streamPairs.Length == 0 && pagedPairs.Length == 0)
 		{
-			sb.Append($"""
-        if (request is {pairs[i].RequestName} s{i})
-            return (IAsyncEnumerable<TResponse>)(object)StreamPipelineCache<{pairs[i].RequestName}, {pairs[i].ResponseName}>.HandlerAsync(_provider, s{i}, cancellationToken);
-
-""");
+			return null;
 		}
 
-		sb.Append("""
-        throw new InvalidOperationException($"No handler registered for request type '{request.GetType()}'.");
-    }
+		const string Dispatch = "global::System.Handlers.MediatorDispatch";
+		const string Token = "global::System.Threading.CancellationToken";
+		string mediator = $"GeneratedMediator_{model.AssemblyId}";
 
-""");
-	}
+		var writer = new SourceWriter();
+		writer.Open("namespace System.Handlers.Generated");
+		writer.Line("/// <summary>");
+		writer.Line("/// A mediator that dispatches the request types handled in this assembly without a lookup, through the");
+		writer.Line("/// same scoped paths as the built-in mediator, and every other request through the registered handlers.");
+		writer.Line("/// </summary>");
+		writer.Open($"internal sealed class {mediator} : global::System.Handlers.IMediator");
+		writer.Line("private readonly global::System.IServiceProvider _provider;");
+		writer.Line("private readonly global::System.Handlers.IRequestProvider _requestProvider;");
+		writer.Line();
+		writer.Line("/// <summary>Creates the mediator for the current scope.</summary>");
+		writer.Open($"public {mediator}(global::System.IServiceProvider provider, global::System.Handlers.IRequestProvider requestProvider)");
+		writer.Line("_provider = provider ?? throw new global::System.ArgumentNullException(nameof(provider));");
+		writer.Line("_requestProvider = requestProvider ?? throw new global::System.ArgumentNullException(nameof(requestProvider));");
+		writer.Close();
+		writer.Line();
 
-	private static void EmitCreateStreamPagedConvenience(
-		StringBuilder sb,
-		List<(string RequestName, string ResponseName)> pairs)
-	{
-		sb.Append("""
-    public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TResponse>(IStreamPagedRequest<TResponse> request, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
+		writer.Line("/// <inheritdoc/>");
+		writer.Line($"public global::System.Threading.Tasks.ValueTask SendAsync<TRequest>(TRequest request, {Token} cancellationToken = default)");
+		writer.Indent().Line("where TRequest : class, global::System.Handlers.IRequest =>");
+		writer.Line($"{Dispatch}.SendAsync(_provider, request, cancellationToken);").Outdent();
+		writer.Line();
 
-""");
+		writer.Line("/// <inheritdoc/>");
+		writer.Line($"public global::System.Threading.Tasks.ValueTask<TResponse> SendAsync<TRequest, TResponse>(TRequest request, {Token} cancellationToken = default)");
+		writer.Indent().Line("where TRequest : class, global::System.Handlers.IRequest<TResponse> =>");
+		writer.Line($"{Dispatch}.SendAsync<TRequest, TResponse>(_provider, request, cancellationToken);").Outdent();
+		writer.Line();
 
-		for (int i = 0; i < pairs.Count; i++)
+		writer.Line("/// <inheritdoc/>");
+		writer.Open($"public global::System.Threading.Tasks.ValueTask<TResponse> SendAsync<TResponse>(global::System.Handlers.IRequest<TResponse> request, {Token} cancellationToken = default)");
+		writer.Line("global::System.ArgumentNullException.ThrowIfNull(request);");
+		writer.Line("global::System.Type requestType = request.GetType();");
+		writer.Line();
+		for (int i = 0; i < responsePairs.Length; i++)
 		{
-			sb.Append($"""
-        if (request is {pairs[i].RequestName} p{i})
-            return (IAsyncPagedEnumerable<TResponse>)(object)StreamPagedPipelineCache<{pairs[i].RequestName}, {pairs[i].ResponseName}>.HandlerAsync(_provider, p{i}, cancellationToken);
-
-""");
+			(string request, string response) = responsePairs[i];
+			writer.Open($"if (requestType == typeof({request}) && typeof(TResponse) == typeof({response}))");
+			writer.Line($"global::System.Threading.Tasks.ValueTask<{response}> task{i} = {Dispatch}.SendAsync<{request}, {response}>(_provider, ({request})(object)request, cancellationToken);");
+			writer.Line($"return global::System.Runtime.CompilerServices.Unsafe.As<global::System.Threading.Tasks.ValueTask<{response}>, global::System.Threading.Tasks.ValueTask<TResponse>>(ref task{i});");
+			writer.Close();
+			writer.Line();
 		}
 
-		sb.Append("""
-        throw new InvalidOperationException($"No handler registered for request type '{request.GetType()}'.");
-    }
+		writer.Line($"return {Dispatch}.SendAsync(_provider, _requestProvider, request, cancellationToken);");
+		writer.Close();
+		writer.Line();
 
-""");
+		writer.Line("/// <inheritdoc/>");
+		writer.Line($"public global::System.Collections.Generic.IAsyncEnumerable<TResponse> CreateStreamAsync<TRequest, TResponse>(TRequest request, {Token} cancellationToken = default)");
+		writer.Indent().Line("where TRequest : class, global::System.Handlers.IStreamRequest<TResponse> =>");
+		writer.Line($"{Dispatch}.CreateStreamAsync<TRequest, TResponse>(_provider, request, cancellationToken);").Outdent();
+		writer.Line();
+
+		EmitConvenience(
+			writer,
+			streamPairs,
+			$"public global::System.Collections.Generic.IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(global::System.Handlers.IStreamRequest<TResponse> request, {Token} cancellationToken = default)",
+			"global::System.Collections.Generic.IAsyncEnumerable<TResponse>",
+			$"{Dispatch}.CreateStreamAsync");
+		writer.Line();
+
+		writer.Line("/// <inheritdoc/>");
+		writer.Line($"public global::System.Collections.Generic.IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TRequest, TResponse>(TRequest request, {Token} cancellationToken = default)");
+		writer.Indent().Line("where TRequest : class, global::System.Handlers.IStreamPagedRequest<TResponse> =>");
+		writer.Line($"{Dispatch}.CreateStreamPagedAsync<TRequest, TResponse>(_provider, request, cancellationToken);").Outdent();
+		writer.Line();
+
+		EmitConvenience(
+			writer,
+			pagedPairs,
+			$"public global::System.Collections.Generic.IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TResponse>(global::System.Handlers.IStreamPagedRequest<TResponse> request, {Token} cancellationToken = default)",
+			"global::System.Collections.Generic.IAsyncPagedEnumerable<TResponse>",
+			$"{Dispatch}.CreateStreamPagedAsync");
+
+		writer.Close();
+		writer.Line();
+
+		writer.Line("/// <summary>Registers the generated mediator.</summary>");
+		writer.Open($"internal static class GeneratedMediatorRegistration_{model.AssemblyId}");
+		writer.Line("/// <summary>");
+		writer.Line("/// Registers the generated mediator as the <see cref=\"global::System.Handlers.IMediator\"/>, with the services the");
+		writer.Line("/// built-in mediator registers (pipeline options, request provider).");
+		writer.Line("/// </summary>");
+		writer.Line("/// <param name=\"services\">The service collection.</param>");
+		writer.Line("/// <returns>The service collection for chaining.</returns>");
+		writer.Open("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddMediator(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)");
+		writer.Line("global::System.ArgumentNullException.ThrowIfNull(services);");
+		writer.Line();
+		writer.Line("global::Microsoft.Extensions.DependencyInjection.HandlerServiceCollectionExtensions.AddXMediator(services);");
+		writer.Line();
+		writer.Line("// An explicit choice: it replaces the mediator registered before, the built-in one included.");
+		writer.Line("global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.Replace(");
+		writer.Indent().Line("services,");
+		writer.Line($"global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Scoped<global::System.Handlers.IMediator, {mediator}>());").Outdent();
+		writer.Line();
+		writer.Line("return services;");
+		writer.Close();
+		writer.Close();
+		writer.Close();
+
+		return writer.ToString();
 	}
 
-	private sealed record RegistrationInfo
+	private static void EmitConvenience(
+		SourceWriter writer,
+		(string Request, string Response)[] pairs,
+		string signature,
+		string returnType,
+		string dispatch)
 	{
-		public string TypeName { get; set; } = default!;
-		public string RequestName { get; set; } = default!;
-		public string ResponseName { get; set; } = default!;
-		public Kind Kind { get; set; }
-		public BuiltInKind BuiltInKind { get; set; } = BuiltInKind.None;
+		writer.Line("/// <inheritdoc/>");
+		writer.Open(signature);
+		writer.Line("global::System.ArgumentNullException.ThrowIfNull(request);");
+		writer.Line("global::System.Type requestType = request.GetType();");
+		writer.Line();
+		foreach ((string request, string response) in pairs)
+		{
+			writer.Line($"if (requestType == typeof({request}) && typeof(TResponse) == typeof({response}))");
+			writer.Indent().Line($"return ({returnType})(object){dispatch}<{request}, {response}>(_provider, ({request})(object)request, cancellationToken);").Outdent();
+			writer.Line();
+		}
+
+		writer.Line($"return {dispatch}(_provider, _requestProvider, request, cancellationToken);");
+		writer.Close();
 	}
+
+	private sealed record HandlersModel(string AssemblyId, EquatableArray<RegistrationInfo> Registrations);
+
+	private sealed record RegistrationInfo(string TypeName, string RequestName, string ResponseName, Kind Kind, BuiltInKind BuiltInKind);
 
 	private enum Kind
 	{

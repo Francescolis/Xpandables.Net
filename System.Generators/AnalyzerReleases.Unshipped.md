@@ -5,6 +5,4 @@
 
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
-XDQ001 | Usage | Error | [DataQueryArgs] type must be partial
-XDQ002 | Usage | Error | [DataQueryArgs] type shape not supported
-XDQ003 | Usage | Error | int property cannot carry a paging marker
+XDQ004 | Usage | Error | [DataQueryArgs] type has more argument slots than a compiled query supports

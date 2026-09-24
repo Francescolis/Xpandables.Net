@@ -14,136 +14,143 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Immutable;
 using System.Globalization;
-using System.Text;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
+using System.Generators;
+
 namespace System.Data;
 
 /// <summary>
-/// Incremental source generator for types marked <c>[System.Data.DataQueryArgs]</c>: emits the
-/// <c>IDataQueryArgs</c> implementation — a <c>ReadSlots()</c> listing the public properties in
-/// declaration order — and a module initializer registering the slot names and a placeholder
-/// factory that calls the real constructor with the paging markers in place. The compiled-query
-/// machinery discovers nothing about the type at run time.
+/// Incremental source generator for types marked <c>[System.Data.DataQueryArgs]</c>: implements
+/// <c>IDataQueryArgs&lt;T&gt;</c> — <c>ReadSlots()</c> listing the public properties in declaration order, a static
+/// <c>CreatePlaceholder()</c> that calls the real constructor with the paging markers in place, and the static
+/// <c>SlotNames</c> — and registers the type from a module initializer. The compiled-query machinery discovers
+/// nothing about the type at run time.
 /// </summary>
+/// <remarks>
+/// The pipeline holds only value-equatable models (<see cref="EquatableArray{T}"/>, records of strings and numbers,
+/// <see cref="DiagnosticInfo"/>): an edit that does not change a [DataQueryArgs] type leaves every step cached.
+/// Diagnostics are reported from their own output, apart from the source.
+/// </remarks>
 [Generator]
 public sealed class DataQueryArgsGenerator : IIncrementalGenerator
 {
 	private const string AttributeMetadataName = "System.Data.DataQueryArgsAttribute";
 	private const string InterfaceMetadataName = "System.Data.IDataQueryArgs";
+	private const string GenericInterfaceMetadataName = "System.Data.IDataQueryArgs`1";
 
-	private static readonly DiagnosticDescriptor _notPartial = new(
-		"XDQ001",
-		"Argument type must be partial",
-		"'{0}' is marked [DataQueryArgs] but is not partial; the generator cannot add members to it",
-		"Usage",
-		DiagnosticSeverity.Error,
-		isEnabledByDefault: true);
-
-	private static readonly DiagnosticDescriptor _unsupportedShape = new(
-		"XDQ002",
-		"Argument type shape not supported",
-		"'{0}' cannot be a [DataQueryArgs] type: {1}",
-		"Usage",
-		DiagnosticSeverity.Error,
-		isEnabledByDefault: true);
-
-	private static readonly DiagnosticDescriptor _intPropertyNotMarkable = new(
-		"XDQ003",
-		"Int property cannot carry a paging marker",
-		"'{0}.{1}' is an int property that is neither a constructor parameter nor settable; passed to Skip/Take/Top/Page it would read 0. Give it a set or init accessor, or a constructor parameter of the same name.",
-		"Usage",
-		DiagnosticSeverity.Error,
-		isEnabledByDefault: true);
+	/// <summary>The largest number of argument slots a compiled query supports (<c>DataQueryArgs.MaxArity</c>).</summary>
+	private const int MaxArity = 64;
 
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		IncrementalValuesProvider<ArgsTypeInfo?> types = context.SyntaxProvider.ForAttributeWithMetadataName(
-			AttributeMetadataName,
-			static (node, _) => node is TypeDeclarationSyntax,
-			static (ctx, _) => Analyze(ctx));
+		IncrementalValuesProvider<AnalysisResult> results = context.SyntaxProvider
+			.ForAttributeWithMetadataName(
+				AttributeMetadataName,
+				static (node, _) => node is TypeDeclarationSyntax,
+				static (ctx, cancellationToken) => Analyze(ctx, cancellationToken))
+			.WithTrackingName(TrackingNames.Analysis);
 
-		context.RegisterSourceOutput(types, static (spc, info) =>
-		{
-			if (info is null)
+		context.RegisterSourceOutput(
+			results.Select(static (result, _) => result.Diagnostics).WithTrackingName(TrackingNames.Diagnostics),
+			static (spc, diagnostics) =>
 			{
-				return;
-			}
+				foreach (DiagnosticInfo diagnostic in diagnostics)
+				{
+					spc.ReportDiagnostic(diagnostic.ToDiagnostic());
+				}
+			});
 
-			foreach (Diagnostic diagnostic in info.Diagnostics)
-			{
-				spc.ReportDiagnostic(diagnostic);
-			}
-
-			if (info.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error))
-			{
-				return;
-			}
-
-			spc.AddSource($"{info.HintName}.DataQueryArgs.g.cs", Emit(info));
-		});
+		context.RegisterSourceOutput(
+			results
+				.Where(static result => result.Model is not null)
+				.Select(static (result, _) => result.Model!)
+				.WithTrackingName(TrackingNames.Model),
+			static (spc, model) => spc.AddSource(model.HintName, Emit(model)));
 	}
 
-	private static ArgsTypeInfo? Analyze(GeneratorAttributeSyntaxContext ctx)
+	/// <summary>The tracking names of the pipeline steps, for the caching tests.</summary>
+	public static class TrackingNames
+	{
+		/// <summary>The analysis of a [DataQueryArgs] type.</summary>
+		public const string Analysis = "DataQueryArgs.Analysis";
+
+		/// <summary>The diagnostics of the analysis.</summary>
+		public const string Diagnostics = "DataQueryArgs.Diagnostics";
+
+		/// <summary>The model the source is emitted from.</summary>
+		public const string Model = "DataQueryArgs.Model";
+	}
+
+	private static AnalysisResult Analyze(GeneratorAttributeSyntaxContext ctx, CancellationToken cancellationToken)
 	{
 		if (ctx.TargetSymbol is not INamedTypeSymbol type || ctx.TargetNode is not TypeDeclarationSyntax declaration)
 		{
-			return null;
+			return new AnalysisResult(null, EquatableArray<DiagnosticInfo>.Empty);
 		}
 
 		Location location = declaration.Identifier.GetLocation();
-		ImmutableArray<Diagnostic>.Builder diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+		var diagnostics = new List<DiagnosticInfo>();
 		string display = type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
 
 		if (!declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
 		{
-			diagnostics.Add(Diagnostic.Create(_notPartial, location, display));
+			diagnostics.Add(DiagnosticInfo.Create(DiagnosticDescriptors.DataQueryArgsNotPartial, location, display));
 		}
 
 		if (type.IsGenericType)
 		{
-			diagnostics.Add(Diagnostic.Create(_unsupportedShape, location, display, "generic types are not supported"));
+			diagnostics.Add(DiagnosticInfo.Create(DiagnosticDescriptors.DataQueryArgsUnsupportedShape, location, display, "generic types are not supported"));
 		}
 
 		if (type.IsAbstract || type.IsStatic)
 		{
-			diagnostics.Add(Diagnostic.Create(_unsupportedShape, location, display, "the type must be concrete and instantiable"));
+			diagnostics.Add(DiagnosticInfo.Create(DiagnosticDescriptors.DataQueryArgsUnsupportedShape, location, display, "the type must be concrete and instantiable"));
 		}
 
 		// Every containing type has to be partial too, or the nested partial cannot be declared.
-		var containers = new List<(string Keyword, string Name)>();
+		var containers = new List<ContainerInfo>();
 		for (INamedTypeSymbol? container = type.ContainingType; container is not null; container = container.ContainingType)
 		{
 			bool containerPartial = container.DeclaringSyntaxReferences
-				.Select(static r => r.GetSyntax())
+				.Select(r => r.GetSyntax(cancellationToken))
 				.OfType<TypeDeclarationSyntax>()
 				.Any(static d => d.Modifiers.Any(SyntaxKind.PartialKeyword));
 			if (!containerPartial)
 			{
-				diagnostics.Add(Diagnostic.Create(_unsupportedShape, location, display, $"containing type '{container.Name}' is not partial"));
+				diagnostics.Add(DiagnosticInfo.Create(DiagnosticDescriptors.DataQueryArgsUnsupportedShape, location, display, $"containing type '{container.Name}' is not partial"));
 			}
 
-			containers.Insert(0, (TypeKeyword(container), container.Name));
+			containers.Insert(0, new ContainerInfo(TypeKeyword(container), container.Name));
 		}
 
-		// Slots: public instance readable properties, in declaration order — the same list the
-		// run-time side derives from reflection, so the indices agree.
-		ImmutableArray<IPropertySymbol> slots = [.. type.GetMembers()
+		// Slots: public instance readable properties, in declaration order — the same list the run-time side
+		// reads, so the indices agree.
+		IPropertySymbol[] slots = [.. type.GetMembers()
 			.OfType<IPropertySymbol>()
 			.Where(static p => p.DeclaredAccessibility == Accessibility.Public
 				&& !p.IsStatic
 				&& !p.IsIndexer
 				&& p.GetMethod is not null)];
 
-		// The placeholder is built through the constructor with the most parameters; each parameter
-		// is matched to a property by name. A property that is neither a parameter nor settable
-		// cannot receive a marker.
+		if (slots.Length > MaxArity)
+		{
+			// Checked at compile time: the run-time check threw from the module initializer, before Main.
+			diagnostics.Add(DiagnosticInfo.Create(
+				DiagnosticDescriptors.DataQueryArgsTooManySlots,
+				location,
+				display,
+				slots.Length.ToString(CultureInfo.InvariantCulture),
+				MaxArity.ToString(CultureInfo.InvariantCulture)));
+		}
+
+		// The placeholder is built through the constructor with the most parameters; each parameter is matched
+		// to a property by name. A property that is neither a parameter nor settable cannot receive a marker.
 		IMethodSymbol? constructor = type.InstanceConstructors
 			.Where(static c => c.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal && !c.IsStatic)
 			.OrderByDescending(static c => c.Parameters.Length)
@@ -151,61 +158,67 @@ public sealed class DataQueryArgsGenerator : IIncrementalGenerator
 
 		if (constructor is null && !type.IsValueType)
 		{
-			diagnostics.Add(Diagnostic.Create(_unsupportedShape, location, display, "no accessible constructor"));
+			diagnostics.Add(DiagnosticInfo.Create(DiagnosticDescriptors.DataQueryArgsUnsupportedShape, location, display, "no accessible constructor"));
 		}
 
-		ImmutableArray<IParameterSymbol> parameters = constructor?.Parameters ?? [];
-		ImmutableArray<SlotInfo>.Builder slotInfos = ImmutableArray.CreateBuilder<SlotInfo>(slots.Length);
+		IParameterSymbol[] parameters = [.. constructor?.Parameters ?? []];
+		var slotInfos = new SlotInfo[slots.Length];
 
 		for (int i = 0; i < slots.Length; i++)
 		{
 			IPropertySymbol property = slots[i];
 			bool isInt = property.Type.SpecialType == SpecialType.System_Int32;
-			int parameterIndex = -1;
-			for (int p = 0; p < parameters.Length; p++)
-			{
-				if (string.Equals(parameters[p].Name, property.Name, StringComparison.OrdinalIgnoreCase))
-				{
-					parameterIndex = p;
-					break;
-				}
-			}
+			int parameterIndex = Array.FindIndex(parameters, p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase));
 
 			bool settable = property.SetMethod is not null
 				&& property.SetMethod.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal;
 
 			if (isInt && parameterIndex < 0 && !settable)
 			{
-				diagnostics.Add(Diagnostic.Create(_intPropertyNotMarkable, property.Locations.FirstOrDefault() ?? location, display, property.Name));
+				diagnostics.Add(DiagnosticInfo.Create(
+					DiagnosticDescriptors.DataQueryArgsIntPropertyNotMarkable,
+					property.Locations.FirstOrDefault() ?? location,
+					display,
+					property.Name));
 			}
 
-			slotInfos.Add(new SlotInfo(property.Name, isInt, parameterIndex, settable));
+			slotInfos[i] = new SlotInfo(property.Name, isInt, parameterIndex, settable);
+		}
+
+		EquatableArray<DiagnosticInfo> diagnosticArray = diagnostics.ToEquatableArray();
+
+		if (diagnostics.Any(static d => d.Descriptor.DefaultSeverity == DiagnosticSeverity.Error))
+		{
+			return new AnalysisResult(null, diagnosticArray);
 		}
 
 		bool declaresReadSlots = type.GetMembers("ReadSlots")
 			.OfType<IMethodSymbol>()
 			.Any(static m => m.Parameters.Length == 0 && !m.IsStatic);
 
-		INamedTypeSymbol? argsInterface = ctx.SemanticModel.Compilation.GetTypeByMetadataName(InterfaceMetadataName);
-		bool implementsInterface = argsInterface is not null
-			&& type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, argsInterface));
+		// The generator ships in its own package: against a System.Data older than 10.1 there is no
+		// IDataQueryArgs<TSelf>, and the type is registered with a placeholder factory as before.
+		Compilation compilation = ctx.SemanticModel.Compilation;
+		INamedTypeSymbol? genericInterface = compilation.GetTypeByMetadataName(GenericInterfaceMetadataName);
+		INamedTypeSymbol? plainInterface = compilation.GetTypeByMetadataName(InterfaceMetadataName);
+		bool implementsInterface = genericInterface is not null
+			? type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, genericInterface))
+			: plainInterface is not null && type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, plainInterface));
 
-		var parameterInfos = parameters
-			.Select(static p => new ParameterInfo(p.Name, p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)))
-			.ToImmutableArray();
-
-		return new ArgsTypeInfo(
-			HintName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty).Replace('<', '_').Replace('>', '_'),
+		var model = new ArgsModel(
+			HintName: NameHelpers.HintName(type, "DataQueryArgs"),
 			Namespace: type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString(),
-			Containers: [.. containers],
+			Containers: containers.ToEquatableArray(),
 			Keyword: TypeKeyword(type),
 			Name: type.Name,
-			FullName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-			Slots: slotInfos.ToImmutable(),
-			Parameters: parameterInfos,
+			FullName: NameHelpers.FullyQualified(type),
+			Slots: new EquatableArray<SlotInfo>(slotInfos),
+			ParameterCount: parameters.Length,
 			DeclaresReadSlots: declaresReadSlots,
-			ImplementsInterface: implementsInterface,
-			Diagnostics: diagnostics.ToImmutable());
+			UsesStaticContract: genericInterface is not null,
+			ImplementsInterface: implementsInterface);
+
+		return new AnalysisResult(model, diagnosticArray);
 	}
 
 	private static string TypeKeyword(INamedTypeSymbol type) => type switch
@@ -216,124 +229,135 @@ public sealed class DataQueryArgsGenerator : IIncrementalGenerator
 		_ => "class"
 	};
 
-	private static string Emit(ArgsTypeInfo info)
+	private static string Emit(ArgsModel model)
 	{
-		var sb = new StringBuilder();
-		sb.AppendLine("// <auto-generated/>");
-		sb.AppendLine("#nullable enable");
-		sb.AppendLine();
+		var writer = new SourceWriter();
+		string contract = model.UsesStaticContract
+			? $"global::System.Data.IDataQueryArgs<{model.FullName}>"
+			: "global::System.Data.IDataQueryArgs";
+		string slotNames = string.Join(", ", model.Slots.Select(static s => $"\"{s.Name}\""));
 
-		int indent = 0;
-		if (info.Namespace is not null)
+		if (model.Namespace is not null)
 		{
-			sb.Append("namespace ").Append(info.Namespace).AppendLine();
-			sb.AppendLine("{");
-			indent++;
+			writer.Open($"namespace {model.Namespace}");
 		}
 
-		foreach ((string keyword, string name) in info.Containers)
+		foreach (ContainerInfo container in model.Containers)
 		{
-			Indent(sb, indent).Append("partial ").Append(keyword).Append(' ').AppendLine(name);
-			Indent(sb, indent).AppendLine("{");
-			indent++;
+			writer.Open($"partial {container.Keyword} {container.Name}");
 		}
 
-		Indent(sb, indent).Append("partial ").Append(info.Keyword).Append(' ').Append(info.Name);
-		if (!info.ImplementsInterface)
+		writer.Open(model.ImplementsInterface
+			? $"partial {model.Keyword} {model.Name}"
+			: $"partial {model.Keyword} {model.Name} : {contract}");
+
+		if (model.UsesStaticContract)
 		{
-			sb.Append(" : global::System.Data.IDataQueryArgs");
+			writer.Line($"private static readonly string[] __XpDataQueryArgsSlotNames = new string[] {{ {slotNames} }};");
+			writer.Line();
 		}
 
-		sb.AppendLine();
-		Indent(sb, indent).AppendLine("{");
-		indent++;
-
-		if (!info.DeclaresReadSlots)
+		if (!model.DeclaresReadSlots)
 		{
-			Indent(sb, indent).AppendLine("/// <summary>Returns the argument slots, one per public property in declaration order.</summary>");
-			Indent(sb, indent).Append("public object?[] ReadSlots() => new object?[] { ");
-			sb.Append(string.Join(", ", info.Slots.Select(static s => s.Name)));
-			sb.AppendLine(" };");
-			sb.AppendLine();
+			writer.Line("/// <summary>Returns the argument slots, one per public property in declaration order.</summary>");
+			writer.Line("public object?[] ReadSlots() => new object?[] { " + string.Join(", ", model.Slots.Select(static s => s.Name)) + " };");
+			writer.Line();
 		}
 
-		Indent(sb, indent).AppendLine("/// <summary>Registers the slot order and the placeholder factory the compiled-query machinery relies on.</summary>");
-		Indent(sb, indent).AppendLine("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-		Indent(sb, indent).AppendLine("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-		Indent(sb, indent).AppendLine("internal static void RegisterDataQueryArgs() =>");
-		Indent(sb, indent + 1).Append("global::System.Data.DataQueryArgs.Register<").Append(info.FullName).AppendLine(">(static () =>");
-		Indent(sb, indent + 2).Append("new ").Append(info.FullName).Append('(');
+		if (model.UsesStaticContract)
+		{
+			writer.Line($"static {model.FullName} {contract}.CreatePlaceholder() =>");
+			writer.Indent().Line(PlaceholderExpression(model) + ";").Outdent();
+			writer.Line();
+			writer.Line($"static global::System.Collections.Generic.IReadOnlyList<string> {contract}.SlotNames => __XpDataQueryArgsSlotNames;");
+			writer.Line();
+		}
 
-		// Constructor arguments, in parameter order: the marker of the matching int slot, default otherwise.
-		var arguments = new string[info.Parameters.Length];
+		writer.Line("/// <summary>Registers the type for the compiled-query code that only knows it as a Type.</summary>");
+		writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
+		writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+		if (model.UsesStaticContract)
+		{
+			writer.Line($"internal static void RegisterDataQueryArgs() => global::System.Data.DataQueryArgs.Register<{model.FullName}>();");
+		}
+		else
+		{
+			writer.Line("internal static void RegisterDataQueryArgs() =>");
+			writer.Indent()
+				.Line($"global::System.Data.DataQueryArgs.Register<{model.FullName}>(static () => {PlaceholderExpression(model)}, {slotNames});")
+				.Outdent();
+		}
+
+		writer.Close();
+
+		for (int i = 0; i < model.Containers.Count; i++)
+		{
+			writer.Close();
+		}
+
+		if (model.Namespace is not null)
+		{
+			writer.Close();
+		}
+
+		return writer.ToString();
+	}
+
+	/// <summary>
+	/// <c>new T(...)</c>: the marker of the matching int slot for each constructor parameter, the default otherwise,
+	/// then an initializer for the settable int slots that are not constructor parameters.
+	/// </summary>
+	private static string PlaceholderExpression(ArgsModel model)
+	{
+		var arguments = new string[model.ParameterCount];
 		for (int p = 0; p < arguments.Length; p++)
 		{
-			SlotInfo? slot = null;
 			int slotIndex = -1;
-			for (int i = 0; i < info.Slots.Length; i++)
+			for (int i = 0; i < model.Slots.Count; i++)
 			{
-				if (info.Slots[i].ParameterIndex == p)
+				if (model.Slots[i].ParameterIndex == p)
 				{
-					slot = info.Slots[i];
 					slotIndex = i;
 					break;
 				}
 			}
 
-			arguments[p] = slot is { IsInt: true }
-				? $"global::System.Data.DataQueryArgs.PagingMarker({slotIndex.ToString(CultureInfo.InvariantCulture)})"
+			arguments[p] = slotIndex >= 0 && model.Slots[slotIndex].IsInt
+				? Marker(slotIndex)
 				: "default!";
 		}
 
-		sb.Append(string.Join(", ", arguments)).Append(')');
+		string expression = $"new {model.FullName}({string.Join(", ", arguments)})";
 
-		// Int slots that are not constructor parameters but have a setter: object initializer.
-		string[] initializers = [.. info.Slots
+		string[] initializers = [.. model.Slots
 			.Select(static (s, i) => (Slot: s, Index: i))
 			.Where(static x => x.Slot.IsInt && x.Slot.ParameterIndex < 0 && x.Slot.Settable)
-			.Select(static x => $"{x.Slot.Name} = global::System.Data.DataQueryArgs.PagingMarker({x.Index.ToString(CultureInfo.InvariantCulture)})")];
+			.Select(static x => $"{x.Slot.Name} = {Marker(x.Index)}")];
 
-		if (initializers.Length > 0)
-		{
-			sb.Append(" { ").Append(string.Join(", ", initializers)).Append(" }");
-		}
-
-		sb.AppendLine(",");
-		Indent(sb, indent + 2).Append(string.Join(", ", info.Slots.Select(static s => $"\"{s.Name}\""))).AppendLine(");");
-
-		indent--;
-		Indent(sb, indent).AppendLine("}");
-
-		for (int i = 0; i < info.Containers.Length; i++)
-		{
-			indent--;
-			Indent(sb, indent).AppendLine("}");
-		}
-
-		if (info.Namespace is not null)
-		{
-			sb.AppendLine("}");
-		}
-
-		return sb.ToString();
+		return initializers.Length > 0
+			? $"{expression} {{ {string.Join(", ", initializers)} }}"
+			: expression;
 	}
 
-	private static StringBuilder Indent(StringBuilder sb, int level) => sb.Append(' ', level * 4);
+	private static string Marker(int index) =>
+		$"global::System.Data.DataQueryArgs.PagingMarker({index.ToString(CultureInfo.InvariantCulture)})";
 
-	private sealed record ArgsTypeInfo(
+	private sealed record AnalysisResult(ArgsModel? Model, EquatableArray<DiagnosticInfo> Diagnostics);
+
+	private sealed record ArgsModel(
 		string HintName,
 		string? Namespace,
-		ImmutableArray<(string Keyword, string Name)> Containers,
+		EquatableArray<ContainerInfo> Containers,
 		string Keyword,
 		string Name,
 		string FullName,
-		ImmutableArray<SlotInfo> Slots,
-		ImmutableArray<ParameterInfo> Parameters,
+		EquatableArray<SlotInfo> Slots,
+		int ParameterCount,
 		bool DeclaresReadSlots,
-		bool ImplementsInterface,
-		ImmutableArray<Diagnostic> Diagnostics);
+		bool UsesStaticContract,
+		bool ImplementsInterface);
+
+	private sealed record ContainerInfo(string Keyword, string Name);
 
 	private sealed record SlotInfo(string Name, bool IsInt, int ParameterIndex, bool Settable);
-
-	private sealed record ParameterInfo(string Name, string Type);
 }

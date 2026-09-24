@@ -289,15 +289,17 @@ public static class HandlerServiceCollectionExtensions
 
 	/// <summary>
 	/// Registers a scoped exception handler for requests of type <typeparamref name="TRequest"/> that produce responses of
-	/// type <typeparamref name="TResponse"/>.
+	/// type <typeparamref name="TResponse"/>: a response request, or a stream or paged stream request and its item type.
 	/// </summary>
+	/// <remarks>The constraint is the one <see cref="IRequestHandlerException{TRequest, TResponse}"/> declares: the
+	/// exception behaviors of streams and paged streams resolve these handlers too.</remarks>
 	/// <typeparam name="TRequest">The request type the exception handler will handle.</typeparam>
-	/// <typeparam name="TResponse">The response type returned by the request handler.</typeparam>
+	/// <typeparam name="TResponse">The response type returned by the request handler, or the item type of a stream.</typeparam>
 	/// <typeparam name="TExceptionHandler">The exception handler implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
-		where TRequest : class, IRequest<TResponse>
+		where TRequest : class, IRequestBase
 		where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);

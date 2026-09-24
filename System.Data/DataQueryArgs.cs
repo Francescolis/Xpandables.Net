@@ -60,6 +60,29 @@ public interface IDataQueryArgs
 }
 
 /// <summary>
+/// A compiled-query argument type that describes itself at compile time: its placeholder and its slot names
+/// are static members, which the <c>[DataQueryArgs]</c> source generator implements.
+/// </summary>
+/// <remarks>Generic code constrained to this interface reads the contract directly
+/// (<c>TArgs.CreatePlaceholder()</c>), with no lookup; <see cref="DataQueryArgs.Register{TArgs}()"/> registers
+/// such a type for the code that only knows it as a <see cref="Type"/>.</remarks>
+/// <typeparam name="TSelf">The implementing type.</typeparam>
+public interface IDataQueryArgs<TSelf> : IDataQueryArgs
+	where TSelf : IDataQueryArgs<TSelf>
+{
+	/// <summary>
+	/// Builds the placeholder instance a compiled-query factory receives: every <see cref="int"/> slot holds
+	/// <see cref="DataQueryArgs.PagingMarker(int)"/> of its own index.
+	/// </summary>
+	static abstract TSelf CreatePlaceholder();
+
+	/// <summary>
+	/// Gets the slot names, in the order <see cref="IDataQueryArgs.ReadSlots"/> returns the values.
+	/// </summary>
+	static abstract IReadOnlyList<string> SlotNames { get; }
+}
+
+/// <summary>
 /// The single argument of a compiled query with one parameter.
 /// </summary>
 /// <typeparam name="T1">The argument type.</typeparam>
@@ -348,7 +371,34 @@ public static class DataQueryArgs
 			throw new ArgumentException($"A compiled query supports at most {MaxArity} argument slots; '{typeof(TArgs).Name}' declares {slotNames.Length}.", nameof(slotNames));
 		}
 
-		_registrations[typeof(TArgs)] = new Registration(() => placeholder(), slotNames);
+		var registration = new Registration(() => placeholder(), slotNames);
+		_registrations[typeof(TArgs)] = registration;
+		RegistrationCache<TArgs>.Value = registration;
+	}
+
+	/// <summary>
+	/// Registers an argument type that describes itself (<see cref="IDataQueryArgs{TSelf}"/>): the generator emits
+	/// this call from a module initializer.
+	/// </summary>
+	/// <typeparam name="TArgs">The argument type.</typeparam>
+	/// <exception cref="ArgumentException">The type declares more than <see cref="MaxArity"/> slots.</exception>
+	public static void Register<TArgs>()
+		where TArgs : IDataQueryArgs<TArgs> =>
+		Register(static () => TArgs.CreatePlaceholder(), [.. TArgs.SlotNames]);
+
+	/// <summary>
+	/// The registration of <typeparamref name="TArgs"/>, read with a static field access: the generic hot path
+	/// needs no dictionary lookup. The dictionary serves the callers that only have a <see cref="Type"/>.
+	/// </summary>
+	private static class RegistrationCache<TArgs>
+	{
+		private static Registration? _value;
+
+		public static Registration? Value
+		{
+			get => Volatile.Read(ref _value);
+			set => Volatile.Write(ref _value, value);
+		}
 	}
 
 	/// <summary>
@@ -513,7 +563,7 @@ public static class DataQueryArgs
 	/// <exception cref="InvalidOperationException">The type is not registered.</exception>
 	public static TArgs CreatePlaceholder<TArgs>()
 		where TArgs : IDataQueryArgs
-		=> (TArgs)GetRegistration(typeof(TArgs)).Placeholder();
+		=> (TArgs)(RegistrationCache<TArgs>.Value ?? GetRegistration(typeof(TArgs))).Placeholder();
 
 	/// <summary>
 	/// Checks that <see cref="IDataQueryArgs.ReadSlots"/> on the placeholder returns one value per

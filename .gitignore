@@ -363,3 +363,6 @@ MigrationBackup/
 FodyWeavers.xsd
 /System.Net.Async/AsyncPagedEnumerable.SelectExtensions.cs
 /Xpandables.Api/Xpandables.Api.csproj
+
+# Verify snapshot testing: only the accepted .verified files are committed
+*.received.*

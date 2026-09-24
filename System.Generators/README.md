@@ -15,8 +15,10 @@
 
 **Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
 
-- **HandlerSourceGenerator** scans the compilation for request handlers and pipeline behaviors and emits `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` plus an AOT-safe `IMediator`, replacing the reflection-based `AddXRequestHandlers()`.
-- **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
+- **HandlerSourceGenerator** scans the compilation for request handlers and pipeline behaviors and emits `AddXHandlersGenerated()` plus an AOT-safe `IMediator` (`AddMediator()`), replacing the reflection-based `AddXRequestHandlers()`. The generated types are `internal` and named after the assembly, so several assemblies of one application can run it.
+- **DataQueryArgsGenerator** implements `IDataQueryArgs<TSelf>` for `[DataQueryArgs]` partial types — `ReadSlots()`, and the static `CreatePlaceholder()` (the real constructor, with the paging markers in place) and `SlotNames` — and registers the type from a module initializer. It is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
+
+Both generators are incremental: their models are value-equatable, so an edit that does not touch a handler or an argument type does not re-run them.
 
 ---
 
@@ -46,23 +48,25 @@ For each discovered handler and behavior, the generator emits the corresponding 
 
 ```csharp
 public sealed class GetOrderHandler : IRequestHandler<GetOrderQuery, Order> { }
-public sealed class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse> { }
+public sealed class AuditOrderBehavior : IPipelineBehavior<GetOrderQuery, Order> { }
 ```
 
-The generator produces:
+The generator produces, in an assembly named `MyApp`:
 
 ```csharp
-public static class ServiceCollectionGeneratedHandlerExtensions
+internal static class ServiceCollectionGeneratedHandlerExtensions_MyApp
 {
     public static IServiceCollection AddXHandlersGenerated(this IServiceCollection services)
     {
         services.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>();
-        services.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>();
+        services.AddXPipelineBehavior<GetOrderQuery, Order, AuditOrderBehavior>();
         // ... all discovered handlers and behaviors
         return services;
     }
 }
 ```
+
+Only closed, constructible types are registered: an abstract type, a private nested type or an open generic (`LoggingBehavior<TRequest, TResponse>`) is skipped. Register open generic behaviors with `AddXRequestHandlers(assemblies)`, or with one closed registration per request under native AOT.
 
 ### Built-in behaviors
 

@@ -331,7 +331,7 @@ public sealed class HandlerSourceGeneratorTests
 		Diagnostic? hnr001 = diagnostics.FirstOrDefault(d => d.Id == "HNR001");
         Assert.NotNull(hnr001);
         Assert.Equal(
-            "The HandlerSourceGenerator did not find any types implementing handler-related interfaces.",
+            "The HandlerSourceGenerator did not find any types implementing handler-related interfaces",
             hnr001.GetMessage());
     }
 

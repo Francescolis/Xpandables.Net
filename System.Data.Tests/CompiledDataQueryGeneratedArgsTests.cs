@@ -63,6 +63,43 @@ public sealed class CompiledDataQueryGeneratedArgsTests
 
 		Assert.Equal(DataQueryArgs.PagingMarker(0), placeholder.Top);
 	}
+
+	[Fact]
+	public void Generated_Type_Should_Describe_Itself_Through_The_Static_Contract()
+	{
+		GeneratedFilter placeholder = CreateThroughContract<GeneratedFilter>();
+
+		Assert.Equal(["MinPrice", "CategoryId", "NamePart", "PageIndex", "PageSize"], SlotNamesThroughContract<GeneratedFilter>());
+		Assert.Equal(DataQueryArgs.PagingMarker(1), placeholder.CategoryId);
+		Assert.Equal(DataQueryArgs.PagingMarker(4), placeholder.PageSize);
+		Assert.Equal(SlotNamesThroughContract<GeneratedFilter>(), DataQueryArgs.GetSlotNames(typeof(GeneratedFilter)));
+	}
+
+	[Fact]
+	public void Hand_Written_Static_Contract_Should_Register_Without_A_Factory()
+	{
+		DataQueryArgs.Register<HandWrittenArgs>();
+
+		Assert.True(DataQueryArgs.IsRegistered(typeof(HandWrittenArgs)));
+		Assert.Equal(["Name", "Top"], DataQueryArgs.GetSlotNames(typeof(HandWrittenArgs)));
+		Assert.Equal(DataQueryArgs.PagingMarker(1), DataQueryArgs.CreatePlaceholder<HandWrittenArgs>().Top);
+	}
+
+	private static TArgs CreateThroughContract<TArgs>()
+		where TArgs : IDataQueryArgs<TArgs> => TArgs.CreatePlaceholder();
+
+	private static IReadOnlyList<string> SlotNamesThroughContract<TArgs>()
+		where TArgs : IDataQueryArgs<TArgs> => TArgs.SlotNames;
+}
+
+/// <summary>An argument type that implements the static contract itself, without the generator.</summary>
+public sealed record HandWrittenArgs(string Name, int Top) : IDataQueryArgs<HandWrittenArgs>
+{
+	public static IReadOnlyList<string> SlotNames { get; } = ["Name", "Top"];
+
+	public static HandWrittenArgs CreatePlaceholder() => new(default!, DataQueryArgs.PagingMarker(1));
+
+	public object?[] ReadSlots() => [Name, Top];
 }
 
 [DataQueryArgs]
