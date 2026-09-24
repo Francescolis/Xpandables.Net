@@ -31,4 +31,17 @@ public interface IRestAttributeProvider
     /// <exception cref="InvalidOperationException">Thrown when the request is not decorated with RestAttribute or 
     /// does not implement IRestAttributeBuilder.</exception>
     RestAttribute GetRestAttribute(IRestRequest request);
+
+    /// <summary>
+    /// Retrieves the RestAttribute associated with a specific REST request, resolving any
+    /// <see cref="IRestAttributeBuilder"/> against the services of the caller.
+    /// </summary>
+    /// <param name="request">The REST request for which the attribute is being retrieved.</param>
+    /// <param name="serviceProvider">The services of the caller — the scope that resolved the client —
+    /// passed to <see cref="IRestAttributeBuilder.Build(IServiceProvider)"/>.</param>
+    /// <returns>Returns the corresponding RestAttribute for the provided request.</returns>
+    /// <remarks>The default implementation ignores <paramref name="serviceProvider"/> and calls
+    /// <see cref="GetRestAttribute(IRestRequest)"/>, so existing providers keep working unchanged.</remarks>
+    RestAttribute GetRestAttribute(IRestRequest request, IServiceProvider serviceProvider) =>
+        GetRestAttribute(request);
 }

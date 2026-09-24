@@ -22,6 +22,7 @@ using System.Rests.RequestBuilders;
 using System.Rests.ResponseBuilders;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Http.Resilience;
 
 using Polly;
@@ -262,12 +263,14 @@ public static class IRestsExtensions
 	/// Adds the default implementation of the IRestRequestBuilder service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>Registers RestRequestBuilder with a scoped lifetime. Call this method during
-	/// application startup to enable REST request building functionality via dependency injection.</remarks>
+	/// <remarks>Registers <see cref="RestRequestFactory"/> as a singleton constructed without capturing
+	/// composers or interceptors: it resolves them for each request from the caller's services, so a
+	/// scoped or transient interceptor is never shared between callers.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestRequestFactory service registered. This enables further
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestRequestFactory(this IServiceCollection services) =>
-		services.AddXRestRequestFactory<RestRequestFactory>();
+		services.AddSingleton<IRestRequestFactory>(static provider =>
+			new RestRequestFactory(provider, provider.GetService<ILogger<RestRequestFactory>>()));
 
 	/// <summary>
 	/// Adds the default implementation of the RestResponseFactory service to the dependency injection container.
@@ -285,12 +288,13 @@ public static class IRestsExtensions
 	/// Adds the default implementation of the IRestResponseFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>This method registers RestResponseFactory as a scoped service for the
-	/// IRestResponseFactory interface. Call this method during application startup to enable response building
-	/// functionality for REST APIs.</remarks>
+	/// <remarks>Registers <see cref="RestResponseFactory"/> as a singleton constructed without capturing
+	/// composers or interceptors: it resolves them for each response from the caller's services, so a
+	/// scoped or transient interceptor is never shared between callers.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
 	public static IServiceCollection AddXRestResponseFactory(this IServiceCollection services) =>
-		services.AddXRestResponseFactory<RestResponseFactory>();
+		services.AddSingleton<IRestResponseFactory>(static provider =>
+			new RestResponseFactory(provider, provider.GetService<ILogger<RestResponseFactory>>()));
 
 	/// <summary>
 	/// Configures REST client options including timeout, retry, circuit breaker, and logging settings.

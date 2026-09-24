@@ -18,6 +18,7 @@ using System.Collections;
 using System.Net;
 using System.Results;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -47,6 +48,38 @@ public partial class RestClient(
 {
 	private readonly IRestAttributeProvider _attributeProvider = attributeProvider;
 	private readonly RestClientOptions _options = options?.Value ?? new RestClientOptions();
+	private readonly IServiceProvider? _serviceProvider;
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="RestClient"/> class with the services of the
+	/// caller, which request builders and attribute factories resolve their values from.
+	/// </summary>
+	/// <remarks>
+	/// This is the constructor the container uses. <paramref name="serviceProvider"/> is the scope that
+	/// resolved the client, so a factory reading the current user's token or a per-tenant path sees the
+	/// caller's services rather than the root's.
+	/// </remarks>
+	/// <param name="requestBuilder">The builder responsible for constructing HTTP requests.</param>
+	/// <param name="responseBuilder">The builder responsible for constructing HTTP responses.</param>
+	/// <param name="httpClient">The HttpClient instance used to send HTTP requests.</param>
+	/// <param name="attributeProvider">The provider that supplies REST attributes for the request.</param>
+	/// <param name="serviceProvider">The services of the caller.</param>
+	/// <param name="options">Optional settings for configuring the RestClient's behavior.</param>
+	/// <param name="logger">An optional logger.</param>
+	[ActivatorUtilitiesConstructor]
+	public RestClient(
+		IRestRequestFactory requestBuilder,
+		IRestResponseFactory responseBuilder,
+		HttpClient httpClient,
+		IRestAttributeProvider attributeProvider,
+		IServiceProvider serviceProvider,
+		IOptions<RestClientOptions>? options = null,
+		ILogger<RestClient>? logger = null)
+		: this(requestBuilder, responseBuilder, httpClient, attributeProvider, options, logger)
+	{
+		ArgumentNullException.ThrowIfNull(serviceProvider);
+		_serviceProvider = serviceProvider;
+	}
 
 	// RestClientOptions.EnableLogging was never read, so the client logged regardless of it. Resolving
 	// to the null logger when disabled makes the setting real without threading a check through every
@@ -66,6 +99,18 @@ public partial class RestClient(
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
+		// The caller's services, or failing that the attribute provider's, for a client constructed by
+		// hand. Resolved before the try: a request that cannot be built is a programming error to
+		// surface, not a failed HTTP exchange to report as a status code.
+		IServiceProvider? services = _serviceProvider
+			?? (_attributeProvider as RestAttributeProvider)?.ServiceProvider;
+
+		// A request from RestRequestBuilder is shared and immutable; the values its factories compute
+		// belong to this send only, so it is replaced by its per-send snapshot.
+		IRestRequest sendRequest = request is RequestBuilders.RestRequestDefinition definition
+			? definition.Resolve(services)
+			: request;
+
 		// Create a linked cancellation token with timeout.
 		// Not a 'using': a streaming response transfers this source to the caller, because its token
 		// is handed to a lazy enumerable that is consumed long after this method returns. Disposing it
@@ -77,14 +122,17 @@ public partial class RestClient(
 			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeoutCts.CancelAfter(_options.Timeout);
 
-			RestAttribute attribute = _attributeProvider.GetRestAttribute(request);
+			RestAttribute attribute = services is null
+				? _attributeProvider.GetRestAttribute(sendRequest)
+				: _attributeProvider.GetRestAttribute(sendRequest, services);
 
 			RestRequestContext requestContext = new()
 			{
 				Attribute = attribute,
 				Message = new(),
-				Request = request,
-				IsAborted = false
+				Request = sendRequest,
+				IsAborted = false,
+				Services = services
 			};
 
 			using RestRequest restRequest = await requestBuilder
@@ -98,8 +146,7 @@ public partial class RestClient(
 				{
 					Version = httpClient.DefaultRequestVersion,
 					Result = Result.Failure(HttpStatusCode.RequestTimeout)
-						.WithException(new OperationCanceledException("Request was aborted by a request interceptor."))
-						.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
+						.WithException(new OperationCanceledException("Request was aborted by a request interceptor.")),
 				};
 			}
 
@@ -119,7 +166,7 @@ public partial class RestClient(
 				}
 			}
 
-			bool isStreaming = request is IRestRequestStream or IRestRequestStreamPaged;
+			bool isStreaming = sendRequest is IRestRequestStream or IRestRequestStreamPaged;
 
 			// Do not use 'using' here: streaming requests (IRestRequestStream,
 			// IRestRequestStreamPaged) return lazy enumerables that read from the
@@ -143,8 +190,9 @@ public partial class RestClient(
 				RestResponseContext responseContext = new()
 				{
 					Message = response,
-					Request = request,
-					IsAborted = requestContext.IsAborted
+					Request = sendRequest,
+					IsAborted = requestContext.IsAborted,
+					Services = services
 				};
 
 				RestResponse restResponse = await responseBuilder
@@ -204,8 +252,7 @@ public partial class RestClient(
 			{
 				Version = httpClient.DefaultRequestVersion,
 				Result = Result.Failure(HttpStatusCode.RequestTimeout)
-					.WithException(new TimeoutException($"Request timed out after {_options.Timeout}."))
-					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
+					.WithException(new TimeoutException($"Request timed out after {_options.Timeout}.")),
 			};
 		}
 		catch (Exception exception)
@@ -216,9 +263,11 @@ public partial class RestClient(
 			return new RestResponse
 			{
 				Version = httpClient.DefaultRequestVersion,
+				// No request headers here: HttpClient.DefaultRequestHeaders typically holds the
+				// Authorization header, and a Result's headers can be written to an HTTP response
+				// (ResultHeaderWriter) - the caller's credentials would reach whoever reads it.
 				Result = Result.Failure(exception.GetHttpStatusCode())
 					.WithException(exception)
-					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection())
 			};
 		}
 		finally

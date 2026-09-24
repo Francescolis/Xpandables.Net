@@ -39,4 +39,35 @@ internal sealed class RestBuilderState
 	internal string Accept { get; set; } = RestSettings.ContentType.Json;
 	internal bool IsSecured { get; set; }
 	internal string Scheme { get; set; } = "Bearer";
+
+	/// <summary>
+	/// Returns an independent copy of the state, for a built request definition to own.
+	/// </summary>
+	/// <remarks>
+	/// A definition is normally built once and kept (often in a <see langword="static readonly"/>
+	/// field) while the builder may keep being configured. Handing it the builder's live state would
+	/// let every later change to the builder — a header added, a parameter overwritten — alter
+	/// requests already built, and shared dictionaries would be written while being read.
+	/// </remarks>
+	internal RestBuilderState Snapshot() => new()
+	{
+		Method = Method,
+		Path = Path,
+		PathFactory = PathFactory,
+		AuthenticationHeader = AuthenticationHeader,
+		AuthenticationFactory = AuthenticationFactory,
+		Headers = Headers?.Copy(),
+		HeaderModelName = HeaderModelName,
+		HeadersFactory = HeadersFactory,
+		PathParameters = PathParameters is null ? null : new Dictionary<string, string>(PathParameters, PathParameters.Comparer),
+		QueryParameters = QueryParameters is null ? null : new Dictionary<string, string?>(QueryParameters, QueryParameters.Comparer),
+		Cookies = Cookies is null ? null : new Dictionary<string, object?>(Cookies),
+		Body = Body,
+		BodyFormat = BodyFormat,
+		DataFormat = DataFormat,
+		ContentType = ContentType,
+		Accept = Accept,
+		IsSecured = IsSecured,
+		Scheme = Scheme
+	};
 }

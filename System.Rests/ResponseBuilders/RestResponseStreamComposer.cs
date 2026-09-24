@@ -76,7 +76,9 @@ public sealed class RestResponseStreamComposer(
 	{
 		Type resultType = ((IRestRequestStream)context.Request).ResultType;
 
-		IRestStreamDeserializer? deserializer = deserializerProvider?.TryGetDeserializer(resultType);
+		IRestStreamDeserializer? deserializer = context.Services is { } services
+			? deserializerProvider?.TryGetDeserializer(resultType, services)
+			: deserializerProvider?.TryGetDeserializer(resultType);
 		return deserializer
 			?? throw new InvalidOperationException(
 				$"{nameof(ComposeAsync)}: No stream deserializer registered for result type '{resultType.Name}'. " +

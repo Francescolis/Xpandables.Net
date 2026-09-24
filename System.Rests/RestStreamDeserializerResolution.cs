@@ -70,9 +70,16 @@ public sealed class RestStreamDeserializerFactory(
 	IEnumerable<IRestStreamDeserializerResolver> resolvers) : IRestStreamDeserializerFactory
 {
 	/// <inheritdoc/>
-	public IRestStreamDeserializer? CreateDeserializer(Type type)
+	public IRestStreamDeserializer? CreateDeserializer(Type type) =>
+		CreateDeserializer(type, serviceProvider);
+
+	/// <inheritdoc/>
+	/// <remarks>This factory is a singleton and was constructed with the root provider; resolving from
+	/// the caller's services keeps a scoped or disposable transient deserializer out of the root.</remarks>
+	public IRestStreamDeserializer? CreateDeserializer(Type type, IServiceProvider serviceProvider)
 	{
 		ArgumentNullException.ThrowIfNull(type);
+		ArgumentNullException.ThrowIfNull(serviceProvider);
 		IRestStreamDeserializerResolver? resolver = resolvers.FirstOrDefault(r => r.TargetType == type);
 		return resolver?.Resolve(serviceProvider);
 	}
@@ -91,9 +98,16 @@ public sealed class RestStreamPagedDeserializerFactory(
 	IEnumerable<IRestStreamPagedDeserializerResolver> resolvers) : IRestStreamPagedDeserializerFactory
 {
 	/// <inheritdoc/>
-	public IRestStreamPagedDeserializer? CreateDeserializer(Type type)
+	public IRestStreamPagedDeserializer? CreateDeserializer(Type type) =>
+		CreateDeserializer(type, serviceProvider);
+
+	/// <inheritdoc/>
+	/// <remarks>This factory is a singleton and was constructed with the root provider; resolving from
+	/// the caller's services keeps a scoped or disposable transient deserializer out of the root.</remarks>
+	public IRestStreamPagedDeserializer? CreateDeserializer(Type type, IServiceProvider serviceProvider)
 	{
 		ArgumentNullException.ThrowIfNull(type);
+		ArgumentNullException.ThrowIfNull(serviceProvider);
 		IRestStreamPagedDeserializerResolver? resolver = resolvers.FirstOrDefault(r => r.TargetType == type);
 		return resolver?.Resolve(serviceProvider);
 	}
@@ -118,6 +132,13 @@ public sealed class RestStreamDeserializerProvider(
 	}
 
 	/// <inheritdoc/>
+	public IRestStreamDeserializer? TryGetDeserializer(Type type, IServiceProvider serviceProvider)
+	{
+		ArgumentNullException.ThrowIfNull(type);
+		return factory.CreateDeserializer(type, serviceProvider);
+	}
+
+	/// <inheritdoc/>
 	public IRestStreamDeserializer<TResult>? TryGetDeserializer<TResult>()
 		where TResult : notnull =>
 		factory.CreateDeserializer<TResult>();
@@ -134,6 +155,13 @@ public sealed class RestStreamPagedDeserializerProvider(
 	{
 		ArgumentNullException.ThrowIfNull(type);
 		return factory.CreateDeserializer(type);
+	}
+
+	/// <inheritdoc/>
+	public IRestStreamPagedDeserializer? TryGetDeserializer(Type type, IServiceProvider serviceProvider)
+	{
+		ArgumentNullException.ThrowIfNull(type);
+		return factory.CreateDeserializer(type, serviceProvider);
 	}
 
 	/// <inheritdoc/>

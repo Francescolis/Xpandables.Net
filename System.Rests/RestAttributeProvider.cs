@@ -40,9 +40,25 @@ public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IR
     /// <returns>The RestAttribute associated with the request, either by building it using IRestAttributeBuilder or by
     /// retrieving it from the request's type. Never returns null.</returns>
     /// <exception cref="InvalidOperationException">Thrown if the request is not decorated with a RestAttribute and does not implement IRestAttributeBuilder.</exception>
-    public RestAttribute GetRestAttribute(IRestRequest request)
+    public RestAttribute GetRestAttribute(IRestRequest request) =>
+        GetRestAttribute(request, serviceProvider);
+
+    /// <summary>
+    /// Retrieves the associated RestAttribute for the specified REST request, building it against
+    /// <paramref name="serviceProvider"/> when the request implements <see cref="IRestAttributeBuilder"/>.
+    /// </summary>
+    /// <remarks>
+    /// This provider is a singleton, so the provider it was constructed with is the root. A builder
+    /// that resolves request-dependent services (the current user, a tenant) must receive the scope
+    /// of the caller instead, which <see cref="RestClient"/> passes here.
+    /// </remarks>
+    /// <param name="request">The REST request for which to obtain the associated RestAttribute. Cannot be null.</param>
+    /// <param name="serviceProvider">The services of the caller.</param>
+    /// <returns>The RestAttribute associated with the request.</returns>
+    public RestAttribute GetRestAttribute(IRestRequest request, IServiceProvider serviceProvider)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(serviceProvider);
 
         if (request is IRestAttributeBuilder builder)
         {
@@ -51,6 +67,12 @@ public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IR
 
         return GetRestAttributeFromType(request.GetType());
     }
+
+    /// <summary>
+    /// The provider this instance was constructed with: the fallback for a client constructed without
+    /// the caller's services.
+    /// </summary>
+    internal IServiceProvider ServiceProvider => serviceProvider;
 
     private static RestAttribute GetRestAttributeFromType(Type requestType) =>
         requestType.GetCustomAttribute<RestAttribute>(true)

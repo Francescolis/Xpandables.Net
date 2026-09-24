@@ -65,6 +65,14 @@ public interface IRestStreamDeserializerFactory
 {
 	IRestStreamDeserializer? CreateDeserializer(Type type);
 
+	/// <summary>
+	/// Creates the deserializer for <paramref name="type"/> from the services of the caller.
+	/// </summary>
+	/// <remarks>The default implementation ignores <paramref name="serviceProvider"/>, so existing
+	/// implementations keep working unchanged.</remarks>
+	IRestStreamDeserializer? CreateDeserializer(Type type, IServiceProvider serviceProvider) =>
+		CreateDeserializer(type);
+
 	IRestStreamDeserializer<TResult>? CreateDeserializer<TResult>()
 		where TResult : notnull;
 }
@@ -75,6 +83,14 @@ public interface IRestStreamDeserializerFactory
 public interface IRestStreamPagedDeserializerFactory
 {
 	IRestStreamPagedDeserializer? CreateDeserializer(Type type);
+
+	/// <summary>
+	/// Creates the deserializer for <paramref name="type"/> from the services of the caller.
+	/// </summary>
+	/// <remarks>The default implementation ignores <paramref name="serviceProvider"/>, so existing
+	/// implementations keep working unchanged.</remarks>
+	IRestStreamPagedDeserializer? CreateDeserializer(Type type, IServiceProvider serviceProvider) =>
+		CreateDeserializer(type);
 
 	IRestStreamPagedDeserializer<TResult>? CreateDeserializer<TResult>()
 		where TResult : notnull;
@@ -87,6 +103,14 @@ public interface IRestStreamDeserializerProvider
 {
 	IRestStreamDeserializer? TryGetDeserializer(Type type);
 
+	/// <summary>
+	/// Retrieves the deserializer for <paramref name="type"/> from the services of the caller.
+	/// </summary>
+	/// <remarks>The default implementation ignores <paramref name="serviceProvider"/>, so existing
+	/// implementations keep working unchanged.</remarks>
+	IRestStreamDeserializer? TryGetDeserializer(Type type, IServiceProvider serviceProvider) =>
+		TryGetDeserializer(type);
+
 	IRestStreamDeserializer<TResult>? TryGetDeserializer<TResult>()
 		where TResult : notnull;
 }
@@ -97,6 +121,14 @@ public interface IRestStreamDeserializerProvider
 public interface IRestStreamPagedDeserializerProvider
 {
 	IRestStreamPagedDeserializer? TryGetDeserializer(Type type);
+
+	/// <summary>
+	/// Retrieves the deserializer for <paramref name="type"/> from the services of the caller.
+	/// </summary>
+	/// <remarks>The default implementation ignores <paramref name="serviceProvider"/>, so existing
+	/// implementations keep working unchanged.</remarks>
+	IRestStreamPagedDeserializer? TryGetDeserializer(Type type, IServiceProvider serviceProvider) =>
+		TryGetDeserializer(type);
 
 	IRestStreamPagedDeserializer<TResult>? TryGetDeserializer<TResult>()
 		where TResult : notnull;
