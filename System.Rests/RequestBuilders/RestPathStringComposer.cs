@@ -72,7 +72,6 @@ public sealed class RestPathStringComposer : IRestRequestComposer
     /// <param name="path">The base path.</param>
     /// <param name="pathString">The path string parameters to add.</param>
     /// <returns>The path with the added parameters.</returns>
-    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "<Pending>")]
     public static string AddPathString(
         string path,
         IDictionary<string, string> pathString)

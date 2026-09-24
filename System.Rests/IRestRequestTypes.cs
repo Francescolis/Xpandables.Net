@@ -146,7 +146,7 @@ public interface IRestQueryString : IRestRequest
 /// <summary>
 /// Defines a REST request that provides access to stream-based content.
 /// </summary>
-[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "A request whose body is a stream; the name describes the request, not a Stream subtype, and is shipped public API.")]
 public interface IRestStream : IRestRequest
 {
 	/// <summary>

@@ -13,6 +13,16 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 public sealed class ValidationCorrectnessTests
 {
 	[Fact]
+	public void CombiningSpecifications_WithANullOperand_ThrowsArgumentNullException()
+	{
+		Specification<string> some = new(value => value.Length > 0);
+
+		Assert.Equal("left", Assert.Throws<ArgumentNullException>(() => new Specification<string>((ISpecification<string>)null!, some, System.Linq.Expressions.ExpressionType.AndAlso)).ParamName);
+		Assert.Equal("right", Assert.Throws<ArgumentNullException>(() => new Specification<string>(some, (ISpecification<string>)null!, System.Linq.Expressions.ExpressionType.AndAlso)).ParamName);
+		Assert.Equal("left", Assert.Throws<ArgumentNullException>(() => new Specification<string>((ISpecification<string>)null!, value => true, System.Linq.Expressions.ExpressionType.OrElse)).ParamName);
+	}
+
+	[Fact]
 	public async Task Provider_WithDataAnnotationsAndACustomValidator_RunsBoth()
 	{
 		using ServiceProvider provider = BuildProvider();

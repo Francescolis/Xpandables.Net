@@ -34,7 +34,7 @@ public sealed class RestResponseNoContentComposer : IRestResponseComposer
 	}
 
 	/// <inheritdoc/>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The response is returned to the caller, which owns it and disposes it.")]
 	public ValueTask<RestResponse> ComposeAsync(
 		RestResponseContext context, CancellationToken cancellationToken = default)
 	{

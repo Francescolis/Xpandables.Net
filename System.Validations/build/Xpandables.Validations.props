@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Xpandables.Validations.ReflectionFallback.IsSupported
+
+    Whether Xpandables.Validations may use reflection: attribute validation and validator discovery for types the validator generator does not cover.
+
+    Enabled by default, native AOT publishing included. Set the XpandablesValidationsReflectionFallback property to false to remove the
+    reflection paths when trimming:
+
+      <PropertyGroup>
+        <XpandablesValidationsReflectionFallback>false</XpandablesValidationsReflectionFallback>
+      </PropertyGroup>
+
+    Each reflection path moves behind this switch in the release that ships the generator replacing it; a path
+    whose generator has not shipped does not consult the switch yet.
+  -->
+  <ItemGroup Condition="'$(XpandablesValidationsReflectionFallback)' != ''">
+    <RuntimeHostConfigurationOption Include="Xpandables.Validations.ReflectionFallback.IsSupported"
+                                    Value="$(XpandablesValidationsReflectionFallback)"
+                                    Trim="true" />
+  </ItemGroup>
+
+</Project>

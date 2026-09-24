@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Xpandables.Events.ReflectionFallback.IsSupported
+
+    Whether Xpandables.Events may use reflection: event names and types, consumer and converter registration, and aggregate dispatch for types the event generators do not cover.
+
+    Enabled by default, native AOT publishing included. Set the XpandablesEventsReflectionFallback property to false to remove the
+    reflection paths when trimming:
+
+      <PropertyGroup>
+        <XpandablesEventsReflectionFallback>false</XpandablesEventsReflectionFallback>
+      </PropertyGroup>
+
+    Each reflection path moves behind this switch in the release that ships the generator replacing it; a path
+    whose generator has not shipped does not consult the switch yet.
+  -->
+  <ItemGroup Condition="'$(XpandablesEventsReflectionFallback)' != ''">
+    <RuntimeHostConfigurationOption Include="Xpandables.Events.ReflectionFallback.IsSupported"
+                                    Value="$(XpandablesEventsReflectionFallback)"
+                                    Trim="true" />
+  </ItemGroup>
+
+</Project>

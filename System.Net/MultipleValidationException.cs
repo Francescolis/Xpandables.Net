@@ -23,7 +23,7 @@ namespace System.ComponentModel.DataAnnotations;
 /// <summary>
 /// Represents an exception that is thrown when multiple validation errors occur.
 /// </summary>
-[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "<Pending>")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "The exception carries the validation results it reports; a constructor without them would create an instance that breaks the ValidationResults contract.")]
 public sealed class MultipleValidationException : ValidationException
 {
 	/// <summary>

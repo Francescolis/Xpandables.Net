@@ -76,7 +76,7 @@ public sealed class RestPatchComposer : IRestRequestComposer
 	}
 
 	/// <inheritdoc/>
-	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "Ownership of the content passes to the request message (or to its multipart content), which disposes it with the message.")]
 	public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);

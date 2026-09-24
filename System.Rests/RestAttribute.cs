@@ -31,7 +31,7 @@ namespace System.Rests;
 /// authorization header using the specified scheme. This attribute is typically used in conjunction with a REST client
 /// or framework that interprets these settings to construct and send HTTP requests.</remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = true)]
-[SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "<Pending>")]
+[SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "The base of the RestGet/RestPost/... attributes, so it cannot be sealed.")]
 public class RestAttribute : Attribute
 {
     /// <summary>

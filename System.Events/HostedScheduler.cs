@@ -147,7 +147,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	#region Background Service Implementation
 
 	/// <inheritdoc />
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The loop of a hosted service: an escaping exception would stop the background service for good. Every failure is logged and retried with backoff; cancellation is handled by the clause above.")]
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
 		s_logBackgroundServiceStarting(_logger, null);

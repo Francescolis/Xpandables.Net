@@ -824,7 +824,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <param name="property">The property to check for database generation configuration. This should be a valid PropertyInfo object
 	/// representing a property of an entity.</param>
 	/// <returns>true if the property is configured to use a database-generated identity; otherwise, false.</returns>
-	[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'property' names the PropertyInfo being inspected; renaming the parameter of this shipped protected virtual member breaks overrides and named-argument callers.")]
 	protected virtual bool IsDatabaseGeneratedIdentity(PropertyInfo property)
 	{
 		ArgumentNullException.ThrowIfNull(property);
@@ -3002,7 +3002,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return $"({column} IS NULL OR {TranslateTrim(column)} = '')";
 	}
 
-	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "<Pending>")]
+	[SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "The empty case returns the shared empty collection; a List return type would allocate one per call.")]
 	private static IReadOnlyList<object?> ExtractEnumerableValues(object? value)
 	{
 		if (value == null)

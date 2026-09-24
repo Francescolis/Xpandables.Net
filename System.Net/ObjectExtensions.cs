@@ -234,7 +234,7 @@ public static class ObjectExtensions
 
 	[RequiresUnreferencedCode("Calls System.Text.Json.JsonSerializer.Deserialize(String, Type, JsonSerializerOptions)")]
 	[RequiresDynamicCode("Calls System.Text.Json.JsonSerializer.Deserialize(String, Type, JsonSerializerOptions)")]
-	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A Try conversion attempt: any failure means the value is not convertible this way, and the caller falls through to the next converter.")]
 	private static bool TryConvertSpecialTypes(object obj, Type targetType, IFormatProvider? formatProvider, out object? result)
 	{
 		result = null;
@@ -438,7 +438,7 @@ public static class ObjectExtensions
 	}
 
 	[RequiresDynamicCode("Calls System.Type.MakeGenericType(params Type[])")]
-	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A Try conversion attempt: any failure means the value is not convertible this way, and the caller falls through to the next converter.")]
 	[RequiresUnreferencedCode("Calls System.ObjectExtensions.ChangeTypeNullable(Object, Type, IFormatProvider)")]
 	private static bool TryConvertEnumerable(object obj, Type conversionType, IFormatProvider? formatProvider, out object? result)
 	{
@@ -630,7 +630,7 @@ public static class ObjectExtensions
 
 	[RequiresUnreferencedCode("Calls System.Text.Json.JsonSerializer.Deserialize<TValue>(String, JsonSerializerOptions)")]
 	[RequiresDynamicCode("Calls System.Text.Json.JsonSerializer.Deserialize<TValue>(String, JsonSerializerOptions)")]
-	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A Try conversion attempt: any failure means the value is not convertible this way, and the caller falls through to the next converter.")]
 	private static bool TryConvertExpando(object obj, Type targetType, out object? result)
 	{
 		result = null;
@@ -706,7 +706,7 @@ public static class ObjectExtensions
 
 	[RequiresUnreferencedCode("Calls System.Text.Json.JsonSerializer.Deserialize(String, Type, JsonSerializerOptions)")]
 	[RequiresDynamicCode("Calls System.Text.Json.JsonSerializer.Deserialize(String, Type, JsonSerializerOptions)")]
-	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "<Pending>")]
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A Try conversion attempt: any failure means the value is not convertible this way, and the caller falls through to the next converter.")]
 	private static bool TryConvertDictionary(object obj, Type targetType, IFormatProvider? formatProvider, out object? result)
 	{
 		result = null;

@@ -55,21 +55,21 @@ public interface IEventSourcing
 	/// Replays the specified domain event to restore the object's state from its event history.
 	/// </summary>
 	/// <param name="event">The domain event to apply. Cannot be null.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	void LoadFromHistory(IDomainEvent @event);
 
 	/// <summary>
 	/// Appends a domain event to the event stream.
 	/// </summary>
 	/// <param name="event">The domain event to be appended. Cannot be null.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	void AppendEvent(IDomainEvent @event);
 
 	/// <summary>
 	/// Appends a versioning domain event to the event stream.
 	/// </summary>
 	/// <param name="event">The domain event to be appended. Cannot be null.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	void AppendVersioningEvent(IDomainEvent @event);
 
 	/// <summary>

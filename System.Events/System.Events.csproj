@@ -94,6 +94,8 @@
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
+    <!-- The feature switch of the reflection fallback (ReflectionFallback.cs), for direct and transitive consumers. -->
+    <None Include="build\Xpandables.Events.props" Pack="true" PackagePath="build\;buildTransitive\" />
   </ItemGroup>
 
 

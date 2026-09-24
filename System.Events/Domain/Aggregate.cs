@@ -268,7 +268,7 @@ public abstract class Aggregate : IAggregate
 	/// Override to implement custom business version logic based on events.
 	/// </summary>
 	/// <param name="event">The domain event being applied.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	protected virtual void UpdateBusinessVersionFromEvent(IDomainEvent @event)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
@@ -283,7 +283,7 @@ public abstract class Aggregate : IAggregate
 	/// Determines if an event represents a significant business change.
 	/// </summary>
 	/// <param name="event">The domain event to evaluate.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	protected virtual bool IsSignificantBusinessEvent(IDomainEvent @event) => false;
 
 	private void Apply(IDomainEvent @event)

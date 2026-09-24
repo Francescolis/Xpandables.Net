@@ -36,7 +36,6 @@ public static partial class ResultExtensions
 	/// <param name="validations">The collection of validation results to be processed. Cannot be null or empty.</param>
 	/// <returns>A Result object that encapsulates the bad request status, including a title, detail message, and any associated
 	/// validation errors.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0011:Add braces", Justification = "<Pending>")]
 	public static Result ToResult(this IEnumerable<ValidationResult> validations)
 	{
 		ArgumentNullException.ThrowIfNull(validations);

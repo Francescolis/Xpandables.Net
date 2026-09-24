@@ -282,13 +282,13 @@ public sealed class AsyncPagedCorrectnessTests
 	}
 
 	[Fact]
-	public void FactorySyncDispose_ReleasesTheInnerSequence()
+	public async Task FactorySyncDispose_ReleasesTheInnerSequence()
 	{
 		AsyncOnlyDisposableSource source = new();
 		IAsyncPagedEnumerable<int> inner = AsyncPagedEnumerable.Create(source, _ => ValueTask.FromResult(Pagination.Empty));
 		var paged = (AsyncPagedFactoryEnumerable<int>)AsyncPagedEnumerable.Create<int>(_ => ValueTask.FromResult(inner));
 
-		_ = paged.GetPaginationAsync().GetAwaiter().GetResult();
+		_ = await paged.GetPaginationAsync();
 		paged.Dispose();
 
 		Assert.True(source.Disposed);

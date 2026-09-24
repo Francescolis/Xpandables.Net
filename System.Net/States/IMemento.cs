@@ -20,7 +20,7 @@ namespace System.States;
 /// Represents a memento interface for capturing and restoring the state of 
 /// an object.
 /// </summary>
-[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "<Pending>")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "A marker interface: it constrains the memento type parameter of originators and snapshots, which an attribute cannot do.")]
 public interface IMemento;
 
 /// <summary>

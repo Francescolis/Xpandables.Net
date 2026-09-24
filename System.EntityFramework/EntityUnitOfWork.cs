@@ -38,7 +38,6 @@ namespace Microsoft.EntityFramework;
 public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider serviceProvider) : IEntityUnitOfWork<TContext>
 	where TContext : DataContext
 {
-	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "<Pending>")]
 	private readonly TContext _context = context ?? throw new ArgumentNullException(nameof(context));
 
 	/// <summary>

@@ -26,7 +26,7 @@ public interface IPendingIntegrationEvents
 	/// Adds the specified integration event to the system for processing.
 	/// </summary>
 	/// <param name="event">The integration event to be added. This parameter cannot be null.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	void Add(IIntegrationEvent @event);
 
 	/// <summary>

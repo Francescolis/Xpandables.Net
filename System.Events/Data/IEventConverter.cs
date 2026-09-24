@@ -43,7 +43,7 @@ public interface IEventConverter
 	/// <returns>A data representation of the specified event. The returned data event should accurately reflect the properties and information contained in the original event, formatted according to the requirements of the data event structure.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the event parameter is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when the conversion process fails due to issues such as serialization errors or missing required information in the event.</exception>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	IDataEvent ConvertEventToData(IEvent @event);
 
 	/// <summary>
@@ -57,7 +57,7 @@ public interface IEventConverter
 	/// <returns>An event representation of the specified data event. The returned event should accurately reflect the properties and information contained in the original data event, formatted according to the requirements of the event structure.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the data event parameter is null.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when the conversion process fails due to issues such as deserialization errors or missing required information in the data event.</exception>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	IEvent ConvertDataToEvent(IDataEvent @event);
 }
 
@@ -75,7 +75,7 @@ public interface IEventConverter<TDataEvent, TEvent> : IEventConverter
 	where TEvent : class, IEvent
 {
 
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	string IEventConverter.EventDataType => typeof(TDataEvent).Name;
 
 	/// <summary>
@@ -83,7 +83,7 @@ public interface IEventConverter<TDataEvent, TEvent> : IEventConverter
 	/// </summary>
 	/// <param name="event">The event to convert. Cannot be null.</param>
 	/// <returns>A data representation of the specified event.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	TDataEvent ConvertEventToData(TEvent @event);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -102,7 +102,7 @@ public interface IEventConverter<TDataEvent, TEvent> : IEventConverter
 	/// </summary>
 	/// <param name="event">The data event to convert. Cannot be null.</param>
 	/// <returns>An event of type TEvent that represents the converted data event.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	TEvent ConvertDataToEvent(TDataEvent @event);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]

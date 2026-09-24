@@ -466,11 +466,15 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// <param name="right">The right specification to be combined. Cannot be null.</param>
 	/// <param name="expressionType">The logical expression type used to combine the specifications. Typically ExpressionType.AndAlso or
 	/// ExpressionType.OrElse.</param>
-	[SuppressMessage("Design", "CA1062:Validate arguments of public methods", Justification = "<Pending>")]
 	public Specification(
 		 [Required] ISpecification<TSource> left,
 		 [Required] ISpecification<TSource> right,
-		 [Required] ExpressionType expressionType) : this(left.Expression, right.Expression, expressionType) { }
+		 [Required] ExpressionType expressionType)
+		: this(
+			(left ?? throw new ArgumentNullException(nameof(left))).Expression,
+			(right ?? throw new ArgumentNullException(nameof(right))).Expression,
+			expressionType)
+	{ }
 
 	/// <summary>
 	/// Initializes a new instance of the Specification class that combines two predicate expressions using the
@@ -502,11 +506,11 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// <param name="right">An expression representing the predicate to combine with the specification. Cannot be null.</param>
 	/// <param name="expressionType">The logical operator to use when combining the specification and the predicate. Must be a valid ExpressionType
 	/// representing a logical operation, such as AndAlso or OrElse.</param>
-	[SuppressMessage("Design", "CA1062:Validate arguments of public methods", Justification = "<Pending>")]
 	public Specification(
 		[Required] ISpecification<TSource> left,
 		[Required] Expression<Func<TSource, bool>> right,
-		[Required] ExpressionType expressionType) : this(left.Expression, right, expressionType)
+		[Required] ExpressionType expressionType)
+		: this((left ?? throw new ArgumentNullException(nameof(left))).Expression, right, expressionType)
 	{ }
 
 	/// <inheritdoc/>

@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Xpandables.Handlers.ReflectionFallback.IsSupported
+
+    Whether Xpandables.Handlers may use reflection: handler discovery, open-generic behavior closing and request dispatch for types the handler generator does not cover.
+
+    Enabled by default, native AOT publishing included. Set the XpandablesHandlersReflectionFallback property to false to remove the
+    reflection paths when trimming:
+
+      <PropertyGroup>
+        <XpandablesHandlersReflectionFallback>false</XpandablesHandlersReflectionFallback>
+      </PropertyGroup>
+
+    Each reflection path moves behind this switch in the release that ships the generator replacing it; a path
+    whose generator has not shipped does not consult the switch yet.
+  -->
+  <ItemGroup Condition="'$(XpandablesHandlersReflectionFallback)' != ''">
+    <RuntimeHostConfigurationOption Include="Xpandables.Handlers.ReflectionFallback.IsSupported"
+                                    Value="$(XpandablesHandlersReflectionFallback)"
+                                    Trim="true" />
+  </ItemGroup>
+
+</Project>

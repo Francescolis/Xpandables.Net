@@ -170,7 +170,7 @@ public static class SpecificationExtensions
 	/// <param name="specification">The specification to test.</param>
 	/// <returns>The single element that satisfies the specification.</returns>
 	/// <exception cref="InvalidOperationException">No element or more than one element satisfies the specification.</exception>
-	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "<Pending>")]
+	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Named after the LINQ operator it mirrors (Enumerable.Single), so that it reads the same.")]
 	public static TSource Single<TSource>(this IEnumerable<TSource> enumerable, ISpecification<TSource> specification)
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);

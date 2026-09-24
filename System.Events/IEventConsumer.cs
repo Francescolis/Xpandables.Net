@@ -34,6 +34,6 @@ public interface IEventConsumer<in TEvent>
 	/// <param name="cancellationToken">A token that can be used to request cancellation of the operation. The default value is <see
 	/// cref="CancellationToken.None"/>.</param>
 	/// <returns>A task that represents the asynchronous consuming operation.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default);
 }

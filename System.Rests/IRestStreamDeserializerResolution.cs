@@ -34,7 +34,7 @@ public interface IRestStreamDeserializerResolver
 public interface IRestStreamDeserializerResolver<TResult> : IRestStreamDeserializerResolver
 	where TResult : notnull
 {
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	Type IRestStreamDeserializerResolver.TargetType => typeof(TResult);
 }
 
@@ -54,7 +54,7 @@ public interface IRestStreamPagedDeserializerResolver
 public interface IRestStreamPagedDeserializerResolver<TResult> : IRestStreamPagedDeserializerResolver
 	where TResult : notnull
 {
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	Type IRestStreamPagedDeserializerResolver.TargetType => typeof(TResult);
 }
 

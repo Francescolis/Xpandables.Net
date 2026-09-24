@@ -50,6 +50,6 @@ public interface IValidatorResolver
 public interface IValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument> : IValidatorResolver
 	where TArgument : class, IRequiresValidation
 {
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	Type IValidatorResolver.TargetType => typeof(TArgument);
 }

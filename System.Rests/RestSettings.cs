@@ -136,7 +136,7 @@ public static class RestSettings
 	/// <summary>
 	/// Represents the format of the body content in an HTTP request.
 	/// </summary>
-	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "<Pending>")]
+	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "String is the body format it names (a string body); the enum member is shipped public API.")]
 	public enum BodyFormat
 	{
 		/// <summary>
@@ -223,7 +223,6 @@ public static class RestSettings
 	/// Provides constants for HTTP content types.
 	/// </summary>
 	/// <remarks>You can also use the MediaTypeNames class from System.MimeTypes namespace.</remarks>
-	[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
 	public static class ContentType
 	{
 		/// <summary>
@@ -373,7 +372,6 @@ public static class RestSettings
 	/// <summary>
 	/// Provides constants for HTTP operations used in PATCH requests.
 	/// </summary>
-	[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
 	public static class Operation
 	{
 		/// <summary>
@@ -506,7 +504,6 @@ public static class RestSettings
 	/// <summary>
 	/// A helper used to build patch operations.
 	/// </summary>
-	[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
 	public static class Patch
 	{
 		/// <summary>

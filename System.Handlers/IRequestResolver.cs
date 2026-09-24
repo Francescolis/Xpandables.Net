@@ -56,7 +56,7 @@ public interface IRequestResolver
 public interface IRequestResolver<TRequest, TResponse> : IRequestResolver
 	where TRequest : class, IRequest<TResponse>
 {
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	Type IRequestResolver.RequestType => typeof(TRequest);
 }
 
@@ -72,7 +72,7 @@ public interface IRequestResolver<TRequest, TResponse> : IRequestResolver
 public interface IStreamRequestResolver<TRequest, TResponse> : IRequestResolver
 	where TRequest : class, IStreamRequest<TResponse>
 {
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	Type IRequestResolver.RequestType => typeof(TRequest);
 }
 
@@ -88,6 +88,6 @@ public interface IStreamRequestResolver<TRequest, TResponse> : IRequestResolver
 public interface IStreamPagedRequestResolver<TRequest, TResponse> : IRequestResolver
 	where TRequest : class, IStreamPagedRequest<TResponse>
 {
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "A default interface member deriving the non-generic view from the type argument; implementers never provide it, so there is nothing for a derived type to call.")]
 	Type IRequestResolver.RequestType => typeof(TRequest);
 }

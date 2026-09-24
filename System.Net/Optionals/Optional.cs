@@ -29,7 +29,7 @@ namespace System.Optionals;
 /// T is a reference type.</remarks>
 /// <typeparam name="T">The type of the value that may be contained by the optional.</typeparam>
 [DebuggerDisplay($"{{{nameof(GetDebuggerDisplay)}(),nq}}")]
-[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Optional is the public name of the type since its first release; it collides only with a Visual Basic keyword, which VB callers escape as [Optional].")]
 public readonly partial record struct Optional<T> : IEnumerable<T>
 {
 	private readonly T? _value;

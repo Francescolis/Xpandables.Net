@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Xpandables.Net.ReflectionFallback.IsSupported
+
+    Whether Xpandables.Net may use reflection: JSON resolver assembly, type resolution and decorators for types the generators do not cover.
+
+    Enabled by default, native AOT publishing included. Set the XpandablesNetReflectionFallback property to false to remove the
+    reflection paths when trimming:
+
+      <PropertyGroup>
+        <XpandablesNetReflectionFallback>false</XpandablesNetReflectionFallback>
+      </PropertyGroup>
+
+    Each reflection path moves behind this switch in the release that ships the generator replacing it; a path
+    whose generator has not shipped does not consult the switch yet.
+  -->
+  <ItemGroup Condition="'$(XpandablesNetReflectionFallback)' != ''">
+    <RuntimeHostConfigurationOption Include="Xpandables.Net.ReflectionFallback.IsSupported"
+                                    Value="$(XpandablesNetReflectionFallback)"
+                                    Trim="true" />
+  </ItemGroup>
+
+</Project>

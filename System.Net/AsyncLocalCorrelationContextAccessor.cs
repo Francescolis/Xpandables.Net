@@ -48,7 +48,7 @@ public sealed class AsyncLocalCorrelationContextAccessor : ICorrelationContextAc
 	/// Sets the current correlation context for the logical execution flow.
 	/// </summary>
 	/// <param name="context">The correlation context to associate with the current flow.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance members so that callers go through the accessor they were given; the storage is static because the AsyncLocal flows with the execution context, not with an instance.")]
 	internal void SetCurrent(CorrelationContext context) => s_current.Value = context;
 
 	/// <summary>
@@ -60,6 +60,6 @@ public sealed class AsyncLocalCorrelationContextAccessor : ICorrelationContextAc
 	/// In ASP.NET Core middleware, prefer <see cref="CorrelationContextScopeExtensions.BeginScope"/> instead,
 	/// which automatically restores the previous context on dispose.
 	/// </remarks>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance members so that callers go through the accessor they were given; the storage is static because the AsyncLocal flows with the execution context, not with an instance.")]
 	internal void ClearCurrent() => s_current.Value = null;
 }

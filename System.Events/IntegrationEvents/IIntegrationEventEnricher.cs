@@ -29,7 +29,7 @@ public interface IIntegrationEventEnricher
 	/// <typeparam name="TIntegrationEvent">The type of integration event to enrich. Must be a class that implements <see cref="IIntegrationEvent"/>.</typeparam>
 	/// <param name="event">The integration event instance to enrich. Cannot be <see langword="null"/>.</param>
 	/// <returns>The enriched integration event instance. The returned object is of the same type as the input event.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	TIntegrationEvent Enrich<TIntegrationEvent>(TIntegrationEvent @event)
 		where TIntegrationEvent : class, IIntegrationEvent;
 }

@@ -66,7 +66,7 @@ public interface IEventPublisher
 	/// <see cref="IntegrationEvents.EventDeferredException"/> stays one — and several are reported together as an
 	/// <see cref="AggregateException"/>.</remarks>
 	/// <exception cref="AggregateException">Several handlers failed.</exception>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'event' is the domain term for this parameter, written @event in C#; renaming a parameter of a shipped public member breaks every caller that passes it by name.")]
 	Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 		where TEvent : class, IEvent;
 }

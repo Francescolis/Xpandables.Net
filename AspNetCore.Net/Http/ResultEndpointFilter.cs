@@ -48,7 +48,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 	}
 
 	/// <inheritdoc/>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "<Pending>")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Warning), the level LogResultFailure declares; the analyzer does not read the level of a source-generated log method.")]
 	public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 	{
 		ArgumentNullException.ThrowIfNull(context);
@@ -60,12 +60,16 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 		{
 			if (!result.IsSuccess)
 			{
-				ResultLog.LogResultFailure(
-					_logger,
-					context.HttpContext.Request.Method,
-					context.HttpContext.Request.Path,
-					result.StatusCode,
-					result.Exception?.ToString() ?? result.Errors.ToString());
+				// The message renders the exception or every error: built only when it will be written.
+				if (_logger.IsEnabled(LogLevel.Warning))
+				{
+					ResultLog.LogResultFailure(
+						_logger,
+						context.HttpContext.Request.Method,
+						context.HttpContext.Request.Path,
+						result.StatusCode,
+						result.Exception?.ToString() ?? result.Errors.ToString());
+				}
 
 				await ResultFailureWriter
 					.WriteAsync(context.HttpContext, result, result.Exception, _problemDetailsService)

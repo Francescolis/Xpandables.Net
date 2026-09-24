@@ -23,7 +23,7 @@ namespace System.Optionals;
 /// </summary>
 /// <remarks>The Optional type serves as a non-generic entry point for constructing instances of the generic
 /// <see cref="Optional{T}"/> type. It enables the creation of empty or value-containing optionals in a concise manner.</remarks>
-[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
+[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Optional is the public name of the type since its first release; it collides only with a Visual Basic keyword, which VB callers escape as [Optional].")]
 public readonly record struct Optional
 {
 	/// <summary>
