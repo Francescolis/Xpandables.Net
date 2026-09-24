@@ -43,13 +43,21 @@ while (await enumerator.MoveNextAsync())
 }
 
 // Access pagination state
-var pagination = paged.Pagination;
+Pagination pagination = await paged.GetPaginationAsync();
 Console.WriteLine($"Page {pagination.CurrentPage} ({pagination.TotalCount} items)");
 
 // Use extension methods
 var orders = await source.ToListAsync();
 var firstPage = await source.ToArrayAsync();
 ```
+
+Each enumeration reads the source, as with any `IAsyncEnumerable<T>`. The pagination is computed once and
+shared. For a source created without pagination (`ToAsyncPagedEnumerable()` / `AsyncPagedEnumerable.Create(source)`),
+the pagination is the number of items, and computing it never reads the source a second time: it reuses the
+count of a completed enumeration, joins an enumeration in progress (reading its remaining items ahead), or
+reads the source once and replays the items to the enumerations that follow — so a single-shot source (a
+channel, a network stream) works. `WithStrategy(...)` returns a view over the same source, pagination and
+lifetime; disposing any view disposes the source.
 
 ### Pagination Strategies
 
@@ -145,13 +153,21 @@ using System.Text.Json;
 // Serialize to PipeWriter
 await JsonSerializer.SerializeAsyncPaged(pipeWriter, pagedEnumerable, jsonTypeInfo);
 
-// Deserialize from PipeReader
-IAsyncPagedEnumerable<T> result = await JsonSerializer.DeserializeAsyncPaged<T>(
-    pipeReader, jsonTypeInfo);
+// Deserialize from PipeReader or Stream: { "pagination": {...}, "items": [...] }
+IAsyncPagedEnumerable<T?> result = JsonSerializer.DeserializeAsyncPagedEnumerable(pipeReader, jsonTypeInfo);
 
-// From HttpContent (requires Xpandables.AsyncPaged)
-var items = await httpContent.ReadFromPagedJsonAsync<T>(jsonTypeInfo);
+// A top-level array: [ ... ]
+IAsyncPagedEnumerable<T?> array = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, topLevelValues: true, jsonTypeInfo);
+
+// From HttpContent
+IAsyncPagedEnumerable<T?> items = httpContent.ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo);
 ```
+
+The items and the pagination are read by one parser from one position, whichever is asked first, so asking
+for the pagination before (or while) enumerating never loses items. Only the `pagination` and `items`
+properties of the root object are recognised. A body without `pagination`, or a top-level array, reports
+`Pagination.Empty`. When `pagination` comes after `items` — the serializer writes it first — asking for it
+first buffers the items it has to read past. The items of a deserialized sequence can be enumerated once.
 
 ---
 
