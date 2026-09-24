@@ -139,6 +139,62 @@ Register the memento types with the event types (`services.AddXEventTypes(assemb
 - A simple name shared by two types without a declared name is now ambiguous: resolving it throws and
   names both types.
 
+## Xpandables.Data
+
+1. **Connection strings.** A connection string read from configuration must name its provider:
+   `Host=…;Database=…;Provider=Npgsql`. Without it, `DataConnectionFactoryProvider` throws instead of assuming
+   SQL Server.
+2. **Registrations.** Register one connection factory, or the one you want last: the last one now wins, as for
+   the SQL builder. A repository whose connection scope and SQL builder disagree on the dialect throws when it
+   is created — fix the registration it names.
+3. **Batch inserts** may run several statements; outside a transaction they run in one the repository opens.
+4. Nothing to change for identity inserts, null parameters, wrapped identifiers or PostgreSQL `DateTime`
+   values: they now work as documented.
+
+## Xpandables.Handlers
+
+1. **Policies.** A request declaring `PolicyName` is refused until an `IPipelinePolicyEvaluator` is registered.
+   In ASP.NET Core: `services.AddXAuthorizationPolicyEvaluator()` (policies from `AddAuthorization`), and
+   `services.AddXHttpContextPrincipalAccessor()` for the current user.
+2. **403.** A caller who is authenticated but not allowed gets `ForbiddenAccessException` (403). It derives from
+   `UnauthorizedAccessException`, so existing `catch` blocks still see it.
+3. **Cancellation.** An `IRequestHandlerException` no longer receives the caller's own cancellation; it
+   propagates.
+4. **Streams and paged requests.** Pre-behaviors now run for them, when the sequence (or its pagination) is
+   first requested. Without an exception handler, a failure building the sequence surfaces at dispatch.
+5. **Scanning.** `AddXRequestHandlers` registers every handler interface of a class; an open generic class
+   that implements the interface over something other than its own type parameters is rejected.
+
+## Xpandables.Rests
+
+1. Catch `RestConfigurationException` where a misconfiguration used to come back as a `405`/`500` failure — or
+   better, fix what it names (JSON metadata, `Location`, `BodyFormat`, path).
+2. Catch `OperationCanceledException` where the caller cancels; check `Result.Exception` (an
+   `HttpRequestException`) to tell a `502`/`503` raised by the client from one returned by the server.
+3. Add a method to `RestRetryOptions.RetryableMethods` only for endpoints that are idempotent.
+4. Call `services.AddXRestAcceptLanguage()` to keep sending `Accept-Language`.
+5. After `ToRestResponse…`, dispose the converted response.
+
+## Xpandables.AsyncPaged
+
+Nothing to change. Views returned by `WithStrategy` share their source and lifetime with the instance they
+come from.
+
+## Xpandables.AspNetCore.Net
+
+1. Replace manual behavior registrations with `AddXValidationBehavior()` and `AddXDataUnitOfWorkBehavior()`.
+2. A handler returning a failed `Result` now has its transaction rolled back.
+3. Routes' `AddServices` and `UseServices` are now called: remove any manual call you made to work around it,
+   and pass `builder.Configuration` to `AddXMinimalEndpointRoutes` if a route reads configuration.
+4. Set `MvcOptions.EnableEndpointRouting = false` yourself if the application relies on `UseMvc`.
+
+## Xpandables.Validations
+
+1. Every `IRequiresValidation` type needs a validator — `AddXValidators(assemblies)`, or explicit
+   registrations under Native AOT. A type without one now fails instead of passing.
+2. DataAnnotations and custom validators now all run on the endpoint path; errors that name no member are
+   reported under the `$` key.
+
 ---
 
 # Migration Guide: Architectural Enhancements (v2.0)

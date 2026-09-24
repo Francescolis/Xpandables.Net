@@ -146,6 +146,134 @@ database-backed ones run against PostgreSQL, SQL Server and SQLite.
 - **Added** `DbException.IsTransientFailure()`: deadlock victims and serialization failures on every
   provider (Microsoft.Data.SqlClient reports neither `IsTransient` nor a SQLSTATE).
 - **Fixed** SQLite table names being qualified with a schema.
+- **Fixed** a batch insert failing once its rows × columns exceeded the provider's parameter limit
+  (2 100 on SQL Server): `InsertAsync(IEnumerable<T>)` splits it (`IDataSqlBuilder.BuildInsertBatches`) and
+  runs the statements in one transaction. Oracle batches use `INSERT ALL`; the multi-row `VALUES` failed
+  before Oracle 23ai.
+- **Fixed** `InsertAsync<TIdentity>`: always failing on Oracle (the `RETURNING … INTO` parameter was an
+  untyped input, and the scalar read returned nothing), failing on MySQL (`RETURNING`, which only MariaDB
+  has; now `LAST_INSERT_ID()`), and throwing `InvalidCastException` when the provider widens the key
+  (SQLite's `long` for an `int`).
+- **Fixed** a `NULL` sent without the type of its column (a null `byte[]` as text, refused by SQL Server for
+  `varbinary`); a wrapped identifier sent as `DbType.Object` (`sql_variant`); PostgreSQL `DateTime` forced to
+  `timestamptz` (Npgsql rejected any non-UTC value); an unknown dialect silently mapped as SQL Server.
+- **Fixed** wrapped identifiers (a type with an implicit conversion to `Guid`, `int`…) being writable but not
+  readable: they are read back through their conversion.
+- **Fixed** the mapper keeping every client-side selector — and its compiled delegate — alive for as long as
+  the reader object, which Npgsql reuses per physical connection.
+- **Fixed** `BuildSelect`/`BuildInsert`… throwing in a trimmed application where `NullabilityInfoContext` is
+  disabled: nullability is then treated as unknown (nullable).
+- **Fixed** the connection factory provider serving the factory of an old connection string, and assuming
+  SQL Server for a connection string without `Provider=` (it now reports it).
+- **Fixed** synchronous `BeginTransaction` failing on a scope whose connection was not open yet (every
+  unit of work's first transaction); disposal racing an open (`ObjectDisposedException` from the internal
+  lock, or a caller left waiting) and double disposal of scopes, units of work, transactions and
+  repositories.
+- **Fixed** the keyed `AddXDataRepositoryKeyed<TRepository, TImplementation>(key)` registering without its
+  key, and the scope-factory overloads leaking one pooled connection per resolution (the scope is now
+  released with the container scope).
+- **Changed** registrations: a method that makes a choice replaces the previous one (the last connection
+  factory wins, as the last SQL builder already did); a method that adds a default keeps what is registered;
+  no method registers a service twice. A repository whose scope and SQL builder disagree on the dialect is
+  rejected at construction.
+
+### Xpandables.Handlers
+
+- **Fixed** `IAuthorizedRequest.PolicyName` never being evaluated. The authorization behaviors evaluate it
+  through the new `IPipelinePolicyEvaluator`; a request that names a policy is refused when no evaluator is
+  registered.
+- **Changed** an authenticated caller who lacks a role or a policy is refused with the new
+  `ForbiddenAccessException` (403, derives from `UnauthorizedAccessException`); an unauthenticated caller
+  still gets `UnauthorizedAccessException` (401).
+- **Fixed** pre-behaviors never running for stream and paged requests.
+- **Fixed** the caller's cancellation being handed to exception handlers as a failure (a handler could turn
+  it into a normal response). A cancellation the caller did not request remains a failure.
+- **Fixed** the stream and paged exception behaviors: the consumer's cancellation token (`WithCancellation`)
+  never reached the handler, the inner paged sequence was never disposed, and a failure lost its stack
+  trace. Without an exception handler they now return the handler's sequence unchanged.
+- **Fixed** the default order ignoring the stream and paged exception and authorization behaviors, and
+  added `ValidationBehavior` (3) and `DataUnitOfWorkBehavior` (4), so that a request is validated before its
+  transaction opens.
+- **Fixed** `AddXRequestHandlers` registering only one handler interface per class, and the scanners closing
+  a sealed open generic behavior over its own type parameters, which failed when the provider was built. It
+  is registered as an open generic; a shape the container cannot express is rejected at registration.
+
+### Xpandables.Rests
+
+- **Changed** configuration errors — no JSON metadata for a body or result type, a `Location`/`BodyFormat`
+  that disagrees with the request's interfaces, an invalid path, a missing `[Rest*]` attribute — throw the new
+  `RestConfigurationException` from `SendAsync` instead of returning a failure (a missing body type used to
+  come back as `405 Method Not Allowed`).
+- **Changed** the caller's cancellation is rethrown instead of returned as `504`; a transport failure is
+  `503` (the server could not be reached) or `502` (the exchange failed) instead of `500`, with the
+  `HttpRequestException` attached. The client timeout remains `408`.
+- **Changed** retries apply to idempotent methods only (`RestRetryOptions.RetryableMethods`: GET, HEAD,
+  OPTIONS, TRACE, PUT, DELETE); POST and PATCH are sent once.
+- **Changed** `Accept-Language` is no longer sent by default; `AddXRestAcceptLanguage()` sends the caller's
+  `CurrentUICulture`.
+- **Fixed** a binary response body (`Stream`) returned already closed; conversions (`ToRestResponse…`)
+  dropping the resources a response owns (a converted streaming response leaked its connection) or disposing
+  its value twice.
+- **Fixed** request interceptors writing into a message that was then replaced (their headers were never
+  sent), a request without parameters or body failing with "No request builder found", and the request
+  message not being disposed when a composer failed.
+- **Fixed** `DefaultJsonSerializerContext.ResolveJsonTypeInfo` letting `NotSupportedException` escape instead
+  of its documented `InvalidOperationException`.
+
+### Xpandables.AsyncPaged
+
+- **Fixed** the paged JSON reader consuming the items when the pagination was requested first — a top-level
+  array, a body without `pagination`, `pagination` after `items`, or a request mid-enumeration — and taking a
+  `pagination` property nested in an item for the page's. One parser now serves both, and only root
+  properties are recognised.
+- **Fixed** a single-shot source (a channel, a network stream) read a second time to count it: the pagination
+  of a source without a pagination factory reuses a completed enumeration's count, joins one in progress, or
+  reads the source once and replays it.
+- **Fixed** `WithStrategy` views re-reading their source, or re-running their factory; they share it.
+- **Fixed** disposal racing waiters (a caller left waiting, or `ObjectDisposedException` from the internal
+  lock), torn reads of the cached pagination, and a synchronous `Dispose` not releasing a source that is only
+  `IAsyncDisposable`.
+
+### Xpandables.AspNetCore.Net
+
+- **Fixed** the endpoint validator letting a failure without per-member errors through, and replacing the
+  status of a `ResultException` (409) with 400; its failure is a complete response whatever the order of
+  `WithXValidationSupport()` and `WithXResultSupport()` (it used to be serialized raw with 200). An argument
+  that requires validation and has no validator now fails.
+- **Fixed** successful responses sent as `application/problem+json`: the content type is the one declared for
+  the response's status, and a response without a body gets none.
+- **Fixed** `DataUnitOfWorkBehavior` committing a failed `Result` and failing inside an active transaction
+  (it now joins it). **Added** `AddXDataUnitOfWorkBehavior()` and `AddXValidationBehavior()`.
+- **Fixed** `IMinimalEndpointRoute.AddServices` and `UseServices` never being called; **added** the
+  `AddXMinimalEndpointRoutes(configuration, …)` overload.
+- **Fixed** `ResultMiddleware` requiring an `IResultHeaderWriter` registration (it threw on the error path),
+  throwing when no problem details writer accepts the request, and sending exception messages in production
+  when no environment variable is set (it now uses `IWebHostEnvironment`).
+- **Fixed** `AddXResultEndpointValidator()` and `AddXResultHeaderWriter()` replacing registrations made by the
+  application; `AddXControllerResultMvcOptions()` disabling endpoint routing for the whole application; MVC
+  failures serialized as the `Result` envelope instead of problem details.
+- **Added** `AuthorizationServicePolicyEvaluator` / `AddXAuthorizationPolicyEvaluator()` (policies through
+  `IAuthorizationService`, the request as the resource) and `HttpContextPrincipalAccessor` /
+  `AddXHttpContextPrincipalAccessor()`.
+
+### Xpandables.Validations
+
+- **Fixed** the endpoint path running a single validator: the provider and the factory return every validator
+  of the type (a `CompositeValidator`), so DataAnnotations and custom validators all run, as through the
+  mediator.
+- **Changed** a type that requires validation and has no validator fails (`InvalidOperationException`) instead
+  of passing unvalidated — the usual outcome in a trimmed or AOT application.
+- **Fixed** `AddXValidatorProvider()` and `AddXValidatorFactory()` replacing the application's registrations
+  (their documentation said they did not), and `AddXValidators` breaking on an open generic argument type.
+- **Fixed** `Specification<T>` compiling its expression on every evaluation.
+
+### Xpandables.Net — results
+
+- **Fixed** validation errors that name no member being dropped: they are kept under
+  `ValidationResultExtensions.ObjectLevelKey` (`$`).
+- **Fixed** `Exception.ToResult()` treating a process without `DOTNET_ENVIRONMENT`/`ASPNETCORE_ENVIRONMENT` as
+  Development and putting the exception message in the title.
+- **Added** `ForbiddenAccessException`, mapped to `403 Forbidden`.
 
 ## v10.0.16 - 2026-09-24
 

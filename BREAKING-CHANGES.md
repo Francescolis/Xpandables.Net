@@ -140,6 +140,131 @@ SQLite has no schemas.
 
 **Migration.** None, unless a custom builder overrides `AppendJoins` and relied on the type-based binding.
 
+### System.Data: registrations, providers and inserts
+
+- A registration that makes a choice replaces the previous one: `AddXDataConnection*` and
+  `AddXDataConnectionFactory` now keep the **last** connection factory (they kept the first), like the SQL
+  builders. The other `Add*` methods no longer add duplicates.
+- `DataRepository<T>` throws `InvalidOperationException` when its connection scope and SQL builder are of
+  different dialects, and `ArgumentNullException` (not `NullReferenceException`) for a null accessor.
+- `DataConnectionFactoryProvider` throws `InvalidOperationException` for a connection string without
+  `Provider=` when no provider name is passed; it used to assume SQL Server.
+- `SqlParameterTypeMapperFactory.GetMapper` throws `ArgumentOutOfRangeException` for an unknown dialect.
+- A PostgreSQL `DateTime` parameter no longer carries `DbType.DateTime`; a parameter whose CLR type the dialect
+  does not map no longer carries `DbType.Object`.
+- `MyDataSqlBuilder.BuildInsertWithIdentity` emits `; SELECT LAST_INSERT_ID();` instead of `RETURNING`;
+  `OracleDataSqlBuilder.BuildInsertWithIdentity` adds a typed output parameter; `OracleDataSqlBuilder`
+  overrides `BuildInsertBatch` with `INSERT ALL`.
+- `IDataSqlBuilder` gains `BuildInsertBatches` (default implementation) and `DataSqlBuilderBase` gains
+  `protected virtual int MaxParametersPerStatement`; `InsertAsync(IEnumerable<T>)` may run several statements,
+  in a transaction it opens when none is active.
+
+**Why.** A SQL Server connection registered first kept serving SQL written by the PostgreSQL builder registered
+after it; a PostgreSQL connection string was silently given the SqlClient factory; `DbType.DateTime` is
+`timestamptz` for Npgsql, which rejects local and unspecified values; `DbType.Object` is `sql_variant` on SQL
+Server; MySQL has no `RETURNING`; Oracle's key never came back; a batch above 2 100 parameters failed on SQL
+Server.
+
+**Migration.** Register one connection factory, or the one you want last. Add `Provider=<invariant name>` to
+configuration connection strings. A custom builder overriding `BuildInsertBatch` can override
+`MaxParametersPerStatement`.
+
+### Handlers: authorization, cancellation and behaviors
+
+- A request that names `IAuthorizedRequest.PolicyName` is refused unless an `IPipelinePolicyEvaluator` is
+  registered and satisfied. The authorization behaviors take an optional `IPipelinePolicyEvaluator`.
+- An authenticated caller who lacks the roles or the policy gets `ForbiddenAccessException` (derives from
+  `UnauthorizedAccessException`; 403). Only an unauthenticated caller gets `UnauthorizedAccessException`
+  (401).
+- The exception behaviors no longer hand the caller's own cancellation to `IRequestHandlerException`.
+- `StreamExceptionBehavior` and `PagedExceptionBehavior` without an exception handler return the handler's
+  sequence unchanged: a failure while building it surfaces at dispatch, not at enumeration.
+- Pre-behaviors run for stream and paged requests — when the sequence or its pagination is first requested.
+  A stream or paged policy is also evaluated then.
+- `HandlerOptions.Default` orders `StreamExceptionBehavior`/`PagedExceptionBehavior` (0),
+  `StreamAuthorizationBehavior`/`PagedAuthorizationBehavior` (1), `ValidationBehavior` (3) and
+  `DataUnitOfWorkBehavior` (4).
+- `AddXRequestHandlers` registers every handler interface of a class; both scanners register an open generic
+  class as an open generic, and throw `NotSupportedException` for a shape the container cannot express.
+
+**Why.** A declared policy was ignored — any authenticated caller passed; a 401 asks the client to
+authenticate again when the caller is authenticated but not allowed; a handled cancellation looked like a
+normal response; the stream and paged behaviors swallowed the consumer's token and the original stack trace.
+
+**Migration.** Register an evaluator — `AddXAuthorizationPolicyEvaluator()` in ASP.NET Core — or remove
+`PolicyName`. Catch `UnauthorizedAccessException` to handle both refusals, `ForbiddenAccessException` for the
+403 only. Move work that must precede a stream request out of pre-behaviors if it must run at dispatch.
+
+### Rests: configuration errors, statuses, retries and headers
+
+- `SendAsync` throws `RestConfigurationException` (an `InvalidOperationException`) for configuration errors;
+  it no longer returns them as failures (`405`, `500`).
+- The caller's cancellation throws `OperationCanceledException` instead of returning `504`; transport
+  failures return `503` or `502` instead of `500`.
+- Only idempotent methods are retried (`RestRetryOptions.RetryableMethods`).
+- `Accept-Language` is no longer sent unless `AddXRestAcceptLanguage()` is registered.
+- A request implementing a location interface without the matching `Location` flag, or declaring
+  `Path`/`Header`/`Cookie`/`BasicAuth` without the interface, or a body interface that does not serve its
+  `BodyFormat`, throws `RestConfigurationException`.
+- `ToRestResponse…` moves the result and the owned resources to the converted response; dispose that one.
+
+**Why.** A programming error reported as an HTTP status sent callers looking for a server problem; a cancelled
+request looked like a gateway timeout; retrying a POST after a timeout can apply it twice; the forced header
+used the formatting culture of the calling thread; a disagreeing `Location` silently dropped values (a path
+went out with its `{placeholders}`).
+
+**Migration.** Catch `OperationCanceledException` where cancellation matters; add a method to
+`RetryableMethods` for idempotent POST endpoints; call `AddXRestAcceptLanguage()` to keep the header; fix the
+`Location`/`BodyFormat` a `RestConfigurationException` names.
+
+### AsyncPaged
+
+- `AsyncPagedEnumerable.WithStrategy` and `AsyncPagedFactoryEnumerable.WithStrategy` return views that share
+  the source, the pagination and the lifetime; disposing a view disposes the source.
+- Asking the pagination of a paged JSON sequence whose `pagination` follows `items` buffers the items read past.
+
+**Why.** A view re-read its source (or re-ran its factory: a policy or pre-behavior ran twice).
+
+**Migration.** None, unless code relied on a view being independent of the instance it came from.
+
+### AspNetCore.Net
+
+- The endpoint validator returns an `IResult` for a failure (not a `Result`), and throws
+  `InvalidOperationException` for an argument that requires validation and has no validator.
+- `HttpContextExtensions.GetContentType()` returns the content type declared for the response's status, or
+  null; `ResultHeaderWriter` sets a content type only for a success with a body.
+- `DataUnitOfWorkBehavior` rolls back a failed `Result` and joins an active transaction.
+- `AddXMinimalEndpointRoutes` calls each route's `AddServices` (on an instance built with its parameterless
+  constructor); `UseXMinimalEndpointRoutes` calls `UseServices` before `AddRoutes`.
+- `AddXResultEndpointValidator()`, `AddXResultHeaderWriter()` keep existing registrations; the generic
+  overloads replace them.
+- `AddXControllerResultMvcOptions()` no longer sets `EnableEndpointRouting = false`; `ControllerResultFilter`
+  writes failures as problem details and bodiless successes as status-only results.
+
+**Why.** Failures passed validation, successes carried the problem content type, failed commands were
+committed, route services were never registered, application registrations were overwritten, and MVC routing
+was switched to legacy mode for the whole application.
+
+**Migration.** A route whose `AddServices` throws now fails at registration. Set `EnableEndpointRouting = false`
+yourself if you use `UseMvc`.
+
+### Validations and results
+
+- `IValidatorProvider.TryGetValidator` and `IValidatorFactory.CreateValidator<T>` return every validator of the
+  type (a `CompositeValidator<T>` when there are several), not only the first custom one.
+- `CompositeValidator<T>` without any validator throws `InvalidOperationException` instead of reporting
+  success.
+- `AddXValidatorProvider()` and `AddXValidatorFactory()` register their defaults only when none is registered.
+- Validation errors that name no member are kept under `ValidationResultExtensions.ObjectLevelKey` (`$`).
+- `Exception.ToResult()` treats a process without an environment variable as Production.
+
+**Why.** DataAnnotations were skipped on the endpoint path as soon as a custom validator existed; a type left
+without validators passed unvalidated; member-less errors vanished; exception messages reached clients of
+unconfigured containers.
+
+**Migration.** Register a validator for every `IRequiresValidation` type (explicitly under AOT). Read
+object-level errors under `$`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
