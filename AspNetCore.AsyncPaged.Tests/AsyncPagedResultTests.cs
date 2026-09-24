@@ -36,6 +36,28 @@ public sealed class AsyncPagedResultTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_EndpointDeclaringAProblemLast_StillSendsJson()
+    {
+        // The usual declaration: the success type first, the problem responses after it. The content type
+        // used to be taken from the last declaration, whatever its status, so the page went out as
+        // application/problem+json.
+        var results = new FakeAsyncPagedEnumerable<string>(["a"]);
+        var sut = new AsyncPagedResult<string>(results, new FakeJsonSerializerContext());
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = new MemoryStream();
+        httpContext.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            new EndpointMetadataCollection(
+                new ProducesResponseTypeMetadata(200, typeof(string), ["application/json"]),
+                new ProducesResponseTypeMetadata(500, typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), ["application/problem+json"])),
+            "paged"));
+
+        await sut.ExecuteAsync(httpContext);
+
+        Assert.Equal("application/json", httpContext.Response.ContentType);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DisposesTheSequence()
     {
         var results = new FakeAsyncPagedEnumerable<string>(["a", "b"]);

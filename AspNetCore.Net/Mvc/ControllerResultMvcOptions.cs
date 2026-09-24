@@ -23,10 +23,10 @@ namespace Microsoft.AspNetCore.Mvc;
 /// Provides configuration options for MVC controllers, customizing behavior such as endpoint routing and response
 /// formatting.
 /// </summary>
-/// <remarks>This class is typically used to configure MVC options during application startup. It disables
-/// endpoint routing, enforces respect for browser Accept headers, and ensures that HTTP 406 Not Acceptable responses
-/// are returned when appropriate. Additionally, it adds filters for controller result validation and processing. This
-/// configuration is intended to be registered with the application's dependency injection system.</remarks>
+/// <remarks>This class is typically used to configure MVC options during application startup. It enforces respect
+/// for browser Accept headers, ensures that HTTP 406 Not Acceptable responses are returned when appropriate, and adds
+/// filters for controller result validation and processing. It no longer disables endpoint routing: that switched the
+/// whole application to legacy MVC routing, a decision that is not this library's to make.</remarks>
 public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>
 {
 	/// <inheritdoc/>
@@ -34,7 +34,6 @@ public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>
 	{
 		ArgumentNullException.ThrowIfNull(options);
 
-		options.EnableEndpointRouting = false;
 		options.RespectBrowserAcceptHeader = true;
 		options.ReturnHttpNotAcceptable = true;
 

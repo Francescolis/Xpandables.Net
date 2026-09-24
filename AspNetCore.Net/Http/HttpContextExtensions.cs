@@ -110,20 +110,31 @@ public static class HttpContextExtensions
 	/// Retrieves the content type associated with the current HTTP request endpoint or response.
 	/// </summary>
 	/// <param name="context">The current HTTP context.</param>
-	/// <remarks>This method first attempts to obtain the content type from the endpoint's metadata.
-	/// If no endpoint metadata is present, it returns the content type from the response headers. The returned
-	/// value may be null if neither source specifies a content type.</remarks>
+	/// <remarks>With an endpoint, the content type is the one the endpoint declares for the current response
+	/// status (<see cref="HttpResponse.StatusCode"/>), or null when it declares none for that status. It used to
+	/// be the first content type of the last declaration, whatever its status: with the usual
+	/// <c>.Produces&lt;T&gt;().ProducesProblem(500)</c>, successful responses went out as
+	/// <c>application/problem+json</c>. Without an endpoint, it is the content type of the response headers.</remarks>
 	/// <returns>A string representing the content type if available; otherwise, null.</returns>
 	public static string? GetContentType(this HttpContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
-		return context.GetEndpoint() switch
+
+		if (context.GetEndpoint() is not { } endpoint)
 		{
-			Endpoint endpoint => endpoint.Metadata
-				.GetMetadata<IProducesResponseTypeMetadata>()?.ContentTypes
-				.FirstOrDefault(),
-			_ => context.Response.GetTypedHeaders().ContentType?.ToString()
-		};
+			return context.Response.GetTypedHeaders().ContentType?.ToString();
+		}
+
+		int statusCode = context.Response.StatusCode;
+		foreach (IProducesResponseTypeMetadata metadata in endpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>())
+		{
+			if (metadata.StatusCode == statusCode && metadata.ContentTypes.FirstOrDefault() is { } contentType)
+			{
+				return contentType;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>

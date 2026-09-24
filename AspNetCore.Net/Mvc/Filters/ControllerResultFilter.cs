@@ -31,32 +31,41 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// application's filter pipeline.</remarks>
 public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 {
-	private IResultHeaderWriter? _headerWriter;
-
 	/// <inheritdoc/>
+	/// <remarks>A failure becomes problem details with its status, as on the minimal API path; a success without a
+	/// value becomes an empty response with its status. Both used to be serialized as the <see cref="Result"/>
+	/// envelope itself.</remarks>
 	public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		if (context.Result is ObjectResult objectResult)
+		if (context.Result is ObjectResult { Value: Result result } objectResult)
 		{
-			if (objectResult.Value is Result result)
+			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
+				?? new ResultHeaderWriter();
+
+			await headerWriter
+				.WriteAsync(context.HttpContext, result)
+				.ConfigureAwait(false);
+
+			int statusCode = (int)result.StatusCode;
+
+			if (!result.IsSuccess)
 			{
-				_headerWriter ??= context.HttpContext.RequestServices
-				.GetRequiredService<IResultHeaderWriter>();
-
-				await _headerWriter
-					.WriteAsync(context.HttpContext, result)
-					.ConfigureAwait(false);
-
-				if (result.IsSuccess)
+				context.Result = new ObjectResult(result.ToProblemDetails(context.HttpContext))
 				{
-					if (result.GetObjectValue() is not null)
-					{
-						objectResult.Value = result.GetObjectValue();
-					}
-				}
+					StatusCode = statusCode
+				};
+			}
+			else if (result.GetObjectValue() is { } value)
+			{
+				objectResult.Value = value;
+				objectResult.StatusCode ??= statusCode;
+			}
+			else
+			{
+				context.Result = new StatusCodeResult(statusCode);
 			}
 		}
 

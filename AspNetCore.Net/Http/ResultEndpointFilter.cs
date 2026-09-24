@@ -58,13 +58,6 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 
 		if (objectResult is Result result)
 		{
-			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices
-				.GetRequiredService<IResultHeaderWriter>();
-
-			await headerWriter
-				.WriteAsync(context.HttpContext, result)
-				.ConfigureAwait(false);
-
 			if (!result.IsSuccess)
 			{
 				ResultLog.LogResultFailure(
@@ -74,18 +67,19 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 					result.StatusCode,
 					result.Exception?.ToString() ?? result.Errors.ToString());
 
-				// TryWriteAsync, not WriteAsync: the latter throws when no writer matches — which
-				// includes the case where the response has already started — turning a handled
-				// failure result into an unhandled exception on top of it.
-				_ = await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
-				{
-					HttpContext = context.HttpContext,
-					ProblemDetails = result.ToProblemDetails(context.HttpContext),
-					Exception = result.Exception
-				}).ConfigureAwait(false);
+				await ResultFailureWriter
+					.WriteAsync(context.HttpContext, result, result.Exception, _problemDetailsService)
+					.ConfigureAwait(false);
 
 				return Results.Empty;
 			}
+
+			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
+				?? new ResultHeaderWriter();
+
+			await headerWriter
+				.WriteAsync(context.HttpContext, result)
+				.ConfigureAwait(false);
 
 			ResultLog.LogResultCompleted(
 				_logger,

@@ -50,22 +50,30 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		// RequestAborted was available all along but never reached the validators, so a validator that
 		// queried a database kept running after the client had gone away.
-		Result result = await ApplyValidationAsync(validators, context.HttpContext.RequestAborted)
+		Result? failure = await ApplyValidationAsync(validators, context.HttpContext.RequestAborted)
 			.ConfigureAwait(false);
 
-		if (!result.IsSuccess)
+		if (failure is not null)
 		{
-			return result;
+			// A complete response rather than a Result: the validation filter may be outside the result
+			// filter, which then never sees it, and a bare Result was serialized as is with status 200.
+			return new ResultFailureHttpResult(failure);
 		}
 
 		return await nextDelegate(context).ConfigureAwait(false);
 	}
 
-	private static async Task<Result> ApplyValidationAsync(
+	/// <summary>
+	/// Runs the validators and returns the merged failure, or <see langword="null"/> when every argument is valid.
+	/// </summary>
+	/// <remarks>Any validation result, and any validation or result exception, is a failure — whether or not it
+	/// names a member; the first failure sets the status (a <see cref="ResultException"/> carrying 409 stays 409)
+	/// and the others add their errors.</remarks>
+	private static async Task<Result?> ApplyValidationAsync(
 		List<ValidatorDescriptor> validators,
 		CancellationToken cancellationToken)
 	{
-		var failureResult = Result.Failure();
+		Result? failureResult = null;
 
 		foreach (ValidatorDescriptor descriptor in validators)
 		{
@@ -82,17 +90,16 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 					continue;
 				}
 
-				var failure = validationResults.ToResult();
-				failureResult = failureResult.Merge(failure);
+				failureResult = Combine(failureResult, validationResults.ToResult());
 
 			}
 			catch (ValidationException validationException)
 			{
-				failureResult = failureResult.Merge(validationException.ToResult());
+				failureResult = Combine(failureResult, validationException.ToResult());
 			}
 			catch (ResultException executionException)
 			{
-				failureResult = failureResult.Merge(executionException.Result);
+				failureResult = Combine(failureResult, executionException.Result);
 			}
 			catch (OperationCanceledException)
 			{
@@ -109,13 +116,14 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			}
 		}
 
-		// A merged failure can carry a title, detail or status without any per-member errors — a
-		// ResultException caught above is the common case. Treating an empty Errors collection as
-		// success discarded that and let the endpoint run as though validation had passed.
-		return failureResult.Errors.Count == 0
-			? Result.Success()
-			: failureResult;
+		// A failure can carry a title, detail or status without any per-member errors — a ResultException,
+		// or an IValidatableObject result that names no member. It used to be judged by its Errors count,
+		// so such a failure let the endpoint run as though validation had passed.
+		return failureResult;
 	}
+
+	private static Result Combine(Result? current, Result failure) =>
+		current is null ? failure : current.Merge(failure);
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)
 	{
@@ -146,17 +154,23 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		foreach (ArgumentDescriptor argument in arguments)
 		{
-			IValidator? validator = provider.TryGetValidator(argument.ParameterType);
-			if (validator is not null)
+			// An argument that requires validation and has no validator is a configuration error. It used to be
+			// skipped, so the endpoint ran unvalidated — the usual outcome in a trimmed or AOT application, where
+			// the DataAnnotations validator cannot be registered by scanning.
+			IValidator validator = provider.TryGetValidator(argument.ParameterType)
+				?? throw new InvalidOperationException(
+					$"No validator is registered for '{argument.ParameterType.FullName}', which implements " +
+					$"{nameof(IRequiresValidation)}. Register one (IValidator<T>), or call AddXValidators(...) to register " +
+					"the DataAnnotations validator for the types of the scanned assemblies; in a trimmed or ahead-of-time " +
+					"compiled application, register the validators explicitly.");
+
+			validators.Add(new ValidatorDescriptor
 			{
-				validators.Add(new ValidatorDescriptor
-				{
-					ArgumentIndex = argument.Index,
-					ArgumentType = argument.ParameterType,
-					Argument = argument.Parameter,
-					Validator = validator
-				});
-			}
+				ArgumentIndex = argument.Index,
+				ArgumentType = argument.ParameterType,
+				Argument = argument.Parameter,
+				Validator = validator
+			});
 		}
 
 		return validators;

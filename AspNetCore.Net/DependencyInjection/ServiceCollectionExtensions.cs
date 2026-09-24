@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
@@ -89,8 +90,10 @@ public static class ServiceCollectionExtensions
 	/// transient services in the dependency injection container.
 	/// </summary>
 	/// <remarks>Each discovered sealed class implementing <see cref="IMinimalEndpointRoute"/> is registered
-	/// as a transient service. This enables automatic discovery and registration of minimal endpoint routes for use in
-	/// ASP.NET Core applications.</remarks>
+	/// as a transient service, and its <see cref="IMinimalEndpointRoute.AddServices(IServiceCollection)"/> is called on
+	/// an instance created with its public parameterless constructor (a route without one registers routes only).
+	/// Use the overload taking an <see cref="IConfiguration"/> to call
+	/// <see cref="IMinimalEndpointRoute.AddServices(IServiceCollection, IConfiguration)"/> instead.</remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> to which the endpoint route services will be added. Cannot be null.</param>
 	/// <param name="assemblies">An array of assemblies to scan for sealed classes implementing <see cref="IMinimalEndpointRoute"/>. If not
 	/// specified or empty, the calling assembly is used.</param>
@@ -105,7 +108,42 @@ public static class ServiceCollectionExtensions
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
 		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
 
-		List<Type> endpointTypes = [.. assembliesArray
+		return RegisterMinimalEndpointRoutes(services, configuration: null, assembliesArray);
+	}
+
+	/// <summary>
+	/// Registers the sealed classes implementing <see cref="IMinimalEndpointRoute"/> from the specified assemblies, and
+	/// lets each one register its services with <paramref name="configuration"/>
+	/// (<see cref="IMinimalEndpointRoute.AddServices(IServiceCollection, IConfiguration)"/>).
+	/// </summary>
+	/// <remarks>A route's services are registered from an instance created with its public parameterless
+	/// constructor, before the container exists; a route without one registers routes only.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <param name="configuration">The application configuration passed to each route.</param>
+	/// <param name="assemblies">The assemblies to scan. If empty, the calling assembly is used.</param>
+	/// <returns>The service collection for chaining.</returns>
+	[RequiresUnreferencedCode("This method may be trimmed.")]
+	public static IServiceCollection AddXMinimalEndpointRoutes(
+		this IServiceCollection services,
+		IConfiguration configuration,
+		params IEnumerable<Assembly> assemblies)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(configuration);
+
+		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
+		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
+
+		return RegisterMinimalEndpointRoutes(services, configuration, assembliesArray);
+	}
+
+	[RequiresUnreferencedCode("This method may be trimmed.")]
+	private static IServiceCollection RegisterMinimalEndpointRoutes(
+		IServiceCollection services,
+		IConfiguration? configuration,
+		Assembly[] assemblies)
+	{
+		List<Type> endpointTypes = [.. assemblies
 			.SelectMany(assembly => assembly.GetTypes())
 			.Where(type => type is
 			{
@@ -122,6 +160,21 @@ public static class ServiceCollectionExtensions
 				typeof(IMinimalEndpointRoute),
 				endpointType,
 				ServiceLifetime.Transient));
+
+			// AddServices was part of the contract and never called: a route's own registrations were
+			// missing, and its handlers failed on their first resolution.
+			if (endpointType.GetConstructor(Type.EmptyTypes) is not null
+				&& Activator.CreateInstance(endpointType) is IMinimalEndpointRoute route)
+			{
+				if (configuration is null)
+				{
+					route.AddServices(services);
+				}
+				else
+				{
+					route.AddServices(services, configuration);
+				}
+			}
 		}
 
 		return services;
@@ -130,9 +183,10 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// Configures the application to use all registered minimal endpoint routes.
 	/// </summary>
-	/// <remarks>This method discovers all services implementing <see cref="IMinimalEndpointRoute"/> and adds
-	/// their routes to the application. Call this method during
-	/// application startup to ensure all minimal endpoints are registered before the app runs.</remarks>
+	/// <remarks>This method discovers all services implementing <see cref="IMinimalEndpointRoute"/>, calls their
+	/// <see cref="IMinimalEndpointRoute.UseServices(WebApplication)"/> — never called before — then adds their routes to
+	/// the application. Call this method during application startup to ensure all minimal endpoints are registered
+	/// before the app runs.</remarks>
 	/// <param name="application">The <see cref="WebApplication"/> instance to configure. Cannot be null.</param>
 	/// <returns>The same <see cref="WebApplication"/> instance, enabling method chaining.</returns>
 	public static WebApplication UseXMinimalEndpointRoutes(this WebApplication application)
@@ -144,8 +198,14 @@ public static class ServiceCollectionExtensions
 		// IDisposable route in the container for the application's lifetime.
 		using IServiceScope scope = application.Services.CreateScope();
 
-		IEnumerable<IMinimalEndpointRoute> endpointRoutes = scope.ServiceProvider
-			.GetServices<IMinimalEndpointRoute>();
+		IMinimalEndpointRoute[] endpointRoutes = [.. scope.ServiceProvider
+			.GetServices<IMinimalEndpointRoute>()];
+
+		// The pipeline a route configures comes before the endpoints it maps.
+		foreach (IMinimalEndpointRoute route in endpointRoutes)
+		{
+			route.UseServices(application);
+		}
 
 		foreach (IMinimalEndpointRoute route in endpointRoutes)
 		{
@@ -462,6 +522,74 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
+	/// Registers <see cref="System.Handlers.DataUnitOfWorkBehavior{TRequest, TResponse}"/> for every request that
+	/// implements <see cref="System.Data.IRequiresDataUnitOfWork"/>.
+	/// </summary>
+	/// <remarks>Calling it more than once registers the behavior once.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXDataUnitOfWorkBehavior(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddEnumerable(ServiceDescriptor.Scoped(
+			typeof(System.Handlers.IPipelineBehavior<,>), typeof(System.Handlers.DataUnitOfWorkBehavior<,>)));
+		return services;
+	}
+
+	/// <summary>
+	/// Registers <see cref="System.Handlers.ValidationBehavior{TRequest, TResponse}"/> for every request that
+	/// implements <see cref="System.ComponentModel.DataAnnotations.IRequiresValidation"/>, with the composite validator it uses.
+	/// </summary>
+	/// <remarks>Calling it more than once registers the behavior once.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXValidationBehavior(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddXCompositeValidator();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped(
+			typeof(System.Handlers.IPipelineBehavior<,>), typeof(System.Handlers.ValidationBehavior<,>)));
+		return services;
+	}
+
+	/// <summary>
+	/// Registers <see cref="System.Handlers.HttpContextPrincipalAccessor"/> as the
+	/// <see cref="System.Handlers.IPipelinePrincipalAccessor"/>, so the authorization behaviors check the user of
+	/// the current HTTP request, and registers <see cref="IHttpContextAccessor"/>.
+	/// </summary>
+	/// <remarks>An accessor registered earlier is kept.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXHttpContextPrincipalAccessor(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddHttpContextAccessor();
+		services.TryAddSingleton<System.Handlers.IPipelinePrincipalAccessor, System.Handlers.HttpContextPrincipalAccessor>();
+		return services;
+	}
+
+	/// <summary>
+	/// Registers <see cref="System.Handlers.AuthorizationServicePolicyEvaluator"/> as the
+	/// <see cref="System.Handlers.IPipelinePolicyEvaluator"/>, so the authorization behaviors evaluate
+	/// <see cref="System.Handlers.IAuthorizedRequest.PolicyName"/> with the application's ASP.NET Core
+	/// authorization policies.
+	/// </summary>
+	/// <remarks>Without an evaluator, a request that names a policy is refused. An evaluator registered
+	/// earlier is kept.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXAuthorizationPolicyEvaluator(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddScoped<System.Handlers.IPipelinePolicyEvaluator, System.Handlers.AuthorizationServicePolicyEvaluator>();
+		return services;
+	}
+
+	/// <summary>
 	/// Registers support for resolving <see cref="Lazy{T}"/> dependencies using the <see cref="LazyResolved{T}"/> implementation in the service
 	/// collection.
 	/// </summary>
@@ -633,7 +761,13 @@ public static class ServiceCollectionExtensions
 	/// inclusion of execution result information in HTTP response headers.</remarks>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with the X-Execution-Result header writer registered.</returns>
 	public static IServiceCollection AddXResultHeaderWriter(this IServiceCollection services)
-		=> services.AddXResultHeaderWriter<ResultHeaderWriter>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		// The default never replaces a writer the application registered, whatever the call order.
+		services.TryAddScoped<IResultHeaderWriter, ResultHeaderWriter>();
+		return services;
+	}
 
 	/// <summary>
 	/// Registers a scoped implementation of <see cref="IResultHeaderWriter"/> using the specified type in
@@ -649,7 +783,7 @@ public static class ServiceCollectionExtensions
 		where TResultHeaderWriter : class, IResultHeaderWriter
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IResultHeaderWriter, TResultHeaderWriter>();
+		services.Replace(ServiceDescriptor.Scoped<IResultHeaderWriter, TResultHeaderWriter>());
 		return services;
 	}
 
@@ -680,11 +814,16 @@ public static class ServiceCollectionExtensions
 	/// endpoint validation.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the minimal result endpoint validator registered.</returns>
 	public static IServiceCollection AddXResultEndpointValidator(this IServiceCollection services)
-		=> services
-			.AddXResultEndpointValidator<ResultEndpointValidator>()
-			.AddXValidatorProvider()
-			.AddXValidatorFactory()
-			.AddXResultHeaderWriter();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		// Defaults only: a validator, provider, factory or header writer the application registered, before or
+		// after, is kept. They used to be replaced.
+		services.TryAddScoped<IResultEndpointValidator, ResultEndpointValidator>();
+		services.TryAddScoped<System.ComponentModel.DataAnnotations.IValidatorProvider, System.ComponentModel.DataAnnotations.ValidatorProvider>();
+		services.TryAddScoped<System.ComponentModel.DataAnnotations.IValidatorFactory, System.ComponentModel.DataAnnotations.ValidatorFactory>();
+		return services.AddXResultHeaderWriter();
+	}
 
 	/// <summary>
 	/// Registers a scoped implementation of <see cref="IResultEndpointValidator"/> using the specified
@@ -698,5 +837,5 @@ public static class ServiceCollectionExtensions
 	/// additional service registrations.</returns>
 	public static IServiceCollection AddXResultEndpointValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TResultEndpointValidator>(this IServiceCollection services)
 		where TResultEndpointValidator : class, IResultEndpointValidator
-		=> services.AddScoped<IResultEndpointValidator, TResultEndpointValidator>();
+		=> services.Replace(ServiceDescriptor.Scoped<IResultEndpointValidator, TResultEndpointValidator>());
 }

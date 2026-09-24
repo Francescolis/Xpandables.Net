@@ -50,6 +50,11 @@ app.MapPost("/api/orders", async (CreateOrderRequest request) =>
 app.Run();
 ```
 
+An unhandled exception is written as problem details with the status it maps to. The exception message is
+used as the title only when the host runs in the Development environment (`IWebHostEnvironment`); otherwise
+the title is the status title. When no problem details writer accepts the request (a client that accepts only
+`text/html`), the problem details are written as JSON. No `IResultHeaderWriter` registration is required.
+
 ### Result Endpoint Filter
 
 ```csharp
@@ -113,9 +118,14 @@ public sealed class OrderEndpoints : MinimalEndpointRoute
 
 // Program.cs
 builder.Services.AddXMinimalEndpointRoutes(typeof(OrderEndpoints).Assembly);
+// or, to call AddServices(services, configuration):
+// builder.Services.AddXMinimalEndpointRoutes(builder.Configuration, typeof(OrderEndpoints).Assembly);
 var app = builder.Build();
-app.UseXMinimalEndpointRoutes();
+app.UseXMinimalEndpointRoutes(); // calls UseServices, then AddRoutes, on each route
 ```
+
+`AddServices` is called on an instance created with the route's public parameterless constructor, before
+the container exists; a route without one only maps its endpoints.
 
 ### Produces Annotations
 
@@ -126,6 +136,25 @@ app.MapGet("/api/users/{id}", handler)
    .Produces400BadRequest()
    .Produces401Unauthorized()
    .Produces500InternalServerError();
+```
+
+The content type of a successful response with a body is the one declared for its status
+(`Produces200OK<User>()` → `application/json`); a bodiless response gets none, and a failure is written as
+`application/problem+json` by the problem details writer.
+
+### Validation
+
+`WithXValidationSupport()` validates the endpoint arguments that implement `IRequiresValidation`. Any
+validation result or validation exception stops the endpoint — including an error that names no member (kept
+under the `$` key) and a `ResultException`, whose status is kept (a 409 stays a 409). The failure is written as
+problem details whatever the order of `WithXValidationSupport()` and `WithXResultSupport()`.
+
+```csharp
+builder.Services.AddXResultEndpointValidator(); // keeps any validator, provider or header writer you registered
+
+app.MapPost("/api/orders", handler)
+   .WithXValidationSupport()
+   .WithXResultSupport();
 ```
 
 ---
@@ -179,6 +208,9 @@ public sealed class OrdersController : ControllerBase
 }
 ```
 
+A failed `Result` becomes problem details with its status; a success without a value becomes an empty response
+with its status. `AddXControllerResultMvcOptions()` leaves endpoint routing as the application configured it.
+
 ### Validation Filter
 
 ```csharp
@@ -199,15 +231,39 @@ public sealed class OrdersController : ControllerBase
 using System.Handlers;
 
 // Validates requests that implement IRequiresValidation before handler execution
-builder.Services.AddScoped<IPipelineBehavior<CreateOrderCommand, Result>, ValidationBehavior<CreateOrderCommand, Result>>();
+builder.Services.AddXValidationBehavior();
 ```
 
 ### Data Unit of Work Behavior
 
 ```csharp
 // Wraps handler execution in a database transaction
-builder.Services.AddScoped<IPipelineBehavior<CreateOrderCommand, Result>, DataUnitOfWorkBehavior<CreateOrderCommand, Result>>();
+builder.Services.AddXDataUnitOfWorkBehavior();
 ```
+
+The transaction is committed when the handler succeeds, and rolled back when it throws or returns a failed
+`Result`. A request sent while a transaction is already active joins it, and the outer owner commits or rolls
+back. With the default `HandlerOptions`, validation runs before the transaction is opened.
+
+### Authorization policies
+
+`IAuthorizedRequest.PolicyName` is evaluated with the application's ASP.NET Core policies once the
+evaluator is registered. Without it, a request that names a policy is refused.
+
+```csharp
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("OrderWriter", policy => policy.RequireRole("orders:write"));
+
+builder.Services.AddXAuthorizationBehavior();
+builder.Services.AddXHttpContextPrincipalAccessor();  // the user of the current HTTP request
+builder.Services.AddXAuthorizationPolicyEvaluator(); // AuthorizationServicePolicyEvaluator
+
+// The request is passed as the resource, so resource-based handlers
+// (AuthorizationHandler<TRequirement, DeleteOrderCommand>) receive it.
+```
+
+An unauthenticated caller is refused with `UnauthorizedAccessException` (401); an authenticated caller who
+lacks a required role or does not satisfy the policy is refused with `ForbiddenAccessException` (403).
 
 ---
 
@@ -248,6 +304,10 @@ app.UseXServiceExports();
 | `AddXResultEndpointValidator()` | Register endpoint argument validator |
 | `AddXControllerResultMvcOptions()` | Register MVC result conversion options |
 | `AddXEventContextMiddleware()` | Register W3C trace context middleware |
+| `AddXValidationBehavior()` | Register the validation pipeline behavior for `IRequiresValidation` requests |
+| `AddXDataUnitOfWorkBehavior()` | Register the transaction pipeline behavior for `IRequiresDataUnitOfWork` requests |
+| `AddXAuthorizationPolicyEvaluator()` | Evaluate `IAuthorizedRequest.PolicyName` with ASP.NET Core authorization policies |
+| `AddXHttpContextPrincipalAccessor()` | Authorize pipeline requests against the user of the current HTTP request |
 | `WithXResultSupport()` | Add Result endpoint filter to route handler |
 | `WithXValidationSupport()` | Add validation endpoint filter |
 | `UseXResultMiddleware()` | Enable Result middleware in pipeline |
@@ -269,7 +329,7 @@ app.UseXServiceExports();
 | `Microsoft.AspNetCore.Mvc` | `ControllerResultMvcOptions` |
 | `Microsoft.AspNetCore.Mvc.Filters` | `ControllerResultFilter`, `ControllerResultValidationFilterAttribute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `IUseServiceExport`, `UseService`, `UseServiceExport` |
-| `System.Handlers` | `ValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest, TResponse>` |
+| `System.Handlers` | `ValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `AuthorizationServicePolicyEvaluator`, `HttpContextPrincipalAccessor` |
 | `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
 
 ---
