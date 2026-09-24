@@ -80,7 +80,7 @@ public sealed class RestResponseStreamPagedComposer(
 			? deserializerProvider?.TryGetDeserializer(resultType, services)
 			: deserializerProvider?.TryGetDeserializer(resultType);
 		return deserializer
-			?? throw new InvalidOperationException(
+			?? throw new RestConfigurationException(
 				$"{nameof(ComposeAsync)}: No paged stream deserializer registered for result type '{resultType.Name}'. " +
 				$"Implement {nameof(IRestStreamPagedDeserializer<>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
 	}

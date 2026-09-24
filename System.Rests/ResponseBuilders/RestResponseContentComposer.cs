@@ -62,15 +62,20 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 				.ReadAsStreamAsync(cancellationToken)
 				.ConfigureAwait(false);
 
-			return new RestResponse<Stream>
+			// The stream is a view over the response content: disposing the response closes it. The
+			// response is therefore handed to the RestResponse, which releases it with the stream — it
+			// used to be disposed by the client before the caller could read a byte.
+			RestResponse binary = new()
 			{
 				ReasonPhrase = response.ReasonPhrase,
 				Version = response.Version,
 				Result = Result
 					.Success(stream, response.StatusCode)
 					.WithHeaders(response.Headers.ToElementCollection())
-					.ToResult<Stream>()
 			};
+
+			binary.TakeOwnershipOf(response);
+			return binary;
 		}
 
 		if (IsTextContentType(contentType))

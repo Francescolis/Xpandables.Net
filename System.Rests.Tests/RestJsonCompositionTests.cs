@@ -105,7 +105,7 @@ public sealed class RestJsonCompositionTests
     {
         RestRequestContext context = CreateStringContext(new UnregisteredBodyRequest());
 
-        InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
+        RestConfigurationException exception = await Assert.ThrowsAsync<RestConfigurationException>(
             () => new RestStringComposer(new BodyJsonContextAdapter()).ComposeAsync(context).AsTask());
 
         // Previously this silently took a reflection-based JsonSerializer overload whose IL2026/IL3050

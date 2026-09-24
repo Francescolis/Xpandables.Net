@@ -72,7 +72,7 @@ public sealed partial class RestResponseFactory(
 		IEnumerable<IRestResponseComposer> available = services?.GetServices<IRestResponseComposer>() ?? composers;
 		IRestResponseComposer composer =
 			available.FirstOrDefault(c => c.CanCompose(context))
-			?? throw new InvalidOperationException(
+			?? throw new RestConfigurationException(
 				$"{nameof(CreateResponseAsync)}: No composer found for the provided context.");
 
 		try
@@ -86,7 +86,8 @@ public sealed partial class RestResponseFactory(
 		}
 		catch (Exception exception)
 			when (exception is not ArgumentNullException
-					  and not OperationCanceledException)
+					  and not OperationCanceledException
+					  and not RestConfigurationException)
 		{
 			throw new InvalidOperationException(
 				"The response builder failed to build the response.",

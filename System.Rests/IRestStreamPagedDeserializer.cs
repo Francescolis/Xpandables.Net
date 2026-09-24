@@ -62,8 +62,7 @@ public interface IRestStreamPagedDeserializer<TResult> : IRestStreamPagedDeseria
 		ArgumentNullException.ThrowIfNull(content);
 		ArgumentNullException.ThrowIfNull(options);
 
-		var typeInfo = (JsonTypeInfo<TResult>)(options.GetTypeInfo(typeof(TResult))
-			?? throw new InvalidOperationException($"No JsonTypeInfo metadata found for type '{typeof(TResult)}'."));
+		JsonTypeInfo<TResult> typeInfo = RestJsonMetadata.Resolve<TResult>(options);
 
 		return DeserializeAsAsyncPagedEnumerable(content, typeInfo, cancellationToken);
 	}

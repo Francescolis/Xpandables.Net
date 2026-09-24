@@ -182,6 +182,23 @@ public sealed class RestRetryOptions
     public double JitterFactor { get; set; } = 0.2;
 
     /// <summary>
+    /// Gets the HTTP methods whose requests may be retried.
+    /// Default: the idempotent methods — GET, HEAD, OPTIONS, TRACE, PUT and DELETE.
+    /// </summary>
+    /// <remarks>A request with any other method (POST, PATCH, CONNECT) is sent once: retrying it after a
+    /// timeout or a <c>503</c> can apply it twice, because the first attempt may have reached the server. Add a
+    /// method here only for endpoints known to be idempotent (for example with an idempotency key).</remarks>
+    public ImmutableArray<string> RetryableMethods { get; init; } =
+    [
+        "GET",
+        "HEAD",
+        "OPTIONS",
+        "TRACE",
+        "PUT",
+        "DELETE"
+    ];
+
+    /// <summary>
     /// Gets the HTTP status codes that should trigger a retry.
     /// Default includes 408 (Request Timeout), 429 (Too Many Requests), 500, 502, 503, 504.
     /// </summary>

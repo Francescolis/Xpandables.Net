@@ -76,7 +76,7 @@ public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IR
 
     private static RestAttribute GetRestAttributeFromType(Type requestType) =>
         requestType.GetCustomAttribute<RestAttribute>(true)
-            ?? throw new InvalidOperationException(
+            ?? throw new RestConfigurationException(
                 $"Request must be decorated with one of the {nameof(RestAttribute)} " +
                 $"or implement {nameof(IRestAttributeBuilder)}");
 }

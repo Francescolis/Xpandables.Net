@@ -33,6 +33,7 @@ namespace System.Rests;
 public abstract class Response : Disposable
 {
 	private List<IDisposable>? _ownedResources;
+	private int _relinquished;
 
 	/// <summary>
 	/// Transfers ownership of a resource whose lifetime must match this response's.
@@ -49,6 +50,47 @@ public abstract class Response : Disposable
 	{
 		ArgumentNullException.ThrowIfNull(resource);
 		(_ownedResources ??= []).Add(resource);
+	}
+
+	/// <summary>
+	/// Determines whether <paramref name="resource"/> has been handed to this response.
+	/// </summary>
+	internal bool Owns(IDisposable resource) => _ownedResources?.Contains(resource) == true;
+
+	/// <summary>
+	/// Gets whether this response handed its result and resources to a converted response, and so must not
+	/// dispose them itself.
+	/// </summary>
+	protected bool IsRelinquished => Volatile.Read(ref _relinquished) != 0;
+
+	/// <summary>
+	/// Moves everything this response owns — its resources and, through <see cref="IsRelinquished"/>, its
+	/// result value — to <paramref name="target"/>, the converted response that now represents the exchange.
+	/// </summary>
+	/// <remarks>
+	/// A conversion used to copy the result into a new response and leave the resources behind: disposing
+	/// the converted response released nothing (a streaming conversion leaked its connection), and disposing
+	/// both disposed the result value twice. Ownership now moves to the converted response.
+	/// </remarks>
+	/// <returns><paramref name="target"/>.</returns>
+	private protected TResponse TransferOwnershipTo<TResponse>(TResponse target)
+		where TResponse : Response
+	{
+		ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+		Volatile.Write(ref _relinquished, 1);
+
+		if (_ownedResources is { Count: > 0 } owned)
+		{
+			foreach (IDisposable resource in owned)
+			{
+				target.TakeOwnershipOf(resource);
+			}
+
+			owned.Clear();
+		}
+
+		return target;
 	}
 
 	/// <inheritdoc/>
@@ -132,28 +174,34 @@ public sealed class RestResponse : Response
 	/// <summary>
 	/// Creates a new <see cref="RestResponse{TResult}"/> instance that represents the current response state.
 	/// </summary>
+	/// <remarks>The converted response takes over what this one owns — the result value and, for a streaming
+	/// response, the HTTP response behind it. Dispose the converted response; this one no longer releases
+	/// anything.</remarks>
 	/// <returns>A <see cref="RestResponse{TResult}"/> containing the status code, headers, result, exception, version, and reason
 	/// phrase from the current response.</returns>
 	public RestResponse<TResult> ToRestResponse<TResult>() =>
-	   new()
+	   TransferOwnershipTo(new RestResponse<TResult>
 	   {
 		   Result = Result.ToResult<TResult>(),
 		   Version = Version,
 		   ReasonPhrase = ReasonPhrase
-	   };
+	   });
 
 	/// <summary>
 	/// Creates a new <see cref="RestResponse{Object}"/> instance that represents the current response state.
 	/// </summary>
+	/// <remarks>The converted response takes over what this one owns — the result value and, for a streaming
+	/// response, the HTTP response behind it. Dispose the converted response; this one no longer releases
+	/// anything.</remarks>
 	/// <returns>A <see cref="RestResponse{Object}"/> containing the status code, headers, result, exception, version, and reason
 	/// phrase from the current response.</returns>
 	public RestResponse<object> ToRestResponse() =>
-	   new()
+	   TransferOwnershipTo(new RestResponse<object>
 	   {
 		   Result = Result,
 		   Version = Version,
 		   ReasonPhrase = ReasonPhrase
-	   };
+	   });
 
 	/// <inheritdoc/>
 	protected override void Dispose(bool disposing)
@@ -163,7 +211,7 @@ public sealed class RestResponse : Response
 			return;
 		}
 
-		if (disposing)
+		if (disposing && !IsRelinquished)
 		{
 			(Result.GetObjectValue() as IDisposable)?.Dispose();
 		}
@@ -216,17 +264,18 @@ public sealed class RestResponse<TValue> : Response
 	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="RestResponse"/> with the specified result
 	/// type.
 	/// </summary>
+	/// <remarks>The converted response takes over what this one owns — the result value and, for a streaming
+	/// response, the HTTP response behind it. Dispose the converted response; this one no longer releases
+	/// anything.</remarks>
 	/// <returns>A <see cref="RestResponse"/> containing the status code, headers, exception, version, and reason phrase
 	/// from the original response.</returns>
-	public RestResponse ToRestResponse()
-	{
-		return new()
+	public RestResponse ToRestResponse() =>
+		TransferOwnershipTo(new RestResponse
 		{
 			Result = Result,
 			Version = Version,
 			ReasonPhrase = ReasonPhrase
-		};
-	}
+		});
 
 	/// <inheritdoc/>
 	protected override void Dispose(bool disposing)
@@ -236,7 +285,7 @@ public sealed class RestResponse<TValue> : Response
 			return;
 		}
 
-		if (disposing)
+		if (disposing && !IsRelinquished)
 		{
 			(Result.Value as IDisposable)?.Dispose();
 		}

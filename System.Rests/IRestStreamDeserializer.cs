@@ -62,8 +62,7 @@ public interface IRestStreamDeserializer<TResult> : IRestStreamDeserializer
 		ArgumentNullException.ThrowIfNull(content);
 		ArgumentNullException.ThrowIfNull(options);
 
-		var typeInfo = (JsonTypeInfo<TResult>)(options.GetTypeInfo(typeof(TResult))
-			?? throw new InvalidOperationException($"No JsonTypeInfo metadata found for type '{typeof(TResult).Name}'."));
+		JsonTypeInfo<TResult> typeInfo = RestJsonMetadata.Resolve<TResult>(options);
 
 		return DeserializeAsAsyncEnumerable(content, typeInfo, cancellationToken);
 	}
