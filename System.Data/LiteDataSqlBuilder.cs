@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -38,6 +40,29 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 {
+	private static readonly ConcurrentDictionary<Type, string> TableNames = new();
+
+	/// <summary>
+	/// Returns the quoted table name of <paramref name="entityType"/>, without the schema of its
+	/// <see cref="TableAttribute"/>.
+	/// </summary>
+	/// <remarks>
+	/// SQLite has no schemas: a qualified name <c>"Event"."EventDomain"</c> designates the table
+	/// <c>EventDomain</c> of an attached database named <c>Event</c>, which does not exist unless the
+	/// application attaches one. Mappings written for server databases (<c>[Table("EventDomain", Schema = "Event")]</c>)
+	/// therefore resolved to no table at all on SQLite.
+	/// </remarks>
+	protected override string GetTableNameForType(Type entityType)
+	{
+		ArgumentNullException.ThrowIfNull(entityType);
+
+		return TableNames.GetOrAdd(entityType, static type =>
+		{
+			TableAttribute? table = type.GetCustomAttribute<TableAttribute>();
+			return new LiteDataSqlBuilder().QuoteIdentifier(table?.Name ?? type.Name);
+		});
+	}
+
 	/// <summary>
 	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
 	/// </summary>

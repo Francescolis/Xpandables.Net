@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,3 +22,14 @@ namespace System.States;
 /// </summary>
 [Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1040:Avoid empty interfaces", Justification = "<Pending>")]
 public interface IMemento;
+
+/// <summary>
+/// Declares the stable name under which a memento type is persisted in a snapshot.
+/// </summary>
+/// <remarks>Without it a memento is stored under its simple type name, and renaming the type makes the
+/// snapshots written under the old name unreadable (they are then ignored, and the aggregate rebuilt from its
+/// events). The name is a <see cref="TypeRegistryNameAttribute"/>, resolved like an event name.</remarks>
+/// <param name="name">The stable name. Must not be null or whitespace.</param>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
+public sealed class MementoNameAttribute(string name) : TypeRegistryNameAttribute(name);
+

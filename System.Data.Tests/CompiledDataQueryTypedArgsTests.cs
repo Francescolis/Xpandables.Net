@@ -149,7 +149,7 @@ public sealed class CompiledDataQueryTypedArgsTests
 	}
 
 	[Fact]
-	public void Extension_Methods_Should_Accept_The_Filter()
+	public async Task Extension_Methods_Should_Accept_The_Filter()
 	{
 		var counting = new CountingBuilder();
 		var connection = new FakeRepoConnection();
@@ -157,7 +157,7 @@ public sealed class CompiledDataQueryTypedArgsTests
 		using var repository = new DataRepository<TypedProduct>(scope, new DataSqlServiceAccessor(counting, new DataSqlMapper()));
 		connection.SetNextScalar(7L);
 
-		long count = repository.CountAsync(Search, new ProductFilter(1m, 2, "x", 0, 10)).GetAwaiter().GetResult();
+		long count = await repository.CountAsync(Search, new ProductFilter(1m, 2, "x", 0, 10));
 
 		Assert.Equal(7L, count);
 		Assert.Equal(1, counting.CountBuilds);

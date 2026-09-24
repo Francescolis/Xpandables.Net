@@ -944,7 +944,15 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				continue;
 			}
 
-			// For subsequent parameters, resolve by type
+			// A parameter whose position matches a table of its type is that table: joined parameters are
+			// declared in join order. This is what distinguishes the two sides of a self-join.
+			if (i < bindings.Count && bindings[i].EntityType == paramType)
+			{
+				map[param] = bindings[i];
+				continue;
+			}
+
+			// Otherwise, resolve by type
 			TableBinding[] candidates = [.. bindings.Where(b => b.EntityType == paramType)];
 
 			map[param] = candidates.Length switch
@@ -959,6 +967,52 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		return map;
+	}
+
+	/// <summary>
+	/// Maps the parameters of a join's <c>ON</c> predicate to table bindings.
+	/// </summary>
+	/// <param name="join">The join clause.</param>
+	/// <param name="bindings">All the table bindings of the query: the base entity, then one per join.</param>
+	/// <param name="joinBindingIndex">The index in <paramref name="bindings"/> of the table this join
+	/// introduces.</param>
+	/// <remarks>
+	/// The right-hand parameter is the table the join introduces, and the left-hand one the first earlier
+	/// table of its type. Resolving both by type alone bound the two sides of a self-join to the same
+	/// table, silently turning <c>ON p.Key = e.Key</c> into <c>ON t0.Key = t0.Key</c>.
+	/// </remarks>
+	/// <returns>The parameter bindings.</returns>
+	protected virtual IReadOnlyDictionary<ParameterExpression, TableBinding> BuildJoinParameterBindings(
+		IJoinClause join,
+		IReadOnlyList<TableBinding> bindings,
+		int joinBindingIndex)
+	{
+		ArgumentNullException.ThrowIfNull(join);
+		ArgumentNullException.ThrowIfNull(bindings);
+
+		LambdaExpression onExpression = join.OnExpression
+			?? throw new InvalidOperationException("Join predicate is required for non-cross joins.");
+
+		if (onExpression.Parameters.Count != 2)
+		{
+			return BuildParameterBindings(onExpression, bindings, join);
+		}
+
+		TableBinding? left = null;
+		for (int i = 0; i < joinBindingIndex && left is null; i++)
+		{
+			if (bindings[i].EntityType == onExpression.Parameters[0].Type)
+			{
+				left = bindings[i];
+			}
+		}
+
+		return new Dictionary<ParameterExpression, TableBinding>
+		{
+			[onExpression.Parameters[0]] = left ?? throw new InvalidOperationException(
+				$"No earlier table binding found for the left side of the join on '{join.RightType.Name}'."),
+			[onExpression.Parameters[1]] = bindings[joinBindingIndex]
+		};
 	}
 
 	/// <summary>
@@ -998,7 +1052,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 					throw new InvalidOperationException("Join predicate is required for non-cross joins.");
 				}
 
-				IReadOnlyDictionary<ParameterExpression, TableBinding> onBindings = BuildParameterBindings(join.OnExpression, bindings, join);
+				IReadOnlyDictionary<ParameterExpression, TableBinding> onBindings = BuildJoinParameterBindings(join, bindings, i + 1);
 				string onClause = TranslateBooleanOperand(join.OnExpression.Body, onBindings, parameters);
 				sql.Append(" ON ");
 				sql.Append(onClause);
