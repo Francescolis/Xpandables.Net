@@ -29,9 +29,19 @@ namespace System.Collections;
 /// Represents a collection of ElementEntry objects, allowing for addition, removal, and merging of entries. 
 /// Provides methods to create, clear, and convert the collection with optimized performance for .NET 10.
 /// </summary>
-/// <remarks>This collection provides O(1) lookup performance through internal indexing and is optimized 
-/// for scenarios where entries are frequently accessed by key. All mutating operations ensure consistency 
-/// and merge values when duplicate keys are encountered.</remarks>
+/// <remarks>
+/// <para>
+/// This collection provides O(1) lookup performance through internal indexing and is optimized
+/// for scenarios where entries are frequently accessed by key. All mutating operations ensure consistency
+/// and merge values when duplicate keys are encountered. Keys are compared case-insensitively
+/// (<see cref="StringComparer.OrdinalIgnoreCase"/>), as HTTP header names are.
+/// </para>
+/// <para>
+/// The struct wraps reference-typed storage: copying an <see cref="ElementCollection"/> value shares
+/// its entries. Use <see cref="Copy"/> for an independent collection. An instance is not safe for
+/// concurrent mutation; use <see cref="ConcurrentElementCollection"/> when several threads write.
+/// </para>
+/// </remarks>
 [JsonConverter(typeof(ElementCollectionJsonConverterFactory))]
 public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IReadOnlyCollection<ElementEntry>
 {
@@ -39,9 +49,14 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	private readonly Dictionary<string, int>? _keyIndex;
 
 	/// <summary>
-	/// Gets an empty <see cref="ElementCollection"/>.
+	/// Gets a new, empty <see cref="ElementCollection"/>.
 	/// </summary>
-	public static ElementCollection Empty { get; } = [];
+	/// <remarks>
+	/// Each access returns a distinct instance. A single shared instance would be written into by
+	/// the first caller that adds to the collection it received, and every later "empty" collection
+	/// in the process would carry that entry.
+	/// </remarks>
+	public static ElementCollection Empty => new();
 
 	/// <summary>
 	/// Gets the number of entries in the collection.
@@ -95,7 +110,9 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 		var collection = new ElementCollection(dictionary.Count);
 		foreach (KeyValuePair<string, StringValues> kvp in dictionary)
 		{
-			collection.AddInternal(new ElementEntry(kvp.Key, kvp.Value));
+			// Add, not AddInternal: a case-sensitive source dictionary can hold keys that differ only in
+			// case, which this collection must merge rather than store twice under one index slot.
+			collection.Add(new ElementEntry(kvp.Key, kvp.Value));
 		}
 		return collection;
 	}
@@ -362,8 +379,9 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		ArgumentNullException.ThrowIfNull(entry);
 		ArgumentException.ThrowIfNullOrEmpty(entry.Key);
+		ThrowIfUninitialized();
 
-		if (_keyIndex?.TryGetValue(entry.Key, out int existingIndex) == true)
+		if (_keyIndex!.TryGetValue(entry.Key, out int existingIndex))
 		{
 			// Merge with existing entry
 			ElementEntry existingEntry = _entries[existingIndex];
@@ -377,6 +395,20 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 		else
 		{
 			AddInternal(entry);
+		}
+	}
+
+	/// <summary>
+	/// <see langword="default"/>(<see cref="ElementCollection"/>) has no storage: it reads as empty,
+	/// but writing to it would dereference null. Fail with an explanation instead.
+	/// </summary>
+	private void ThrowIfUninitialized()
+	{
+		if (_entries is null)
+		{
+			throw new InvalidOperationException(
+				$"This {nameof(ElementCollection)} is the default value of the struct and has no storage. " +
+				$"Create one with 'new {nameof(ElementCollection)}()' or '{nameof(ElementCollection)}.{nameof(Empty)}' before adding entries.");
 		}
 	}
 
@@ -413,6 +445,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	public void AddRange(IReadOnlyDictionary<string, string> values)
 	{
 		ArgumentNullException.ThrowIfNull(values);
+		ThrowIfUninitialized();
 
 		_entries.EnsureCapacity(_entries.Count + values.Count);
 
@@ -430,6 +463,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	public void AddRange(IReadOnlyDictionary<string, StringValues> values)
 	{
 		ArgumentNullException.ThrowIfNull(values);
+		ThrowIfUninitialized();
 
 		_entries.EnsureCapacity(_entries.Count + values.Count);
 
@@ -447,6 +481,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	public void AddRange(IEnumerable<ElementEntry> entries)
 	{
 		ArgumentNullException.ThrowIfNull(entries);
+		ThrowIfUninitialized();
 
 		if (entries is ICollection<ElementEntry> collection)
 		{
@@ -502,6 +537,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 			return;
 		}
 
+		ThrowIfUninitialized();
 		_entries.EnsureCapacity(_entries.Count + collection.Count);
 
 		foreach (ElementEntry entry in collection)
@@ -516,7 +552,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public void Clear()
 	{
-		_entries.Clear();
+		_entries?.Clear();
 		_keyIndex?.Clear();
 	}
 
@@ -528,7 +564,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		if (IsEmpty)
 		{
-			return Empty;
+			return new ElementCollection();
 		}
 
 		var copy = new ElementCollection(_entries.Count);
@@ -561,7 +597,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 		// Different counts
 		if (Count != other.Count)
 		{
-			return true;
+			return false;
 		}
 
 		// Compare entries by keys and values
@@ -584,6 +620,11 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	/// <summary>
 	/// Returns the hash code for this collection.
 	/// </summary>
+	/// <remarks>
+	/// Consistent with <see cref="Equals(ElementCollection)"/>: keys are hashed case-insensitively and
+	/// entries are combined with a commutative sum, so two collections holding the same entries in a
+	/// different order, or under keys differing only in case, hash alike.
+	/// </remarks>
 	public override int GetHashCode()
 	{
 		if (IsEmpty)
@@ -591,22 +632,21 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 			return 0;
 		}
 
-		var hc = new HashCode();
-		foreach (ElementEntry entry in this)
+		int hash = 0;
+		foreach (ElementEntry entry in _entries)
 		{
-			hc.Add(entry.Key, StringComparer.Ordinal);
+			var entryHash = new HashCode();
+			entryHash.Add(entry.Key, StringComparer.OrdinalIgnoreCase);
 			StringValues values = entry.Values;
 			for (int i = 0; i < values.Count; i++)
 			{
-				string? value = values[i];
-				if (value is not null)
-				{
-					hc.Add(value, StringComparer.Ordinal);
-				}
+				entryHash.Add(values[i], StringComparer.Ordinal);
 			}
+
+			hash = unchecked(hash + entryHash.ToHashCode());
 		}
 
-		return hc.ToHashCode();
+		return HashCode.Combine(Count, hash);
 	}
 
 	internal ElementCollection(ElementEntry entry) : this(1)
@@ -714,12 +754,14 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	/// <param name="collection">Holds a collection of entries that are transformed into a dictionary format.</param>
 	public static implicit operator ReadOnlyDictionary<string, StringValues>(ElementCollection collection)
 	{
+		// Same comparer as the collection's own index: a dictionary built from HTTP headers must keep
+		// answering lookups whatever casing a proxy gave the names.
 		if (collection.IsEmpty)
 		{
-			return new ReadOnlyDictionary<string, StringValues>(new Dictionary<string, StringValues>());
+			return new ReadOnlyDictionary<string, StringValues>(new Dictionary<string, StringValues>(StringComparer.OrdinalIgnoreCase));
 		}
 
-		var dict = new Dictionary<string, StringValues>(collection.Count, StringComparer.Ordinal);
+		var dict = new Dictionary<string, StringValues>(collection.Count, StringComparer.OrdinalIgnoreCase);
 		foreach (ElementEntry entry in collection._entries)
 		{
 			dict[entry.Key] = entry.Values;
@@ -766,10 +808,10 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 	{
 		if (IsEmpty)
 		{
-			return [];
+			return new Dictionary<string, StringValues>(StringComparer.OrdinalIgnoreCase);
 		}
 
-		var dict = new Dictionary<string, StringValues>(Count, StringComparer.Ordinal);
+		var dict = new Dictionary<string, StringValues>(Count, StringComparer.OrdinalIgnoreCase);
 		foreach (ElementEntry entry in _entries)
 		{
 			dict[entry.Key] = entry.Values;

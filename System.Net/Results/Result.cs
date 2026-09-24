@@ -339,10 +339,12 @@ public partial class Result : IEquatable<Result>
 			Title = Title,
 			Detail = Detail,
 			Location = Location,
-			Headers = Headers,
-			Errors = Errors,
+			// Copies, not the same collections: the converted result is mutated independently
+			// (WithHeader, WithError...), and sharing would write into the source as well.
+			Headers = Headers.Copy(),
+			Errors = Errors.Copy(),
 			Exception = Exception,
-			Extensions = Extensions,
+			Extensions = Extensions.Copy(),
 			Value = value is TValue typedValue ? typedValue : Value is TValue existingValue ? existingValue : default
 		};
 	}

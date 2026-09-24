@@ -47,9 +47,13 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	private readonly ConcurrentDictionary<string, ElementEntry> _entries;
 
 	/// <summary>
-	/// Gets an empty <see cref="ConcurrentElementCollection"/>.
+	/// Gets a new, empty <see cref="ConcurrentElementCollection"/>.
 	/// </summary>
-	public static ConcurrentElementCollection Empty { get; } = [];
+	/// <remarks>
+	/// Each access returns a distinct instance: the collection is mutable, and a shared instance
+	/// would carry whatever the first caller added into every later "empty" collection.
+	/// </remarks>
+	public static ConcurrentElementCollection Empty => [];
 
 	/// <summary>
 	/// Gets the number of entries in the collection.
@@ -67,7 +71,9 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// </summary>
 	public ConcurrentElementCollection()
 	{
-		_entries = new ConcurrentDictionary<string, ElementEntry>(StringComparer.Ordinal);
+		// Same comparer as ElementCollection: HTTP header names are case-insensitive (RFC 9110), and
+		// the two collections convert into each other.
+		_entries = new ConcurrentDictionary<string, ElementEntry>(StringComparer.OrdinalIgnoreCase);
 	}
 
 	/// <summary>
@@ -125,7 +131,8 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 		var collection = new ConcurrentElementCollection();
 		foreach (KeyValuePair<string, StringValues> kvp in dictionary)
 		{
-			collection.AddInternal(new ElementEntry(kvp.Key, kvp.Value));
+			// Add merges: a case-sensitive source can hold keys differing only in case.
+			collection.Add(new ElementEntry(kvp.Key, kvp.Value));
 		}
 		return collection;
 	}
@@ -133,12 +140,16 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// <summary>
 	/// Gets all keys in the collection.
 	/// </summary>
-	public IEnumerable<string> Keys => _entries.Keys;
+	/// <remarks>
+	/// Enumerated from the dictionary rather than through <see cref="ConcurrentDictionary{TKey, TValue}.Keys"/>,
+	/// which takes every lock and copies the keys.
+	/// </remarks>
+	public IEnumerable<string> Keys => _entries.Select(static pair => pair.Key);
 
 	/// <summary>
 	/// Gets all values in the collection.
 	/// </summary>
-	public IEnumerable<StringValues> Values => _entries.Values.Select(e => e.Values);
+	public IEnumerable<StringValues> Values => _entries.Select(static pair => pair.Value.Values);
 
 	/// <summary>
 	/// Attempts to get the value associated with the specified key.
@@ -171,18 +182,20 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 
 		_entries.AddOrUpdate(
 			entry.Key,
-			entry,
-			(_, existingEntry) => existingEntry with
-			{
-				Values = StringValues.Concat(existingEntry.Values, entry.Values)
-			});
+			static (_, added) => added,
+			static (_, existingEntry, added) => Merge(existingEntry, added),
+			entry);
 	}
 
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private void AddInternal(ElementEntry entry)
-	{
-		_entries.TryAdd(entry.Key, entry);
-	}
+	/// <summary>
+	/// The merge rule of <see cref="ElementCollection.Add(ElementEntry)"/>: values are appended only
+	/// when there are some and they are not the values already held, so re-adding a header does not
+	/// duplicate it.
+	/// </summary>
+	private static ElementEntry Merge(ElementEntry existing, ElementEntry added) =>
+		added.Values.Count == 0 || existing.Values.SequenceEqual(added.Values)
+			? existing
+			: existing with { Values = StringValues.Concat(existing.Values, added.Values) };
 
 	/// <summary>
 	/// Adds an <see cref="ElementEntry"/> to the collection with the specified key and values.
@@ -292,9 +305,16 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 	/// <summary>
 	/// Returns an enumerator that iterates through the collection.
 	/// </summary>
+	/// <remarks>
+	/// The enumeration is lock-free and does not represent a moment-in-time snapshot: entries added or
+	/// removed while it runs may or may not be observed.
+	/// </remarks>
 	public IEnumerator<ElementEntry> GetEnumerator()
 	{
-		return _entries.Values.GetEnumerator();
+		foreach (KeyValuePair<string, ElementEntry> pair in _entries)
+		{
+			yield return pair.Value;
+		}
 	}
 
 	System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
@@ -312,20 +332,57 @@ public sealed class ConcurrentElementCollection : IEnumerable<ElementEntry>, IRe
 			return false;
 		}
 
+		if (ReferenceEquals(this, other))
+		{
+			return true;
+		}
+
 		if (Count != other.Count)
 		{
 			return false;
 		}
 
-		return _entries.SequenceEqual(other._entries);
+		// By key, not by enumeration order: two dictionaries holding the same entries do not
+		// necessarily enumerate them in the same order.
+		foreach (KeyValuePair<string, ElementEntry> pair in _entries)
+		{
+			if (!other._entries.TryGetValue(pair.Key, out ElementEntry? otherEntry)
+				|| !pair.Value.Values.SequenceEqual(otherEntry.Values))
+			{
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/// <summary>
 	/// Returns a hash code for this instance.
 	/// </summary>
+	/// <remarks>
+	/// Consistent with <see cref="Equals(object?)"/>: keys hashed case-insensitively, entries combined
+	/// with a commutative sum so that enumeration order does not matter. The collection is mutable;
+	/// do not use it as a key in a hashed collection while it may change.
+	/// </remarks>
 	public override int GetHashCode()
 	{
-		return HashCode.Combine(_entries.Count, string.Concat(_entries.Keys));
+		int hash = 0;
+		int count = 0;
+		foreach (KeyValuePair<string, ElementEntry> pair in _entries)
+		{
+			var entryHash = new HashCode();
+			entryHash.Add(pair.Key, StringComparer.OrdinalIgnoreCase);
+			StringValues values = pair.Value.Values;
+			for (int i = 0; i < values.Count; i++)
+			{
+				entryHash.Add(values[i], StringComparer.Ordinal);
+			}
+
+			hash = unchecked(hash + entryHash.ToHashCode());
+			count++;
+		}
+
+		return HashCode.Combine(count, hash);
 	}
 
 	/// <summary>
