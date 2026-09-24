@@ -37,7 +37,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
 
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <GeneratePackageOnBuild Condition="'$(Configuration)' == 'Release'">true</GeneratePackageOnBuild>
     <!--
       No separate symbol package. A .snupkg collects the PDBs belonging to the build output, and
       IncludeBuildOutput=false means there is no build output for it to collect — so the symbol package
