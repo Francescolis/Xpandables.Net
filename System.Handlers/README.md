@@ -183,19 +183,26 @@ PreBehaviors → Behaviors(reversed) → Handler → Behaviors → PostBehaviors
 
 ### Pipeline order configuration
 
-```csharp
-builder.Services.Configure<HandlerOptions>(options =>
-{
-    options.BehaviorOrders =
-    [
-        new HandlerOptions.PipelineOrder("ExceptionBehavior", Order: 0),
-        new HandlerOptions.PipelineOrder("CachingBehavior", Order: 1),
-        new HandlerOptions.PipelineOrder("AuthorizationBehavior", Order: 2),
-    ];
-});
+A lower order runs further out. The default order is
+`ExceptionBehavior(0) → AuthorizationBehavior(1) → CachingBehavior(2)`; behaviors without a configured
+order run innermost, in registration order.
 
-// Default order: ExceptionBehavior(0) → CachingBehavior(1) → AuthorizationBehavior(2)
+```csharp
+builder.Services.AddXHandlerOptions(defaults => defaults with
+{
+    BehaviorOrders =
+    [
+        new() { PipelineName = "ExceptionBehavior", Order = 0 },
+        new() { PipelineName = "AuthorizationBehavior", Order = 1 },
+        new() { PipelineName = "CachingBehavior", Order = 2 },
+        new() { PipelineName = "AuditBehavior", Order = 3 },
+    ]
+});
 ```
+
+> **Keep authorization outside caching.** A cache hit returns without running the rest of the
+> pipeline. A caching behavior ordered before the authorization behavior would hand a response cached
+> for an authorized caller to any later caller, without checking them.
 
 ---
 

@@ -25,8 +25,13 @@ public sealed record HandlerOptions
 	/// <summary>
 	/// Gets the default handler options configuration.
 	/// </summary>
-	/// <remarks>Includes ExceptionBehavior (order 0), CachingBehavior (order 1), and AuthorizationBehavior (order
-	/// 2) as behavior orders.</remarks>
+	/// <remarks>
+	/// <para>Includes ExceptionBehavior (order 0), AuthorizationBehavior (order 1), and CachingBehavior (order
+	/// 2) as behavior orders. A lower order runs further out, so an exception behavior wraps everything else.</para>
+	/// <para>Authorization must run before caching: a cache hit returns without calling the rest of the
+	/// pipeline, so a caching behavior placed outside the authorization behavior would hand a response
+	/// cached for an authorized caller to any later caller, without checking them.</para>
+	/// </remarks>
 	public static HandlerOptions Default { get; } = new()
 	{
 		BehaviorOrders = new List<PipelineOrder>
@@ -38,12 +43,12 @@ public sealed record HandlerOptions
 			},
 			new()
 			{
-				PipelineName = nameof(CachingBehavior<,>),
+				PipelineName = nameof(AuthorizationBehavior<,>),
 				Order = 1
 			},
 			new()
 			{
-				PipelineName = nameof(AuthorizationBehavior<,>),
+				PipelineName = nameof(CachingBehavior<,>),
 				Order = 2
 			}
 		}.AsReadOnly(),

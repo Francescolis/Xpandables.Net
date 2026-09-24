@@ -11,19 +11,19 @@ public sealed class HandlerOptionsTests
     }
 
     [Fact]
-    public void Default_HasCachingBehaviorAtOrder1()
+    public void Default_HasCachingBehaviorAtOrder2()
     {
 		HandlerOptions options = HandlerOptions.Default;
 		HandlerOptions.PipelineOrder order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "CachingBehavior");
-        Assert.Equal(1, order.Order);
+        Assert.Equal(2, order.Order);
     }
 
     [Fact]
-    public void Default_HasAuthorizationBehaviorAtOrder2()
+    public void Default_HasAuthorizationBehaviorAtOrder1()
     {
 		HandlerOptions options = HandlerOptions.Default;
 		HandlerOptions.PipelineOrder order = Assert.Single(options.BehaviorOrders, o => o.PipelineName == "AuthorizationBehavior");
-        Assert.Equal(2, order.Order);
+        Assert.Equal(1, order.Order);
     }
 
     [Fact]

@@ -53,6 +53,12 @@ with each fix. Every fix ships with a regression test that fails on 10.0.15.
   used only when the registration order differs from the configured order.
 - **Fixed** transient behaviors constructed twice per dispatch with containers that do not return an
   array from `GetServices`.
+- **Fixed** a cached response being served to callers the authorization behavior would have refused.
+  `HandlerOptions.Default` ordered `CachingBehavior` (1) before `AuthorizationBehavior` (2); a cache
+  hit returns without running the rest of the pipeline, so once an authorized caller had filled the
+  cache, an anonymous caller, or one without the required role, received the same response unchecked.
+  The default order is now `ExceptionBehavior` (0), `AuthorizationBehavior` (1), `CachingBehavior`
+  (2). Applications that register their own `HandlerOptions` keep their order and should check it.
 
 ### Xpandables.Data — compiled queries under concurrency
 
