@@ -49,8 +49,14 @@ public static class IValiadatorExtensions
 	/// <summary>
 	/// Registers the specified validator factory type as a scoped service in the dependency injection container.
 	/// </summary>
-	/// <remarks>If a service of type IValidatorFactor has already been registered, this method does
-	/// not overwrite the existing registration.</remarks>
+	/// <remarks>
+	/// <para>Replaces any existing <see cref="IValidatorFactory"/> registration.</para>
+	/// <para>Scoped, not singleton: the factory resolves validators from the provider it receives, and
+	/// a singleton receives the root. A validator depending on a scoped service (a DbContext, the
+	/// current user) would then be built outside the request, shared by concurrent requests or
+	/// rejected by scope validation, and every disposable transient validator would be kept by the
+	/// root container until shutdown.</para>
+	/// </remarks>
 	/// <typeparam name="TValidatorFactory">The type of the validator factory to register. Must implement the IValidatorFactory interface and have a
 	/// public constructor.</typeparam>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
@@ -59,7 +65,7 @@ public static class IValiadatorExtensions
 		this IServiceCollection services)
 		where TValidatorFactory : class, IValidatorFactory
 	{
-		services.Replace(new ServiceDescriptor(typeof(IValidatorFactory), typeof(TValidatorFactory), ServiceLifetime.Singleton));
+		services.Replace(new ServiceDescriptor(typeof(IValidatorFactory), typeof(TValidatorFactory), ServiceLifetime.Scoped));
 		return services;
 	}
 
@@ -159,7 +165,9 @@ public static class IValiadatorExtensions
 		services.AddXCompositeValidator();
 		services.AddXValidatorFactory();
 		services.AddXValidatorProvider();
-		services.AddTransient(typeof(IValidator<>), typeof(DefaultValidator<>));
+		// TryAddEnumerable: called once per assembly group, a plain Add registered the default validator
+		// again each time, and every validation then built and discarded one instance per registration.
+		services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IValidator<>), typeof(DefaultValidator<>)));
 
 		// register IValidatorResolver for each argument that implements IRequiresValidation
 		var argumentTypes = assembliesArray
@@ -170,9 +178,9 @@ public static class IValiadatorExtensions
 
 		foreach (Type? type in argumentTypes)
 		{
-			_ = services.AddSingleton(
+			services.TryAddEnumerable(ServiceDescriptor.Singleton(
 				typeof(IValidatorResolver),
-				typeof(ValidatorResolver<>).MakeGenericType(type));
+				typeof(ValidatorResolver<>).MakeGenericType(type)));
 		}
 
 		// register all sealed types that implement IValidator<TArgument>
@@ -199,24 +207,25 @@ public static class IValiadatorExtensions
 			if (validatorType.ValidatorType.IsGenericType
 				&& validatorType.ValidatorType.GetGenericTypeDefinition() != typeof(DefaultValidator<>))
 			{
-				_ = services.AddTransient(
+				services.TryAddEnumerable(ServiceDescriptor.Transient(
 					typeof(IValidator<>),
-					validatorType.ValidatorType);
+					validatorType.ValidatorType));
 
 				continue;
 			}
 
-			_ = services.AddTransient(
+			// TryAddEnumerable: scanning the same assembly twice must not run a validator twice.
+			services.TryAddEnumerable(ServiceDescriptor.Transient(
 				typeof(IValidator<>).MakeGenericType(validatorType.ArgumentType),
-				validatorType.ValidatorType);
+				validatorType.ValidatorType));
 
 			if (argumentTypes.All(arg => arg != validatorType.ArgumentType))
 			{
-				_ = services.AddSingleton(
+				services.TryAddEnumerable(ServiceDescriptor.Singleton(
 					typeof(IValidatorResolver),
-					typeof(ValidatorResolver<>).MakeGenericType(validatorType.ArgumentType));
+					typeof(ValidatorResolver<>).MakeGenericType(validatorType.ArgumentType)));
 
-				_ = services.AddTransient(
+				services.TryAddTransient(
 					typeof(ICompositeValidator<>).MakeGenericType(validatorType.ArgumentType),
 					typeof(CompositeValidator<>).MakeGenericType(validatorType.ArgumentType));
 			}
