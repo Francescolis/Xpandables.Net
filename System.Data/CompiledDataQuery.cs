@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
@@ -78,6 +79,7 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 	where TData : class
 {
 	private readonly ConditionalWeakTable<IDataSqlBuilder, Plan> _plans = [];
+	private readonly ConditionalWeakTable<IDataSqlBuilder, Plan>.CreateValueCallback _createPlan;
 	private readonly int _arity;
 
 	private protected CompiledDataQueryBase(IDataQuery<TData, TResult> template, int arity)
@@ -85,6 +87,9 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 		ArgumentNullException.ThrowIfNull(template);
 		Template = template;
 		_arity = arity;
+
+		// Created once: a lambda passed at each lookup would allocate a closure per execution.
+		_createPlan = builder => new Plan(builder, Template, _arity);
 	}
 
 	/// <summary>
@@ -108,7 +113,7 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 	private protected BoundDataQuery<TData, TResult> BindCore(object?[] arguments) => new(this, arguments);
 
 	private Plan GetPlan(IDataSqlBuilder builder) =>
-		_plans.GetValue(builder, b => new Plan(b, Template, _arity));
+		_plans.TryGetValue(builder, out Plan? plan) ? plan : _plans.GetValue(builder, _createPlan);
 
 	internal SqlQueryResult BindSelect(IDataSqlBuilder builder, object?[] arguments) =>
 		Bind(GetPlan(builder).Select, arguments);
@@ -171,22 +176,61 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 	}
 
 	/// <summary>
-	/// The statements produced for one builder. Each is built on first use; a race between two
-	/// threads on a cold plan builds the same statement twice, which is harmless.
+	/// The statements produced for one builder, each built on first use and shared by every thread
+	/// that executes the query afterwards.
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// A statement is published as a reference to an immutable <see cref="Statement"/>, never as a
+	/// <see cref="SqlQueryResult"/> value: that struct holds two references, and writing a
+	/// <c>Nullable&lt;SqlQueryResult&gt;</c> field is not atomic, so a concurrent reader could see
+	/// <c>HasValue</c> before the SQL and parameters and execute an empty or null statement.
+	/// </para>
+	/// <para>
+	/// Two threads on a cold plan may both build the statement; the first to publish wins and both
+	/// use its instance. The parameter list is frozen so that no caller — a command interceptor,
+	/// for instance — can alter what every later execution reuses.
+	/// </para>
+	/// </remarks>
 	private sealed class Plan(IDataSqlBuilder builder, IDataQuery<TData, TResult> template, int arity)
 	{
-		private SqlQueryResult? _select;
-		private SqlQueryResult? _count;
-		private SqlQueryResult? _delete;
+		private Statement? _select;
+		private Statement? _count;
+		private Statement? _delete;
 
-		public SqlQueryResult Select => _select ??= CheckArity(builder.BuildSelect(template), arity);
+		public SqlQueryResult Select =>
+			(Volatile.Read(ref _select) ?? Publish(ref _select, builder.BuildSelect(template))).Result;
 
-		public SqlQueryResult Count => _count ??= CheckArity(builder.BuildCount(template), arity);
+		public SqlQueryResult Count =>
+			(Volatile.Read(ref _count) ?? Publish(ref _count, builder.BuildCount(template))).Result;
 
-		public SqlQueryResult Delete => _delete ??= template is IDataQuery<TData, TData> identity
-			? CheckArity(builder.BuildDelete(identity), arity)
-			: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE.");
+		public SqlQueryResult Delete =>
+			(Volatile.Read(ref _delete) ?? Publish(ref _delete, template is IDataQuery<TData, TData> identity
+				? builder.BuildDelete(identity)
+				: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE."))).Result;
+
+		private Statement Publish(ref Statement? field, SqlQueryResult built)
+		{
+			SqlQueryResult checkedResult = CheckArity(built, arity);
+			var statement = new Statement(new SqlQueryResult(checkedResult.Sql, Freeze(checkedResult.Parameters)));
+			return Interlocked.CompareExchange(ref field, statement, null) ?? statement;
+		}
+
+		private static ReadOnlyCollection<SqlParameter> Freeze(IReadOnlyList<SqlParameter> parameters)
+		{
+			if (parameters.Count == 0)
+			{
+				return ReadOnlyCollection<SqlParameter>.Empty;
+			}
+
+			SqlParameter[] copy = [.. parameters];
+			return Array.AsReadOnly(copy);
+		}
+
+		private sealed class Statement(SqlQueryResult result)
+		{
+			public SqlQueryResult Result { get; } = result;
+		}
 
 		public static SqlQueryResult CheckArity(SqlQueryResult result, int arity)
 		{
