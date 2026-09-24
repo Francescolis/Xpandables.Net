@@ -42,6 +42,9 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// support for event storage and outbox processing in your application's service pipeline.</remarks>
 public static class IEventExtensions
 {
+	private const string OutboxDynamicCode =
+		"The outbox store claims events with a filter over a joined outbox row; a predicate over joined entities builds its delegate type at run time.";
+
 	/// <summary>
 	/// Adds services required for event context propagation and enrichment to the dependency injection container.
 	/// <code>
@@ -605,8 +608,8 @@ public static class IEventExtensions
 	/// <returns>The service collection, with the discovered event consumers registered.</returns>
 	/// <exception cref="NotSupportedException">A generic consumer does not implement <see cref="IEventConsumer{TEvent}"/>
 	/// over its single type parameter.</exception>
-	[RequiresUnreferencedCode("The event consumers may not be fully referenced.")]
-	[RequiresDynamicCode("The event consumers may not be fully referenced.")]
+	[RequiresUnreferencedCode("Scans the given assemblies for event consumer types reflectively.")]
+	[RequiresDynamicCode("Closes IEventConsumer<> and EventConsumerWrapper<> over event types found at run time (MakeGenericType).")]
 	public static IServiceCollection AddXEventConsumers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -742,7 +745,6 @@ public static class IEventExtensions
 	/// <param name="services">The service collection.</param>
 	/// <param name="factory">An optional factory function to create the data unit of work.</param>
 	/// <returns>The service collection for chaining.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 	public static IServiceCollection AddXEventStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -804,7 +806,7 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to resolve the IDataUnitOfWork instance. If null, the default resolution mechanism is
 	/// used.</param>
 	/// <returns>The same service collection so that multiple calls can be chained.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+	[RequiresDynamicCode(OutboxDynamicCode)]
 	public static IServiceCollection AddXOutboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -819,6 +821,7 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. When <see langword="null"/>,
 	/// default registration is used.</param>
 	/// <returns>The service collection for method chaining.</returns>
+	[RequiresDynamicCode(OutboxDynamicCode)]
 	public static IServiceCollection AddXOutboxStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventOutbox>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
@@ -865,7 +868,6 @@ public static class IEventExtensions
 	/// <param name="services">The service collection to add services to.</param>
 	/// <param name="factory">Optional factory to create the data unit of work instance.</param>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 	public static IServiceCollection AddXInboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -934,14 +936,14 @@ public static class IEventExtensions
 	/// <summary>
 	/// Registers the event store, outbox store, and inbox store services with the dependency injection container.
 	/// </summary>
-	/// <remarks>This method requires dynamic code generation for expression compilation and uses generic
-	/// instantiation for ADO.NET event store registration, which may not be compatible with ahead-of-time (AOT)
-	/// compilation or trimming scenarios.</remarks>
+	/// <remarks>The outbox store requires dynamic code: claiming events filters over a joined outbox row. The
+	/// event and inbox stores alone do not; register them with <see cref="AddXEventStore(IServiceCollection, Func{IServiceProvider, IDataUnitOfWork}?)"/>
+	/// and <see cref="AddXInboxStore(IServiceCollection, Func{IServiceProvider, IDataUnitOfWork}?)"/> in an AOT application.</remarks>
 	/// <param name="services">The service collection to add the services to.</param>
 	/// <param name="factory">An optional factory function that creates an <see cref="IDataUnitOfWork"/> instance. If <see langword="null"/>,
 	/// default registration is used.</param>
 	/// <returns>The service collection to enable method chaining.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+	[RequiresDynamicCode(OutboxDynamicCode)]
 	[RequiresUnreferencedCode("ADO.NET event store registration uses generic instantiation.")]
 	public static IServiceCollection AddXAllEventStores(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
@@ -981,8 +983,7 @@ public static class IEventExtensions
 	/// <param name="assemblies">The assemblies to scan for event converter implementations. If empty, defaults to the EventConverterDomain
 	/// assembly.</param>
 	/// <returns>The service collection for method chaining.</returns>
-	[RequiresDynamicCode("Dynamic code generation is required for this method.")]
-	[RequiresUnreferencedCode("Calls MakeGenericMethod which may require unreferenced code.")]
+	[RequiresUnreferencedCode("Scans the given assemblies for event converter types reflectively.")]
 	public static IServiceCollection AddXEventConverters(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(assemblies);

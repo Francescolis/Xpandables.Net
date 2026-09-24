@@ -156,6 +156,25 @@ public static class ResultExtensions
 	}
 
 	/// <summary>
+	/// The errors of <paramref name="result"/> as the problem details <c>errors</c> member: the messages of each
+	/// key, in order, as <see cref="ValidationProblemDetails"/> builds them from a model state.
+	/// </summary>
+	private static Dictionary<string, string[]> ToValidationErrors(this Result result, bool isDevelopment)
+	{
+		Dictionary<string, string[]> errors = new(StringComparer.Ordinal);
+
+		foreach (KeyValuePair<string, ModelStateEntry> entry in result.ToModelStateDictionary(isDevelopment))
+		{
+			if (entry.Value is { Errors.Count: > 0 } state)
+			{
+				errors[entry.Key] = [.. state.Errors.Select(static error => error.ErrorMessage)];
+			}
+		}
+
+		return errors;
+	}
+
+	/// <summary>
 	/// Converts the current operation result's errors to a new ModelStateDictionary instance.
 	/// </summary>
 	/// <param name="result"></param>
@@ -216,8 +235,12 @@ public static class ResultExtensions
 	/// <param name="result"></param>
 	/// <param name="context">The current HTTP context from which request information is obtained. Cannot be null.</param>
 	/// <returns>A ProblemDetails object containing details about the operation result, including status, title, detail, and
-	/// request instance information. Returns a ValidationProblemDetails object if the status code indicates a
-	/// validation problem.</returns>
+	/// request instance information. Returns an <see cref="HttpValidationProblemDetails"/> carrying the errors if the
+	/// status code indicates a validation problem.</returns>
+	/// <remarks>The validation type is the framework's <see cref="HttpValidationProblemDetails"/>, not MVC's
+	/// <see cref="ValidationProblemDetails"/> (which derives from it and serializes the same way): ASP.NET Core's
+	/// source-generated problem details metadata covers the former only, so a trimmed or native AOT application could
+	/// not write the latter.</remarks>
 	public static ProblemDetails ToProblemDetails(this Result result, HttpContext context)
 	{
 		ArgumentNullException.ThrowIfNull(result);
@@ -247,7 +270,7 @@ public static class ResultExtensions
 		IDictionary<string, object?> extensions = result.Extensions.ToDictionaryObject();
 
 		ProblemDetails problemDetails = result.StatusCode.IsValidationProblem
-			? new ValidationProblemDetails(result.ToModelStateDictionary(isDevelopment))
+			? new HttpValidationProblemDetails(result.ToValidationErrors(isDevelopment))
 			{
 				Title = title,
 				Detail = detail,

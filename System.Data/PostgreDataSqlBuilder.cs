@@ -35,7 +35,6 @@ namespace System.Data;
 /// </list>
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 {
 	/// <inheritdoc />

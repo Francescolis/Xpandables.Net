@@ -39,7 +39,6 @@ namespace System.Data;
 /// </para>
 /// </remarks>
 #pragma warning disable CA1063 // Implement IDisposable correctly - simplified for sealed-like behavior
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 [RequiresUnreferencedCode("Mapping rows to entities reads the entity type's constructors and properties reflectively.")]
 public class DataUnitOfWork : IDataUnitOfWork
 {

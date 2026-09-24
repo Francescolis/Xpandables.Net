@@ -39,7 +39,6 @@ namespace System.Events.Data;
 /// This class is not thread-safe; concurrent usage should be managed externally if required.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class EventStore<
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventDomain,
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventSnapshot> : IEventStore
@@ -692,7 +691,6 @@ internal sealed class AllStreamsSubscription<
 		Start();
 	}
 
-	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The event store type is annotated RequiresDynamicCode.")]
 	protected override async Task<bool> PollAsync(CancellationToken cancellationToken)
 	{
 		List<LogEntry> batch;

@@ -206,7 +206,7 @@ public sealed class ResultExtensionsTests
     }
 
     [Fact]
-    public void ToProblemDetails_ReturnsValidationProblemDetails_ForClientError()
+    public void ToProblemDetails_ReturnsHttpValidationProblemDetails_ForClientError()
     {
 		Result result = Result.Failure(HttpStatusCode.BadRequest)
             .WithError("field", "error");
@@ -218,8 +218,10 @@ public sealed class ResultExtensionsTests
 
         var problemDetails = result.ToProblemDetails(context);
 
-        Assert.IsType<ValidationProblemDetails>(problemDetails);
+        // The framework type, not MVC's subclass: only it has source-generated metadata (trimming, native AOT).
+        HttpValidationProblemDetails validation = Assert.IsType<HttpValidationProblemDetails>(problemDetails);
         Assert.Equal(400, problemDetails.Status);
+        Assert.Equal(["error"], validation.Errors["field"]);
     }
 
     [Fact]

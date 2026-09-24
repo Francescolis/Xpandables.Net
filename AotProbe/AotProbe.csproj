@@ -44,6 +44,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <!-- The data and events stages run against a real SQLite database (in memory). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+  </ItemGroup>
+
   <!--
     Every shipped library that claims IsAotCompatible is referenced here, including the two that used to
     arrive only transitively. A transitive reference is not equivalent: the probe drives the gate through

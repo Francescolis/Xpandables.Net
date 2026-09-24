@@ -31,7 +31,6 @@ namespace System.Events.Data;
 /// providing idempotent event processing with exactly-once semantics.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class InboxStore<
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventInbox> : IInboxStore
 	where TDataEventInbox : class, IDataEventInbox

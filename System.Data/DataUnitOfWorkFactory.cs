@@ -28,7 +28,6 @@ namespace System.Data;
 /// responsible for disposing the returned unit of work.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 [RequiresUnreferencedCode("Created units of work map rows to entities reflectively.")]
 public class DataUnitOfWorkFactory : IDataUnitOfWorkFactory
 {

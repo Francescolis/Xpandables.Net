@@ -36,7 +36,6 @@ public interface IDataSqlMapper
 	/// <param name="reader">The <see cref="DbDataReader"/> containing the data to be mapped. The reader must be positioned at a valid record
 	/// and not be closed.</param>
 	/// <returns>An instance of <typeparamref name="TResult"/> populated with the data from the current record of the reader.</returns>
-	[Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
 	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	TResult MapToResult<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(DbDataReader reader);
 
@@ -68,7 +67,6 @@ public interface IDataSqlMapper
 	/// <param name="query">The data query that defines how to map the data from the reader to the result type.</param>
 	/// <param name="reader">The data reader that supplies the data to be mapped according to the query.</param>
 	/// <returns>An instance of TResult representing the mapped result based on the data from the reader.</returns>
-	[Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
 	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		IDataQuery<TData, TResult> query,

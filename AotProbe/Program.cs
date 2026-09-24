@@ -17,17 +17,27 @@
 
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Data.Common;
 using System.Events;
+using System.Events.Data;
+using System.Events.Data.Scripts;
 using System.Handlers;
+using System.Net;
 using System.Optionals;
 using System.Rests;
 using System.Rests.RequestBuilders;
 using System.IO.Pipelines;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AotProbe;
 
@@ -57,6 +67,10 @@ internal static class Program
 			await StageAsync("validations", () => { ExerciseValidations(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-predicates", () => { ExerciseDataPredicates(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
+			await StageAsync("events-sqlite", ExerciseEventsSqliteAsync).ConfigureAwait(false);
+			await StageAsync("rests-client", ExerciseRestClientAsync).ConfigureAwait(false);
+			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -490,6 +504,206 @@ internal static class Program
 		Require(patchBody.Contains("\"op\":\"replace\"", StringComparison.Ordinal), "rest patch body");
 	}
 
+	/// <summary>
+	/// Runs SQL against a real SQLite database: the SQL builder translates inserts, a batch insert, a compiled
+	/// query and a count, the connection scope binds their parameters, and the mapper reads scalars back.
+	/// </summary>
+	/// <remarks>
+	/// Materialising entities (<c>DataRepository</c>, <c>DataUnitOfWork</c>, <c>DataSqlMapper.MapToEntity</c>)
+	/// is left out: it reads the entity type reflectively and is annotated <c>RequiresUnreferencedCode</c> until
+	/// the entity generator replaces it. Everything this stage calls is annotation-free.
+	/// </remarks>
+	private static async Task ExerciseDataSqliteAsync()
+	{
+		IDataConnectionScope scope = await OpenSqliteScopeAsync().ConfigureAwait(false);
+		await using (scope.ConfigureAwait(false))
+		{
+			await ExecuteAsync(scope, "CREATE TABLE \"ProbeRow\" (\"Id\" INTEGER NOT NULL PRIMARY KEY, \"Name\" TEXT NULL)").ConfigureAwait(false);
+
+			LiteDataSqlBuilder builder = new();
+			await ExecuteAsync(scope, builder.BuildInsert(new ProbeRow { Id = 1, Name = "one" })).ConfigureAwait(false);
+			await ExecuteAsync(scope, builder.BuildInsertBatch<ProbeRow>(
+				[new ProbeRow { Id = 2, Name = "two" }, new ProbeRow { Id = 3, Name = "three" }])).ConfigureAwait(false);
+
+			CompiledDataQuery<ProbeRow, int, int, string?> names =
+				DataQuery.Compile<ProbeRow, int, int, string?>(args =>
+					DataQuery.For<ProbeRow>().Where(row => row.Id > args.Value1).OrderBy(row => row.Id).Take(args.Value2).Select(row => row.Name));
+
+			// The bound query fills in its arguments; the builder alone would translate the template with placeholders.
+			List<string?> read = await ReadScalarsAsync<string?>(scope, names.Bind(1, 5).BuildSelect(builder)).ConfigureAwait(false);
+			Require(read.Count == 2 && read[0] == "two" && read[1] == "three", "sqlite compiled query");
+
+			List<long> count = await ReadScalarsAsync<long>(
+				scope,
+				builder.BuildCount(DataQuery.For<ProbeRow>().Where(row => row.Name != null).Build())).ConfigureAwait(false);
+			Require(count.Count == 1 && count[0] == 3, "sqlite count");
+		}
+	}
+
+	/// <summary>
+	/// Creates the event tables from the shipped SQLite script, then writes and reads an outbox row through
+	/// the SQL builder: the event entities' table and column mappings meet the real schema.
+	/// </summary>
+	/// <remarks>
+	/// The event stores themselves read through <c>DataRepository</c>, which is annotated
+	/// <c>RequiresUnreferencedCode</c> until the entity generator lands; this stage covers the schema and the
+	/// entity mapping they rely on.
+	/// </remarks>
+	private static async Task ExerciseEventsSqliteAsync()
+	{
+		IDataConnectionScope scope = await OpenSqliteScopeAsync().ConfigureAwait(false);
+		await using (scope.ConfigureAwait(false))
+		{
+			await ExecuteAsync(scope, new SqliteEventTableScripts().GetCreateAllTablesScript()).ConfigureAwait(false);
+
+			LiteDataSqlBuilder builder = new();
+			var keyId = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
+			await ExecuteAsync(scope, builder.BuildInsert(new DataEventOutbox
+			{
+				KeyId = keyId,
+				EventName = "ProbeEvent",
+				EventData = "{}",
+				Status = nameof(EventStatus.PENDING),
+				OrderingKey = "probe"
+			})).ConfigureAwait(false);
+
+			List<string> pending = await ReadScalarsAsync<string>(
+				scope,
+				builder.BuildSelect(DataQuery.For<DataEventOutbox>()
+					.Where(e => e.Status == nameof(EventStatus.PENDING) && e.OrderingKey == "probe")
+					.Select(e => e.EventName))).ConfigureAwait(false);
+			Require(pending.Count == 1 && pending[0] == "ProbeEvent", "outbox row through the event schema");
+
+			List<Guid> keys = await ReadScalarsAsync<Guid>(
+				scope,
+				builder.BuildSelect(DataQuery.For<DataEventOutbox>().Select(e => e.KeyId))).ConfigureAwait(false);
+			Require(keys.Count == 1 && keys[0] == keyId, "outbox key read back");
+		}
+	}
+
+	/// <summary>
+	/// Sends a real request through <see cref="IRestClient"/>: request composition, the HTTP client pipeline
+	/// (an in-memory handler), and response composition with source-generated JSON metadata.
+	/// </summary>
+	private static async Task ExerciseRestClientAsync()
+	{
+		ServiceCollection services = new();
+		services.AddSingleton(new JsonSerializerOptions(JsonSerializerDefaults.Web) { TypeInfoResolver = ProbeJsonContext.Default });
+		services.AddXJsonSerializerContext();
+		services.AddXRestAttributeProvider();
+		services.AddXRestRequestComposers();
+		services.AddXRestResponseComposers();
+		services.AddXRestClient((_, client) => client.BaseAddress = new Uri("https://probe.test/"))
+			.ConfigurePrimaryHttpMessageHandler(static () => new ProbeHttpHandler());
+
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		AsyncServiceScope scope = provider.CreateAsyncScope();
+		await using (scope.ConfigureAwait(false))
+		{
+			IRestClient client = scope.ServiceProvider.GetRequiredService<IRestClient>();
+
+			using RestResponse response = await client.SendAsync(new ProbeGetItemRequest()).ConfigureAwait(false);
+			Require(response.Result.IsSuccess, "rest send status");
+			Require(response.Result.TryGetValue(out ProbeItem? item) && item?.Name == "rest", "rest response body");
+
+			using RestResponse posted = await client.SendAsync(new ProbePostItemRequest()).ConfigureAwait(false);
+			Require(posted.Result.StatusCode == HttpStatusCode.Created, "rest post status");
+		}
+	}
+
+	/// <summary>
+	/// Runs the ASP.NET Core integration on a <see cref="DefaultHttpContext"/>: the result middleware turns an
+	/// exception into a problem response, and the endpoint validator short-circuits an invalid argument.
+	/// </summary>
+	private static async Task ExerciseAspNetCoreAsync()
+	{
+		ServiceCollection services = new();
+		services.AddLogging();
+		services.AddProblemDetails();
+		services.AddSingleton<IWebHostEnvironment>(new ProbeEnvironment());
+
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		DefaultHttpContext failing = CreateHttpContext(provider);
+		ResultMiddleware middleware = new(NullLoggerFactory.Instance, provider.GetRequiredService<IProblemDetailsService>());
+		await middleware.InvokeAsync(failing, static _ => throw new KeyNotFoundException("no probe 42")).ConfigureAwait(false);
+		Require(failing.Response.StatusCode == StatusCodes.Status404NotFound, "result middleware status");
+		Require((await ReadBodyAsync(failing).ConfigureAwait(false)).Contains("404", StringComparison.Ordinal), "result middleware problem body");
+
+		DefaultHttpContext invalid = CreateHttpContext(provider);
+		bool endpointRan = false;
+		ResultEndpointValidator validator = new(new ProbeValidatorProvider());
+		object? outcome = await validator.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(invalid, new ProbeValidatedArgument()),
+			_ =>
+			{
+				endpointRan = true;
+				return ValueTask.FromResult<object?>("endpoint");
+			}).ConfigureAwait(false);
+
+		Require(!endpointRan, "endpoint validator stops the endpoint");
+		Require(outcome is IResult, "endpoint validator returns a response");
+		await ((IResult)outcome!).ExecuteAsync(invalid).ConfigureAwait(false);
+		Require(invalid.Response.StatusCode == StatusCodes.Status400BadRequest, "endpoint validator status");
+		Require((await ReadBodyAsync(invalid).ConfigureAwait(false)).Contains("Name is required.", StringComparison.Ordinal), "endpoint validator body");
+
+		static DefaultHttpContext CreateHttpContext(IServiceProvider services)
+		{
+			DefaultHttpContext context = new() { RequestServices = services };
+			context.Response.Body = new MemoryStream();
+			return context;
+		}
+
+		static async Task<string> ReadBodyAsync(HttpContext context)
+		{
+			context.Response.Body.Position = 0;
+			using StreamReader reader = new(context.Response.Body, Encoding.UTF8, leaveOpen: true);
+			return await reader.ReadToEndAsync().ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>
+	/// A scope over a private in-memory SQLite database. The provider is registered by instance: registering it
+	/// by type is annotated <c>RequiresUnreferencedCode</c>.
+	/// </summary>
+	private static async Task<IDataConnectionScope> OpenSqliteScopeAsync()
+	{
+		DbProviderFactories.RegisterFactory("Microsoft.Data.Sqlite", SqliteFactory.Instance);
+
+		DataConnectionScopeFactory scopes = new(
+			new DataConnectionFactory("Microsoft.Data.Sqlite", "Data Source=:memory:", SqlDialect.SQLite));
+
+		return await scopes.CreateOpenScopeAsync().ConfigureAwait(false);
+	}
+
+	private static async Task ExecuteAsync(IDataConnectionScope scope, string sql)
+	{
+		using DbCommand command = scope.CreateCommand();
+		command.CommandText = sql;
+		_ = await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+	}
+
+	private static async Task ExecuteAsync(IDataConnectionScope scope, SqlQueryResult query)
+	{
+		using DbCommand command = scope.CreateCommand(query);
+		_ = await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+	}
+
+	private static async Task<List<T>> ReadScalarsAsync<T>(IDataConnectionScope scope, SqlQueryResult query)
+	{
+		DataSqlMapper mapper = new();
+		List<T> values = [];
+
+		using DbCommand command = scope.CreateCommand(query);
+		using DbDataReader reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+		while (await reader.ReadAsync().ConfigureAwait(false))
+		{
+			values.Add(mapper.MapToScalar<T>(reader));
+		}
+
+		return values;
+	}
+
 	private static void Require(bool condition, string what)
 	{
 		if (!condition)
@@ -538,6 +752,54 @@ internal sealed record ProbeManualArgs(int Id, int Offset) : IDataQueryArgs
 
 [JsonSerializable(typeof(ProbeItem))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;
+
+[RestGet("/items/1")]
+internal sealed record ProbeGetItemRequest : IRestRequestResult<ProbeItem>;
+
+[RestPost("/items")]
+internal sealed record ProbePostItemRequest : IRestRequest;
+
+/// <summary>Answers the rest-client stage without a network: a JSON item for a GET, 201 for a POST.</summary>
+internal sealed class ProbeHttpHandler : HttpMessageHandler
+{
+	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+		Task.FromResult(request.Method == HttpMethod.Get
+			? new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StringContent("""{"id":1,"name":"rest"}""", Encoding.UTF8, "application/json")
+			}
+			: new HttpResponseMessage(HttpStatusCode.Created));
+}
+
+internal sealed record ProbeValidatedArgument : IRequiresValidation;
+
+/// <summary>Always finds the one validator of the ASP.NET Core stage, which rejects the argument.</summary>
+internal sealed class ProbeValidatorProvider : IValidatorProvider
+{
+	private static readonly ProbeRejectingValidator s_validator = new();
+
+	public IValidator? TryGetValidator(Type type) => s_validator;
+
+	public IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
+		where TArgument : class, IRequiresValidation => s_validator;
+}
+
+internal sealed class ProbeRejectingValidator : IValidator
+{
+	public int Order => 0;
+
+	public IReadOnlyCollection<ValidationResult> Validate(object instance) => [new ValidationResult("Name is required.", ["Name"])];
+}
+
+internal sealed class ProbeEnvironment : IWebHostEnvironment
+{
+	public string WebRootPath { get; set; } = string.Empty;
+	public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+	public string ApplicationName { get; set; } = "AotProbe";
+	public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+	public string ContentRootPath { get; set; } = string.Empty;
+	public string EnvironmentName { get; set; } = "Production";
+}
 
 internal sealed record ProbeRequest : IRequest<string>;
 

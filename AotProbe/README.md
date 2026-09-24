@@ -18,16 +18,36 @@ alongside the solution.
 
 ## Acceptance criteria
 
-1. Zero `IL2026` / `IL3050` / `IL2055` / `IL2067` / `IL2075` warnings.
+1. Zero trim (`IL2xxx`) and AOT (`IL3xxx`) warnings, and no Xpandables generator warning.
 2. The published native binary runs the exercise to completion and exits `0`.
 
 `TrimmerSingleWarn=false` is set so each warning is attributed to its own call site. Without it the
 toolchain collapses them into one warning per assembly, and a single unsafe call disappears into the
 summary.
 
-This runs in CI as the `aot` job in `.github/workflows/CI.yml`, which fails the build on any of the five
-warning codes below and then executes the published binary. Before that job existed the gate was
+This runs in CI as the `aot` job in `.github/workflows/CI.yml`, which fails the build on any warning
+matching `warning (IL[23]\d{3}|X[A-Z]{2}\d{3}|HNR\d{3})` and then executes the published binary. Before that job existed the gate was
 manual, so nothing prevented a regression between runs.
+
+## Stages
+
+Each stage runs under a 30-second timeout and prints `[name] ok`:
+
+| Stage | Covers |
+|---|---|
+| `mediator` | typed, resolver-based, stream and paged dispatch |
+| `events` | in-process publish/subscribe |
+| `async-paged`, `paged-json`, `cursor` | paged enumeration, paged LINQ, JSON round trip, cursor tokens |
+| `data`, `data-predicates`, `data-compiled` | scalar mapping, dialects, predicate composition, compiled queries (generic, generated and hand-registered arguments) |
+| `data-sqlite` | on an in-memory SQLite database: SQL builder inserts, batch insert, a bound compiled query and a count, run through `DataConnectionScope` and read with the scalar mapper |
+| `events-sqlite` | the shipped SQLite event tables, and an outbox row written and read through the SQL builder |
+| `rests`, `rests-client` | request composers, and a real `IRestClient` send over an in-memory handler with source-generated JSON |
+| `optional-json`, `validations` | `Optional<T>` converters, validator registrations, specifications |
+| `aspnetcore` | `ResultMiddleware` and `ResultEndpointValidator` on a `DefaultHttpContext` |
+
+Entity materialisation (`DataRepository`, `DataUnitOfWork`) and the event stores built on it are not exercised:
+they map rows reflectively and are annotated `RequiresUnreferencedCode` until the entity generator replaces
+that path. The outbox store, annotated `RequiresDynamicCode`, is out for the same reason.
 
 ## Running it
 

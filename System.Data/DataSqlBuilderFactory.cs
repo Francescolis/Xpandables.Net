@@ -23,7 +23,6 @@ namespace System.Data;
 /// Provides a default implementation of <see cref="IDataSqlBuilderFactory"/> that creates 
 /// SQL builders for different database dialects.
 /// </summary>
-[RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
 public sealed class DataSqlBuilderFactory : IDataSqlBuilderFactory
 {
 	// Instance rather than static: a static Lazy built from a parameterless `new` is process-global and

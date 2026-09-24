@@ -48,7 +48,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	private static readonly ConcurrentDictionary<ConstructorInfo, HashSet<string>> _ctorParamNamesCache = new();
 
 	/// <inheritdoc/>
-	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
 	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		IDataQuery<TData, TResult> query,
@@ -101,7 +100,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	}
 
 	/// <inheritdoc/>
-	[RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
 	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	public TResult MapToResult<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(DbDataReader reader)
 	{
@@ -125,7 +123,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	/// A value type stays boxed while its properties are set, so the compiled setters
 	/// mutate that instance rather than a copy; the cast unboxes it.
 	/// </summary>
-	[RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
 	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
 	private static TResult MapEntity<TResult>(ReaderPlans plans, DbDataReader reader) =>
 		(TResult)plans.GetRowPlan(typeof(TResult), reader, forceParameterless: false).Materialize(reader);
@@ -220,7 +217,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			: -1;
 	}
 
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static RowPlan BuildRowPlan(Type resultType, DbDataReader reader, bool forceParameterless)
 	{
@@ -288,7 +284,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			[.. bindings]);
 	}
 
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static Action<object, object?> GetCompiledSetter(PropertyInfo property) =>
 		_setterCache.GetOrAdd(property, static prop =>
@@ -308,13 +303,11 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			return Expression.Lambda<Action<object, object?>>(setExpr, instance, value).Compile();
 		});
 
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static Func<object> GetCompiledActivator(Type type) =>
 		_activatorCache.GetOrAdd(type, static t =>
 			Expression.Lambda<Func<object>>(Expression.Convert(Expression.New(t), typeof(object))).Compile());
 
-	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 	private static Func<object?[], object> GetCompiledCtorFactory(ConstructorInfo constructor) =>
 		_ctorDelegateCache.GetOrAdd(constructor, static ctor =>
@@ -541,7 +534,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			// Projections are a function of the selector alone, not of the column shape.
 		}
 
-		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 		public RowPlan GetRowPlan(Type resultType, DbDataReader reader, bool forceParameterless)
 		{
@@ -576,7 +568,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// Returns the compiled projection for a single-parameter selector, or <see langword="null"/>
 		/// when the selector is the identity and the materialised entity can be returned as-is.
 		/// </summary>
-		[RequiresDynamicCode("Compiles the selector expression at run time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 		public static Func<TData, TResult>? GetProjector<TData, TResult>(LambdaExpression selector)
 			where TData : class
@@ -615,7 +606,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			return projector;
 		}
 
-		[RequiresDynamicCode("Compiles the selector expression at run time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 		public MultiSelectorPlan GetMultiSelectorPlan(LambdaExpression selector, DbDataReader reader)
 		{
@@ -641,7 +631,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			return plan;
 		}
 
-		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 		private ParameterPlan BuildParameterPlan(Type parameterType, DbDataReader reader)
 		{
@@ -677,7 +666,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// Wraps a multi-parameter selector in a <c>Func&lt;object?[], object&gt;</c> adapter so a row
 		/// costs one delegate call rather than a <see cref="Delegate.DynamicInvoke"/> per row.
 		/// </summary>
-		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 		private static Func<object?[], object> BuildInvoker(LambdaExpression selector)
 		{
 			ParameterExpression args = Expression.Parameter(typeof(object?[]), "args");

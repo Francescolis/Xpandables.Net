@@ -434,7 +434,6 @@ public static class IDataExtensions
 	/// </remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
-	[RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
 	public static IServiceCollection AddXDataSqlBuilderOptions(
 		this IServiceCollection services,
 		Action<DataSqlBuilderOptions>? configure = null)

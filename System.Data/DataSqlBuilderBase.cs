@@ -48,7 +48,6 @@ namespace System.Data;
 /// </remarks>
 #pragma warning disable CA1062 // Validate arguments of public methods - protected methods are called from validated public methods
 #pragma warning disable CA1002 // Do not expose generic lists - internal implementation detail
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public abstract class DataSqlBuilderBase : IDataSqlBuilder
 {
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, string>> _columnMappingsCache = new();

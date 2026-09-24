@@ -256,6 +256,49 @@ public sealed class AspNetCoreCorrectnessTests
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
 	}
 
+	[Fact]
+	public async Task ResultMiddleware_WithoutReflectionJsonMetadata_WritesTheProblem()
+	{
+		// As in a trimmed or native AOT application: problem details are serialized with the framework's
+		// source-generated metadata only, which knows ProblemDetails and HttpValidationProblemDetails but not
+		// MVC's ValidationProblemDetails.
+		HttpContext context = CreateContext(configure: WithoutReflectionJsonMetadata);
+
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+
+		string body = await ReadBodyAsync(context);
+		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+		Assert.Contains("\"status\":404", body, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Validator_WithoutReflectionJsonMetadata_WritesTheErrors()
+	{
+		HttpContext context = CreateContext(configure: WithoutReflectionJsonMetadata);
+		ResultEndpointValidator sut = new(new SingleValidatorProvider(new FixedValidator([new ValidationResult("Name is required.", ["Name"])])));
+
+		object? outcome = await sut.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new ValidatedArgument()),
+			_ => ValueTask.FromResult<object?>("endpoint"));
+
+		string body = await ExecuteAsync(outcome, context);
+		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+		Assert.Contains("\"Name\":[\"Name is required.\"]", body, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ToProblemDetails_ForAValidationStatus_IsTheFrameworkValidationType()
+	{
+		HttpContext context = CreateContext();
+
+		ProblemDetails problem = Result.Failure(HttpStatusCode.BadRequest)
+			.WithError("Name", "Name is required.")
+			.ToProblemDetails(context);
+
+		HttpValidationProblemDetails validation = Assert.IsType<HttpValidationProblemDetails>(problem);
+		Assert.Equal(["Name is required."], validation.Errors["Name"]);
+	}
+
 	// ---------------------------------------------------------------- registrations
 
 	[Fact]
@@ -323,7 +366,15 @@ public sealed class AspNetCoreCorrectnessTests
 
 	// ---------------------------------------------------------------- helpers
 
-	private static async Task<(object? Outcome, bool EndpointRan, HttpContext Context)> ValidateAsync(IValidator validator)
+	/// <summary>
+	/// Serializes problem details with source-generated metadata for the two types the framework's own context
+	/// covers, as a trimmed or native AOT application does.
+	/// </summary>
+	private static void WithoutReflectionJsonMetadata(IServiceCollection services) =>
+		services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(options =>
+			options.SerializerOptions.TypeInfoResolver = FrameworkProblemDetailsJsonContext.Default);
+
+		private static async Task<(object? Outcome, bool EndpointRan, HttpContext Context)> ValidateAsync(IValidator validator)
 	{
 		HttpContext context = CreateContext();
 		bool endpointRan = false;
@@ -357,12 +408,16 @@ public sealed class AspNetCoreCorrectnessTests
 	private static ResultMiddleware CreateMiddleware(HttpContext context) =>
 		new(NullLoggerFactory.Instance, context.RequestServices.GetRequiredService<IProblemDetailsService>());
 
-	private static HttpContext CreateContext(bool withDocumentedEndpoint = false, string environment = "Production")
+	private static HttpContext CreateContext(
+		bool withDocumentedEndpoint = false,
+		string environment = "Production",
+		Action<IServiceCollection>? configure = null)
 	{
 		ServiceCollection services = new();
 		services.AddLogging();
 		services.AddProblemDetails();
 		services.AddSingleton<IWebHostEnvironment>(new TestEnvironment(environment));
+		configure?.Invoke(services);
 
 		DefaultHttpContext context = new()
 		{
@@ -530,3 +585,9 @@ public sealed class ServiceRegisteringRoute : MinimalEndpointRoute
 
 	public override void UseServices(WebApplication application) => Interlocked.Increment(ref UseServicesCalls);
 }
+
+/// <summary>The metadata ASP.NET Core's own problem details context provides: no MVC types.</summary>
+[System.Text.Json.Serialization.JsonSerializable(typeof(ProblemDetails))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(HttpValidationProblemDetails))]
+[System.Text.Json.Serialization.JsonSourceGenerationOptions(System.Text.Json.JsonSerializerDefaults.Web)]
+internal sealed partial class FrameworkProblemDetailsJsonContext : System.Text.Json.Serialization.JsonSerializerContext;
