@@ -30,11 +30,23 @@ public sealed class DefaultJsonSerializerContext(JsonSerializerOptions serialize
 	public JsonSerializerOptions SerializerOptions { get; } = serializerOptions ?? throw new ArgumentNullException(nameof(serializerOptions));
 
 	/// <inheritdoc/>
+	/// <exception cref="InvalidOperationException">No metadata is registered for <paramref name="type"/>.</exception>
+	/// <remarks><see cref="JsonSerializerOptions.GetTypeInfo(Type)"/> reports a type its resolvers do not know
+	/// with <see cref="NotSupportedException"/>; it is translated into the documented
+	/// <see cref="InvalidOperationException"/>, which callers already handle — the raw exception used to escape
+	/// them and be reported by the REST client as <c>405 Method Not Allowed</c>.</remarks>
 	public JsonTypeInfo ResolveJsonTypeInfo(Type type)
 	{
 		ArgumentNullException.ThrowIfNull(type);
 
-		return SerializerOptions.GetTypeInfo(type)
-		?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
+		try
+		{
+			return SerializerOptions.GetTypeInfo(type)
+				?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
+		}
+		catch (NotSupportedException exception)
+		{
+			throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.", exception);
+		}
 	}
 }

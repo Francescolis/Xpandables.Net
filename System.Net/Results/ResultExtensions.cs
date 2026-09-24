@@ -102,8 +102,14 @@ public static partial class ResultExtensions
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 
-		bool isDevelopment = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-			?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development") == "Development";
+		// Without DOTNET_ENVIRONMENT or ASPNETCORE_ENVIRONMENT the host runs as Production, and so does this
+		// check: defaulting to Development sent raw exception messages to clients of every process started
+		// without those variables (a container, by default).
+		bool isDevelopment = string.Equals(
+			Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+				?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"),
+			"Development",
+			StringComparison.OrdinalIgnoreCase);
 
 		if (exception is ResultException resultException)
 		{

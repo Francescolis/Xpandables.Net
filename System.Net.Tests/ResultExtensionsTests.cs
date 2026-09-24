@@ -302,7 +302,7 @@ public sealed class ResultExtensionsTests
 
         Assert.True(result.IsFailure);
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
-        Assert.True(result.Errors.IsEmpty);
+        Assert.Equal("Global error", Assert.Single(result.Errors).Values.ToString());
     }
 
     [Fact]

@@ -63,14 +63,17 @@ public sealed class ExceptionExtensionsTests
     }
 
     [Fact]
-    public void GetElementEntries_ValidationException_NoMembers_ReturnsEmpty()
+    public void GetElementEntries_ValidationException_NoMembers_KeepsTheErrorAtTheObjectLevel()
     {
+        // An error that names no member used to be dropped.
         var validationResult = new ValidationResult("Error");
         var ex = new ValidationException(validationResult, null, null);
 
 		ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.IsEmpty);
+        ElementEntry entry = Assert.Single(entries);
+        Assert.Equal(ValidationResultExtensions.ObjectLevelKey, entry.Key);
+        Assert.Equal("Error", entry.Values.ToString());
     }
 
     [Fact]
@@ -145,7 +148,7 @@ public sealed class ExceptionExtensionsTests
     }
 
     [Fact]
-    public void GetElementEntries_MultipleValidationException_NullMemberNames_ReturnsEmpty()
+    public void GetElementEntries_MultipleValidationException_NullMemberNames_KeepsTheErrorAtTheObjectLevel()
     {
         var validationResults = new List<ValidationResult>
         {
@@ -155,7 +158,9 @@ public sealed class ExceptionExtensionsTests
 
         ElementCollection entries = ex.GetElementEntries();
 
-        Assert.True(entries.IsEmpty);
+        ElementEntry entry = Assert.Single(entries);
+        Assert.Equal(ValidationResultExtensions.ObjectLevelKey, entry.Key);
+        Assert.Equal("Global error", entry.Values.ToString());
     }
 
     [Fact]

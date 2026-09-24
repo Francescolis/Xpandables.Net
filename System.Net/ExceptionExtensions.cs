@@ -241,6 +241,10 @@ public static class ExceptionExtensions
 			ValidationException => HttpStatusCode.BadRequest,
 			FormatException => HttpStatusCode.BadRequest,
 
+			// 403 - Forbidden: an authenticated caller who is refused. Tested before its base type,
+			// UnauthorizedAccessException, which means the caller is not authenticated.
+			ForbiddenAccessException => HttpStatusCode.Forbidden,
+
 			// 401 - Unauthorized
 			UnauthorizedAccessException => HttpStatusCode.Unauthorized,
 			AuthenticationException => HttpStatusCode.Unauthorized,
