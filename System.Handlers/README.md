@@ -104,9 +104,14 @@ public sealed class LoggingBehavior<TRequest, TResponse>
 
 | Behavior | Interface Required | Description |
 |----------|-------------------|-------------|
-| `AuthorizationBehavior` | `IAuthorizedRequest` | Checks `ClaimsPrincipal` from `IPipelinePrincipalAccessor`. Enforces `RequiredRoles` and optional `PolicyName` |
+| `AuthorizationBehavior` | `IAuthorizedRequest` | Checks `ClaimsPrincipal` from `IPipelinePrincipalAccessor`. Enforces `RequiredRoles` and, through `IPipelinePolicyEvaluator`, the optional `PolicyName` |
 | `CachingBehavior` | `ICacheableRequest` | Caches successful handler results in `IMemoryCache` using `CacheKey` with configurable `AbsoluteExpirationRelativeToNow` |
-| `ExceptionBehavior` | — | Catches exceptions and delegates to `IRequestHandlerException<TRequest, TResponse>`. Combines failures into `AggregateException` if handler also fails |
+| `ExceptionBehavior` | — | Catches exceptions and delegates to `IRequestHandlerException<TRequest, TResponse>`. Combines failures into `AggregateException` if handler also fails. The caller's own cancellation is never handed to the handler |
+
+`StreamAuthorizationBehavior`/`PagedAuthorizationBehavior` and `StreamExceptionBehavior`/`PagedExceptionBehavior`
+do the same for stream and paged requests. Without a registered exception handler, the stream and paged
+exception behaviors return the handler's sequence unchanged, so a failure surfaces where it happens with
+its own stack trace.
 
 ### Authorization example
 
@@ -118,6 +123,18 @@ public sealed record DeleteOrderCommand(Guid OrderId)
     public IReadOnlyCollection<string> RequiredRoles => ["Admin"];
 }
 ```
+
+The caller must be authenticated and hold one of `RequiredRoles`. A request that names a `PolicyName` must
+also satisfy that policy, evaluated by the registered `IPipelinePolicyEvaluator`; **without an evaluator the
+request is refused**. ASP.NET Core applications register the evaluator built on `IAuthorizationService` with
+`AddXAuthorizationPolicyEvaluator()` (Xpandables.AspNetCore.Net), which passes the request as the resource
+being authorized. For stream and paged requests the policy is evaluated when the sequence (or its
+pagination) is first requested, before the handler runs.
+
+An unauthenticated caller is refused with `UnauthorizedAccessException` (HTTP 401). An authenticated caller
+who lacks the roles or does not satisfy the policy is refused with `ForbiddenAccessException` (HTTP 403),
+which derives from `UnauthorizedAccessException`. ASP.NET Core applications provide the current user with
+`AddXHttpContextPrincipalAccessor()`.
 
 ### Caching example
 
@@ -141,10 +158,17 @@ public sealed class GetOrderExceptionHandler
     {
         if (exception is KeyNotFoundException)
             return Order.Empty; // fallback
-        throw; // rethrow
+
+        ExceptionDispatchInfo.Throw(exception); // rethrow, keeping the original stack trace
+        return default!;
     }
 }
 ```
+
+The exception handler is not called for a cancellation the caller requested (an
+`OperationCanceledException` while the dispatch token, or for streams the enumeration token, is
+cancelled): that cancellation propagates as is. A cancellation the caller did not request, such as a
+timeout inside the handler, is handed to it like any other failure.
 
 ---
 
@@ -180,6 +204,9 @@ The mediator resolves the pipeline — behaviors are composed in order, nested a
 ```
 PreBehaviors → Behaviors(reversed) → Handler → Behaviors → PostBehaviors
 ```
+
+Pre-behaviors run for every request shape. For stream and paged requests they run when the sequence (or
+its pagination) is first requested, and nothing after them — behaviors or handler — runs if one fails.
 
 ### Pipeline order configuration
 
@@ -242,6 +269,12 @@ builder.Services.AddXRequestHandlerException<GetOrderQuery, Order, GetOrderExcep
 // Or scan all handlers from assemblies (requires reflection)
 builder.Services.AddXRequestHandlers(typeof(GetOrderHandler).Assembly);
 ```
+
+The scanners (`AddXRequestHandlers`, `AddXPipelineBehaviors`) register every handler or behavior interface a
+sealed class implements. An open generic class is registered as an open generic service when it implements
+the interface over exactly its own type parameters (`LoggingBehavior<TRequest, TResponse> :
+IPipelineBehavior<TRequest, TResponse>`); any other open generic shape throws `NotSupportedException` at
+registration, naming the type.
 
 ---
 
@@ -430,7 +463,7 @@ builder.Services.AddXExceptionBehavior();
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Handlers` | `IRequestBase`, `IRequest`, `IRequest<TResponse>`, `IStreamRequest<TResponse>`, `IStreamPagedRequest<TResponse>`, `IRequestHandler<TRequest>`, `IRequestHandler<TRequest, TResponse>`, `IStreamRequestHandler<TRequest, TResponse>`, `IStreamPagedRequestHandler<TRequest, TResponse>`, `IMediator`, `IPipelineBehavior<TRequest>`, `IPipelineBehavior<TRequest, TResponse>`, `IStreamPipelineBehavior<TRequest, TResponse>`, `IStreamPagedPipelineBehavior<TRequest, TResponse>`, `IPipelinePreBehavior<TRequest>`, `IPipelinePostBehavior<TRequest>`, `IPipelinePostBehavior<TRequest, TResponse>`, `IStreamPipelinePostBehavior<TRequest, TResponse>`, `IStreamPagedPipelinePostBehavior<TRequest, TResponse>`, `IRequestHandlerException<TRequest>`, `IRequestHandlerException<TRequest, TResponse>`, `IAuthorizedRequest`, `ICacheableRequest`, `IPipelinePrincipalAccessor`, `HandlerOptions`, `AuthorizationBehavior<TRequest, TResponse>`, `CachingBehavior<TRequest, TResponse>`, `ExceptionBehavior<TRequest, TResponse>` |
+| `System.Handlers` | `IRequestBase`, `IRequest`, `IRequest<TResponse>`, `IStreamRequest<TResponse>`, `IStreamPagedRequest<TResponse>`, `IRequestHandler<TRequest>`, `IRequestHandler<TRequest, TResponse>`, `IStreamRequestHandler<TRequest, TResponse>`, `IStreamPagedRequestHandler<TRequest, TResponse>`, `IMediator`, `IPipelineBehavior<TRequest>`, `IPipelineBehavior<TRequest, TResponse>`, `IStreamPipelineBehavior<TRequest, TResponse>`, `IStreamPagedPipelineBehavior<TRequest, TResponse>`, `IPipelinePreBehavior<TRequest>`, `IPipelinePostBehavior<TRequest>`, `IPipelinePostBehavior<TRequest, TResponse>`, `IStreamPipelinePostBehavior<TRequest, TResponse>`, `IStreamPagedPipelinePostBehavior<TRequest, TResponse>`, `IRequestHandlerException<TRequest>`, `IRequestHandlerException<TRequest, TResponse>`, `IAuthorizedRequest`, `ICacheableRequest`, `IPipelinePrincipalAccessor`, `IPipelinePolicyEvaluator`, `HandlerOptions`, `AuthorizationBehavior<TRequest, TResponse>`, `CachingBehavior<TRequest, TResponse>`, `ExceptionBehavior<TRequest, TResponse>` |
 | `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
 | `System.Handlers.Generated` *(generated)* | `GeneratedMediator`, `GeneratedMediatorRegistration`, `ServiceCollectionGeneratedHandlerExtensions` |
 

@@ -26,8 +26,11 @@ public sealed record HandlerOptions
 	/// Gets the default handler options configuration.
 	/// </summary>
 	/// <remarks>
-	/// <para>Includes ExceptionBehavior (order 0), AuthorizationBehavior (order 1), and CachingBehavior (order
-	/// 2) as behavior orders. A lower order runs further out, so an exception behavior wraps everything else.</para>
+	/// <para>Includes ExceptionBehavior (order 0), AuthorizationBehavior (order 1), CachingBehavior (order 2),
+	/// ValidationBehavior (order 3) and DataUnitOfWorkBehavior (order 4) as behavior orders — the last two from
+	/// Xpandables.AspNetCore.Net, named here so that a request is validated before a transaction is opened — and the
+	/// stream and paged counterparts of the first two at the same orders. A lower order runs further out, so an
+	/// exception behavior wraps everything else.</para>
 	/// <para>Authorization must run before caching: a cache hit returns without calling the rest of the
 	/// pipeline, so a caching behavior placed outside the authorization behavior would hand a response
 	/// cached for an authorized caller to any later caller, without checking them.</para>
@@ -50,6 +53,36 @@ public sealed record HandlerOptions
 			{
 				PipelineName = nameof(CachingBehavior<,>),
 				Order = 2
+			},
+			new()
+			{
+				PipelineName = "ValidationBehavior",
+				Order = 3
+			},
+			new()
+			{
+				PipelineName = "DataUnitOfWorkBehavior",
+				Order = 4
+			},
+			new()
+			{
+				PipelineName = nameof(StreamExceptionBehavior<,>),
+				Order = 0
+			},
+			new()
+			{
+				PipelineName = nameof(PagedExceptionBehavior<,>),
+				Order = 0
+			},
+			new()
+			{
+				PipelineName = nameof(StreamAuthorizationBehavior<,>),
+				Order = 1
+			},
+			new()
+			{
+				PipelineName = nameof(PagedAuthorizationBehavior<,>),
+				Order = 1
 			}
 		}.AsReadOnly(),
 

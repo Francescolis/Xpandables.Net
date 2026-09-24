@@ -27,14 +27,14 @@ public sealed class AuthorizationBehaviorTests
 	}
 
 	[Fact]
-	public async Task HandleAsync_WhenRequiredRoleMissing_ThrowsUnauthorizedAccessException()
+	public async Task HandleAsync_WhenRequiredRoleMissing_ThrowsForbiddenAccessException()
 	{
 		var identity = new ClaimsIdentity("test");
 		var principal = new ClaimsPrincipal(identity);
 		var accessor = new FakePrincipalAccessor(principal);
 		var behavior = new AuthorizationBehavior<RoleTestRequest, string>(accessor);
 
-		await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+		await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
 			behavior.HandleAsync(new RoleTestRequest(), () => ValueTask.FromResult("ok")).AsTask());
 	}
 

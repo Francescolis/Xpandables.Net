@@ -360,11 +360,18 @@ public static class HandlerServiceCollectionExtensions
 	/// <remarks>Scans assemblies for sealed classes implementing <see cref="IRequestHandler{TRequest}"/>, 
 	/// <see cref="IRequestHandler{TRequest, TResponse}"/>, <see cref="IRequestHandlerException{TRequest}"/>,
 	/// <see cref="IRequestHandlerException{TRequest, TResponse}"/>, <see cref="IStreamRequestHandler{TRequest, TResponse}"/>,
-	/// or <see cref="IStreamPagedRequestHandler{TRequest, TResponse}"/> and registers them as scoped services.
+	/// or <see cref="IStreamPagedRequestHandler{TRequest, TResponse}"/> and registers them as scoped services,
+	/// once for each of these interfaces a class implements.
+	/// <para>An open generic class is registered as an open generic service when it implements the interface
+	/// over exactly its own type parameters, in order (<c>Handler&lt;TRequest, TResponse&gt; :
+	/// IRequestHandler&lt;TRequest, TResponse&gt;</c>). Any other open generic shape cannot be expressed to the
+	/// container and is rejected.</para>
 	/// </remarks>
 	/// <param name="services">The service collection to add the handlers to.</param>
 	/// <param name="assemblies">The assemblies to scan for handler types. If empty or null, uses the calling assembly.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <exception cref="NotSupportedException">An open generic class implements a handler interface over type
+	/// arguments other than exactly its own type parameters.</exception>
 	[RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which handlers are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator instead — it emits the equivalent explicit AddXRequestHandler<,,>() calls at compile time.")]
 	[RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Use the Xpandables source generator for AOT applications.")]
 	public static IServiceCollection AddXRequestHandlers(
@@ -381,6 +388,7 @@ public static class HandlerServiceCollectionExtensions
 		var responseExceptionHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
 		var streamHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
 		var pagedStreamHandlers = new List<(Type Handler, Type Request, Type Response)>(128);
+		var openGenericHandlers = new List<(Type Service, Type Handler)>();
 
 		foreach (Assembly assembly in assembliesArray)
 		{
@@ -421,46 +429,44 @@ public static class HandlerServiceCollectionExtensions
 
 					Type genericDef = iface.GetGenericTypeDefinition();
 
+					// Every handler interface of the class is registered: a class may handle several
+					// requests, or handle a request and its exceptions.
+					if (Array.IndexOf(s_handlerDefinitions, genericDef) < 0)
+					{
+						continue;
+					}
+
+					if (type.IsGenericTypeDefinition)
+					{
+						openGenericHandlers.Add((genericDef, RequireOpenGenericOver(type, iface)));
+						continue;
+					}
+
+					Type[] args = iface.GetGenericArguments();
+
 					if (genericDef == typeof(IRequestHandler<,>))
 					{
-						Type[] args = iface.GetGenericArguments();
 						responseHandlers.Add((type, args[0], args[1]));
-						break;
 					}
-
-					if (genericDef == typeof(IRequestHandler<>))
+					else if (genericDef == typeof(IRequestHandler<>))
 					{
-						Type[] args = iface.GetGenericArguments();
 						voidHandlers.Add((type, args[0]));
-						break;
 					}
-
-					if (genericDef == typeof(IRequestHandlerException<,>))
+					else if (genericDef == typeof(IRequestHandlerException<,>))
 					{
-						Type[] args = iface.GetGenericArguments();
 						responseExceptionHandlers.Add((type, args[0], args[1]));
-						break;
 					}
-
-					if (genericDef == typeof(IRequestHandlerException<>))
+					else if (genericDef == typeof(IRequestHandlerException<>))
 					{
-						Type[] args = iface.GetGenericArguments();
 						voidExceptionHandlers.Add((type, args[0]));
-						break;
 					}
-
-					if (genericDef == typeof(IStreamRequestHandler<,>))
+					else if (genericDef == typeof(IStreamRequestHandler<,>))
 					{
-						Type[] args = iface.GetGenericArguments();
 						streamHandlers.Add((type, args[0], args[1]));
-						break;
 					}
-
-					if (genericDef == typeof(IStreamPagedRequestHandler<,>))
+					else
 					{
-						Type[] args = iface.GetGenericArguments();
 						pagedStreamHandlers.Add((type, args[0], args[1]));
-						break;
 					}
 				}
 			}
@@ -499,7 +505,59 @@ public static class HandlerServiceCollectionExtensions
 			TryAddResolver(services, typeof(StreamPagedRequestResolver<,>), [requestType, responseType]);
 		}
 
+		foreach ((Type serviceType, Type handlerType) in openGenericHandlers)
+		{
+			services.TryAdd(ServiceDescriptor.Scoped(serviceType, handlerType));
+		}
+
 		return services;
+	}
+
+	private static readonly Type[] s_handlerDefinitions =
+	[
+		typeof(IRequestHandler<,>),
+		typeof(IRequestHandler<>),
+		typeof(IRequestHandlerException<,>),
+		typeof(IRequestHandlerException<>),
+		typeof(IStreamRequestHandler<,>),
+		typeof(IStreamPagedRequestHandler<,>)
+	];
+
+	private static readonly Type[] s_behaviorDefinitions =
+	[
+		typeof(IPipelineBehavior<,>),
+		typeof(IPipelineBehavior<>),
+		typeof(IPipelinePreBehavior<>),
+		typeof(IPipelinePostBehavior<,>),
+		typeof(IPipelinePostBehavior<>),
+		typeof(IStreamPipelineBehavior<,>),
+		typeof(IStreamPagedPipelineBehavior<,>),
+		typeof(IStreamPipelinePostBehavior<,>),
+		typeof(IStreamPagedPipelinePostBehavior<,>)
+	];
+
+	/// <summary>
+	/// Returns <paramref name="openType"/> when it implements <paramref name="closedInterface"/> over exactly its
+	/// own type parameters, in order — the only open generic shape the container can register
+	/// (<c>IService&lt;,&gt;</c> → <c>Impl&lt;,&gt;</c>).
+	/// </summary>
+	/// <remarks>
+	/// Any other shape used to be registered as a service closed over the type's own parameters, which the
+	/// container rejects when the provider is built, far from the scan that produced it.
+	/// </remarks>
+	/// <exception cref="NotSupportedException">The interface's type arguments are not the type's parameters.</exception>
+	private static Type RequireOpenGenericOver(Type openType, Type closedInterface)
+	{
+		if (!openType.GetGenericArguments().SequenceEqual(closedInterface.GetGenericArguments()))
+		{
+			throw new NotSupportedException(
+				$"The open generic type '{openType.FullName ?? openType.Name}' implements '{closedInterface.Name}' over " +
+				"type arguments that are not exactly its own type parameters, in order. The container can only " +
+				"register an open generic type against the open service over the same parameters. Register the " +
+				"closed types it serves explicitly instead.");
+		}
+
+		return openType;
 	}
 
 	/// <summary>
@@ -556,10 +614,16 @@ public static class HandlerServiceCollectionExtensions
 	/// <see cref="IStreamPipelineBehavior{TRequest, TResponse}"/>, <see cref="IStreamPagedPipelineBehavior{TRequest, TResponse}"/>,
 	/// <see cref="IStreamPipelinePostBehavior{TRequest, TResponse}"/>, or <see cref="IStreamPagedPipelinePostBehavior{TRequest, TResponse}"/>
 	/// and registers them as scoped services.
+	/// <para>An open generic class is registered as an open generic service when it implements the interface
+	/// over exactly its own type parameters, in order (<c>LoggingBehavior&lt;TRequest, TResponse&gt; :
+	/// IPipelineBehavior&lt;TRequest, TResponse&gt;</c>); it then applies to every request that satisfies its
+	/// constraints. Any other open generic shape cannot be expressed to the container and is rejected.</para>
 	/// </remarks>
 	/// <param name="services">The service collection to add the behaviors to.</param>
 	/// <param name="assemblies">The assemblies to scan for behavior types. If empty or null, uses the calling assembly.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <exception cref="NotSupportedException">An open generic class implements a behavior interface over type
+	/// arguments other than exactly its own type parameters.</exception>
 	[RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which behaviors are used, so they may be removed. For a trim-safe and AOT-safe application, register behaviors explicitly with AddXPipelineBehavior<,,>().")]
 	[RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Register behaviors explicitly with AddXPipelineBehavior<,,>() for AOT applications.")]
 	public static IServiceCollection AddXPipelineBehaviors(
@@ -579,6 +643,7 @@ public static class HandlerServiceCollectionExtensions
 		var pagedBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
 		var streamPostBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
 		var pagedPostBehaviors = new List<(Type Behavior, Type Request, Type Response)>(128);
+		var openGenericBehaviors = new List<(Type Service, Type Behavior)>();
 
 		foreach (Assembly assembly in assembliesArray)
 		{
@@ -618,6 +683,18 @@ public static class HandlerServiceCollectionExtensions
 					}
 
 					Type genericDef = iface.GetGenericTypeDefinition();
+
+					if (Array.IndexOf(s_behaviorDefinitions, genericDef) < 0)
+					{
+						continue;
+					}
+
+					if (type.IsGenericTypeDefinition)
+					{
+						openGenericBehaviors.Add((genericDef, RequireOpenGenericOver(type, iface)));
+						continue;
+					}
+
 					Type[] args = iface.GetGenericArguments();
 
 					if (genericDef == typeof(IPipelineBehavior<,>))
@@ -703,6 +780,11 @@ public static class HandlerServiceCollectionExtensions
 		foreach ((Type behaviorType, Type requestType, Type responseType) in pagedPostBehaviors)
 		{
 			AddScopedClosed(services, typeof(IStreamPagedPipelinePostBehavior<,>), [requestType, responseType], behaviorType);
+		}
+
+		foreach ((Type serviceType, Type behaviorType) in openGenericBehaviors)
+		{
+			services.Add(ServiceDescriptor.Scoped(serviceType, behaviorType));
 		}
 
 		return services;

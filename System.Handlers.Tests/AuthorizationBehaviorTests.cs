@@ -60,14 +60,14 @@ public sealed class AuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_RequiredRoleMissing_ThrowsUnauthorizedAccessException()
+    public async Task HandleAsync_RequiredRoleMissing_ThrowsForbiddenAccessException()
     {
         var identity = new ClaimsIdentity("test");
         var principal = new ClaimsPrincipal(identity);
         var accessor = new FakePrincipalAccessor(principal);
         var behavior = new AuthorizationBehavior<RoleRequest, string>(accessor);
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
             behavior.HandleAsync(new RoleRequest(), () => ValueTask.FromResult("ok")).AsTask());
     }
 
@@ -100,7 +100,7 @@ public sealed class AuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_UserHasNoneOfMultipleRequiredRoles_ThrowsUnauthorizedAccessException()
+    public async Task HandleAsync_UserHasNoneOfMultipleRequiredRoles_ThrowsForbiddenAccessException()
     {
         var identity = new ClaimsIdentity("test");
         identity.AddClaim(new Claim(identity.RoleClaimType, "viewer"));
@@ -108,7 +108,7 @@ public sealed class AuthorizationBehaviorTests
         var accessor = new FakePrincipalAccessor(principal);
         var behavior = new AuthorizationBehavior<MultiRoleRequest, string>(accessor);
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
             behavior.HandleAsync(new MultiRoleRequest(), () => ValueTask.FromResult("ok")).AsTask());
     }
 
@@ -131,16 +131,15 @@ public sealed class AuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_WithPolicyName_DoesNotAffectAuthorization()
+    public async Task HandleAsync_WithPolicyNameAndNoEvaluator_IsRefused()
     {
         var identity = new ClaimsIdentity("test");
         var principal = new ClaimsPrincipal(identity);
         var accessor = new FakePrincipalAccessor(principal);
         var behavior = new AuthorizationBehavior<PolicyRequest, string>(accessor);
 
-        string result = await behavior.HandleAsync(new PolicyRequest(), () => ValueTask.FromResult("with_policy"));
-
-        Assert.Equal("with_policy", result);
+        await Assert.ThrowsAsync<ForbiddenAccessException>(() =>
+            behavior.HandleAsync(new PolicyRequest(), () => ValueTask.FromResult("with_policy")).AsTask());
     }
 }
 

@@ -46,7 +46,7 @@ public sealed class AuthorizationBeforeCachingTests
 
 		accessor.Principal = new ClaimsPrincipal(new ClaimsIdentity("test"));
 
-		await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SendAsync(provider));
+		await Assert.ThrowsAsync<ForbiddenAccessException>(() => SendAsync(provider));
 	}
 
 	[Fact]
