@@ -55,26 +55,24 @@ bool isValid = validator.TryValidate(request, results);
 
 ### Composite Validator
 
-Combine multiple validators for the same type:
+`CompositeValidator<T>` runs every validator registered for a type, in `Order`, and merges their results.
+It is what `ICompositeValidator<T>` resolves to, and what the provider and the factory return when a type has
+more than one validator: the DataAnnotations validator and your custom validators all run, whichever path
+(the mediator's `ValidationBehavior` or the endpoint filter) validates the request.
 
 ```csharp
-public sealed class CreateUserCompositeValidator
-    : CompositeValidator<CreateUserRequest>
-{
-    public CreateUserCompositeValidator(
-        IValidatorFactory factory,
-        CreateUserValidator primaryValidator)
-    {
-        // Automatically discovers and aggregates all validators for the type
-    }
-}
+// Resolved from the container: all IValidator<CreateUserRequest> registrations
+ICompositeValidator<CreateUserRequest> validator = services.GetRequiredService<ICompositeValidator<CreateUserRequest>>();
 
-// Or use parallel validation
-public sealed class ParallelValidator : CompositeValidator<CreateUserRequest>
-{
-    protected override bool EnableParallelValidation => true;
-}
+// Or built by hand, optionally validating in parallel (only with validators that share no scoped state)
+var composite = new CompositeValidator<CreateUserRequest>([new CreateUserValidator(), new DefaultValidator<CreateUserRequest>()],
+    enableParallelValidation: true);
 ```
+
+A type that implements `IRequiresValidation` and has **no** validator is a configuration error:
+`CompositeValidator<T>` and the endpoint validator throw `InvalidOperationException` instead of letting the
+request through unvalidated. In a trimmed or Native AOT application, where assembly scanning is not
+available, register the validators explicitly.
 
 ### Default Validator
 
@@ -134,8 +132,9 @@ var negated = !nameSpec;                          // NOT
 // Check
 bool isValid = validUser.IsSatisfiedBy(user);
 
-// Use in LINQ queries
-var query = users.Where(validUser.Expression.Compile());
+// Use in LINQ queries (the predicate is compiled once per specification)
+var query = users.Where(validUser);
+Func<User, bool> predicate = validUser;
 
 // Use with IQueryable
 var adults = dbContext.Users.Where(ageSpec.Expression);
@@ -178,8 +177,15 @@ builder.Services.AddXValidators(typeof(CreateUserValidator).Assembly);
 // Register individual components
 builder.Services.AddXValidatorFactory();
 builder.Services.AddXValidatorProvider();
-builder.Services.AddXCompositeValidator<CreateUserRequest>();
+builder.Services.AddXCompositeValidator();
+builder.Services.AddTransient<IValidator<CreateUserRequest>, CreateUserValidator>();
+builder.Services.AddSingleton<IValidatorResolver, ValidatorResolver<CreateUserRequest>>();
 ```
+
+The parameterless `AddXValidatorFactory()` and `AddXValidatorProvider()` register the defaults only when no
+factory or provider is registered yet, so a custom one registered before is kept; the generic overloads
+(`AddXValidatorProvider<TProvider>()`) replace the registration. Assembly scanning skips open generic
+argument types, and rejects an open generic validator that does not validate its own type parameter.
 
 `AddXValidators` is the complete registration shortcut. It registers the default validator, provider, factory, composite validator, validators discovered in the supplied assemblies, and resolvers for `IRequiresValidation` request types.
 

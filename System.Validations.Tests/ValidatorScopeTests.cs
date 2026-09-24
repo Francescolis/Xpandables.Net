@@ -22,10 +22,12 @@ public sealed class ValidatorScopeTests
 		using IServiceScope first = provider.CreateScope();
 		using IServiceScope second = provider.CreateScope();
 
-		var firstValidator = (ScopedValidator)first.ServiceProvider.GetRequiredService<IValidatorProvider>()
-			.TryGetValidator(typeof(ScopedEntity))!;
-		var secondValidator = (ScopedValidator)second.ServiceProvider.GetRequiredService<IValidatorProvider>()
-			.TryGetValidator(typeof(ScopedEntity))!;
+		// The provider now returns every validator of the type (the DataAnnotations one included) as a composite;
+		// the instance under test is the ScopedValidator it built.
+		_ = first.ServiceProvider.GetRequiredService<IValidatorProvider>().TryGetValidator(typeof(ScopedEntity));
+		ScopedValidator firstValidator = ScopedValidator.LastCreated!;
+		_ = second.ServiceProvider.GetRequiredService<IValidatorProvider>().TryGetValidator(typeof(ScopedEntity));
+		ScopedValidator secondValidator = ScopedValidator.LastCreated!;
 
 		Assert.Same(first.ServiceProvider.GetRequiredService<RequestState>(), firstValidator.State);
 		Assert.Same(second.ServiceProvider.GetRequiredService<RequestState>(), secondValidator.State);
@@ -40,8 +42,8 @@ public sealed class ValidatorScopeTests
 		DisposableValidator validator;
 		using (IServiceScope scope = provider.CreateScope())
 		{
-			validator = (DisposableValidator)scope.ServiceProvider.GetRequiredService<IValidatorProvider>()
-				.TryGetValidator(typeof(DisposableEntity))!;
+			_ = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().TryGetValidator(typeof(DisposableEntity));
+			validator = DisposableValidator.LastCreated!;
 			Assert.False(validator.IsDisposed);
 		}
 
@@ -76,15 +78,27 @@ public sealed class ValidatorScopeTests
 
 	public sealed record DisposableEntity : IRequiresValidation;
 
-	public sealed class ScopedValidator(RequestState state) : Validator<ScopedEntity>
+	public sealed class ScopedValidator : Validator<ScopedEntity>
 	{
-		public RequestState State { get; } = state;
+		public ScopedValidator(RequestState state)
+		{
+			State = state;
+			LastCreated = this;
+		}
+
+		public static ScopedValidator? LastCreated { get; private set; }
+
+		public RequestState State { get; }
 
 		public override IReadOnlyCollection<ValidationResult> Validate(ScopedEntity instance) => [];
 	}
 
 	public sealed class DisposableValidator : Validator<DisposableEntity>, IDisposable
 	{
+		public DisposableValidator() => LastCreated = this;
+
+		public static DisposableValidator? LastCreated { get; private set; }
+
 		public bool IsDisposed { get; private set; }
 
 		public override IReadOnlyCollection<ValidationResult> Validate(DisposableEntity instance) => [];

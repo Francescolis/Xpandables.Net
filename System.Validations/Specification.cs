@@ -427,6 +427,17 @@ public abstract record Specification
 public record Specification<TSource> : Specification, ISpecification<TSource>
 {
 	private readonly Lazy<Expression<Func<TSource, bool>>> _expression;
+	private Func<TSource, bool>? _predicate;
+
+	/// <summary>
+	/// The compiled predicate, compiled once per specification.
+	/// </summary>
+	/// <remarks>Evaluating a specification used to compile its expression on every call — under Native AOT, a
+	/// fresh interpreted delegate each time. A race compiles it twice at worst; one result is kept.</remarks>
+	internal Func<TSource, bool> Predicate =>
+		Volatile.Read(ref _predicate)
+			?? Interlocked.CompareExchange(ref _predicate, Expression.Compile(), null)
+			?? _predicate!;
 
 	/// <inheritdoc/>
 	public Expression<Func<TSource, bool>> Expression => _expression.Value;
@@ -502,7 +513,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public bool IsSatisfiedBy(TSource source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
-		return Expression.Compile().Invoke(source);
+		return Predicate(source);
 	}
 
 	/// <inheritdoc/>
@@ -627,7 +638,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public static implicit operator Func<TSource, bool>(Specification<TSource> specification)
 	{
 		ArgumentNullException.ThrowIfNull(specification);
-		return specification.Expression.Compile();
+		return specification.Predicate;
 	}
 
 	/// <summary>

@@ -41,8 +41,9 @@ public sealed class ValidatorResolverTests
     }
 
     [Fact]
-    public void Resolve_WithDefaultAndSpecific_FiltersDefault()
+    public void Resolve_WithDefaultAndSpecific_RunsBoth()
     {
+        // The DataAnnotations validator is no longer dropped when a specific validator exists.
         var services = new ServiceCollection();
         services.AddTransient<IValidator<TestEntity>, DefaultValidator<TestEntity>>();
         services.AddTransient<IValidator<TestEntity>, TestValidator>();
@@ -50,7 +51,7 @@ public sealed class ValidatorResolverTests
         var resolver = new ValidatorResolver<TestEntity>();
 		IValidator? result = resolver.Resolve(provider);
 
-        Assert.IsType<TestValidator>(result);
+        Assert.IsType<CompositeValidator<TestEntity>>(result);
     }
 
     [Fact]

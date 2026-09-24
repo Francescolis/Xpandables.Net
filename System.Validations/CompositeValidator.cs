@@ -46,6 +46,8 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	/// <inheritdoc/>
 	public override IReadOnlyCollection<ValidationResult> Validate(TArgument instance)
 	{
+		ThrowIfNoValidator();
+
 		var failureResult = new List<ValidationResult>();
 		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
 		{
@@ -66,6 +68,8 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		TArgument instance,
 		CancellationToken cancellationToken = default)
 	{
+		ThrowIfNoValidator();
+
 		if (_enableParallelValidation)
 		{
 			return await ValidateParallelAsync(instance, cancellationToken).ConfigureAwait(false);
@@ -92,6 +96,20 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		return failureResult.Count == 0
 			? Array.Empty<ValidationResult>()
 			: failureResult;
+	}
+
+	/// <summary>
+	/// A type that requires validation and has no validator is a configuration error, reported as such.
+	/// </summary>
+	/// <remarks>It used to validate as successful: in a trimmed or ahead-of-time compiled application, where the
+	/// reflection-based registration of the DataAnnotations validator is not available, every request then went
+	/// through unvalidated without any sign.</remarks>
+	private void ThrowIfNoValidator()
+	{
+		if (!_validators.Any())
+		{
+			throw new InvalidOperationException(ValidatorComposition.NoValidatorMessage(typeof(TArgument)));
+		}
 	}
 
 	private async ValueTask<IReadOnlyCollection<ValidationResult>> ValidateParallelAsync(

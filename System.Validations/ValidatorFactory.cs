@@ -45,6 +45,7 @@ public sealed class ValidatorFactory(
 	/// <inheritdoc/>
 	IValidator<TArgument>? IValidatorFactory.CreateValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
 	{
-		return serviceProvider.GetService<IValidator<TArgument>>();
+		// All of them, not the last registered one.
+		return ValidatorComposition.Compose(serviceProvider.GetServices<IValidator<TArgument>>());
 	}
 }

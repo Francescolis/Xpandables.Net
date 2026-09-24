@@ -102,33 +102,31 @@ public sealed class CompositeValidatorTests
     }
 
     [Fact]
-    public void Validate_WithEmptyValidators_ReturnsEmpty()
+    public void Validate_WithEmptyValidators_Throws()
     {
+        // A type to validate without any validator is a configuration error, not a valid instance.
         var composite = new CompositeValidator<TestEntity>([]);
         var entity = new TestEntity { Name = "test" };
-		IReadOnlyCollection<ValidationResult> results = composite.Validate(entity);
 
-        Assert.Empty(results);
+        Assert.Throws<InvalidOperationException>(() => composite.Validate(entity));
     }
 
     [Fact]
-    public async Task ValidateAsync_Sequential_WithEmptyValidators_ReturnsEmpty()
+    public async Task ValidateAsync_Sequential_WithEmptyValidators_Throws()
     {
         var composite = new CompositeValidator<TestEntity>([]);
         var entity = new TestEntity { Name = "test" };
-		IReadOnlyCollection<ValidationResult> results = await composite.ValidateAsync(entity);
 
-        Assert.Empty(results);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await composite.ValidateAsync(entity));
     }
 
     [Fact]
-    public async Task ValidateAsync_Parallel_WithEmptyValidators_ReturnsEmpty()
+    public async Task ValidateAsync_Parallel_WithEmptyValidators_Throws()
     {
         var composite = new CompositeValidator<TestEntity>([], enableParallelValidation: true);
         var entity = new TestEntity { Name = "test" };
-		IReadOnlyCollection<ValidationResult> results = await composite.ValidateAsync(entity);
 
-        Assert.Empty(results);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await composite.ValidateAsync(entity));
     }
 
     [Fact]

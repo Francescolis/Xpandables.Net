@@ -90,19 +90,23 @@ public static class IValiadatorExtensions
 	/// Adds the default Validator factory to the service collection.
 	/// </summary>
 	/// <remarks>Call this method during application startup to configure Validator support. This
-	/// method registers the default implementation of the validator factory; to use a custom factory, use the
-	/// generic overload.</remarks>
+	/// method registers the default implementation of the validator factory, unless a factory is already
+	/// registered: a custom factory registered before is kept. To replace the registration, use the generic
+	/// overload.</remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XValidator factory registered. This enables
 	/// Validator-based validation in the application's dependency injection container.</returns>
-	public static IServiceCollection AddXValidatorFactory(this IServiceCollection services) =>
-		services.AddXValidatorFactory<ValidatorFactory>();
+	public static IServiceCollection AddXValidatorFactory(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAdd(new ServiceDescriptor(typeof(IValidatorFactory), typeof(ValidatorFactory), ServiceLifetime.Scoped));
+		return services;
+	}
 
 	/// <summary>
 	/// Registers the specified validator provider type as a scoped service in the dependency injection container.
 	/// </summary>
-	/// <remarks>If a service of type IValidatorProvider has already been registered, this method does
-	/// not overwrite the existing registration.</remarks>
+	/// <remarks>Replaces any existing <see cref="IValidatorProvider"/> registration.</remarks>
 	/// <typeparam name="TValidatorProvider">The type of the validator provider to register. Must implement the IValidatorProvider interface and have a
 	/// public constructor.</typeparam>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
@@ -136,13 +140,18 @@ public static class IValiadatorExtensions
 	/// Adds the default Validator provider to the service collection.
 	/// </summary>
 	/// <remarks>Call this method during application startup to configure Validator support. This
-	/// method registers the default implementation of the validator provider; to use a custom provider, use the
-	/// generic overload.</remarks>
+	/// method registers the default implementation of the validator provider, unless a provider is already
+	/// registered: a custom provider registered before is kept. To replace the registration, use the generic
+	/// overload.</remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XValidator provider registered. This enables
 	/// Validator-based validation in the application's dependency injection container.</returns>
-	public static IServiceCollection AddXValidatorProvider(this IServiceCollection services) =>
-		services.AddXValidatorProvider<ValidatorProvider>();
+	public static IServiceCollection AddXValidatorProvider(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAdd(new ServiceDescriptor(typeof(IValidatorProvider), typeof(ValidatorProvider), ServiceLifetime.Scoped));
+		return services;
+	}
 
 	/// <summary>
 	/// Registers validators and their resolvers for types found in the specified assemblies, enabling validation support
@@ -170,9 +179,14 @@ public static class IValiadatorExtensions
 		services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IValidator<>), typeof(DefaultValidator<>)));
 
 		// register IValidatorResolver for each argument that implements IRequiresValidation
+		// Only concrete, closed types can be validated: an open generic argument type produced a resolver closed
+		// over the type's own parameters, which the container cannot build — and every resolution of the
+		// resolvers then failed.
 		var argumentTypes = assembliesArray
 			 .SelectMany(assembly => assembly.GetTypes())
-			 .Where(type => typeof(IRequiresValidation).IsAssignableFrom(type))
+			 .Where(type => typeof(IRequiresValidation).IsAssignableFrom(type)
+				 && !type.IsInterface
+				 && !type.ContainsGenericParameters)
 			 .Select(type => type)
 			 .ToList();
 
@@ -204,9 +218,23 @@ public static class IValiadatorExtensions
 
 		foreach (var validatorType in validatorTypes)
 		{
-			if (validatorType.ValidatorType.IsGenericType
-				&& validatorType.ValidatorType.GetGenericTypeDefinition() != typeof(DefaultValidator<>))
+			if (validatorType.ValidatorType.IsGenericTypeDefinition)
 			{
+				if (validatorType.ValidatorType == typeof(DefaultValidator<>))
+				{
+					continue;
+				}
+
+				// An open generic validator can be registered only against IValidator<> over its own type
+				// parameter; any other shape cannot be expressed to the container.
+				if (!validatorType.ArgumentType.IsGenericParameter)
+				{
+					throw new NotSupportedException(
+						$"The open generic validator '{validatorType.ValidatorType.FullName}' validates " +
+						$"'{validatorType.ArgumentType}', not its own type parameter. The container can only register an " +
+						"open generic validator as IValidator<T> over its parameter. Register the closed validators explicitly.");
+				}
+
 				services.TryAddEnumerable(ServiceDescriptor.Transient(
 					typeof(IValidator<>),
 					validatorType.ValidatorType));

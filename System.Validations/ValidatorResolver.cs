@@ -37,14 +37,9 @@ public sealed class ValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAcc
 	/// <inheritdoc/>
 	public IValidator? Resolve(IServiceProvider serviceProvider)
 	{
-		var validators = serviceProvider.GetServices<IValidator<TArgument>>().ToList();
-		Type builtInValidatorType = typeof(DefaultValidator<TArgument>);
-		if (validators.Count > 1)
-		{
-			// Remove the built-in validator if a specific validator is registered.
-			validators = [.. validators.Where(validator => validator.GetType() != builtInValidatorType)];
-		}
-
-		return validators.FirstOrDefault();
+		// Every validator registered for the type runs, the DataAnnotations one included — as through the
+		// mediator's CompositeValidator. Returning only the first custom validator dropped the others and the
+		// [Required]/[Range] checks as soon as one custom validator existed.
+		return ValidatorComposition.Compose(serviceProvider.GetServices<IValidator<TArgument>>());
 	}
 }
