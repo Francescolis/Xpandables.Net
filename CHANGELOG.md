@@ -1,3 +1,80 @@
+## v10.0.16 - 2026-09-24
+
+Security and corruption fixes. No public API is removed or changed; the behaviour changes are listed
+with each fix. Every fix ships with a regression test that fails on 10.0.15.
+
+### Xpandables.Rests — requests built with `RestRequestBuilder` are safe to share
+
+- **Fixed** one caller's credentials being sent on another caller's request. A definition built by
+  `RestRequestBuilder` stored the path, authentication header and headers its factories computed in
+  its own fields during attribute building, and the composers read them back after the interceptors
+  had awaited. A definition kept in a static field and sent concurrently therefore carried another
+  send's bearer token (reproduced: 1 999 of 2 000 concurrent sends). The definition is now
+  immutable; `RestClient` resolves a per-send snapshot, and each factory runs exactly once per send.
+- **Fixed** a built definition changing when its builder, or a collection passed to it, was modified
+  after `Build()`. The definition owns a copy of the builder state and hands out read-only views.
+- **Fixed** failure results carrying `HttpClient.DefaultRequestHeaders`, typically including the
+  `Authorization` header, which a result header writer could then send to a browser.
+- **Fixed** request-dependent services resolved from the root provider. `RestClient` now receives the
+  services of the scope that resolved it (new constructor, used by the container) and passes them to
+  attribute builders (`IRestAttributeProvider.GetRestAttribute(request, serviceProvider)`), to
+  composers and interceptors (resolved per send, `RestRequestContext.Services`,
+  `RestResponseContext.Services`) and to stream deserializers (new `CreateDeserializer(type,
+  serviceProvider)` / `TryGetDeserializer(type, serviceProvider)` overloads). The default
+  `RestRequestFactory` and `RestResponseFactory` registrations no longer capture transient
+  interceptors in a singleton. The new interface members have default implementations.
+
+### Xpandables.Net — `ElementCollection` storage is never shared implicitly
+
+- **Fixed** `ElementCollection.Empty` being one process-wide mutable instance, which `Copy()` of an
+  empty collection and several APIs (`ToErrors()`, validation and exception extensions, the JSON
+  converter for `null`) handed out. The first caller to add to it wrote into every later "empty"
+  collection — headers and errors of unrelated requests — and concurrent adds corrupted it.
+  `Empty` and `Copy()` now return a new collection. Same fix for `ConcurrentElementCollection.Empty`.
+- **Fixed** `ElementCollection.Equals` returning `true` for collections of different sizes, and
+  `GetHashCode` depending on insertion order and key casing while `Equals` did not.
+- **Fixed** `ToDictionary()` and the conversion to `ReadOnlyDictionary` producing case-sensitive
+  dictionaries from a case-insensitive collection, and `FromDictionary` storing keys that differ only
+  in case twice.
+- **Fixed** `Result.ToResult<TValue>()` sharing its headers, errors and extensions with the source
+  result.
+- **Changed** adding to `default(ElementCollection)` throws `InvalidOperationException` with an
+  explanation instead of `NullReferenceException`.
+- **Changed** `ConcurrentElementCollection` compares keys case-insensitively, like
+  `ElementCollection`, merges values with the same rule (no duplicate values), compares and hashes
+  by content rather than enumeration order, and enumerates without taking every lock.
+
+### Xpandables.Handlers — pipeline ordering never mutates the container's array
+
+- **Fixed** behaviors silently dropped or run twice. Pipeline ordering sorted in place the array
+  returned by `GetServices`, which the container shares within a scope (and across scopes for
+  singletons); concurrent first dispatches interleaved their sorts (reproduced: 199 of 200 cold
+  runs), and the corrupted order stayed cached. The array is no longer modified; a sorted copy is
+  used only when the registration order differs from the configured order.
+- **Fixed** transient behaviors constructed twice per dispatch with containers that do not return an
+  array from `GetServices`.
+
+### Xpandables.Data — compiled queries under concurrency
+
+- **Fixed** a compiled query crashing (`NullReferenceException`) or executing an empty statement when
+  several threads ran it for the first time. The cached statement was a nullable struct written
+  through `??=`, which is not atomic; it is now published as an immutable reference. The cached
+  parameter list is read-only, and the per-builder plan lookup no longer allocates a closure.
+
+### Xpandables.Validations — validators are built in the caller's scope
+
+- **Fixed** `ValidatorFactory` registered as a singleton, so validators were resolved from the root:
+  a validator depending on a scoped service was built outside the request (or rejected by scope
+  validation), and disposable transient validators were kept by the root until shutdown. The factory
+  is now scoped, as its documentation already stated.
+- **Fixed** `AddXValidators` registering the default validator, the resolvers and the scanned
+  validators again on each call; a validator could run twice.
+
+### Build
+
+- **Changed** packages are generated on build in the `Release` configuration only, so a `Debug`
+  build or test run never overwrites the packages in the output folder.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
