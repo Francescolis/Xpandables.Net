@@ -1,3 +1,152 @@
+## v10.1.0 - Unreleased
+
+10.1.0 is assembled lot by lot; this entry grows with each one. Breaking changes are listed with their
+reason and migration in [BREAKING-CHANGES.md](BREAKING-CHANGES.md#1010), and the steps to upgrade in
+[MIGRATION.md](MIGRATION.md). Every fix below ships with a regression test that fails on 10.0.16; the
+database-backed ones run against PostgreSQL, SQL Server and SQLite.
+
+### Xpandables.Events — appending events
+
+- **Fixed** an append that failed and was retried on the same aggregate reporting success with nothing
+  written: the uncommitted events were removed before the transaction committed. They now stay on the
+  aggregate until the commit (`GetUncommittedEvents`, then `MarkEventsAsCommitted`).
+- **Fixed** `AggregateStore` opening its own transaction inside one the caller had already begun (a
+  unit-of-work pipeline behavior): it now joins it and leaves commit and rollback to its owner. A rollback
+  never uses the caller's token, and a failing rollback no longer hides the original exception.
+- **Fixed** integration events added by domain event handlers being lost: the pending integration events
+  are drained after the domain events are published, in both `AppendAsync` overloads, and an empty batch
+  is no longer enqueued.
+- **Fixed** `ExpectedVersion == null` numbering the new events from 0, which collided with any existing
+  stream; it now appends after the current version.
+- **Fixed** `AppendResult.FirstAssignedStreamVersion` and `LastAssignedStreamVersion` being swapped.
+- **Fixed** a concurrency conflict surfacing as a raw provider exception. It is a
+  `StreamConcurrencyException` (an `InvalidOperationException`) carrying the stream, the expected and the
+  actual version, on every provider — including inside a transaction on SQL Server and SQLite.
+- **Changed** the version check reads one value instead of every column of every event of the stream.
+- **Fixed** a domain event handler's exception reaching the caller wrapped in a
+  `TargetInvocationException`: `Aggregate.On<TEvent>(Action<TEvent>)` registers a typed call, and the
+  untyped overloads unwrap the exception.
+
+### Xpandables.Events — inbox
+
+- **Fixed** the second consumer of an event never running: the inbox key was the event alone, so its
+  entry violated the key. The key is `(KeyId, Consumer)`; the built-in scripts upgrade an existing table.
+- **Fixed** an entry left in progress by a crashed worker being reported as "processing" forever, and the
+  delivery then acknowledged without the consumer running. An expired claim is taken over, and counts as
+  an attempt.
+- **Fixed** concurrent redeliveries of a failed entry all being accepted, running the consumer several
+  times: a claim is a conditional update, and exactly one delivery wins.
+- **Fixed** a worker whose claim expired overwriting the outcome recorded by the worker that took over:
+  completion and failure are fenced by `ClaimId`.
+- **Changed** an event another worker is processing, or whose retry is not due, is **deferred**: the
+  decorator throws `EventDeferredException`, so the outbox keeps the event and delivers it again, instead
+  of marking it processed although the consumer had not run.
+- **Fixed** the inbox decorator applying only to consumers registered before
+  `AddXEventConsumerInboxBehavior`: it is now decided at dispatch.
+
+### Xpandables.Events — outbox and scheduler
+
+- **Fixed** an event whose processing brings the process down being retried forever: an attempt is
+  counted when the event is claimed, not when it fails. An event whose last claim expired is recorded as
+  failed instead of reading as in progress.
+- **Added** `IOutboxStore.ClaimAsync`, which returns the claim with the events (`OutboxClaim`), and
+  `ReleaseAsync` (`ReleasedOutboxEvent`), which hands events back unprocessed without spending an
+  attempt. `CompletedOutboxEvent` and `FailedOutboxEvent` carry the `ClaimId`; a stale worker can no
+  longer complete or fail an event another worker holds. Both members have default implementations.
+- **Added** strict ordering: events sharing an `IIntegrationEvent.OrderingKey` — by default the stream of
+  the domain event an integration event is built from — are delivered one after another in outbox order.
+  An event is not claimed while an earlier one of its key is pending, in progress or waiting for its
+  retry; an event that exhausted its attempts no longer holds its key back. The key is stored in a new
+  `OrderingKey` column (at most 256 characters).
+- **Fixed** concurrent claims failing the scheduler's run when SQL Server picked one as a deadlock victim
+  (reproduced in 3 of 4 runs): a claim is attempted again, outside a caller's transaction.
+- **Fixed** a deferred delivery, or one interrupted by a shutdown, being recorded as a failure: the
+  scheduler releases it (`SchedulerOptions.DeferredRetryDelayMs`, 5 s; immediately on shutdown) without
+  spending an attempt or weighing on the circuit breaker.
+- **Fixed** raising `MaxConcurrentProcessors` at run time throwing `SemaphoreFullException`, and lowering
+  it while busy having no effect.
+- **Fixed** the events of one aggregate running concurrently, in either order, in parallel batches:
+  batches are formed by ordering key, and after a failure the later events of the key are held back.
+- **Added** `SchedulerOptions.ClaimTimeoutMs` (5 min, validated to exceed `EventProcessingTimeout`): the
+  scheduler does not start an event that could still be running when its claim expires, and hands the
+  rest of the batch back.
+
+### Xpandables.Events — publishing
+
+- **Fixed** consumers of a base event type or of an interface (`IEventConsumer<IIntegrationEvent>`)
+  never being invoked: consumers are looked up for the event's type, its base types and its interfaces
+  (`IEventConsumerRegistry.GetWrappers`), the most specific first.
+- **Fixed** the first failing consumer keeping the next ones from running, and only one failure being
+  reported: every handler runs, a single failure is rethrown as thrown, several as an
+  `AggregateException`.
+- **Changed** subscribers and consumers run one after another: they share the scope's services. A
+  subscriber throwing synchronously no longer leaves the others unobserved, and no trace line is written
+  per event.
+- **Fixed** `CompositeEventPublisher` leaving the publishers it had started unobserved when one threw
+  synchronously, and skipping the next ones.
+- **Changed** publishing a collection of events publishes them in order and stops at the first failure,
+  rethrown as thrown (it was rewrapped in an `InvalidOperationException`).
+- **Changed** the static registry is the default: consumer wrappers are indexed once instead of being
+  resolved and scanned on every publish.
+
+### Xpandables.Events — event store
+
+- **Fixed** a soft-deleted stream still being returned by every read, the existence check, the
+  subscriptions and the snapshot lookup. It is hidden everywhere and records when it was deleted.
+- **Fixed** a deleted stream's snapshots being left behind, and the aggregate restored from them.
+- **Fixed** `ReadAllStreamsRequest.MaxCount = 0`, documented as "no limit", reading nothing.
+- **Fixed** subscriptions polling through the connection of the request that created them, from a
+  background task, and stopping silently once that request ended. Each poll uses its own scope.
+- **Fixed** the all-streams subscription skipping for good an event whose transaction committed after a
+  later position had been read: it waits for the gap (`SubscribeToAllStreamsRequest.GapTimeout`, 10 s).
+- **Added** `OnError` on the subscription requests: a failing subscription reports its failure (or
+  rethrows it on dispose) instead of ending silently. Transient database failures are retried. Disposing
+  twice no longer throws.
+
+### Xpandables.Events — snapshots
+
+- **Fixed** snapshots never being restorable: the memento, declared as the empty `IMemento` interface,
+  was serialized as `{}`. A snapshot now stores the memento's name (`[MementoName]`, or its type name)
+  and its own JSON, with the stream version it was taken at (new `StreamVersion` column).
+- **Added** `IOriginator<TMemento>`: an aggregate opts in with a typed memento. The store restores the
+  aggregate's identity and version itself.
+- **Fixed** no snapshot being taken when an append stepped over a multiple of `SnapshotFrequency`
+  without landing on it, and a frequency of 0 dividing by zero.
+- **Changed** aggregates that are not originators never look a snapshot up. A snapshot that cannot be
+  read (written by 10.0, or whose memento type no longer resolves) is ignored and replaced by the next.
+
+### Xpandables.Events — registration
+
+- **Fixed** events declaring `[EventName]` being unreadable after a whole-assembly
+  `AddXCacheTypeResolver` scan, which registered them under their CLR name.
+- **Fixed** `AddXEventConsumers` skipping consumers that are not sealed, registering generic consumers
+  as open generic services that were never invoked, and registering every consumer again on a second
+  call. Generic consumers are closed over the scanned events they accept.
+- **Fixed** `IntegrationEventEnricher` ignoring the correlation of the wrapped domain event
+  (`IIntegrationEvent<out TDomainEvent>` is now covariant and exposes `DomainEvent`).
+- **Fixed** the SQL Server scripts creating tables named `DomainEvents`, `InboxEvents`, `OutboxEvents`
+  and `SnapshotEvents`, which no store reads.
+- **Fixed** the SQLite event stores: the dialect qualified table names with a schema SQLite does not
+  have, and `Sequence` was never generated. The SQLite scripts are rewritten.
+
+### Xpandables.Net — type registry
+
+- **Fixed** a whole-assembly `CacheTypeResolver` scan throwing at startup on compiler-generated types
+  (every `<>c__DisplayClass`). They are skipped, as are open generic definitions.
+- **Changed** two types that merely share a simple name make that name ambiguous (resolving it fails and
+  names both) instead of failing the whole scan; two types declaring the same name still throw.
+- **Added** `TypeRegistryNameAttribute` (the base of `EventNameAttribute` and `MementoNameAttribute`),
+  `RegisteredTypeNameAttribute` for any other type, and `CacheTypeResolver.GetRegisteredName`.
+- **Added** `IOriginator<TMemento>` and `MementoNameAttribute` (`System.States`).
+
+### Xpandables.Data
+
+- **Fixed** a table joined to itself binding both sides of the `ON` predicate to the same table
+  (`ON t0.Key = t0.Key`), silently; and a predicate over the joined side being rejected as ambiguous.
+- **Added** `DbException.IsTransientFailure()`: deadlock victims and serialization failures on every
+  provider (Microsoft.Data.SqlClient reports neither `IsTransient` nor a SQLSTATE).
+- **Fixed** SQLite table names being qualified with a schema.
+
 ## v10.0.16 - 2026-09-24
 
 Security and corruption fixes. No public API is removed or changed; the behaviour changes are listed

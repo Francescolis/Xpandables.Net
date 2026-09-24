@@ -1,4 +1,147 @@
-﻿# Migration Guide: Architectural Enhancements (v2.0)
+﻿# Migrating to 10.1.0
+
+10.1.0 is assembled lot by lot; this guide grows with each one. Each change is described, with its reason,
+in [BREAKING-CHANGES.md](BREAKING-CHANGES.md#1010).
+
+## Xpandables.Events
+
+### 1. Upgrade the event tables
+
+Run the create script of your dialect again. The PostgreSQL and SQL Server scripts upgrade 10.0 tables in
+place, do nothing once they are up to date, and can run at every start:
+
+```csharp
+string script = EventTableScriptProviders.PostgreSql.GetCreateAllTablesScript(); // or .SqlServer
+```
+
+They change three tables: the inbox key becomes `(KeyId, Consumer)`, the outbox gains `OrderingKey`, the
+snapshot table gains `StreamVersion`, each with its index.
+
+**SQLite.** 10.0 could not store an event in SQLite (`Sequence` was never generated), so there is nothing
+to keep. `CREATE TABLE IF NOT EXISTS` would keep the old tables: drop them first.
+
+```csharp
+await ExecuteAsync(EventTableScriptProviders.Sqlite.GetDropAllTablesScript());
+await ExecuteAsync(EventTableScriptProviders.Sqlite.GetCreateAllTablesScript());
+```
+
+**SQL Server databases created with the 10.0 default names** (`DomainEvents`, `InboxEvents`,
+`OutboxEvents`, `SnapshotEvents`): no store ever read those tables. Create the tables under the new
+defaults; if your own code wrote rows into the old ones, rename them first (`EXEC sp_rename
+'Event.DomainEvents', 'EventDomain'`, and so on) and then run the script.
+
+#### If you manage the schema yourself
+
+PostgreSQL (default schema and table names):
+
+```sql
+-- Inbox: one entry per (event, consumer). Find the current key with
+-- SELECT conname FROM pg_constraint WHERE conrelid = '"Event"."EventInbox"'::regclass AND contype = 'p';
+ALTER TABLE "Event"."EventInbox" DROP CONSTRAINT "<current primary key>";
+ALTER TABLE "Event"."EventInbox" ADD CONSTRAINT "PK_EventInbox" PRIMARY KEY ("KeyId", "Consumer");
+DROP INDEX IF EXISTS "Event"."IX_EventInbox_EventId_Consumer_Unique";
+
+-- Outbox: strict ordering per key.
+ALTER TABLE "Event"."EventOutbox" ADD COLUMN IF NOT EXISTS "OrderingKey" VARCHAR(256) NULL;
+CREATE INDEX IF NOT EXISTS "IX_EventOutbox_OrderingKey_Sequence"
+    ON "Event"."EventOutbox" ("OrderingKey", "Sequence") WHERE "OrderingKey" IS NOT NULL;
+
+-- Snapshots: the stream version they were taken at.
+ALTER TABLE "Event"."EventSnapshot" ADD COLUMN IF NOT EXISTS "StreamVersion" BIGINT NULL;
+CREATE INDEX IF NOT EXISTS "IX_EventSnapshot_OwnerId_Sequence"
+    ON "Event"."EventSnapshot" ("OwnerId", "Sequence" DESC);
+```
+
+SQL Server:
+
+```sql
+-- Inbox. Find the current key with
+-- SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID('[Event].[EventInbox]') AND type = 'PK';
+ALTER TABLE [Event].[EventInbox] DROP CONSTRAINT [<current primary key>];
+ALTER TABLE [Event].[EventInbox] ADD CONSTRAINT [PK_EventInbox] PRIMARY KEY ([KeyId], [Consumer]);
+DROP INDEX IF EXISTS [IX_EventInbox_EventId_Consumer_Unique] ON [Event].[EventInbox];
+
+ALTER TABLE [Event].[EventOutbox] ADD [OrderingKey] NVARCHAR(256) NULL;
+GO
+CREATE INDEX [IX_EventOutbox_OrderingKey_Sequence]
+    ON [Event].[EventOutbox] ([OrderingKey], [Sequence]) WHERE [OrderingKey] IS NOT NULL;
+
+ALTER TABLE [Event].[EventSnapshot] ADD [StreamVersion] BIGINT NULL;
+CREATE INDEX [IX_EventSnapshot_OwnerId_Sequence] ON [Event].[EventSnapshot] ([OwnerId], [Sequence] DESC);
+```
+
+Existing rows need no conversion. Outbox events enqueued by 10.0 have no ordering key and are delivered
+as before; 10.0 snapshots have no version and are ignored until the next snapshot replaces them.
+
+### 2. Snapshots
+
+An aggregate takes snapshots by implementing `IOriginator<TMemento>`; the untyped `IOriginator` alone
+is no longer enough.
+
+```csharp
+[MementoName("Ordering.Order.v1")]            // optional: a stable name, the type name otherwise
+public sealed record OrderMemento(decimal Total, int Lines) : IMemento;
+
+public sealed class Order : Aggregate, IAggregateFactory<Order>, IOriginator<OrderMemento>
+{
+    public OrderMemento Save() => new(Total, Lines);
+
+    // The store restores StreamId and StreamVersion: restore the domain state only.
+    public void Restore(OrderMemento memento) => (Total, Lines) = (memento.Total, memento.Lines);
+}
+```
+
+Register the memento types with the event types (`services.AddXEventTypes(assemblies)` registers both).
+`SnapshotEvent` requires `StreamVersion` if you create snapshots yourself.
+
+### 3. Outbox and scheduler
+
+- Nothing to change for the built-in stores and scheduler. Review `SchedulerOptions.ClaimTimeoutMs`
+  (5 minutes; must exceed `EventProcessingTimeout`) and `DeferredRetryDelayMs` (5 seconds).
+- Events built from a domain event are delivered in order per aggregate. Override
+  `IntegrationEvent.OrderingKey` to choose another key; return `null` to deliver an event without order.
+  A key must fit in 256 characters.
+- An event that exhausted its attempts stays failed for inspection and no longer holds its key back.
+- A custom `IOutboxStore` keeps working; implement `ClaimAsync`, `ReleaseAsync` and the `ClaimId` fences
+  to get their guarantees. A custom `IDataEventOutbox` adds `OrderingKey`.
+
+### 4. Inbox
+
+- Consumers implementing `IInboxConsumer` go through the inbox wherever `AddXEventConsumerInboxBehavior`
+  is called in the registration.
+- A delivery the inbox defers throws `EventDeferredException`: the scheduler delivers the event again. If
+  you call the inbox or publish integration events yourself, treat it as "deliver again later".
+
+### 5. Publishing
+
+- Handlers of one event run one after another, and all of them run. Expect `AggregateException` when
+  several fail; a single failure keeps its type.
+- `PublishAsync(IEnumerable<IEvent>)` no longer wraps failures in `InvalidOperationException`.
+- A consumer registered for an interface or a base event type (`IEventConsumer<IIntegrationEvent>`)
+  now receives the derived events.
+- `EventRegistryMode.Default` is the static registry. Consumer wrappers registered with a scoped lifetime
+  (not the built-in registrations) need `EventRegistryMode.Dynamic` or a registration of their own.
+
+### 6. Event store and subscriptions
+
+- Resolve `IEventStore` from the container to subscribe (or pass an `IServiceScopeFactory` to the new
+  constructor).
+- Set `OnError` on long-lived subscriptions; without it a failure is rethrown when the subscription is
+  disposed.
+- `SubscribeToAllStreamsRequest.GapTimeout` (10 seconds) must exceed your longest transaction that appends
+  events.
+- Soft-deleted streams disappear from every read. Catch `StreamConcurrencyException` for append conflicts
+  (it is an `InvalidOperationException`, so existing handlers keep working).
+
+### 7. Type registry
+
+- Give a stable name to persisted types with `[EventName]`, `[MementoName]` or `[RegisteredTypeName]`.
+- A simple name shared by two types without a declared name is now ambiguous: resolving it throws and
+  names both types.
+
+---
+
+# Migration Guide: Architectural Enhancements (v2.0)
 
 This guide documents breaking changes introduced in version 2.0 of Xpandables.Net, which includes comprehensive architectural enhancements to the Result pattern, REST response handling, and ADO.NET repository infrastructure.
 

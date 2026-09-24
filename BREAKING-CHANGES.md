@@ -1,5 +1,145 @@
 # Breaking changes
 
+## 10.1.0
+
+10.1.0 is assembled lot by lot; this section grows with each one. The steps to upgrade a database and an
+application are in [MIGRATION.md](MIGRATION.md).
+
+### Event tables: new key and columns
+
+| Table | Change |
+|---|---|
+| `EventInbox` | Primary key `(KeyId, Consumer)` instead of `KeyId`; the unique index on the pair is dropped. |
+| `EventOutbox` | New column `OrderingKey` (256 characters, nullable) and index `(OrderingKey, Sequence)`. |
+| `EventSnapshot` | New column `StreamVersion` (nullable) and index `(OwnerId, Sequence DESC)`. |
+| SQL Server defaults | Tables `EventDomain`, `EventInbox`, `EventOutbox`, `EventSnapshot` (were `DomainEvents`, `InboxEvents`, `OutboxEvents`, `SnapshotEvents`). |
+| SQLite | Scripts rewritten: `Sequence` is the `INTEGER PRIMARY KEY AUTOINCREMENT`, `KeyId` unique, no schema. |
+
+**Why.** A second consumer of one event violated the inbox key and never ran. Strict per-aggregate
+delivery needs the ordering key where the claim can see it. A snapshot must record the version it was
+taken at. The SQL Server defaults named tables no store reads, and the SQLite schema could not store an
+event at all.
+
+**Migration.** Run `GetCreateAllTablesScript` of your dialect again: the PostgreSQL and SQL Server
+scripts upgrade 10.0 tables in place and can be run at every start. SQLite never had a working event
+schema: drop the old tables and create them. See [MIGRATION.md](MIGRATION.md) for the SQL if you manage
+the schema yourself, and for SQL Server databases created with the old default names.
+
+### Snapshots are stored as their memento
+
+`SnapshotEvent.Memento` is no longer serialized through `IMemento`: a snapshot stores the memento's
+registered name and its own JSON. `ISnapshotEvent` gains `StreamVersion`; `SnapshotEvent.StreamVersion`
+is required; `IDataEventSnapshot` gains `StreamVersion`. The store restores the aggregate's identity and
+version; an aggregate opts in by implementing `IOriginator<TMemento>`.
+
+**Why.** Through the empty interface every memento was written as `{}` and reading it back failed: no
+snapshot could ever be restored.
+
+**Migration.** Implement `IOriginator<TMemento>` with a concrete memento type (a `record` works), and
+register memento types — `AddXEventTypes` does it for the assemblies it scans. `Restore` no longer needs
+to set `StreamId` or `StreamVersion` on an `Aggregate`. Snapshots written by 10.0 are ignored and
+replaced; nothing to migrate. A custom `IDataEventSnapshot` adds a nullable `StreamVersion`; a custom
+`ISnapshotEvent` adds `StreamVersion`.
+
+### Outbox: attempts, claims and ordering
+
+- An attempt is counted when an event is claimed; `FailAsync` no longer increments `AttemptCount`, and
+  `ReleaseAsync` gives the attempt back.
+- `IOutboxStore` gains `ClaimAsync` and `ReleaseAsync` (with default implementations over
+  `DequeueAsync` and `FailAsync`); `CompletedOutboxEvent` and `FailedOutboxEvent` gain `ClaimId`.
+- A released or new event with a future `NextAttemptOn` is not claimed before it, whatever its status.
+- `IDataEventOutbox` gains `OrderingKey` (and the `OrderingKeyMaxLength` constant); `IIntegrationEvent`
+  gains `OrderingKey` (default `null`; `IntegrationEvent<TDomainEvent>` returns the stream of its domain
+  event). An event whose key is longer than 256 characters is rejected by `EnqueueAsync`.
+- `SchedulerOptions` validates that `ClaimTimeoutMs` exceeds `EventProcessingTimeout`.
+
+**Why.** An event that crashed its worker was never failed and so retried forever; a stale worker could
+overwrite the outcome of the one that took over; the events of one aggregate could be delivered out of
+order.
+
+**Migration.** Custom `IOutboxStore` implementations keep working through the default members; implement
+`ClaimAsync` to fence by claim. A custom `IDataEventOutbox` adds `OrderingKey`. Override
+`IntegrationEvent.OrderingKey` to order events by another key, or return `null` to opt out.
+
+### Inbox: deferred deliveries throw
+
+`InboxReceiveResult`, `CompletedInboxEvent` and `FailedInboxEvent` gain `ClaimId`. When the inbox
+reports an event in progress on another worker, or waiting for its retry, the inbox decorator throws
+`EventDeferredException` instead of returning. `AddXEventConsumerInboxBehavior` no longer rewrites the
+consumer registrations; the inbox applies at dispatch to consumers implementing `IInboxConsumer`.
+
+**Why.** The delivery used to be acknowledged although the consumer had not run, and the event was lost
+for it.
+
+**Migration.** The built-in scheduler releases a deferred event and delivers it again. Code that calls
+the inbox directly should treat `EventDeferredException` as "deliver again later", not as a failure.
+
+### Publishing
+
+- Subscribers and consumers run one after another; every one runs even when another fails. A single
+  failure is rethrown as thrown; several are reported as an `AggregateException`.
+- `CompositeEventPublisher` runs its publishers one after another, with the same failure rule.
+- Publishing a collection of events publishes them in order, stops at the first failure and rethrows it
+  as thrown; it no longer wraps it in an `InvalidOperationException`.
+- Consumers of a base type or of an interface receive derived events.
+- `EventRegistryMode.Default` uses `StaticEventConsumerRegistry`. `IEventConsumerRegistry` gains
+  `GetWrappers` (default implementation: the exact-type lookup).
+
+**Why.** Consumers sharing a scope ran concurrently on its services; the first failure hid the others and
+kept the next consumers from running; a consumer of `IIntegrationEvent` was never called.
+
+**Migration.** Code catching `InvalidOperationException` around a collection publish catches the
+consumer's exception, or `AggregateException` for a single publish with several failures. A consumer
+registered for an interface now also receives the events implementing it: check that this is intended.
+
+### Registration
+
+- `IIntegrationEvent<TDomainEvent>` is covariant (`out`) and declares `DomainEvent`.
+- `EventNameAttribute` derives from `TypeRegistryNameAttribute`.
+- `CacheTypeResolver` registers every type under `GetRegisteredName` (its declared name when it has
+  one); it skips compiler-generated types and open generic definitions; a simple name shared by two
+  types without a declared name becomes ambiguous rather than failing the scan.
+- `AddXEventConsumers` registers consumers that are not sealed, closes generic consumers over the
+  scanned events, and registers each consumer once. A generic consumer of another shape throws
+  `NotSupportedException`. `AddXEventConsumer<TEvent, TConsumer>(null)` registers a consumer type once.
+
+**Why.** Events with a declared name could not be read back after a whole-assembly scan, which also
+threw on compiler-generated types; non-sealed consumers were skipped silently; scanning twice ran every
+consumer twice.
+
+**Migration.** A custom `IIntegrationEvent<TDomainEvent>` implements `DomainEvent`. Resolving an
+ambiguous simple name now fails with both types named: give one a `[RegisteredTypeName]`.
+
+### Event store
+
+- A soft-deleted stream is hidden from `ReadStreamAsync`, `ReadAllStreamsAsync`, `StreamExistsAsync`,
+  `GetLatestSnapshotAsync` and the subscriptions; appending to it continues after the hidden events.
+  Deleting a stream deletes (or soft-deletes) its snapshots.
+- `ReadAllStreamsRequest.MaxCount = 0` reads without limit.
+- `EnvelopeResult.StreamVersion` of a snapshot is the stream version it was taken at.
+- Subscriptions read through scopes of their own: an `EventStore` built without an
+  `IServiceScopeFactory` (new constructor overload) cannot subscribe. A failing subscription reports to
+  `OnError`, or rethrows from `DisposeAsync`.
+- `ExpectedVersion == null` appends after the current version; a conflict throws
+  `StreamConcurrencyException` (an `InvalidOperationException`).
+
+**Why.** Soft deletion changed a status that nothing read; subscriptions used the creating request's
+connection after it ended and failed silently.
+
+**Migration.** Resolve `IEventStore` from the container, or pass an `IServiceScopeFactory`, to
+subscribe. Handle `OnError` on long-lived subscriptions.
+
+### System.Data
+
+- `DataSqlBuilderBase` gains `protected virtual BuildJoinParameterBindings`; the parameters of a join's
+  `ON` predicate and of a joined predicate are bound by position when the types match.
+- `LiteDataSqlBuilder` no longer qualifies table names with the `[Table]` schema.
+
+**Why.** Both sides of a self-join were bound to the same table, producing wrong SQL without an error;
+SQLite has no schemas.
+
+**Migration.** None, unless a custom builder overrides `AppendJoins` and relied on the type-based binding.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
