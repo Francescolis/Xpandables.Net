@@ -30,5 +30,6 @@ public sealed record SnapshotOptions
     /// <summary>
     /// Gets the frequency of snapshots.
     /// </summary>
+    [System.ComponentModel.DataAnnotations.Range(1, long.MaxValue)]
     public long SnapshotFrequency { get; set; } = 50;
 }

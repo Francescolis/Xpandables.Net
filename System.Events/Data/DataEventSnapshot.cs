@@ -33,4 +33,8 @@ public sealed class DataEventSnapshot : DataEvent, IDataEventSnapshot
 	/// <inheritdoc />
 	[Column("EventData")]
 	public required string EventData { get; init; }
+
+	/// <inheritdoc />
+	[Column("StreamVersion")]
+	public long? StreamVersion { get; init; }
 }

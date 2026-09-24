@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
-using System.Diagnostics;
 
 namespace System.Events;
 
@@ -36,7 +35,12 @@ public sealed class EventPublisherSubscriber(
 		ArgumentNullException.ThrowIfNull(@event);
 
 		Type eventType = @event.GetType();
-		var tasks = new List<Task>();
+		List<Exception>? failures = null;
+
+		// Subscribers and consumers run one after another. They were started together, although consumers
+		// resolved from one scope share its services (a unit of work, a connection) that are not safe for
+		// concurrent use; and a subscriber throwing synchronously left the tasks already started unobserved.
+		// Every handler runs even when another fails, and every failure is reported.
 
 		// Handlers are keyed by the type they subscribed to, which is not necessarily the runtime type
 		// of the event: a subscriber to a base type or interface must still be invoked for a derived
@@ -52,23 +56,18 @@ public sealed class EventPublisherSubscriber(
 
 			foreach (Func<IEvent, CancellationToken, Task> invoker in entry.Value.Invokers)
 			{
-				tasks.Add(invoker(@event, cancellationToken));
+				failures = await EventDispatch.InvokeAsync(invoker, @event, failures, cancellationToken).ConfigureAwait(false);
 			}
 		}
 
-		if (handlerRegistry.TryGetWrapper(eventType, out IEventConsumerWrapper? wrapper))
+		// Consumers of the event's type and of each of its base types and interfaces: an exact-type lookup
+		// never reached a consumer of IIntegrationEvent or of a base event.
+		foreach (IEventConsumerWrapper wrapper in handlerRegistry.GetWrappers(eventType))
 		{
-			tasks.Add(wrapper.ConsumeAsync(@event, cancellationToken));
+			failures = await EventDispatch.InvokeAsync(wrapper.ConsumeAsync, (object)@event, failures, cancellationToken).ConfigureAwait(false);
 		}
 
-		if (tasks.Count > 0)
-		{
-			await Task.WhenAll(tasks).ConfigureAwait(false);
-		}
-		else
-		{
-			Trace.WriteLine($"No handlers found for event type {eventType.Name}. Event ID: {@event.EventId}");
-		}
+		EventDispatch.ThrowIfAny(failures);
 	}
 
 	/// <inheritdoc/>
@@ -189,29 +188,24 @@ public sealed class EventPublisherSubscriber(
 #pragma warning restore CA2213 // Disposable fields should be disposed
 		private readonly object _handler = handler;
 		private readonly HandlerType _handlerType = handlerType;
-		private volatile bool _disposed;
+		private int _disposed;
 
 		public void Dispose()
 		{
-			if (_disposed)
+			// Atomic: two concurrent disposals both passed a check-then-set flag.
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
 			{
 				return;
 			}
 
-			_disposed = true;
-
-			bool success = _handlerType switch
+			// False when the handler was already unsubscribed explicitly, which is not an error.
+			_ = _handlerType switch
 			{
 				HandlerType.Sync => _subscriber.Unsubscribe((Action<TEvent>)_handler),
 				HandlerType.Async => _subscriber.Unsubscribe((Func<TEvent, CancellationToken, Task>)_handler),
 				HandlerType.Service => _subscriber.Unsubscribe((IEventConsumer<TEvent>)_handler),
 				_ => false
 			};
-
-			if (!success)
-			{
-				Trace.WriteLine($"Failed to unsubscribe handler of type {_handlerType} for event {typeof(TEvent).Name}.");
-			}
 		}
 	}
 }

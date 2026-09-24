@@ -125,8 +125,32 @@ public sealed partial class Scheduler
     [LoggerMessage(
         EventId = 1020,
         Level = LogLevel.Warning,
-        Message = "Event {EventId} cancelled, marked as error before propagating cancellation")]
-    private static partial void LogEventCancelled(ILogger logger, Guid eventId);
+        Message = "Event {EventId} cancelled; it and the rest of its batch ({EventCount} event(s)) are handed back unprocessed")]
+    private static partial void LogEventCancelled(ILogger logger, Guid eventId, int eventCount);
+
+    [LoggerMessage(
+        EventId = 1023,
+        Level = LogLevel.Debug,
+        Message = "Event {EventId} deferred by a consumer's inbox; it will be delivered again in {DelayMs}ms")]
+    private static partial void LogEventDeferred(ILogger logger, Guid eventId, long delayMs);
+
+    [LoggerMessage(
+        EventId = 1024,
+        Level = LogLevel.Warning,
+        Message = "The claim is about to expire after {ElapsedMs}ms; {EventCount} event(s) are handed back unprocessed. Raise ClaimTimeoutMs, or lower BatchSize or EventProcessingTimeout")]
+    private static partial void LogClaimExpiring(ILogger logger, int eventCount, long elapsedMs);
+
+    [LoggerMessage(
+        EventId = 1025,
+        Level = LogLevel.Information,
+        Message = "Scheduler stopping; {EventCount} event(s) are handed back unprocessed")]
+    private static partial void LogEventsReleasedOnStop(ILogger logger, int eventCount);
+
+    [LoggerMessage(
+        EventId = 1026,
+        Level = LogLevel.Debug,
+        Message = "{DeferredCount} deferred and {ReleasedCount} released event(s) will be delivered again")]
+    private static partial void LogEventsHandedBack(ILogger logger, int deferredCount, int releasedCount);
 
     [LoggerMessage(
         EventId = 1022,

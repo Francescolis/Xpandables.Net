@@ -14,7 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Events.DomainEvents;
 
 namespace System.Events.Domain;
@@ -29,10 +30,12 @@ namespace System.Events.Domain;
 /// implementations, which define the domain-specific  behavior and event handling logic. It enforces key invariants
 /// such as monotonic stream versioning and ensures  that the aggregate's identity is properly initialized.
 /// </para></remarks>
+/// <remarks>An aggregate is owned by one unit of work at a time and is not safe for concurrent use.</remarks>
 public abstract class Aggregate : IAggregate
 {
-	private readonly Dictionary<Type, Delegate> _eventHandlers = [];
-	private readonly ConcurrentQueue<IDomainEvent> _uncommittedEvents = new();
+	private readonly Dictionary<Type, Action<IDomainEvent>> _eventHandlers = [];
+	private readonly List<IDomainEvent> _uncommittedEvents = [];
+	private readonly HashSet<Guid> _uncommittedEventIds = [];
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Aggregate" /> class.
@@ -110,8 +113,24 @@ public abstract class Aggregate : IAggregate
 		UpdateBusinessVersionFromEvent(@event);
 	}
 
+	/// <summary>
+	/// Positions a freshly created aggregate at the version a snapshot was taken at, after its state was
+	/// restored from the snapshot's memento.
+	/// </summary>
+	/// <remarks>The store owns the identity and version of a restored aggregate, so that an originator only
+	/// restores its own state.</remarks>
+	internal void RestorePosition(Guid streamId, long streamVersion)
+	{
+		StreamId = streamId;
+		StreamVersion = streamVersion;
+	}
+
 	/// <inheritdoc />
-	public void MarkEventsAsCommitted() => _uncommittedEvents.Clear();
+	public void MarkEventsAsCommitted()
+	{
+		_uncommittedEvents.Clear();
+		_uncommittedEventIds.Clear();
+	}
 
 	/// <inheritdoc />
 	public void AppendEvent(IDomainEvent @event)
@@ -187,7 +206,9 @@ public abstract class Aggregate : IAggregate
 		where TEvent : notnull, IDomainEvent
 	{
 		ArgumentNullException.ThrowIfNull(handler);
-		On(typeof(TEvent), handler);
+
+		// A typed call: no reflection, and the handler's exceptions keep their type.
+		Register(typeof(TEvent), @event => handler((TEvent)@event));
 	}
 
 	/// <summary>
@@ -218,7 +239,29 @@ public abstract class Aggregate : IAggregate
 			throw new ArgumentException($"The type {eventType.Name} is not an event domain.");
 		}
 
+		Register(eventType, handler as Action<IDomainEvent> ?? (@event => InvokeUntyped(handler, @event)));
+	}
+
+	private void Register(Type eventType, Action<IDomainEvent> handler) =>
 		_ = _eventHandlers.TryAdd(eventType, handler);
+
+	/// <summary>
+	/// Invokes a handler registered as an untyped <see cref="Delegate"/>.
+	/// </summary>
+	/// <remarks><see cref="Delegate.DynamicInvoke(object[])"/> wraps whatever the handler throws in a
+	/// <see cref="TargetInvocationException"/>; the original exception is rethrown with its stack trace,
+	/// so that callers catching <see cref="InvalidOperationException"/> or a validation exception still
+	/// see it.</remarks>
+	private static void InvokeUntyped(Delegate handler, IDomainEvent @event)
+	{
+		try
+		{
+			_ = handler.DynamicInvoke(@event);
+		}
+		catch (TargetInvocationException exception) when (exception.InnerException is not null)
+		{
+			ExceptionDispatchInfo.Throw(exception.InnerException);
+		}
 	}
 
 	/// <summary>
@@ -246,7 +289,7 @@ public abstract class Aggregate : IAggregate
 	private void Apply(IDomainEvent @event)
 	{
 		// Idempotency for current unit: ignore duplicate event Ids.
-		if (_uncommittedEvents.Any(e => e.EventId == @event.EventId))
+		if (_uncommittedEventIds.Contains(@event.EventId))
 		{
 			return;
 		}
@@ -260,12 +303,13 @@ public abstract class Aggregate : IAggregate
 
 		Mutate(@event);
 		StreamVersion = @event.StreamVersion;
-		_uncommittedEvents.Enqueue(@event);
+		_uncommittedEvents.Add(@event);
+		_ = _uncommittedEventIds.Add(@event.EventId);
 	}
 
 	private void Mutate(IDomainEvent @event)
 	{
-		if (_eventHandlers.TryGetValue(@event.GetType(), out Delegate? handler))
+		if (_eventHandlers.TryGetValue(@event.GetType(), out Action<IDomainEvent>? handler))
 		{
 			// Capture identity at first application.
 			if (StreamId == Guid.Empty && @event.StreamId != Guid.Empty)
@@ -273,7 +317,7 @@ public abstract class Aggregate : IAggregate
 				StreamId = @event.StreamId;
 			}
 
-			_ = handler.DynamicInvoke(@event);
+			handler(@event);
 		}
 		else
 		{

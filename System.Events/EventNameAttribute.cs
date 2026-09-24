@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-
-using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace System.Events;
@@ -31,6 +29,10 @@ namespace System.Events;
 /// type deserialize into the wrong CLR type or fail outright.</para>
 /// <para>The name is a wire contract. Once events have been written under it, it must not change even if the class
 /// is renamed or moved — that is the whole point of stating it separately from the type.</para>
+/// <para>It is a <see cref="TypeRegistryNameAttribute"/>: every registration path of <see cref="CacheTypeResolver"/>
+/// reads it, so an event is always resolved under the name it is written with. A whole-assembly
+/// <c>AddXCacheTypeResolver</c> scan used to register it under its CLR name instead, and the event could not be
+/// read back.</para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -40,26 +42,17 @@ namespace System.Events;
 /// </example>
 /// <param name="name">The stable name to persist. Must not be null or whitespace.</param>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
-public sealed class EventNameAttribute(string name) : Attribute
-{
-	/// <summary>
-	/// Gets the stable name persisted for the decorated event type.
-	/// </summary>
-	public string Name { get; } = string.IsNullOrWhiteSpace(name)
-		? throw new ArgumentException("An event name must not be null or whitespace.", nameof(name))
-		: name;
-}
+public sealed class EventNameAttribute(string name) : TypeRegistryNameAttribute(name);
 
 /// <summary>
 /// Resolves the persisted name of an event type.
 /// </summary>
 public static class EventNameResolver
 {
-	private static readonly ConcurrentDictionary<Type, string> s_names = new();
-
 	/// <summary>
 	/// Gets the persisted name for <paramref name="eventType"/>: the value of its <see cref="EventNameAttribute"/>
-	/// when present, otherwise the simple type name.
+	/// (or any <see cref="TypeRegistryNameAttribute"/>) when present, otherwise the simple type name — the same
+	/// name <see cref="CacheTypeResolver"/> registers it under.
 	/// </summary>
 	/// <remarks>
 	/// The attribute lookup is cached per type, so the reflection cost is paid once per event type for the life of
@@ -71,9 +64,7 @@ public static class EventNameResolver
 	{
 		ArgumentNullException.ThrowIfNull(eventType);
 
-		return s_names.GetOrAdd(
-			eventType,
-			static type => type.GetCustomAttribute<EventNameAttribute>(inherit: false)?.Name ?? type.Name);
+		return CacheTypeResolver.GetRegisteredName(eventType);
 	}
 
 	/// <summary>
@@ -89,6 +80,6 @@ public static class EventNameResolver
 	{
 		ArgumentNullException.ThrowIfNull(eventType);
 
-		return eventType.GetCustomAttribute<EventNameAttribute>(inherit: false) is not null;
+		return eventType.GetCustomAttribute<TypeRegistryNameAttribute>(inherit: false) is not null;
 	}
 }

@@ -45,16 +45,16 @@ public sealed class IEventPublisherExtensionsTests
     }
 
     [Fact]
-    public async Task PublishAsync_Enumerable_ShouldThrowInvalidOperation_WhenAnyEventFails()
+    public async Task PublishAsync_Enumerable_ShouldStopAtTheFirstFailure_AndKeepItsType()
     {
         var publisher = new FailingOnSecondPublisher();
 
         var events = new IEvent[] { new TestEvent("ok"), new TestEvent("fail"), new TestEvent("ok2") };
 
-		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            publisher.PublishAsync(events));
-
-        Assert.Contains("Unable to publish the events", ex.Message);
+        // The failure is reported as thrown (it used to be rewrapped in an InvalidOperationException), and
+        // the events after it are not published: later events depend on earlier ones.
+        await Assert.ThrowsAsync<TimeoutException>(() => publisher.PublishAsync(events));
+        Assert.Equal(2, publisher.Calls);
     }
 
     [Fact]
@@ -85,6 +85,8 @@ public sealed class IEventPublisherExtensionsTests
     private sealed class FailingOnSecondPublisher : IEventPublisher
     {
         private int _callCount;
+
+        public int Calls => Volatile.Read(ref _callCount);
 
         public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
             where TEvent : class, IEvent

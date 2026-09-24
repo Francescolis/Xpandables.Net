@@ -25,7 +25,8 @@ namespace System.Events;
 public enum EventRegistryMode
 {
 	/// <summary>
-	/// Use the default event registry behavior.
+	/// Use the default event registry behavior: the static registry, which indexes the consumer wrappers
+	/// registered at startup once.
 	/// </summary>
 	Default,
 
@@ -60,9 +61,11 @@ public interface IEventPublisher
 	/// <param name="event">The event to be published.</param>
 	/// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
 	/// <returns>A task that represents the asynchronous publishing operation.</returns>
-	/// <exception cref="InvalidOperationException">
-	/// Thrown when publishing the event fails. See inner exception for additional details.
-	/// </exception>
+	/// <remarks>The built-in publishers run every handler of the event, one after another, even when one of them
+	/// fails. A single failure is rethrown as it was thrown — an
+	/// <see cref="IntegrationEvents.EventDeferredException"/> stays one — and several are reported together as an
+	/// <see cref="AggregateException"/>.</remarks>
+	/// <exception cref="AggregateException">Several handlers failed.</exception>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 		where TEvent : class, IEvent;
@@ -83,29 +86,25 @@ public static partial class IEventPublisherExtensions
 	extension(IEventPublisher eventPublisher)
 	{
 		/// <summary>
-		/// Publishes a collection of events asynchronously to the event bus.
+		/// Publishes a collection of events, one after another, in order.
 		/// </summary>
+		/// <remarks>
+		/// Publishing stops at the first event that fails, and its failure is rethrown as the publisher reported
+		/// it: later events often depend on earlier ones. The events used to be published all at once — in no
+		/// particular order, sharing the scope's services concurrently — and every failure was rewrapped in an
+		/// <see cref="InvalidOperationException"/>, hiding its type.
+		/// </remarks>
 		/// <param name="events">The events to be published. Cannot be null. Each event in the collection will be dispatched to subscribers.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the publish operation.</param>
 		/// <returns>A task that represents the asynchronous publish operation.</returns>
-		/// <exception cref="InvalidOperationException">Thrown when publishing the event fails. See inner exception for additional details.</exception>
 		public async Task PublishAsync(IEnumerable<IEvent> events, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(eventPublisher);
 			ArgumentNullException.ThrowIfNull(events);
 
-			IEnumerable<Task> tasks = events.Select(@event => eventPublisher.PublishAsync(@event, cancellationToken));
-
-			try
+			foreach (IEvent @event in events)
 			{
-				await Task.WhenAll(tasks).ConfigureAwait(false);
-			}
-			catch (Exception exception)
-				when (exception is not InvalidOperationException)
-			{
-				throw new InvalidOperationException(
-					"Unable to publish the events. See inner exception for details.",
-					exception);
+				await eventPublisher.PublishAsync(@event, cancellationToken).ConfigureAwait(false);
 			}
 		}
 	}

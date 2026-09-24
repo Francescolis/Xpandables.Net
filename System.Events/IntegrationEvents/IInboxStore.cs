@@ -23,21 +23,53 @@ namespace System.Events.IntegrationEvents;
 /// <param name="EventId">The unique identifier of the event that failed.</param>
 /// <param name="Consumer">The name of the consumer that attempted to process the event.</param>
 /// <param name="Error">A description of the error that occurred during event processing.</param>
-public readonly record struct FailedInboxEvent(Guid EventId, string Consumer, string Error);
+public readonly record struct FailedInboxEvent(Guid EventId, string Consumer, string Error)
+{
+	/// <summary>
+	/// Gets the claim returned by <see cref="IInboxStore.ReceiveAsync"/>. When set, the failure is only
+	/// recorded if the entry is still held under this claim: a worker whose lease expired and was taken
+	/// over must not overwrite the new holder's state.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
 
 /// <summary>
 /// Represents an event indicating that an inbox operation has been completed by a specific consumer.
 /// </summary>
 /// <param name="EventId">The unique identifier for the completed event.</param>
 /// <param name="Consumer">The name of the consumer that completed the inbox event. Cannot be null.</param>
-public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer);
+public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
+{
+	/// <summary>
+	/// Gets the claim returned by <see cref="IInboxStore.ReceiveAsync"/>. When set, the completion is only
+	/// recorded if the entry is still held under this claim.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
 
 /// <summary>
 /// Represents the result of an inbox event, including its unique identifier and current processing state.
 /// </summary>
 /// <param name="EventId">The unique identifier of the event associated with this status.</param>
 /// <param name="Status">The current processing status of the event.</param>
-public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Status);
+/// <remarks>
+/// <list type="bullet">
+/// <item><see cref="EventStatus.ACCEPTED"/>: process the event now, under <see cref="ClaimId"/>.</item>
+/// <item><see cref="EventStatus.DUPLICATE"/>: already processed by this consumer; nothing to do.</item>
+/// <item><see cref="EventStatus.PROCESSING"/>: not now — another worker holds a live claim, or a failed
+/// attempt is waiting for its retry. The event is <em>not</em> processed and must be delivered again
+/// later; treating this result as success loses the event.</item>
+/// </list>
+/// </remarks>
+public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Status)
+{
+	/// <summary>
+	/// Gets the claim under which the event must be processed, when <see cref="Status"/> is
+	/// <see cref="EventStatus.ACCEPTED"/>. Pass it to <see cref="CompletedInboxEvent"/> and
+	/// <see cref="FailedInboxEvent"/>.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
 
 /// <summary>
 /// Represents a contract for storing and retrieving inbox messages.

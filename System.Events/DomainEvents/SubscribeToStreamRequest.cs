@@ -55,4 +55,12 @@ public readonly record struct SubscribeToStreamRequest
     /// Gets the callback function to invoke when an event is received.
     /// </summary>
     public readonly required Func<IDomainEvent, ValueTask> OnEvent { get; init; }
+
+    /// <summary>
+    /// Gets the callback invoked when the subscription stops on a failure — the callback threw, or the store
+    /// failed with a non-transient error (transient ones are retried at the next poll).
+    /// </summary>
+    /// <remarks>Without it, the failure is rethrown when the subscription is disposed. It used to end the
+    /// subscription silently.</remarks>
+    public readonly Func<Exception, ValueTask>? OnError { get; init; }
 }

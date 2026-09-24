@@ -80,35 +80,56 @@ services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: 
 using System.Events.Data;
 using System.Events.DomainEvents;
 
-// Append events to a stream
-IEventStore store = new EventStore<DataEventDomain, DataEventSnapshot>(
-    connectionFactory, converterProvider, mapper);
+// IEventStore is registered by AddXAllEventStores (resolve it from the container: subscriptions need it).
 
-var request = new AppendRequest(
-    StreamId: streamId,
-    Events: [new OrderCreatedEvent { ... }, new ItemAddedEvent { ... }],
-    ExpectedVersion: StreamVersion.NoStream);
-
-AppendResult result = await store.AppendToStreamAsync(request, ct);
-
-// Read stream
-IAsyncEnumerable<EnvelopeResult> events = store.ReadStreamAsync(
-    new ReadStreamRequest(StreamId: streamId, FromVersion: 1, MaxCount: 100), ct);
-
-// Subscribe to stream
-await foreach (var envelope in store.SubscribeToStream(
-    new SubscribeToStreamRequest(streamId, 1, pollingIntervalMs: 1000), ct))
+// Append events to a stream (-1: the stream must not exist yet; null: after whatever is there)
+AppendResult result = await store.AppendToStreamAsync(new AppendRequest
 {
-    ProcessEvent(envelope.Event);
+    StreamId = streamId,
+    Events = [new OrderCreatedEvent { ... }, new ItemAddedEvent { ... }],
+    ExpectedVersion = -1
+}, ct); // a stale expected version throws StreamConcurrencyException
+
+// Read a stream (FromVersion is exclusive: -1 reads from the start)
+await foreach (EnvelopeResult envelope in store.ReadStreamAsync(
+    new ReadStreamRequest { StreamId = streamId, FromVersion = -1, MaxCount = 100 }, ct))
+{
+    Process(envelope.Event);
 }
 
-// Snapshot
-await store.AppendSnapshotAsync(new SnapshotEvent
+// Subscribe: polls through its own scope; dispose to stop
+await using IAsyncDisposable subscription = store.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
 {
-    OwnerId = streamId,
-    Memento = new OrderMemento { ... }
+    FromPosition = checkpoint,
+    OnEvent = @event => ProjectAsync(@event),
+    OnError = exception => ReportAsync(exception),   // otherwise rethrown on dispose
+    GapTimeout = TimeSpan.FromSeconds(10)            // waits for transactions committed late
 }, ct);
 ```
+
+### Snapshots
+
+```csharp
+// An aggregate opts in by being an IOriginator<TMemento>. The store takes a snapshot each time an append
+// crosses a multiple of SnapshotOptions.SnapshotFrequency, and restores the aggregate from the latest one
+// (identity and version included) before reading the events after it.
+[MementoName("Ordering.Order.v1")]            // stable persisted name; defaults to the type name
+public sealed record OrderMemento(decimal Total, int Lines) : IMemento;
+
+public sealed class Order : Aggregate, IAggregateFactory<Order>, IOriginator<OrderMemento>
+{
+    public OrderMemento Save() => new(Total, Lines);
+    public void Restore(OrderMemento memento) => (Total, Lines) = (memento.Total, memento.Lines);
+    // ...
+}
+
+// Register the memento types with the event types:
+services.AddXEventTypes(typeof(Order).Assembly);
+```
+
+Aggregates that are not originators never look a snapshot up. A snapshot that cannot be read — written
+before 10.1, or whose memento type no longer resolves — is ignored: the aggregate is rebuilt from its
+events and the next snapshot replaces it.
 
 ### Supported databases (built-in SQL scripts)
 
@@ -193,17 +214,20 @@ public sealed class ApprovedState : AggregateStateAbstract<OrderStateContext> { 
 ## 📨 Outbox/Inbox Pattern
 
 ```csharp
-// Outbox — reliable delivery of integration events
-IOutboxStore outbox = new OutboxStore<DataEventOutbox>(connectionFactory, converterProvider);
+// Outbox — reliable delivery of integration events (IOutboxStore is registered by AddXAllEventStores)
 await outbox.EnqueueAsync([new OrderSubmittedIntegrationEvent(order)], ct);
-var dequeued = await outbox.DequeueAsync(batchSize: 10, lockTimeout: TimeSpan.FromSeconds(30), ct);
-await outbox.CompleteAsync(dequeued.Select(e => new CompletedOutboxEvent(e.EventId)), ct);
+
+// Claiming counts an attempt; the claim fences what follows against a worker whose lease expired.
+OutboxClaim claim = await outbox.ClaimAsync(maxEvents: 10, visibilityTimeout: TimeSpan.FromMinutes(5),
+    maxAttempts: 5, ct);
+await outbox.CompleteAsync(claim.Events.Select(e => new CompletedOutboxEvent(e.EventId) { ClaimId = claim.ClaimId }), ct);
+// or FailAsync (schedules a retry) / ReleaseAsync (hands back unprocessed, the attempt is given back)
 
 // Inbox — idempotent event consumption
-IInboxStore inbox = new InboxStore<DataEventInbox>(connectionFactory, converterProvider);
-var status = await inbox.ReceiveAsync(integrationEvent, consumerName: "OrderHandler",
-    lockTimeout: TimeSpan.FromSeconds(30), ct);
-// Returns Received (first time) or Duplicate (already processed)
+InboxReceiveResult received = await inbox.ReceiveAsync(integrationEvent, consumer: "OrderHandler",
+    visibilityTimeout: TimeSpan.FromMinutes(5), ct);
+// ACCEPTED (process it, then complete or fail with received.ClaimId), DUPLICATE (already processed),
+// or PROCESSING (held by another worker or waiting for its retry: deliver it again later)
 ```
 
 ### Inbox Consumer Decorator
@@ -226,16 +250,24 @@ services.AddXEventConsumerInboxBehavior();
 ## ⏰ Background Scheduler
 
 ```csharp
-// The HostedScheduler runs as a background service, dequeuing and processing
+// The HostedScheduler runs as a background service, claiming and processing
 // integration events with configurable concurrency and circuit breaker.
+// Events sharing an OrderingKey (by default, the stream of the domain event) are delivered strictly in
+// outbox order: an event waits while an earlier one of its key is pending, in progress or waiting for its
+// retry. An event that exhausted its attempts stops holding its key back and stays failed for inspection.
+// A delivery deferred by a consumer's inbox, or interrupted by shutdown, is handed back without spending
+// an attempt.
 
 builder.Services.Configure<SchedulerOptions>(options =>
 {
     options.BatchSize = 20;
     options.MaxConcurrentProcessors = 4;
-    options.SchedulerFrequency = TimeSpan.FromSeconds(5);
-    options.CircuitBreakerFailureThreshold = 0.5;
-    options.CircuitBreakerTimeout = TimeSpan.FromSeconds(30);
+    options.SchedulerFrequency = 5000;          // ms
+    options.EventProcessingTimeout = 30000;     // ms, per event
+    options.ClaimTimeoutMs = 300000;            // must exceed EventProcessingTimeout
+    options.DeferredRetryDelayMs = 5000;
+    options.CircuitBreakerFailureThreshold = 10;
+    options.CircuitBreakerTimeoutMs = 30000;
 });
 
 // Register through AddXHostedScheduler

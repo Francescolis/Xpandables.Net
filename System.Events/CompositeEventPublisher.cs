@@ -20,7 +20,11 @@ namespace System.Events;
 /// Publishes events using multiple underlying <see cref="IEventPublisher"/> implementations.
 /// </summary>
 /// <remarks>
-/// This is useful when you want to publish the same event to multiple targets (e.g. in-process handlers + external bus).
+/// <para>This is useful when you want to publish the same event to multiple targets (e.g. in-process handlers + external bus).</para>
+/// <para>The publishers run one after another, and each runs even when another fails; every failure is reported
+/// (a single one as thrown, several as an <see cref="AggregateException"/>). They were started together: a
+/// publisher throwing synchronously left those already started unobserved, and <c>Task.WhenAll</c> reported only
+/// the first failure.</para>
 /// </remarks>
 public sealed class CompositeEventPublisher(IEnumerable<IEventPublisher> publishers) : IEventPublisher
 {
@@ -33,18 +37,15 @@ public sealed class CompositeEventPublisher(IEnumerable<IEventPublisher> publish
     {
         ArgumentNullException.ThrowIfNull(@event);
 
-        if (_publishers.Length == 0)
+        List<Exception>? failures = null;
+
+        foreach (IEventPublisher publisher in _publishers)
         {
-            return;
+            failures = await EventDispatch
+                .InvokeAsync(static (state, token) => state.publisher.PublishAsync(state.@event, token), (publisher, @event), failures, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        var tasks = new Task[_publishers.Length];
-
-        for (int i = 0; i < _publishers.Length; i++)
-        {
-            tasks[i] = _publishers[i].PublishAsync(@event, cancellationToken);
-        }
-
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        EventDispatch.ThrowIfAny(failures);
     }
 }

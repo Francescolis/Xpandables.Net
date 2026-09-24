@@ -27,7 +27,13 @@ public interface IDataEventSnapshot : IDataEvent
     Guid OwnerId { get; }
 
     /// <summary>
-    /// Gets the JSON data associated with this instance.
+    /// Gets the JSON data associated with this instance: the memento, serialized with its own type.
     /// </summary>
     string EventData { get; }
+
+    /// <summary>
+    /// Gets the version of the owner's stream the snapshot was taken at, or <see langword="null"/> for a
+    /// snapshot written before 10.1, which cannot be read and is ignored.
+    /// </summary>
+    long? StreamVersion { get; }
 }

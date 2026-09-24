@@ -23,7 +23,7 @@ namespace System.Events.IntegrationEvents;
 /// </summary>
 /// <typeparam name="TEvent">Integration event type.</typeparam>
 /// <typeparam name="TEventConsumer">Consumer type that implements both <see cref="IEventConsumer{TEvent}"/> and <see cref="IInboxConsumer"/>.</typeparam>
-public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
+public sealed class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	TEventConsumer inner,
 	IInboxStore inbox,
 	ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> logger) : IEventConsumer<TEvent>
@@ -35,63 +35,19 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	private readonly ILogger<InboxEventConsumerBehavior<TEvent, TEventConsumer>> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
 	/// <inheritdoc />
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Must catch all to record failure in inbox before rethrowing")]
-	public async Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default)
+	/// <exception cref="EventDeferredException">The event cannot be processed now and must be delivered
+	/// again: another worker holds a live claim on it, or a failed attempt is waiting for its retry.</exception>
+	public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
 
-		string consumer = _inner.Consumer;
-
-		if (string.IsNullOrWhiteSpace(consumer))
-		{
-			consumer = _inner.GetType().FullName ?? _inner.GetType().Name;
-		}
-
-		InboxReceiveResult receiveResult = await _inbox.ReceiveAsync(
+		return InboxConsumption.ConsumeAsync(
+			_inner,
+			InboxConsumption.ResolveName(_inner),
 			@event,
-			consumer,
-			visibilityTimeout: null,
-			cancellationToken).ConfigureAwait(false);
-
-		if (receiveResult.Status is EventStatus.DUPLICATE or
-			EventStatus.PROCESSING)
-		{
-			LogInboxSkipped(_logger, @event.EventId, consumer, receiveResult.Status);
-			return;
-		}
-
-		try
-		{
-			await _inner.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);
-
-			await _inbox.CompleteAsync(
-				cancellationToken,
-				new CompletedInboxEvent(@event.EventId, consumer)).ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			try
-			{
-				// CancellationToken.None: this is a compensating action. When the failure *is* the
-				// cancellation, passing the caller's token made FailAsync throw immediately, leaving
-				// the row stuck in PROCESSING until its visibility timeout expired. Scheduler's
-				// MarkEventAsErrorSafeAsync already takes this approach.
-				await _inbox.FailAsync(
-					CancellationToken.None,
-					new FailedInboxEvent(@event.EventId, consumer, exception.ToString())).ConfigureAwait(false);
-			}
-			catch (Exception failException)
-			{
-				LogInboxFailError(_logger, failException, @event.EventId, consumer);
-			}
-
-			throw;
-		}
+			@event,
+			_inbox,
+			_logger,
+			cancellationToken);
 	}
-
-	[LoggerMessage(Level = LogLevel.Debug, Message = "Inbox skipped handling for event {EventId} (consumer {Consumer}) with status {Status}")]
-	private static partial void LogInboxSkipped(ILogger logger, Guid eventId, string consumer, EventStatus status);
-
-	[LoggerMessage(Level = LogLevel.Error, Message = "Failed to mark inbox event {EventId} as failed for consumer {Consumer}")]
-	private static partial void LogInboxFailError(ILogger logger, Exception exception, Guid eventId, string consumer);
 }

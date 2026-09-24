@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Events.IntegrationEvents;
 
@@ -52,7 +53,24 @@ public sealed class InboxStore<
 		_converter = converterFactory.GetInboxEventConverter<TDataEventInbox>();
 	}
 
+	/// <summary>
+	/// The claim duration used when the caller does not specify one.
+	/// </summary>
+	private static readonly TimeSpan DefaultVisibilityTimeout = TimeSpan.FromMinutes(5);
+
 	/// <inheritdoc />
+	/// <remarks>
+	/// <para>
+	/// Every transition to <see cref="EventStatus.PROCESSING"/> is a conditional update on the state it
+	/// was read in, and only the worker whose update affected the row may process the event: two
+	/// deliveries racing on the same entry can no longer both be accepted.
+	/// </para>
+	/// <para>
+	/// An entry left in <see cref="EventStatus.PROCESSING"/> past its lease — its worker crashed or was
+	/// stopped — is taken over and counts as a new attempt. It used to be reported as "processing"
+	/// forever, and the delivery was then acknowledged without the consumer having run.
+	/// </para>
+	/// </remarks>
 	public async Task<InboxReceiveResult> ReceiveAsync(
 		IIntegrationEvent @event,
 		string consumer,
@@ -62,69 +80,57 @@ public sealed class InboxStore<
 		ArgumentNullException.ThrowIfNull(@event);
 		ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
 
-		// Check for existing entry
-		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
-			.For<TDataEventInbox>()
-			.Where(e => e.KeyId == @event.EventId && e.Consumer == consumer)
-			.Build();
+		TimeSpan lease = visibilityTimeout ?? DefaultVisibilityTimeout;
+		Guid eventId = @event.EventId;
 
-		TDataEventInbox? existing = await _inboxRepository
-			.QueryFirstOrDefaultAsync(query, cancellationToken)
-			.ConfigureAwait(false);
-
-		if (existing is not null)
+		// Two passes at most: the second one only runs when a concurrent delivery inserted the entry
+		// between our read and our insert.
+		for (int pass = 0; ; pass++)
 		{
-			if (existing.Status == nameof(EventStatus.PROCESSED))
-			{
-				return new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE);
-			}
+			TDataEventInbox? existing = await FindAsync(eventId, consumer, cancellationToken).ConfigureAwait(false);
+			DateTime now = DateTime.UtcNow;
 
-			if (existing.Status == nameof(EventStatus.PROCESSING))
+			if (existing is null)
 			{
-				return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
-			}
+				var claimId = Guid.NewGuid();
+				TDataEventInbox entity = _converter.ConvertEventToData(@event);
+				entity.SetStatus(nameof(EventStatus.PROCESSING));
+				entity.Consumer = consumer;
+				entity.ClaimId = claimId;
+				entity.NextAttemptOn = now.Add(lease);
 
-			if (existing.Status == nameof(EventStatus.ONERROR))
-			{
-				// Still within the backoff window — treat as in-progress
-				if (existing.NextAttemptOn is not null && existing.NextAttemptOn > DateTime.UtcNow)
+				try
 				{
-					return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
+					await _inboxRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
+					return Accepted(eventId, claimId);
 				}
-
-				// Lease expired or NextAttemptOn is null — allow retry by updating existing record
-				DataUpdater<TDataEventInbox> updater = DataUpdater
-					.For<TDataEventInbox>()
-					.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
-					.SetProperty(e => e.ErrorMessage, (string?)null)
-					.SetProperty(e => e.ClaimId, Guid.NewGuid())
-					.SetProperty(e => e.NextAttemptOn, DateTime.UtcNow.Add(visibilityTimeout ?? TimeSpan.FromMinutes(5)))
-					.SetProperty(e => e.UpdatedOn, DateTime.UtcNow);
-
-				await _inboxRepository
-					.UpdateAsync(query, updater, cancellationToken)
-					.ConfigureAwait(false);
-
-				return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
+				catch (DbException) when (pass == 0)
+				{
+					// The primary key on (KeyId, Consumer) rejected a concurrent insert of the same entry:
+					// read it again and follow its state.
+					continue;
+				}
 			}
 
-			// Unrecognized status — treat as duplicate to prevent insert failure
-			return new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE);
+			bool due = existing.NextAttemptOn is null || existing.NextAttemptOn <= now;
+
+			return existing.Status switch
+			{
+				nameof(EventStatus.PROCESSED) => new InboxReceiveResult(eventId, EventStatus.DUPLICATE),
+				nameof(EventStatus.PROCESSING) or nameof(EventStatus.ONERROR) when !due =>
+					new InboxReceiveResult(eventId, EventStatus.PROCESSING),
+				nameof(EventStatus.PROCESSING) or nameof(EventStatus.ONERROR) =>
+					await TryClaimAsync(eventId, consumer, existing.Status, now, lease, cancellationToken).ConfigureAwait(false),
+
+				// An unrecognized status is left alone rather than overwritten.
+				_ => new InboxReceiveResult(eventId, EventStatus.DUPLICATE)
+			};
 		}
-
-		// No existing entry — insert new inbox record
-		TDataEventInbox entity = _converter.ConvertEventToData(@event);
-		entity.SetStatus(nameof(EventStatus.PROCESSING));
-		entity.Consumer = consumer;
-		entity.ClaimId = Guid.NewGuid();
-		entity.NextAttemptOn = DateTime.UtcNow.Add(visibilityTimeout ?? TimeSpan.FromMinutes(5));
-
-		await _inboxRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
-
-		return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
 	}
 
 	/// <inheritdoc />
+	/// <remarks>When <see cref="CompletedInboxEvent.ClaimId"/> is set, the entry is only completed if it is
+	/// still held under that claim.</remarks>
 	public async Task CompleteAsync(
 		CancellationToken cancellationToken,
 		params CompletedInboxEvent[] events)
@@ -136,11 +142,6 @@ public sealed class InboxStore<
 
 		foreach (CompletedInboxEvent evt in events)
 		{
-			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == evt.EventId && e.Consumer == evt.Consumer)
-				.Build();
-
 			DataUpdater<TDataEventInbox> updater = DataUpdater
 				.For<TDataEventInbox>()
 				.SetProperty(e => e.Status, nameof(EventStatus.PROCESSED))
@@ -150,12 +151,15 @@ public sealed class InboxStore<
 				.SetProperty(e => e.UpdatedOn, now);
 
 			await _inboxRepository
-				.UpdateAsync(query, updater, cancellationToken)
+				.UpdateAsync(HeldEntry(evt.EventId, evt.Consumer, evt.ClaimId), updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
 	}
 
 	/// <inheritdoc />
+	/// <remarks>When <see cref="FailedInboxEvent.ClaimId"/> is set, the failure is only recorded if the entry
+	/// is still held under that claim: a worker whose lease expired must not turn an entry another worker
+	/// has since completed back into an error.</remarks>
 	public async Task FailAsync(
 		CancellationToken cancellationToken,
 		params FailedInboxEvent[] failures)
@@ -167,40 +171,125 @@ public sealed class InboxStore<
 
 		foreach (FailedInboxEvent failure in failures)
 		{
-			// Get current attempt count
-			DataQuery<TDataEventInbox, int> getSpec = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
-				.Select(e => e.AttemptCount);
-
-			int currentAttempt = await _inboxRepository
-				.QueryFirstOrDefaultAsync(getSpec, cancellationToken)
-				.ConfigureAwait(false);
-
-			int nextAttempt = currentAttempt + 1;
-			int backoffSeconds = nextAttempt < 1 ? 10 :
-								 nextAttempt < 2 ? 20 :
-								 nextAttempt < 3 ? 40 :
-								 nextAttempt < 4 ? 80 :
-								 nextAttempt < 5 ? 160 : 320;
-
-			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
-				.Build();
+			// Read and write under the same claim: only its holder reaches this entry, so the attempt
+			// count cannot be lost to a concurrent failure.
+			int nextAttempt = await ReadAttemptCountAsync(failure.EventId, failure.Consumer, failure.ClaimId, cancellationToken)
+				.ConfigureAwait(false) + 1;
 
 			DataUpdater<TDataEventInbox> updater = DataUpdater
 				.For<TDataEventInbox>()
 				.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
 				.SetProperty(e => e.ErrorMessage, failure.Error)
 				.SetProperty(e => e.AttemptCount, nextAttempt)
-				.SetProperty(e => e.NextAttemptOn, now.AddSeconds(backoffSeconds))
+				.SetProperty(e => e.NextAttemptOn, now.Add(Backoff(nextAttempt)))
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
 
 			await _inboxRepository
-				.UpdateAsync(query, updater, cancellationToken)
+				.UpdateAsync(HeldEntry(failure.EventId, failure.Consumer, failure.ClaimId), updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
 	}
+
+	private static InboxReceiveResult Accepted(Guid eventId, Guid claimId) =>
+		new(eventId, EventStatus.ACCEPTED) { ClaimId = claimId };
+
+	private static TimeSpan Backoff(int attempt) => TimeSpan.FromSeconds(attempt switch
+	{
+		< 2 => 20,
+		2 => 40,
+		3 => 80,
+		4 => 160,
+		_ => 320
+	});
+
+	private async Task<TDataEventInbox?> FindAsync(Guid eventId, string consumer, CancellationToken cancellationToken)
+	{
+		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
+			.For<TDataEventInbox>()
+			.Where(e => e.KeyId == eventId && e.Consumer == consumer)
+			.Take(1)
+			.Build();
+
+		return await _inboxRepository
+			.QueryFirstOrDefaultAsync(query, cancellationToken)
+			.ConfigureAwait(false);
+	}
+
+	private async Task<int> ReadAttemptCountAsync(Guid eventId, string consumer, Guid? claimId, CancellationToken cancellationToken)
+	{
+		DataQuery<TDataEventInbox, int> query = claimId is { } claim
+			? DataQuery.For<TDataEventInbox>()
+				.Where(e => e.KeyId == eventId && e.Consumer == consumer && e.ClaimId == claim)
+				.Take(1)
+				.Select(e => e.AttemptCount)
+			: DataQuery.For<TDataEventInbox>()
+				.Where(e => e.KeyId == eventId && e.Consumer == consumer)
+				.Take(1)
+				.Select(e => e.AttemptCount);
+
+		return await _inboxRepository
+			.QueryFirstOrDefaultAsync(query, cancellationToken)
+			.ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Moves a due entry to <see cref="EventStatus.PROCESSING"/> under a new claim, provided it is still in
+	/// the state it was read in. Exactly one of several concurrent deliveries succeeds; the others are told
+	/// to come back later.
+	/// </summary>
+	private async Task<InboxReceiveResult> TryClaimAsync(
+		Guid eventId,
+		string consumer,
+		string observedStatus,
+		DateTime now,
+		TimeSpan lease,
+		CancellationToken cancellationToken)
+	{
+		var claimId = Guid.NewGuid();
+
+		DataQuery<TDataEventInbox, TDataEventInbox> stillDue = DataQuery
+			.For<TDataEventInbox>()
+			.Where(e => e.KeyId == eventId
+				&& e.Consumer == consumer
+				&& e.Status == observedStatus
+				&& (e.NextAttemptOn == null || e.NextAttemptOn <= now))
+			.Build();
+
+		DataUpdater<TDataEventInbox> updater = DataUpdater
+			.For<TDataEventInbox>()
+			.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
+			.SetProperty(e => e.ErrorMessage, (string?)null)
+			.SetProperty(e => e.ClaimId, claimId)
+			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
+			.SetProperty(e => e.UpdatedOn, now);
+
+		// Taking over an expired PROCESSING claim is a new attempt: its worker crashed or was stopped, and
+		// counting it keeps an event that brings the process down from being retried without end.
+		if (observedStatus == nameof(EventStatus.PROCESSING))
+		{
+			_ = updater.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1);
+		}
+
+		int affected = await _inboxRepository
+			.UpdateAsync(stillDue, updater, cancellationToken)
+			.ConfigureAwait(false);
+
+		return affected == 1
+			? Accepted(eventId, claimId)
+			: new InboxReceiveResult(eventId, EventStatus.PROCESSING);
+	}
+
+	/// <summary>
+	/// The entry for (<paramref name="eventId"/>, <paramref name="consumer"/>), restricted to the given
+	/// claim when there is one.
+	/// </summary>
+	private static DataQuery<TDataEventInbox, TDataEventInbox> HeldEntry(Guid eventId, string consumer, Guid? claimId) =>
+		claimId is { } claim
+			? DataQuery.For<TDataEventInbox>()
+				.Where(e => e.KeyId == eventId && e.Consumer == consumer && e.ClaimId == claim)
+				.Build()
+			: DataQuery.For<TDataEventInbox>()
+				.Where(e => e.KeyId == eventId && e.Consumer == consumer)
+				.Build();
 }

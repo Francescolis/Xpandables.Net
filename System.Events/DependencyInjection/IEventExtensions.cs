@@ -23,6 +23,7 @@ using System.Events.DomainEvents;
 using System.Events.Integration;
 using System.Events.IntegrationEvents;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -41,9 +42,6 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// support for event storage and outbox processing in your application's service pipeline.</remarks>
 public static class IEventExtensions
 {
-	internal static readonly MethodInfo s_addEventHandlerMethod =
-		typeof(IEventExtensions).GetMethod(nameof(AddXEventConsumer))!;
-
 	/// <summary>
 	/// Adds services required for event context propagation and enrichment to the dependency injection container.
 	/// <code>
@@ -88,6 +86,8 @@ public static class IEventExtensions
 	/// <see cref="IEvent.GetEventName"/> returns once a type declares <see cref="EventNameAttribute"/>.</para>
 	/// <para>Registering two event types under one name throws here, at startup, rather than surfacing later as an
 	/// unresolvable row.</para>
+	/// <para>Memento types (<see cref="System.States.IMemento"/>) are registered too, under their
+	/// <see cref="System.States.MementoNameAttribute"/> or type name: a snapshot is stored under its memento's name.</para>
 	/// </remarks>
 	/// <param name="services">The service collection.</param>
 	/// <param name="assemblies">The assemblies to scan. The calling assembly when none are given.</param>
@@ -104,7 +104,9 @@ public static class IEventExtensions
 		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
 
 		CacheTypeResolver.RegisterAssemblies(
-			static type => type is { IsClass: true, IsAbstract: false } && typeof(IEvent).IsAssignableFrom(type),
+			static type => type is { IsAbstract: false }
+				&& (type.IsClass || type.IsValueType)
+				&& (typeof(IEvent).IsAssignableFrom(type) || typeof(System.States.IMemento).IsAssignableFrom(type)),
 			EventNameResolver.GetName,
 			assembliesArray);
 
@@ -164,55 +166,24 @@ public static class IEventExtensions
 	/// </para>
 	/// </remarks>
 	/// <returns>The updated <see cref="IServiceCollection"/>.</returns>
-	[RequiresDynamicCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
-	[RequiresUnreferencedCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
+	/// <remarks>
+	/// <para>
+	/// Every consumer implementing <see cref="IInboxConsumer"/> of an integration event is then run through
+	/// the inbox when the event is dispatched, whatever the order in which it and this method were
+	/// registered. The previous implementation rewrote the consumer registrations present when it was
+	/// called, so consumers registered afterwards — typically by the modules of an application — had no
+	/// inbox at all.
+	/// </para>
+	/// <para>
+	/// Requires an <see cref="IInboxStore"/> registration. Consumers registered on
+	/// <see cref="DynamicEventConsumerRegistry"/> as instances are not affected.
+	/// </para>
+	/// </remarks>
 	public static IServiceCollection AddXEventConsumerInboxBehavior(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		ServiceDescriptor[] descriptors = services.GetServiceDescriptors(typeof(IEventConsumer<>));
-
-		foreach (ServiceDescriptor descriptor in descriptors)
-		{
-			// Extract TEvent from the service descriptor's IEventConsumer<TEvent> type,
-			// not from the handler's interfaces, to correctly support handlers that
-			// implement multiple IEventConsumer<> interfaces.
-			Type eventType = descriptor.ServiceType.GenericTypeArguments[0];
-
-			// TEvent : class, IIntegrationEvent
-			if (!typeof(IIntegrationEvent).IsAssignableFrom(eventType))
-			{
-				continue;
-			}
-
-			int index = services.IndexOf(descriptor);
-			ServiceDescriptor captured = descriptor;
-
-			services[index] = captured.WithFactory(provider =>
-			{
-				object service = provider.GetInstance(captured);
-				Type consumerType = service.GetType();
-
-				// TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
-				if (!consumerType.IsClass
-					|| !typeof(IInboxConsumer).IsAssignableFrom(consumerType))
-				{
-					return service;
-				}
-
-				Type closedDecorator = typeof(InboxEventConsumerBehavior<,>)
-					.MakeGenericType(eventType, consumerType);
-
-				return ActivatorUtilities.CreateInstance(
-					provider,
-					closedDecorator,
-					service,
-					provider.GetRequiredService<IInboxStore>(),
-					provider.GetRequiredService(
-						typeof(ILogger<>).MakeGenericType(closedDecorator)));
-			});
-		}
-
+		services.TryAddSingleton<InboxConsumptionMarker>();
 		return services;
 	}
 
@@ -539,8 +510,9 @@ public static class IEventExtensions
 
 		_ = registryMode switch
 		{
-			EventRegistryMode.Default => services.AddSingleton<IEventConsumerRegistry, EventConsumerRegistry>(),
-			EventRegistryMode.Static => services.AddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>(),
+			// The consumer wrappers are singletons fixed at startup, so the static registry is the default: it
+			// indexes them once instead of resolving and scanning all of them on every publish.
+			EventRegistryMode.Default or EventRegistryMode.Static => services.AddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>(),
 			EventRegistryMode.Dynamic => services
 				.AddSingleton<DynamicEventConsumerRegistry>()
 				.AddSingleton<IEventConsumerRegistry>(sp => sp.GetRequiredService<DynamicEventConsumerRegistry>()),
@@ -582,7 +554,8 @@ public static class IEventExtensions
 		}
 		else
 		{
-			services.Add(
+			// Once per consumer type: registering it twice ran it twice for every event.
+			services.TryAddEnumerable(
 				new ServiceDescriptor(
 					typeof(IEventConsumer<TEvent>),
 					typeof(TEventConsumer),
@@ -611,19 +584,27 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers all sealed event consumer classes implementing the <see cref="IEventConsumer{TEvent}"/> interface from the
-	/// specified assemblies into the service collection.
+	/// Registers every event consumer class implementing <see cref="IEventConsumer{TEvent}"/> found in the
+	/// specified assemblies.
 	/// </summary>
-	/// <remarks>Only sealed, non-abstract classes implementing <see cref="IEventConsumer{TEvent}"/> are registered.
-	/// Open generic implementations (e.g., <c>MyConsumer&lt;TEvent&gt; : IEventConsumer&lt;TEvent&gt;</c>) are
-	/// registered as open generic services, allowing the DI container to resolve them for any concrete event type.
-	/// This method requires dynamic code and may not be compatible with trimming or ahead-of-time compilation
-	/// scenarios.</remarks>
-	/// <param name="services"></param>
+	/// <remarks>
+	/// <para>Every concrete class is registered, sealed or not. Only sealed classes used to be, so an ordinary
+	/// <c>public class OrderHandler : IEventConsumer&lt;OrderPlaced&gt;</c> was skipped without a word and its
+	/// events were acknowledged without it running.</para>
+	/// <para>A generic consumer <c>AuditConsumer&lt;TEvent&gt; : IEventConsumer&lt;TEvent&gt;</c> is closed over
+	/// every event type of the scanned assemblies that satisfies its constraints. It used to be registered as an
+	/// open generic service, which the container rejects unless its type parameters map one-to-one to the
+	/// interface's, and which was never invoked anyway: the publisher only dispatches event types that have a
+	/// registered consumer wrapper. Any other generic shape throws, naming the type; register such a consumer
+	/// with <see cref="AddXEventConsumer{TEvent, TEventConsumer}"/> for each event type.</para>
+	/// <para>Calling this method more than once, or for overlapping assemblies, registers each consumer once.</para>
+	/// </remarks>
+	/// <param name="services">The service collection.</param>
 	/// <param name="assemblies">An array of assemblies to scan for event consumer types. If no assemblies are provided, the calling assembly
 	/// is used by default.</param>
-	/// <returns>A task that represents the asynchronous operation. The task result contains the updated IServiceCollection
-	/// with the discovered event consumers registered.</returns>
+	/// <returns>The service collection, with the discovered event consumers registered.</returns>
+	/// <exception cref="NotSupportedException">A generic consumer does not implement <see cref="IEventConsumer{TEvent}"/>
+	/// over its single type parameter.</exception>
 	[RequiresUnreferencedCode("The event consumers may not be fully referenced.")]
 	[RequiresDynamicCode("The event consumers may not be fully referenced.")]
 	public static IServiceCollection AddXEventConsumers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
@@ -633,44 +614,98 @@ public static class IEventExtensions
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
 		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
 
-		IEnumerable<Type> eventConsumerTypes = assembliesArray
-			.SelectMany(assembly => assembly.GetTypes())
-			.Where(type =>
-				type is { IsClass: true, IsAbstract: false, IsSealed: true }
-				&& type.GetInterfaces().Any(@interface =>
-					@interface.IsGenericType
-					&& @interface.GetGenericTypeDefinition() == typeof(IEventConsumer<>)));
+		Type[] candidates = [.. assembliesArray
+			.SelectMany(LoadableTypes)
+			.Where(static type => type is { IsClass: true, IsAbstract: false }
+				&& !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))];
 
-		foreach (Type type in eventConsumerTypes)
+		Type[]? eventTypes = null;
+
+		foreach (Type type in candidates)
 		{
-			if (type.IsGenericTypeDefinition)
+			Type[] consumedEvents = [.. type.GetInterfaces()
+				.Where(static @interface => @interface.IsGenericType
+					&& @interface.GetGenericTypeDefinition() == typeof(IEventConsumer<>))
+				.Select(static @interface => @interface.GetGenericArguments()[0])];
+
+			if (consumedEvents.Length == 0)
 			{
-				services.Add(
-					new ServiceDescriptor(
-						typeof(IEventConsumer<>),
-						type,
-						ServiceLifetime.Transient));
+				continue;
+			}
+
+			if (!type.IsGenericTypeDefinition)
+			{
+				foreach (Type eventType in consumedEvents)
+				{
+					AddConsumerDescriptors(services, eventType, type);
+				}
 
 				continue;
 			}
 
-			IEnumerable<Type> interfaceTypes = type.GetInterfaces()
-				.Where(@interface =>
-					@interface.IsGenericType
-					&& @interface.GetGenericTypeDefinition() == typeof(IEventConsumer<>));
-
-			foreach (Type interfaceType in interfaceTypes)
+			Type[] parameters = type.GetGenericArguments();
+			if (parameters.Length != 1 || consumedEvents is not [{ IsGenericParameter: true } consumed] || consumed != parameters[0])
 			{
-				MethodInfo addEventHandlerMethod = s_addEventHandlerMethod
-					.MakeGenericMethod(
-						interfaceType.GetGenericArguments()[0],
-						type);
+				throw new NotSupportedException(
+					$"The generic event consumer '{type.FullName}' cannot be registered by scanning: only a consumer " +
+					"with a single type parameter that implements IEventConsumer<> over that parameter can be closed " +
+					"automatically. Register it with AddXEventConsumer<TEvent, TEventConsumer>() for each event type.");
+			}
 
-				_ = addEventHandlerMethod.Invoke(null, [services, null]);
+			eventTypes ??= [.. assembliesArray
+				.SelectMany(LoadableTypes)
+				.Where(static t => t is { IsAbstract: false, ContainsGenericParameters: false }
+					&& (t.IsClass || t.IsValueType)
+					&& typeof(IEvent).IsAssignableFrom(t)
+					&& !t.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))];
+
+			foreach (Type eventType in eventTypes)
+			{
+				if (TryClose(type, eventType) is { } closed)
+				{
+					AddConsumerDescriptors(services, eventType, closed);
+				}
 			}
 		}
 
 		return services;
+
+		[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "The enclosing method is annotated RequiresDynamicCode.")]
+		[UnconditionalSuppressMessage("Trimming", "IL2055", Justification = "The enclosing method is annotated RequiresUnreferencedCode.")]
+		static Type? TryClose(Type definition, Type eventType)
+		{
+			try
+			{
+				return definition.MakeGenericType(eventType);
+			}
+			catch (ArgumentException)
+			{
+				// The event type does not satisfy the consumer's constraints.
+				return null;
+			}
+		}
+	}
+
+	[UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Only called from AddXEventConsumers, annotated RequiresDynamicCode.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2055", Justification = "Only called from AddXEventConsumers, annotated RequiresUnreferencedCode.")]
+	[UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Only called from AddXEventConsumers, annotated RequiresUnreferencedCode.")]
+	private static void AddConsumerDescriptors(IServiceCollection services, Type eventType, Type consumerType)
+	{
+		services.TryAddEnumerable(ServiceDescriptor.Transient(typeof(IEventConsumer<>).MakeGenericType(eventType), consumerType));
+		services.TryAddEnumerable(ServiceDescriptor.Singleton(typeof(IEventConsumerWrapper), typeof(EventConsumerWrapper<>).MakeGenericType(eventType)));
+	}
+
+	[UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only called from assembly scans annotated RequiresUnreferencedCode.")]
+	private static IEnumerable<Type> LoadableTypes(Assembly assembly)
+	{
+		try
+		{
+			return assembly.GetTypes();
+		}
+		catch (ReflectionTypeLoadException exception)
+		{
+			return exception.Types.OfType<Type>();
+		}
 	}
 
 	/// <summary>

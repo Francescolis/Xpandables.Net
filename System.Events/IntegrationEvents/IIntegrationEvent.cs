@@ -28,6 +28,16 @@ namespace System.Events.IntegrationEvents;
 public interface IIntegrationEvent : IEvent
 {
 	/// <summary>
+	/// Gets the key that orders this event relative to others, or <see langword="null"/> when its order
+	/// does not matter. The scheduler delivers the events sharing a key one after another, in outbox order;
+	/// events without a key may be delivered concurrently.
+	/// </summary>
+	/// <remarks>An event derived from a domain event is keyed by its stream, so that the events of one
+	/// aggregate reach consumers in the order they happened.</remarks>
+	[Text.Json.Serialization.JsonIgnore]
+	string? OrderingKey => null;
+
+	/// <summary>
 	/// Sets the causation identifier of the event.
 	/// </summary>
 	/// <param name="causationId">The causation identifier to set.</param>
@@ -49,10 +59,16 @@ public interface IIntegrationEvent : IEvent
 /// boundaries, enabling integration between distributed systems. The generic type parameter allows for strong typing of
 /// the underlying domain event.</remarks>
 /// <typeparam name="TDomainEvent">The type of domain event associated with the integration event. Must implement <see cref="IDomainEvent"/> and cannot
-/// be null.</typeparam>
-public interface IIntegrationEvent<TDomainEvent> : IIntegrationEvent
+/// be null. Covariant: any integration event built from a domain event is an
+/// <c>IIntegrationEvent&lt;IDomainEvent&gt;</c>.</typeparam>
+public interface IIntegrationEvent<out TDomainEvent> : IIntegrationEvent
 	where TDomainEvent : notnull, IDomainEvent
 {
+	/// <summary>
+	/// Gets the domain event this integration event was built from.
+	/// </summary>
+	TDomainEvent DomainEvent { get; }
+
 	/// <summary>
 	/// Sets the causation identifier of the event.
 	/// </summary>
@@ -89,6 +105,10 @@ public abstract record IntegrationEvent : EventBase, IIntegrationEvent
 	public virtual IIntegrationEvent WithCorrelation(string correlationId) =>
 		this with { CorrelationId = correlationId };
 
+	/// <inheritdoc />
+	/// <remarks>Override it to deliver the events of one entity in order; the default is unordered.</remarks>
+	[Text.Json.Serialization.JsonIgnore]
+	public virtual string? OrderingKey => null;
 }
 
 /// <summary>
@@ -104,6 +124,12 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 	/// Gets the domain event associated with this instance.
 	/// </summary>
 	public TDomainEvent DomainEvent { get; init; }
+
+	/// <inheritdoc />
+	/// <remarks>The stream of the domain event: the events of one aggregate are delivered in order.</remarks>
+	[Text.Json.Serialization.JsonIgnore]
+	public override string? OrderingKey =>
+		DomainEvent is { } domainEvent && domainEvent.StreamId != Guid.Empty ? domainEvent.StreamId.ToString("N") : null;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="IntegrationEvent{TDomainEvent}" /> class.

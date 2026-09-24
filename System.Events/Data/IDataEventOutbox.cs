@@ -47,4 +47,15 @@ public interface IDataEventOutbox : IDataEvent
     /// Gets the JSON data associated with this instance.
     /// </summary>
     string EventData { get; }
+
+    /// <summary>
+    /// Gets or sets the ordering key of the event (<see cref="IntegrationEvents.IIntegrationEvent.OrderingKey"/>).
+    /// An event is not claimed while an earlier event with the same key is still to be delivered.
+    /// </summary>
+    string? OrderingKey { get; set; }
+
+    /// <summary>
+    /// The maximum length of <see cref="OrderingKey"/>, as stored by the built-in table scripts.
+    /// </summary>
+    const int OrderingKeyMaxLength = 256;
 }

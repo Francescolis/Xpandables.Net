@@ -37,6 +37,11 @@ public interface ISnapshotEvent : IEvent
 	Guid OwnerId { get; }
 
 	/// <summary>
+	/// Gets the version of the owner's stream the snapshot was taken at: reading resumes after it.
+	/// </summary>
+	long StreamVersion { get; }
+
+	/// <summary>
 	/// Associates the specified owner identifier with the snapshot event.
 	/// </summary>
 	/// <param name="ownerId">The unique identifier of the owner to associate with the snapshot event.</param>
@@ -57,6 +62,9 @@ public sealed record SnapshotEvent : EventBase, ISnapshotEvent
 
 	/// <inheritdoc />
 	public required Guid OwnerId { get; init; }
+
+	/// <inheritdoc />
+	public required long StreamVersion { get; init; }
 
 	/// <inheritdoc />
 	public ISnapshotEvent WithOwnerId(Guid ownerId) => this with { OwnerId = ownerId };

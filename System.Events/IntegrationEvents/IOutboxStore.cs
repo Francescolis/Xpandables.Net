@@ -22,13 +22,57 @@ namespace System.Events.IntegrationEvents;
 /// </summary>
 /// <param name="EventId">The unique identifier of the event that failed.</param>
 /// <param name="Error">A message describing the error that caused the event to fail. Cannot be null.</param>
-public readonly record struct FailedOutboxEvent(Guid EventId, string Error);
+public readonly record struct FailedOutboxEvent(Guid EventId, string Error)
+{
+	/// <summary>
+	/// Gets the claim the event was processed under. When set, the failure is only recorded if the event
+	/// is still held under this claim: a worker whose lease expired must not overwrite the state of the
+	/// worker that reclaimed the event.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
 
 /// <summary>
 /// Represents an event that indicates the completion of an outbox operation, identified by a unique event ID.
 /// </summary>
 /// <param name="EventId">The unique identifier for the completed outbox event.</param>
-public readonly record struct CompletedOutboxEvent(Guid EventId);
+public readonly record struct CompletedOutboxEvent(Guid EventId)
+{
+	/// <summary>
+	/// Gets the claim the event was processed under. When set, the completion is only recorded if the
+	/// event is still held under this claim.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
+
+/// <summary>
+/// An event handed back unprocessed, to be claimed again after <paramref name="Delay"/> without counting
+/// an attempt: its delivery was deferred (the inbox reported it in progress elsewhere) or the host is
+/// shutting down.
+/// </summary>
+/// <param name="EventId">The unique identifier of the released event.</param>
+/// <param name="Delay">How long to wait before the event may be claimed again.</param>
+public readonly record struct ReleasedOutboxEvent(Guid EventId, TimeSpan Delay)
+{
+	/// <summary>
+	/// Gets the claim the event was held under; the release only applies while it is still held under it.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
+
+/// <summary>
+/// The events claimed by one call to <see cref="IOutboxStore.ClaimAsync"/>, and the claim they are held
+/// under until completed, failed or released.
+/// </summary>
+/// <param name="ClaimId">The claim. <see cref="Guid.Empty"/> when the store does not track claims.</param>
+/// <param name="Events">The claimed events, in outbox order.</param>
+public sealed record OutboxClaim(Guid ClaimId, IReadOnlyList<IIntegrationEvent> Events)
+{
+	/// <summary>
+	/// Gets an empty claim.
+	/// </summary>
+	public static OutboxClaim Empty { get; } = new(Guid.Empty, []);
+}
 
 /// <summary>
 /// Defines a contract for an outbox store that manages the reliable enqueueing, retrieval, and state tracking of
@@ -86,4 +130,38 @@ public interface IOutboxStore
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the operation.</param>
 	/// <returns>A task that represents the asynchronous operation.</returns>
 	Task FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Claims up to <paramref name="maxEvents"/> due events and returns them with their claim.
+	/// </summary>
+	/// <remarks>
+	/// Claiming counts an attempt, so that an event that brings the process down — and is therefore never
+	/// failed — still reaches <paramref name="maxAttempts"/>. Pass <see cref="OutboxClaim.ClaimId"/> to
+	/// <see cref="CompletedOutboxEvent"/>, <see cref="FailedOutboxEvent"/> and
+	/// <see cref="ReleasedOutboxEvent"/>. The default implementation calls <see cref="DequeueAsync"/> and
+	/// returns an untracked claim.
+	/// </remarks>
+	/// <param name="maxEvents">The maximum number of events to claim.</param>
+	/// <param name="visibilityTimeout">How long the claim lasts before another worker may take the events over.</param>
+	/// <param name="maxAttempts">Events that reached this number of attempts are no longer claimed.</param>
+	/// <param name="cancellationToken">A cancellation token.</param>
+	/// <returns>The claimed events and their claim.</returns>
+	async Task<OutboxClaim> ClaimAsync(
+		int maxEvents = 10,
+		TimeSpan? visibilityTimeout = default,
+		int? maxAttempts = null,
+		CancellationToken cancellationToken = default) =>
+		new(Guid.Empty, await DequeueAsync(maxEvents, visibilityTimeout, maxAttempts, cancellationToken).ConfigureAwait(false));
+
+	/// <summary>
+	/// Hands claimed events back unprocessed, without counting an attempt.
+	/// </summary>
+	/// <remarks>The default implementation records them as failures.</remarks>
+	/// <param name="events">The events to release.</param>
+	/// <param name="cancellationToken">A cancellation token.</param>
+	/// <returns>A task that represents the operation.</returns>
+	Task ReleaseAsync(IEnumerable<ReleasedOutboxEvent> events, CancellationToken cancellationToken = default) =>
+		FailAsync([.. (events ?? throw new ArgumentNullException(nameof(events)))
+			.Select(released => new FailedOutboxEvent(released.EventId, "Released unprocessed.") { ClaimId = released.ClaimId })],
+			cancellationToken);
 }

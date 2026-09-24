@@ -24,7 +24,7 @@ namespace System.Events.IntegrationEvents;
 /// This configuration provides comprehensive control over scheduler behavior,
 /// including concurrency, batching, circuit breaker, and performance tuning parameters.
 /// </summary>
-public sealed record SchedulerOptions
+public sealed record SchedulerOptions : IValidatableObject
 {
 	/// <summary>
 	/// Gets a value indicating whether the event scheduler is enabled.
@@ -63,6 +63,37 @@ public sealed record SchedulerOptions
 	/// </summary>
 	[Range(1000, 300000)]
 	public uint EventProcessingTimeout { get; set; } = 30000;
+
+	/// <summary>
+	/// Gets how long, in milliseconds, claimed events are reserved for this scheduler before another
+	/// worker may take them over.
+	/// </summary>
+	/// <remarks>
+	/// Must exceed <see cref="EventProcessingTimeout"/>. The scheduler does not start an event that could
+	/// still be running when the claim expires: the rest of the batch is handed back and claimed again
+	/// with a fresh lease. A claim too short for a batch therefore costs throughput, not duplicates; a
+	/// warning is logged when it happens.
+	/// </remarks>
+	[Range(10000, 3600000)]
+	public uint ClaimTimeoutMs { get; set; } = 300000;
+
+	/// <summary>
+	/// Gets the claim duration as a <see cref="TimeSpan"/>.
+	/// </summary>
+	public TimeSpan ClaimTimeout => TimeSpan.FromMilliseconds(ClaimTimeoutMs);
+
+	/// <summary>
+	/// Gets how long, in milliseconds, a deferred event waits before it is delivered again.
+	/// </summary>
+	/// <remarks>An event is deferred when a consumer's inbox reports it in progress on another worker or
+	/// waiting for its retry. A deferral does not count as an attempt nor as a failure.</remarks>
+	[Range(0, 600000)]
+	public uint DeferredRetryDelayMs { get; set; } = 5000;
+
+	/// <summary>
+	/// Gets the deferral delay as a <see cref="TimeSpan"/>.
+	/// </summary>
+	public TimeSpan DeferredRetryDelay => TimeSpan.FromMilliseconds(DeferredRetryDelayMs);
 
 	/// <summary>
 	/// Gets the circuit breaker failure threshold.
@@ -122,4 +153,15 @@ public sealed record SchedulerOptions
 	/// </summary>
 	[Range(1, 100)]
 	public int UnhealthyAfterConsecutiveFailures { get; set; } = 3;
+
+	/// <inheritdoc />
+	public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+	{
+		if (ClaimTimeoutMs <= EventProcessingTimeout)
+		{
+			yield return new ValidationResult(
+				$"{nameof(ClaimTimeoutMs)} ({ClaimTimeoutMs} ms) must exceed {nameof(EventProcessingTimeout)} ({EventProcessingTimeout} ms): no event could be delivered before its claim expires.",
+				[nameof(ClaimTimeoutMs), nameof(EventProcessingTimeout)]);
+		}
+	}
 }

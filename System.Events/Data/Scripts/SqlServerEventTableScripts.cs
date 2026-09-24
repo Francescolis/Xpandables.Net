@@ -19,15 +19,18 @@ namespace System.Events.Data.Scripts;
 /// <summary>
 /// SQL Server event table scripts based on AddEventContext migration.
 /// </summary>
+/// <remarks>The default table names are those the stores query (the <c>[Table]</c> mappings of the
+/// data event types). They used to be <c>DomainEvents</c>, <c>InboxEvents</c>, <c>OutboxEvents</c> and
+/// <c>SnapshotEvents</c>, which no store reads, so a database created with the defaults did not work.</remarks>
 public sealed class SqlServerEventTableScripts : IEventTableScriptProvider
 {
 	/// <inheritdoc />
 	public string GetCreateAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "DomainEvents",
-		string? eventInbox = "InboxEvents",
-		string? eventOutbox = "OutboxEvents",
-		string? eventSnapshot = "SnapshotEvents") => $$"""
+		string? eventDomain = "EventDomain",
+		string? eventInbox = "EventInbox",
+		string? eventOutbox = "EventOutbox",
+		string? eventSnapshot = "EventSnapshot") => $$"""
 IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{{schema}}')
     EXEC('CREATE SCHEMA [{{schema}}]');
 
@@ -50,7 +53,7 @@ CREATE TABLE [{{schema}}].[{{eventDomain}}] (
 
 IF OBJECT_ID('[{{schema}}].[{{eventInbox}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventInbox}}] (
-    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    [KeyId] UNIQUEIDENTIFIER NOT NULL,
     [ErrorMessage] NVARCHAR(MAX) NULL,
     [AttemptCount] INT NOT NULL CONSTRAINT DF_{{eventInbox}}_AttemptCount DEFAULT 0,
     [NextAttemptOn] DATETIME2 NULL,
@@ -62,9 +65,23 @@ CREATE TABLE [{{schema}}].[{{eventInbox}}] (
     [CreatedOn] DATETIME2 NOT NULL,
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
-	[EventName] NVARCHAR(255) NOT NULL,
-    [Sequence] BIGINT IDENTITY(1,1) NOT NULL
+    [EventName] NVARCHAR(255) NOT NULL,
+    [Sequence] BIGINT IDENTITY(1,1) NOT NULL,
+    CONSTRAINT [PK_{{eventInbox}}] PRIMARY KEY ([KeyId], [Consumer])
 );
+
+-- Upgrade from 10.0.x, where the inbox key was [KeyId] alone: a second consumer of the same event
+-- violated it and was never run. Idempotent: does nothing once the key has two columns.
+DECLARE @inboxPrimaryKey SYSNAME = (
+    SELECT kc.name FROM sys.key_constraints kc
+    WHERE kc.parent_object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]') AND kc.type = 'PK'
+      AND (SELECT COUNT(*) FROM sys.index_columns ic
+           WHERE ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id) = 1);
+IF @inboxPrimaryKey IS NOT NULL
+BEGIN
+    EXEC('ALTER TABLE [{{schema}}].[{{eventInbox}}] DROP CONSTRAINT [' + @inboxPrimaryKey + ']');
+    EXEC('ALTER TABLE [{{schema}}].[{{eventInbox}}] ADD CONSTRAINT [PK_{{eventInbox}}] PRIMARY KEY ([KeyId], [Consumer])');
+END;
 
 IF OBJECT_ID('[{{schema}}].[{{eventOutbox}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
@@ -81,8 +98,13 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(255) NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
-    [Sequence] BIGINT IDENTITY(1,1) NOT NULL
+    [Sequence] BIGINT IDENTITY(1,1) NOT NULL,
+    [OrderingKey] NVARCHAR(256) NULL
 );
+
+-- 10.1: ordered delivery. Idempotent upgrade of a 10.0 outbox.
+IF COL_LENGTH('[{{schema}}].[{{eventOutbox}}]', 'OrderingKey') IS NULL
+    ALTER TABLE [{{schema}}].[{{eventOutbox}}] ADD [OrderingKey] NVARCHAR(256) NULL;
 
 IF OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
@@ -96,8 +118,16 @@ CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [DeletedOn] DATETIME2 NULL,
     [EventName] NVARCHAR(255) NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
-    [Sequence] BIGINT IDENTITY(1,1) NOT NULL
+    [Sequence] BIGINT IDENTITY(1,1) NOT NULL,
+    [StreamVersion] BIGINT NULL
 );
+
+-- 10.1: snapshots record the stream version they were taken at. Idempotent upgrade of a 10.0 table; its
+-- rows keep a NULL version and are ignored (their memento was written as an empty object).
+IF COL_LENGTH('[{{schema}}].[{{eventSnapshot}}]', 'StreamVersion') IS NULL
+    ALTER TABLE [{{schema}}].[{{eventSnapshot}}] ADD [StreamVersion] BIGINT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
+    CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [Sequence] DESC);
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_StreamId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     CREATE INDEX [IX_{{eventDomain}}_StreamId] ON [{{schema}}].[{{eventDomain}}] ([StreamId]);
@@ -110,8 +140,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Sequen
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_ClaimId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_ClaimId] ON [{{schema}}].[{{eventInbox}}] ([ClaimId]);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_EventId_Consumer_Unique' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
-    CREATE UNIQUE INDEX [IX_{{eventInbox}}_EventId_Consumer_Unique] ON [{{schema}}].[{{eventInbox}}] ([KeyId], [Consumer]);
+-- Superseded by the primary key on ([KeyId], [Consumer]).
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_EventId_Consumer_Unique' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
+    DROP INDEX [IX_{{eventInbox}}_EventId_Consumer_Unique] ON [{{schema}}].[{{eventInbox}}];
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Processing' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_Processing] ON [{{schema}}].[{{eventInbox}}] ([Status], [NextAttemptOn], [Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Retry' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
@@ -131,6 +162,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Status
     CREATE INDEX [IX_{{eventOutbox}}_Status_NextAttemptOn] ON [{{schema}}].[{{eventOutbox}}] ([Status], [NextAttemptOn]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE INDEX [IX_{{eventOutbox}}_Sequence] ON [{{schema}}].[{{eventOutbox}}] ([Sequence]);
+-- Dynamic SQL: the column may have been added by this batch, which was compiled before it existed.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_OrderingKey_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
+    EXEC('CREATE INDEX [IX_{{eventOutbox}}_OrderingKey_Sequence] ON [{{schema}}].[{{eventOutbox}}] ([OrderingKey], [Sequence]) WHERE [OrderingKey] IS NOT NULL');
 """;
 
 	/// <inheritdoc />

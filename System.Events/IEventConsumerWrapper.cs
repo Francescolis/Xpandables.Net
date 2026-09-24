@@ -15,7 +15,11 @@
  *
 ********************************************************************************/
 
+using System.Events.IntegrationEvents;
+
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace System.Events;
 
@@ -51,6 +55,8 @@ public interface IEventConsumerWrapper
 public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) : IEventConsumerWrapper
 	where TEvent : class, IEvent
 {
+	private const string InboxLoggerCategory = "System.Events.Inbox";
+
 	/// <inheritdoc />
 	public Type EventType => typeof(TEvent);
 
@@ -67,10 +73,46 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 
 		IServiceProvider provider = RequestScopeAccessor.Current ?? rootProvider;
 
+		// Inbox consumption is decided here, at dispatch, rather than by rewriting registrations: the
+		// rewrite only reached consumers registered before it ran, and later ones silently had no inbox.
+		bool inboxEnabled = instance is IIntegrationEvent
+			&& provider.GetService<InboxConsumptionMarker>() is not null;
+
+		// One after another — they share the scope and its services — and every one of them runs: a failing
+		// consumer no longer keeps the next ones from processing the event.
+		List<Exception>? failures = null;
+
 		foreach (IEventConsumer<TEvent> handler in provider.GetServices<IEventConsumer<TEvent>>())
 		{
-			await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);
+			failures = inboxEnabled && handler is IInboxConsumer
+				? await EventDispatch.InvokeAsync(
+					(consumer, token) => ConsumeThroughInboxAsync(provider, consumer, instance, token),
+					handler, failures, cancellationToken).ConfigureAwait(false)
+				: await EventDispatch.InvokeAsync(
+					(consumer, token) => consumer.ConsumeAsync(instance, token),
+					handler, failures, cancellationToken).ConfigureAwait(false);
 		}
+
+		EventDispatch.ThrowIfAny(failures);
+	}
+
+	private static Task ConsumeThroughInboxAsync(
+		IServiceProvider provider,
+		IEventConsumer<TEvent> handler,
+		TEvent instance,
+		CancellationToken cancellationToken)
+	{
+		// The store is scoped: resolving it per consumer returns the scope's instance.
+		ILogger logger = provider.GetService<ILoggerFactory>()?.CreateLogger(InboxLoggerCategory) ?? NullLogger.Instance;
+
+		return InboxConsumption.ConsumeAsync(
+			handler,
+			InboxConsumption.ResolveName(handler),
+			instance,
+			(IIntegrationEvent)instance,
+			provider.GetRequiredService<IInboxStore>(),
+			logger,
+			cancellationToken);
 	}
 }
 
@@ -97,9 +139,15 @@ internal sealed class DirectEventConsumerWrapper<TEvent>(IEnumerable<IEventConsu
 			throw new ArgumentException($"Invalid event type. Expected {typeof(TEvent).Name}, but got {@event.GetType().Name}.", nameof(@event));
 		}
 
+		List<Exception>? failures = null;
+
 		foreach (IEventConsumer<TEvent> handler in handlers)
 		{
-			await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);
+			failures = await EventDispatch.InvokeAsync(
+				(consumer, token) => consumer.ConsumeAsync(instance, token),
+				handler, failures, cancellationToken).ConfigureAwait(false);
 		}
+
+		EventDispatch.ThrowIfAny(failures);
 	}
 }

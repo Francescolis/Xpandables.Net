@@ -51,4 +51,23 @@ public readonly record struct SubscribeToAllStreamsRequest
     /// Gets the callback function to invoke when an event is received.
     /// </summary>
     public readonly required Func<IDomainEvent, ValueTask> OnEvent { get; init; }
+
+    /// <summary>
+    /// Gets the callback invoked when the subscription stops on a failure — the callback threw, or the store
+    /// failed with a non-transient error (transient ones are retried at the next poll).
+    /// </summary>
+    /// <remarks>Without it, the failure is rethrown when the subscription is disposed. It used to end the
+    /// subscription silently.</remarks>
+    public readonly Func<Exception, ValueTask>? OnError { get; init; }
+
+    /// <summary>
+    /// Gets how long a missing position is waited for before it is taken as a rolled-back transaction.
+    /// </summary>
+    /// <remarks>Positions are allocated when an event is inserted, not when its transaction commits: a
+    /// position can appear after later ones have been read. The subscription waits for it, at most this long,
+    /// instead of skipping its event for good. Set it above the duration of the longest transaction that
+    /// appends events. Hard-deleting the latest events of the log also leaves positions that will never be
+    /// filled: the next event after them is delivered once it is older than this delay. The default is 10
+    /// seconds.</remarks>
+    public readonly TimeSpan GapTimeout { get; init; } = TimeSpan.FromSeconds(10);
 }

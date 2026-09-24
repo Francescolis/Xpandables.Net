@@ -40,11 +40,13 @@ public sealed class IntegrationEventEnricher(ICorrelationContextAccessor accesso
 		string? correlationId = @event.CorrelationId;
 		string? causationId = @event.CausationId;
 
-		// If it wraps a domain event, prefer that next
-		if (@event is IntegrationEvent<IDomainEvent> wrapper)
+		// If it wraps a domain event, prefer that next. Tested through the covariant interface: a test against
+		// the class IntegrationEvent<IDomainEvent> never matched, generic classes being invariant, so the
+		// domain event's identifiers were always ignored.
+		if (@event is IIntegrationEvent<IDomainEvent> { DomainEvent: { } domainEvent })
 		{
-			correlationId ??= wrapper.DomainEvent.CorrelationId;
-			causationId ??= wrapper.DomainEvent.CausationId;
+			correlationId ??= domainEvent.CorrelationId;
+			causationId ??= domainEvent.CausationId;
 		}
 
 		// Finally fallback to ambient context

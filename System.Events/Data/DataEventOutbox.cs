@@ -50,6 +50,11 @@ public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 	[Column("ClaimId")]
 	public Guid? ClaimId { get; set; }
 
+	/// <inheritdoc/>
+	[Column("OrderingKey")]
+	[StringLength(IDataEventOutbox.OrderingKeyMaxLength)]
+	public string? OrderingKey { get; set; }
+
 	/// <inheritdoc />
 	[Column("EventData")]
 	public required string EventData { get; init; }
