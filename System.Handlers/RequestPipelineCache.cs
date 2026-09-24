@@ -46,16 +46,13 @@ public static class RequestPipelineCache<TRequest>
                 provider.GetRequiredService<IRequestHandler<TRequest>>();
 
             IPipelineBehavior<TRequest>[] behaviors =
-                provider.GetServices<IPipelineBehavior<TRequest>>() as IPipelineBehavior<TRequest>[]
-                    ?? [.. provider.GetServices<IPipelineBehavior<TRequest>>()];
+                PipelineOrdering.Resolve<IPipelineBehavior<TRequest>>(provider);
 
             IPipelinePreBehavior<TRequest>[] pre =
-                provider.GetServices<IPipelinePreBehavior<TRequest>>() as IPipelinePreBehavior<TRequest>[]
-                    ?? [.. provider.GetServices<IPipelinePreBehavior<TRequest>>()];
+                PipelineOrdering.Resolve<IPipelinePreBehavior<TRequest>>(provider);
 
             IPipelinePostBehavior<TRequest>[] post =
-                provider.GetServices<IPipelinePostBehavior<TRequest>>() as IPipelinePostBehavior<TRequest>[]
-                  ?? [.. provider.GetServices<IPipelinePostBehavior<TRequest>>()];
+                PipelineOrdering.Resolve<IPipelinePostBehavior<TRequest>>(provider);
 
             // Nothing can be reordered unless some kind has two or more behaviors, so the
             // options lookup is skipped entirely for the common pipeline.
@@ -63,9 +60,9 @@ public static class RequestPipelineCache<TRequest>
             {
                 HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
-                PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-                PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
-                PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+                pre = PipelineOrdering.Order(pre, options.PreBehaviorOrders);
+                behaviors = PipelineOrdering.Order(behaviors, options.BehaviorOrders);
+                post = PipelineOrdering.Order(post, options.PostBehaviorOrders);
             }
 
             for (int i = 0; i < pre.Length; i++)
@@ -139,16 +136,13 @@ public static class RequestPipelineCache<TRequest, TResponse>
                 provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
 
             IPipelineBehavior<TRequest, TResponse>[] behaviors =
-                provider.GetServices<IPipelineBehavior<TRequest, TResponse>>() as IPipelineBehavior<TRequest, TResponse>[]
-                    ?? [.. provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()];
+                PipelineOrdering.Resolve<IPipelineBehavior<TRequest, TResponse>>(provider);
 
             IPipelinePreBehavior<TRequest>[] pre =
-                provider.GetServices<IPipelinePreBehavior<TRequest>>() as IPipelinePreBehavior<TRequest>[]
-                    ?? [.. provider.GetServices<IPipelinePreBehavior<TRequest>>()];
+                PipelineOrdering.Resolve<IPipelinePreBehavior<TRequest>>(provider);
 
             IPipelinePostBehavior<TRequest, TResponse>[] post =
-                provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>() as IPipelinePostBehavior<TRequest, TResponse>[]
-                  ?? [.. provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>()];
+                PipelineOrdering.Resolve<IPipelinePostBehavior<TRequest, TResponse>>(provider);
 
             // Nothing can be reordered unless some kind has two or more behaviors, so the
             // options lookup is skipped entirely for the common pipeline.
@@ -156,9 +150,9 @@ public static class RequestPipelineCache<TRequest, TResponse>
             {
                 HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
-                PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-                PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
-                PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+                pre = PipelineOrdering.Order(pre, options.PreBehaviorOrders);
+                behaviors = PipelineOrdering.Order(behaviors, options.BehaviorOrders);
+                post = PipelineOrdering.Order(post, options.PostBehaviorOrders);
             }
 
             for (int i = 0; i < pre.Length; i++)

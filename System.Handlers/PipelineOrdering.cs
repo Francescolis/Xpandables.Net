@@ -14,6 +14,7 @@
  * limitations under the License.
  *
  ********************************************************************************/
+using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers;
 
@@ -30,14 +31,44 @@ internal static class PipelineOrdering
 	private const int StackKeyCapacity = 16;
 
 	/// <summary>
-	/// Sorts <paramref name="behaviors"/> in place by configured order, ascending.
-	/// Behaviors without a configured order sort last, and behaviors sharing an order
-	/// keep their registration order.
+	/// Resolves the services of <typeparamref name="TService"/> as an array, calling the container
+	/// once.
 	/// </summary>
+	/// <remarks>
+	/// The returned array may be the container's own cached array — Microsoft.Extensions.DependencyInjection
+	/// hands the same instance to every caller in a scope, and to every scope for singletons. It is
+	/// therefore read-only for the caller: see <see cref="Order{TBehavior}"/>.
+	/// </remarks>
+	internal static TService[] Resolve<TService>(IServiceProvider provider)
+		where TService : class
+	{
+		// One call: a container that does not return an array would otherwise construct every
+		// transient service twice, once for the type test and once for the copy.
+		IEnumerable<TService> services = provider.GetServices<TService>();
+		return services as TService[] ?? [.. services];
+	}
+
+	/// <summary>
+	/// Returns <paramref name="behaviors"/> in configured order, ascending. Behaviors without a
+	/// configured order come last, and behaviors sharing an order keep their registration order.
+	/// </summary>
+	/// <remarks>
+	/// <para>
+	/// <paramref name="behaviors"/> is never modified. It is normally the container's cached array,
+	/// shared by concurrent dispatches: sorting it in place let two first dispatches interleave
+	/// their writes, so that one behavior ran twice and another — possibly authorization or
+	/// validation — not at all, with the corrupted order then cached for the scope.
+	/// </para>
+	/// <para>
+	/// When the behaviors are already in order, which is the case whenever registration follows
+	/// configuration, the input is returned as is and nothing is allocated. Otherwise a sorted
+	/// copy is returned.
+	/// </para>
+	/// </remarks>
 	/// <typeparam name="TBehavior">The behavior type.</typeparam>
-	/// <param name="behaviors">The behaviors to sort, in registration order.</param>
+	/// <param name="behaviors">The behaviors, in registration order. Not modified.</param>
 	/// <param name="orders">The configured orders to match behavior type names against.</param>
-	internal static void Sort<TBehavior>(
+	internal static TBehavior[] Order<TBehavior>(
 		TBehavior[] behaviors,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders)
 		where TBehavior : class
@@ -45,7 +76,7 @@ internal static class PipelineOrdering
 		// Nothing to reorder, or nothing configured to reorder it by.
 		if (behaviors.Length < 2 || orders.Count == 0)
 		{
-			return;
+			return behaviors;
 		}
 
 		IReadOnlyList<HandlerOptions.PipelineOrder> ordered =
@@ -58,29 +89,41 @@ internal static class PipelineOrdering
 		keys = keys[..behaviors.Length];
 
 		// The order of a behavior is resolved once per behavior, not once per comparison.
+		bool alreadyOrdered = true;
 		for (int i = 0; i < behaviors.Length; i++)
 		{
 			keys[i] = GetOrder(ordered, behaviors[i].GetType());
+			alreadyOrdered &= i == 0 || keys[i - 1] <= keys[i];
 		}
 
-		// Insertion sort: allocation-free, stable (so registration order breaks ties),
-		// and faster than introsort at the handful of behaviors a pipeline actually has.
-		for (int i = 1; i < behaviors.Length; i++)
+		if (alreadyOrdered)
+		{
+			return behaviors;
+		}
+
+		var sorted = new TBehavior[behaviors.Length];
+		behaviors.CopyTo(sorted, 0);
+
+		// Insertion sort on the private copy: stable (so registration order breaks ties) and
+		// faster than introsort at the handful of behaviors a pipeline actually has.
+		for (int i = 1; i < sorted.Length; i++)
 		{
 			int key = keys[i];
-			TBehavior behavior = behaviors[i];
+			TBehavior behavior = sorted[i];
 			int j = i - 1;
 
 			while (j >= 0 && keys[j] > key)
 			{
 				keys[j + 1] = keys[j];
-				behaviors[j + 1] = behaviors[j];
+				sorted[j + 1] = sorted[j];
 				j--;
 			}
 
 			keys[j + 1] = key;
-			behaviors[j + 1] = behavior;
+			sorted[j + 1] = behavior;
 		}
+
+		return sorted;
 	}
 
 	/// <summary>

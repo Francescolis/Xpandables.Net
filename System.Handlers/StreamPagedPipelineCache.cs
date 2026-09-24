@@ -47,12 +47,10 @@ public static class StreamPagedPipelineCache<TRequest, TResponse>
 				provider.GetRequiredService<IStreamPagedRequestHandler<TRequest, TResponse>>();
 
 			IStreamPagedPipelineBehavior<TRequest, TResponse>[] behaviors =
-				provider.GetServices<IStreamPagedPipelineBehavior<TRequest, TResponse>>() as IStreamPagedPipelineBehavior<TRequest, TResponse>[]
-					?? [.. provider.GetServices<IStreamPagedPipelineBehavior<TRequest, TResponse>>()];
+				PipelineOrdering.Resolve<IStreamPagedPipelineBehavior<TRequest, TResponse>>(provider);
 
 			IStreamPagedPipelinePostBehavior<TRequest, TResponse>[] post =
-				provider.GetServices<IStreamPagedPipelinePostBehavior<TRequest, TResponse>>() as IStreamPagedPipelinePostBehavior<TRequest, TResponse>[]
-				  ?? [.. provider.GetServices<IStreamPagedPipelinePostBehavior<TRequest, TResponse>>()];
+				PipelineOrdering.Resolve<IStreamPagedPipelinePostBehavior<TRequest, TResponse>>(provider);
 
 			// Nothing can be reordered unless some kind has two or more behaviors, so the
 			// options lookup is skipped entirely for the common pipeline.
@@ -60,8 +58,8 @@ public static class StreamPagedPipelineCache<TRequest, TResponse>
 			{
 				HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
-				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
-				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+				behaviors = PipelineOrdering.Order(behaviors, options.BehaviorOrders);
+				post = PipelineOrdering.Order(post, options.PostBehaviorOrders);
 			}
 
 			// Building the chain captures the handler, request and token in a closure per link.

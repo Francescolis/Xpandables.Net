@@ -47,12 +47,10 @@ public static class StreamPipelineCache<TRequest, TResponse>
 				provider.GetRequiredService<IStreamRequestHandler<TRequest, TResponse>>();
 
 			IStreamPipelineBehavior<TRequest, TResponse>[] behaviors =
-				provider.GetServices<IStreamPipelineBehavior<TRequest, TResponse>>() as IStreamPipelineBehavior<TRequest, TResponse>[]
-					?? [.. provider.GetServices<IStreamPipelineBehavior<TRequest, TResponse>>()];
+				PipelineOrdering.Resolve<IStreamPipelineBehavior<TRequest, TResponse>>(provider);
 
 			IStreamPipelinePostBehavior<TRequest, TResponse>[] post =
-				provider.GetServices<IStreamPipelinePostBehavior<TRequest, TResponse>>() as IStreamPipelinePostBehavior<TRequest, TResponse>[]
-				  ?? [.. provider.GetServices<IStreamPipelinePostBehavior<TRequest, TResponse>>()];
+				PipelineOrdering.Resolve<IStreamPipelinePostBehavior<TRequest, TResponse>>(provider);
 
 			// Nothing can be reordered unless some kind has two or more behaviors, so the
 			// options lookup is skipped entirely for the common pipeline.
@@ -60,8 +58,8 @@ public static class StreamPipelineCache<TRequest, TResponse>
 			{
 				HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
-				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
-				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+				behaviors = PipelineOrdering.Order(behaviors, options.BehaviorOrders);
+				post = PipelineOrdering.Order(post, options.PostBehaviorOrders);
 			}
 
 			// Building the chain captures the handler, request and token in a closure per link.
