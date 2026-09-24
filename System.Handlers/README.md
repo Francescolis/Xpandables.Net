@@ -249,7 +249,7 @@ builder.Services.AddXHandlersGenerated();
 
 // === Manual registration (works without the source generator) ===
 
-// Register mediator (uses MakeGenericMethod for convenience overloads — non-AOT fallback)
+// Register mediator (convenience overloads look the handler up by request type — AOT-safe)
 builder.Services.AddXMediator();
 
 // Register handler
@@ -399,17 +399,17 @@ dotnet add package Xpandables.Generators
 
 When added as an analyzer, the generator scans your project's types and produces two source files:
 
-1. **`Handlers.GeneratedMediator.g.cs`** — A full `GeneratedMediator` class implementing `IMediator` with all 7 methods:
-   - **Typed overloads** (`SendAsync<TRequest>`, `SendAsync<TRequest, TResponse>`, `CreateStreamAsync<TRequest, TResponse>`, `CreateStreamPagedAsync<TRequest, TResponse>`) — delegate directly to the static pipeline caches. Zero allocation, zero reflection.
-   - **Convenience overloads** (`SendAsync<TResponse>`, `CreateStreamAsync<TResponse>`, `CreateStreamPagedAsync<TResponse>`) — use a compile-time-generated if-else chain. The generator knows every `(TRequest, TResponse)` pair in your project and emits a direct cast per pair. No `MakeGenericMethod`, no `[RequiresDynamicCode]` — fully AOT-safe.
+1. **`Handlers.GeneratedMediator.g.cs`** — an internal `GeneratedMediator_<Assembly>` class implementing `IMediator` with all 7 methods. Every method dispatches through `MediatorDispatch`, the paths of the built-in mediator, so the request scope (`RequestScopeAccessor.Current`) is ambient for the whole pipeline and for every step of a stream.
+   - **Typed overloads** (`SendAsync<TRequest>`, `SendAsync<TRequest, TResponse>`, `CreateStreamAsync<TRequest, TResponse>`, `CreateStreamPagedAsync<TRequest, TResponse>`) — go straight to the static pipeline caches.
+   - **Convenience overloads** (`SendAsync<TResponse>`, `CreateStreamAsync<TResponse>`, `CreateStreamPagedAsync<TResponse>`) — a compile-time chain over every `(TRequest, TResponse)` pair of the assembly, matching the exact request type; any other request goes through the registered handlers. No `MakeGenericMethod` — fully AOT-safe.
 
-2. **`Handlers.GeneratedRegistration.g.cs`** — A `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` method that registers every discovered handler, behavior, pre/post-behavior, and exception handler using the typed `AddXRequestHandler<>`, `AddXPipelineBehavior<>`, etc. methods.
+2. **`Handlers.GeneratedRegistration.g.cs`** — an internal `ServiceCollectionGeneratedHandlerExtensions_<Assembly>.AddXHandlersGenerated()` method that registers every discovered handler, behavior, pre/post-behavior, and exception handler using the typed `AddXRequestHandler<>`, `AddXPipelineBehavior<>`, etc. methods. Abstract, private nested and open generic types are skipped.
 
 ### Registration methods generated
 
 | Method | Purpose |
 |--------|---------|
-| `services.AddMediator()` | Registers `GeneratedMediator` as `IMediator` (scoped) |
+| `services.AddMediator()` | Registers the generated mediator as `IMediator` (scoped), replacing any earlier one, with the services `AddXMediator()` registers |
 | `services.AddXHandlersGenerated()` | Registers all handlers and behaviors discovered at compile time |
 
 ### Supported interfaces (all 4 shapes)
@@ -436,7 +436,7 @@ The generator automatically detects classes implementing any of:
 
 With the source generator, no `[RequiresDynamicCode]` or `[RequiresUnreferencedCode]` attributes are needed anywhere in your pipeline. The generated `AddMediator()` and `AddXHandlersGenerated()` methods are fully compatible with Native AOT and trimming.
 
-Without the generator, the library's built-in `AddXMediator()` still works (it uses `MakeGenericMethod` as a non-AOT fallback) and the reflection-based `AddXRequestHandlers(assemblies)` assembly scanner is available but annotated with trimming warnings.
+Without the generator, the library's built-in `AddXMediator()` works under native AOT too (its convenience overloads look the handler up by request type among the explicit registrations), and the reflection-based `AddXRequestHandlers(assemblies)` assembly scanner is available but annotated with trimming warnings.
 
 ### Usage
 
@@ -465,7 +465,7 @@ builder.Services.AddXExceptionBehavior();
 |-----------|-------|
 | `System.Handlers` | `IRequestBase`, `IRequest`, `IRequest<TResponse>`, `IStreamRequest<TResponse>`, `IStreamPagedRequest<TResponse>`, `IRequestHandler<TRequest>`, `IRequestHandler<TRequest, TResponse>`, `IStreamRequestHandler<TRequest, TResponse>`, `IStreamPagedRequestHandler<TRequest, TResponse>`, `IMediator`, `IPipelineBehavior<TRequest>`, `IPipelineBehavior<TRequest, TResponse>`, `IStreamPipelineBehavior<TRequest, TResponse>`, `IStreamPagedPipelineBehavior<TRequest, TResponse>`, `IPipelinePreBehavior<TRequest>`, `IPipelinePostBehavior<TRequest>`, `IPipelinePostBehavior<TRequest, TResponse>`, `IStreamPipelinePostBehavior<TRequest, TResponse>`, `IStreamPagedPipelinePostBehavior<TRequest, TResponse>`, `IRequestHandlerException<TRequest>`, `IRequestHandlerException<TRequest, TResponse>`, `IAuthorizedRequest`, `ICacheableRequest`, `IPipelinePrincipalAccessor`, `IPipelinePolicyEvaluator`, `HandlerOptions`, `AuthorizationBehavior<TRequest, TResponse>`, `CachingBehavior<TRequest, TResponse>`, `ExceptionBehavior<TRequest, TResponse>` |
 | `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
-| `System.Handlers.Generated` *(generated)* | `GeneratedMediator`, `GeneratedMediatorRegistration`, `ServiceCollectionGeneratedHandlerExtensions` |
+| `System.Handlers.Generated` *(generated, internal)* | `GeneratedMediator_<Assembly>`, `GeneratedMediatorRegistration_<Assembly>`, `ServiceCollectionGeneratedHandlerExtensions_<Assembly>` |
 
 ---
 

@@ -265,6 +265,38 @@ unconfigured containers.
 **Migration.** Register a validator for every `IRequiresValidation` type (explicitly under AOT). Read
 object-level errors under `$`.
 
+- The `Specification<TSource>` constructors that combine two specifications throw `ArgumentNullException` for a
+  null operand instead of `NullReferenceException`.
+
+### Generators
+
+- The types `HandlerSourceGenerator` emits are `internal`, and their names end with the assembly name:
+  `ServiceCollectionGeneratedHandlerExtensions_MyApp`, `GeneratedMediator_MyApp`,
+  `GeneratedMediatorRegistration_MyApp`. `AddXHandlersGenerated()` and `AddMediator()` keep their names.
+- `AddMediator()` replaces a mediator registered before it, and registers what `AddXMediator()` registers.
+- The generated mediator no longer throws for a request type it has no case for: it dispatches it through the
+  registered handlers.
+- Abstract, open generic and private nested handler types are not registered.
+- A `[DataQueryArgs]` type implements `IDataQueryArgs<TSelf>` (with a `System.Data` of 10.1 or later); a type
+  with more than 64 public properties no longer compiles (XDQ004).
+
+**Why.** Two assemblies running the generator emitted the same public types, and an application referencing
+both did not compile. The generated mediator ran pipelines without the request scope. Open generic and abstract
+handlers produced code that did not compile.
+
+**Migration.** An assembly that called another assembly's `AddXHandlersGenerated()` exposes its own public
+method calling it. Call `AddMediator()` after any other mediator registration you want it to replace.
+
+### AspNetCore.Net: validation problem details
+
+- `ResultExtensions.ToProblemDetails` returns an `HttpValidationProblemDetails` for a 4xx result, not MVC's
+  `ValidationProblemDetails`. The JSON is the same.
+
+**Why.** ASP.NET Core serializes problem details with source-generated metadata that covers
+`HttpValidationProblemDetails` only: in a trimmed or native AOT application, writing a 4xx failure threw.
+
+**Migration.** Test for `HttpValidationProblemDetails` where code tested for `ValidationProblemDetails`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

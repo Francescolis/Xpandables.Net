@@ -275,6 +275,86 @@ database-backed ones run against PostgreSQL, SQL Server and SQLite.
   Development and putting the exception message in the title.
 - **Added** `ForbiddenAccessException`, mapped to `403 Forbidden`.
 
+### Xpandables.Generators
+
+- **Changed** a `[DataQueryArgs]` type implements `IDataQueryArgs<TSelf>`: the generator emits its placeholder
+  and slot names as static members and registers it with `DataQueryArgs.Register<TArgs>()`. Generic code reads
+  the contract directly (`TArgs.CreatePlaceholder()`), and `DataQueryArgs.CreatePlaceholder<TArgs>()` reads a
+  static field instead of a dictionary. Against a `System.Data` older than 10.1 the generator still emits the
+  previous registration.
+- **Added** XDQ004: a `[DataQueryArgs]` type with more than 64 public properties is a compile error. It used to
+  throw from the module initializer, before `Main`.
+- **Fixed** both generators re-running their whole pipeline on every edit: their models are value-equatable,
+  and diagnostics are reported apart from the source. Caching is covered by tests.
+- **Fixed** `HandlerSourceGenerator` emitting the same public types in every assembly that ran it, so an
+  application referencing a library that also used it no longer compiled. The generated types are `internal`
+  and their names carry the assembly name (`ServiceCollectionGeneratedHandlerExtensions_MyApp`); the extension
+  methods keep their names.
+- **Fixed** the generated mediator dispatching without the request scope: handlers and behaviors saw no
+  `RequestScopeAccessor.Current`, and streams lost it after the first element. It dispatches through
+  `MediatorDispatch`, the paths of the built-in mediator.
+- **Fixed** the generated mediator throwing for a request type it did not generate a case for (a handler
+  registered by hand or from another assembly): it falls back to the registered handlers. A case matches the
+  exact request type and response type, so a derived request no longer reaches its base type's handler.
+- **Fixed** uncompilable output for an abstract, open generic or private nested handler: such types are not
+  registered (assembly scanning still closes open generics). Handlers declared as records are registered, a
+  `partial` handler once.
+- **Fixed** pre-behaviors and exception handlers of stream and paged requests not being registered.
+- **Changed** `AddMediator()` registers the services of `AddXMediator()` too, and replaces a mediator registered
+  before.
+- **Changed** HNR001's message no longer ends with a period (RS1032).
+
+### Xpandables.Data — native AOT
+
+- **Added** `IDataQueryArgs<TSelf>` and `DataQueryArgs.Register<TArgs>()` (see Xpandables.Generators).
+- **Changed** `[RequiresDynamicCode]` removed from `DataSqlMapper`, `IDataSqlMapper`, `DataRepository`,
+  `DataUnitOfWork`, `DataUnitOfWorkFactory`, the SQL builders, `DataSqlBuilderFactory` and
+  `AddXDataSqlBuilderFactory`: their only dynamic operation is `Expression.Compile`, which interprets the
+  expression under native AOT. `[RequiresUnreferencedCode]` stays where rows are mapped reflectively. The SQL
+  builders, the connection scope and scalar mapping are now reachable from a warning-free AOT application.
+
+### Xpandables.Events — native AOT
+
+- **Changed** `[RequiresDynamicCode]` removed from `EventStore`, `InboxStore`, `AddXEventStore`,
+  `AddXInboxStore` and `AddXEventConverters`. It stays on `OutboxStore`, `AddXOutboxStore` and
+  `AddXAllEventStores`: claiming events filters over a joined outbox row, whose predicate type is built at run
+  time. The messages of the remaining annotations now name the actual reason.
+
+### Xpandables.Handlers
+
+- **Added** `MediatorDispatch`, the scoped dispatch paths shared by the built-in and the generated mediator.
+- **Changed** `AddXRequestHandlerException<TRequest, TResponse, THandler>()` accepts stream and paged requests,
+  as `IRequestHandlerException<TRequest, TResponse>` does.
+
+### Xpandables.AspNetCore.Net
+
+- **Fixed** failures not being written in a trimmed or native AOT application: `ToProblemDetails` created MVC's
+  `ValidationProblemDetails`, for which ASP.NET Core has no source-generated metadata, and writing any 4xx
+  problem threw. It creates `HttpValidationProblemDetails`, the type MVC's derives from.
+- **Changed** `ResultEndpointFilter` renders the exception or errors of a failure only when the failure is
+  logged.
+
+### Xpandables.Validations
+
+- **Fixed** the `Specification<TSource>` constructors that combine two specifications throwing
+  `NullReferenceException` for a null operand; they throw `ArgumentNullException`.
+
+### All libraries
+
+- **Added** the feature switch `Xpandables.<Library>.ReflectionFallback.IsSupported` in Data, Events, Handlers,
+  Rests, Validations, Net and AspNetCore.Net, set from the MSBuild property `Xpandables<Library>ReflectionFallback`
+  by the package's `build` props. It is enabled by default, native AOT included; each reflection path moves
+  behind it in the release that ships the generator replacing it. No path consults it yet.
+- **Changed** every suppressed analyzer warning states why it is safe; suppressions of warnings the analyzers no
+  longer report were removed.
+
+### Build
+
+- **Changed** the AOT gate fails on every trim (`IL2xxx`) and AOT (`IL3xxx`) warning, not five chosen codes, and
+  on generator warnings. `AotProbe` gains four stages run by the native binary: SQL builder, connection scope and
+  scalar mapping on SQLite; the event tables and outbox entity on SQLite; a request sent through `IRestClient`;
+  the result middleware and endpoint validator on a `DefaultHttpContext`.
+
 ## v10.0.16 - 2026-09-24
 
 Security and corruption fixes. No public API is removed or changed; the behaviour changes are listed

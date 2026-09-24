@@ -195,6 +195,26 @@ come from.
 2. DataAnnotations and custom validators now all run on the endpoint path; errors that name no member are
    reported under the `$` key.
 
+## Xpandables.Generators
+
+1. Nothing to change in the assembly that runs the generator: `AddXHandlersGenerated()` and `AddMediator()`
+   keep their names. Code that named the generated classes (`System.Handlers.Generated.
+   ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated(services)`) calls the extension method
+   instead.
+2. A library that let applications call its generated `AddXHandlersGenerated()` exposes a public method of its
+   own that calls it: the generated types are `internal`.
+3. Call `AddMediator()` last among mediator registrations; it replaces the ones before it.
+4. Register open generic behaviors yourself (`AddXRequestHandlers(assemblies)`, or one closed registration per
+   request under native AOT): the generator registers closed types only.
+5. Split a `[DataQueryArgs]` type with more than 64 public properties (XDQ004).
+
+## Native AOT
+
+1. `DataRepository`, `DataUnitOfWork` and the event stores still map rows reflectively and remain annotated
+   `RequiresUnreferencedCode`; the SQL builders, connection scopes and scalar mapping are free of annotations.
+   `OutboxStore` and `AddXOutboxStore` remain annotated `RequiresDynamicCode`.
+2. In ASP.NET Core, test for `HttpValidationProblemDetails` where code tested for `ValidationProblemDetails`.
+
 ---
 
 # Migration Guide: Architectural Enhancements (v2.0)
