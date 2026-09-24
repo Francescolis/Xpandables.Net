@@ -38,6 +38,10 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <inheritdoc />
+	/// <remarks>65 535: the practical bind-variable limit of an Oracle statement.</remarks>
+	protected override int MaxParametersPerStatement => 65_535;
+
 	/// <summary>
 	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
 	/// </summary>
@@ -222,7 +226,69 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		sql.Append(string.Join(", ", values));
 		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(columnKey)} INTO {ParameterPrefix}{returnParamName}");
 
-		parameters.Add(new SqlParameter { Name = returnParamName, Value = null });
+		// An output parameter, typed: the key comes back through it (RETURNING … INTO), not as a result set.
+		// It was added as an untyped input, so the insert returned nothing and every InsertAsync<TIdentity>
+		// failed on Oracle.
+		parameters.Add(new SqlParameter
+		{
+			Name = returnParamName,
+			Value = null,
+			Direction = System.Data.ParameterDirection.Output,
+			Type = typeof(TIdentity),
+			Size = typeof(TIdentity) == typeof(string) ? 4_000 : 0
+		});
+
+		return new SqlQueryResult(sql.ToString(), parameters);
+	}
+
+	/// <inheritdoc />
+	/// <remarks>Oracle before 23ai does not accept several rows in one <c>VALUES</c> clause, so the rows are inserted
+	/// with <c>INSERT ALL … SELECT 1 FROM DUAL</c>, which every version accepts. The base form failed for any
+	/// batch of two rows or more.</remarks>
+	public override SqlQueryResult BuildInsertBatch<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+		IEnumerable<TEntity> entities)
+	{
+		ArgumentNullException.ThrowIfNull(entities);
+
+		var entityList = entities.ToList();
+		if (entityList.Count == 0)
+		{
+			return SqlQueryResult.Empty;
+		}
+
+		if (entityList.Count == 1)
+		{
+			return BuildInsert(entityList[0]);
+		}
+
+		var parameters = new List<SqlParameter>();
+		var sql = new StringBuilder("INSERT ALL");
+
+		string tableName = GetTableName<TEntity>();
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
+		Type type = typeof(TEntity);
+
+		var properties = columnMappings
+			.Select(m => (Mapping: m, Property: type.GetProperty(m.Key)))
+			.Where(p => p.Property?.CanRead == true && !IsDatabaseGeneratedIdentity(p.Property))
+			.ToList();
+
+		string columns = string.Join(", ", properties.Select(p => QuoteIdentifier(p.Mapping.Value.Name)));
+
+		foreach (TEntity entity in entityList)
+		{
+			var values = new List<string>(properties.Count);
+			foreach ((KeyValuePair<string, ColumnBinding> mapping, PropertyInfo? property) in properties)
+			{
+				string paramName = NextParameterName(parameters);
+				values.Add($"{ParameterPrefix}{paramName}");
+				parameters.Add(CreateSqlParameter(paramName, property!.GetValue(entity), mapping.Value));
+			}
+
+			sql.Append(CultureInfo.InvariantCulture, $" INTO {tableName} ({columns}) VALUES ({string.Join(", ", values)})");
+		}
+
+		sql.Append(" SELECT 1 FROM DUAL");
 
 		return new SqlQueryResult(sql.ToString(), parameters);
 	}

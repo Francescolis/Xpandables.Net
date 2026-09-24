@@ -34,7 +34,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 {
     private readonly DbTransaction _transaction = transaction ?? throw new ArgumentNullException(nameof(transaction));
     private readonly Action? _onCompleted = onCompleted;
-    private bool _isDisposed;
+    private int _disposed;
 
     /// <inheritdoc />
     public DbTransaction DbTransaction => _transaction;
@@ -91,12 +91,10 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 #pragma warning disable CA1031 // Intentionally catching all exceptions during disposal to ensure cleanup completes
     public void Dispose()
     {
-        if (_isDisposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
         // If not completed, rollback the transaction
         if (!IsCompleted)
@@ -121,12 +119,10 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 #pragma warning disable CA1031 // Intentionally catching all exceptions during disposal to ensure cleanup completes
     public async ValueTask DisposeAsync()
     {
-        if (_isDisposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
         // If not completed, rollback the transaction
         if (!IsCompleted)
@@ -149,7 +145,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 
     private void ThrowIfCompleted()
     {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         if (IsCompleted)
         {

@@ -37,6 +37,10 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <inheritdoc />
+	/// <remarks>65 535: MySQL counts prepared-statement placeholders on 16 bits.</remarks>
+	protected override int MaxParametersPerStatement => 65_535;
+
 	/// <summary>
 	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
 	/// </summary>
@@ -206,7 +210,9 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 		sql.Append(string.Join(", ", columns));
 		sql.Append(") VALUES (");
 		sql.Append(string.Join(", ", values));
-		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(identityColumnName)}; ");
+		// MySQL has no RETURNING (only MariaDB does): the key is read with LAST_INSERT_ID(), which MySQL and
+		// MariaDB both provide, in the same batch and on the same connection.
+		sql.Append("); SELECT LAST_INSERT_ID();");
 
 		return new SqlQueryResult(sql.ToString(), parameters);
 	}

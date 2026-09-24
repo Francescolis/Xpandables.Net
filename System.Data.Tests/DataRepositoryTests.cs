@@ -17,8 +17,10 @@ public sealed class DataRepositoryTests
 	{
 		using var scope = new DataConnectionScope(new FakeRepoConnection(), SqlDialect.SqlServer);
 
-		Assert.Throws<NullReferenceException>(() =>
+		// An argument error naming the parameter, rather than a NullReferenceException from inside.
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
 			new DataRepository<RepoEntity>(scope, null!));
+		Assert.Equal("dataSqlService", exception.ParamName);
 	}
 
 	[Fact]

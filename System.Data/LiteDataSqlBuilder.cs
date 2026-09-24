@@ -40,6 +40,10 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <inheritdoc />
+	/// <remarks>32 766: SQLite's default SQLITE_MAX_VARIABLE_NUMBER since 3.32.</remarks>
+	protected override int MaxParametersPerStatement => 32_766;
+
 	private static readonly ConcurrentDictionary<Type, string> TableNames = new();
 
 	/// <summary>

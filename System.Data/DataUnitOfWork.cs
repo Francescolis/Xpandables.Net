@@ -48,7 +48,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	private readonly IDataCommandInterceptor _interceptor;
 	private readonly ConcurrentDictionary<Type, object> _repositories = new();
 	private readonly Lock _repositoryLock = new();
-	private volatile bool _isDisposed;
+	private int _disposed;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataUnitOfWork"/> class.
@@ -176,7 +176,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </summary>
 	protected void ThrowIfDisposed()
 	{
-		ObjectDisposedException.ThrowIf(_isDisposed, this);
+		ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 	}
 
 	/// <summary>
@@ -214,12 +214,11 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </remarks>
 	public void Dispose()
 	{
-		if (_isDisposed)
+		// Atomic: a Dispose racing a DisposeAsync ran the repositories' and the scope's disposal twice.
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
 		List<Exception>? failures = null;
 
@@ -255,12 +254,11 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// <remarks>See <see cref="Dispose"/>: disposal is fail-safe and the connection scope is always released.</remarks>
 	public async ValueTask DisposeAsync()
 	{
-		if (_isDisposed)
+		// Atomic: a Dispose racing a DisposeAsync ran the repositories' and the scope's disposal twice.
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
 		List<Exception>? failures = null;
 

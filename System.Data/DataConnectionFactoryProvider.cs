@@ -89,7 +89,9 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 		}
 
 		string resolvedProvider = ResolveProviderInvariantName(connectionString, null);
-		string cacheKey = $"{name}|{resolvedProvider}";
+		// Keyed by what the factory is built from: a connection string changed without a reload notification
+		// (or read by a caller racing the reload) can no longer be answered with the factory of the old one.
+		string cacheKey = $"{resolvedProvider}|{connectionString}";
 
 		factory = _factories.GetOrAdd(cacheKey,
 			_ => new DataConnectionFactory(resolvedProvider, connectionString));
@@ -110,7 +112,9 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 		}
 
 		string resolvedProvider = ResolveProviderInvariantName(connectionString, providerInvariantName);
-		string cacheKey = $"{name}|{resolvedProvider}";
+		// Keyed by what the factory is built from: a connection string changed without a reload notification
+		// (or read by a caller racing the reload) can no longer be answered with the factory of the old one.
+		string cacheKey = $"{resolvedProvider}|{connectionString}";
 
 		factory = _factories.GetOrAdd(cacheKey,
 			_ => new DataConnectionFactory(resolvedProvider, connectionString));
@@ -142,9 +146,13 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 		}
 		catch (ArgumentException)
 		{
-			// Keep default when parsing fails.
+			// Reported below: a connection string that cannot be parsed names no provider either.
 		}
 
-		return DbProviders.MsSqlServer.InvariantName;
+		// No silent SQL Server default: a PostgreSQL connection string without a Provider key used to get the
+		// SqlClient factory and fail much later with an unrelated error ("Keyword not supported: 'host'").
+		throw new InvalidOperationException(
+			"The connection string names no provider. Add a 'Provider=<invariant name>' entry to it " +
+			$"(for example Provider={DbProviders.PostgreSql.InvariantName}), or pass the provider invariant name explicitly.");
 	}
 }

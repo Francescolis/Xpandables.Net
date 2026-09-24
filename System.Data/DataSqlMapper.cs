@@ -94,7 +94,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		TData entity = MapEntity<TData>(plans, reader);
 
-		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(query.Selector);
+		Func<TData, TResult>? projector = ReaderPlans.GetProjector<TData, TResult>(query.Selector);
 
 		// Identity projection: no work to do beyond the materialised entity.
 		return projector is null ? (TResult)(object)entity : projector(entity);
@@ -485,8 +485,10 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		private readonly Dictionary<Type, RowPlan> _rows = [];
 		private readonly Dictionary<Type, RowPlan> _parameterlessRows = [];
 		private readonly Dictionary<MemberInfo, int> _scalarOrdinals = [];
-		private readonly Dictionary<LambdaExpression, object?> _projectors = new(ReferenceEqualityComparer.Instance);
-		private readonly Dictionary<LambdaExpression, MultiSelectorPlan> _multiSelectors = new(ReferenceEqualityComparer.Instance);
+		// Weak on the selector: a query built per call brings a new selector instance each time, and a reader
+		// object outlives many executions (Npgsql reuses one per physical connection). Held strongly here, every
+		// selector — and its compiled delegate — stayed alive with the pooled connection.
+		private readonly ConditionalWeakTable<LambdaExpression, MultiSelectorPlan> _multiSelectors = [];
 
 		/// <summary>
 		/// Compiled selectors shared by every reader, keyed by the selector instance. Compiling a
@@ -576,17 +578,13 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// </summary>
 		[RequiresDynamicCode("Compiles the selector expression at run time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-		public Func<TData, TResult>? GetProjector<TData, TResult>(LambdaExpression selector)
+		public static Func<TData, TResult>? GetProjector<TData, TResult>(LambdaExpression selector)
 			where TData : class
 		{
-			if (_projectors.TryGetValue(selector, out object? cached))
-			{
-				return (Func<TData, TResult>?)cached;
-			}
-
+			// Only the shared table, weak on the selector: a per-reader copy held every selector strongly for as
+			// long as the reader object lived.
 			if (_sharedProjectors.TryGetValue(selector, out StrongBox<Delegate?>? shared))
 			{
-				_projectors[selector] = shared.Value;
 				return (Func<TData, TResult>?)shared.Value;
 			}
 
@@ -613,7 +611,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 					? null
 					: typedSelector.Compile();
 
-			_projectors[selector] = projector;
 			_sharedProjectors.AddOrUpdate(selector, new StrongBox<Delegate?>(projector));
 			return projector;
 		}
@@ -640,7 +637,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			}
 
 			plan = new MultiSelectorPlan(invoker, parameters);
-			_multiSelectors[selector] = plan;
+			_multiSelectors.AddOrUpdate(selector, plan);
 			return plan;
 		}
 

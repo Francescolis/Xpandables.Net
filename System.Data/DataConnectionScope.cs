@@ -32,19 +32,27 @@ namespace System.Data;
 /// if closed, it will be opened lazily on first use via <see cref="EnsureOpenAsync"/>.</param>
 /// <param name="dialect">The SQL dialect used for query generation and parameter type mapping.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connection"/> is null.</exception>
+[Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed",
+	Justification = "The open lock is deliberately never disposed; see its declaration.")]
 public sealed class DataConnectionScope(DbConnection connection, SqlDialect dialect) : IDataConnectionScope
 {
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
 	private DataTransaction? _currentTransaction;
-	private bool _isDisposed;
+	private int _disposed;
+
+	// Never disposed: disposing it while a caller holds it made that caller's Release throw, and while
+	// another waits left that caller hanging. It holds no unmanaged resource (AvailableWaitHandle is never
+	// read), so collection is enough.
 	private readonly SemaphoreSlim _openLock = new(1, 1);
+
+	private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
 	/// <inheritdoc />
 	public DbConnection Connection
 	{
 		get
 		{
-			ObjectDisposedException.ThrowIf(_isDisposed, this);
+			ObjectDisposedException.ThrowIf(IsDisposed, this);
 			return _connection;
 		}
 	}
@@ -60,7 +68,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// </remarks>
 	public async ValueTask EnsureOpenAsync(CancellationToken cancellationToken = default)
 	{
-		ObjectDisposedException.ThrowIf(_isDisposed, this);
+		ObjectDisposedException.ThrowIf(IsDisposed, this);
 
 		if (IsUsable(_connection.State))
 		{
@@ -71,6 +79,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		try
 		{
+			// A caller that waited while the scope was disposed stops here, with the scope's own exception.
+			ObjectDisposedException.ThrowIf(IsDisposed, this);
+
 			// Re-check under the lock. The fast path above is deliberately unsynchronised, so two
 			// callers can both reach this point; without this check the second one would call
 			// OpenAsync on an already-open connection and get an InvalidOperationException.
@@ -106,7 +117,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// </remarks>/// 
 	public void EnsureOpen()
 	{
-		ObjectDisposedException.ThrowIf(_isDisposed, this);
+		ObjectDisposedException.ThrowIf(IsDisposed, this);
 
 		if (IsUsable(_connection.State))
 		{
@@ -117,6 +128,8 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		try
 		{
+			ObjectDisposedException.ThrowIf(IsDisposed, this);
+
 			// See EnsureOpenAsync: the unsynchronised fast path lets two callers reach here.
 			if (IsUsable(_connection.State))
 			{
@@ -166,6 +179,10 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		ThrowIfDisposed();
 		ThrowIfTransactionActive();
 
+		// The scope opens its connection lazily; the asynchronous overload already opened it, this one
+		// threw on a scope that had not run a command yet (every unit of work's first transaction).
+		EnsureOpen();
+
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
 		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
 		return _currentTransaction;
@@ -199,12 +216,10 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		if (_isDisposed)
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
 		// Dispose the current transaction first
 		if (_currentTransaction is IDisposable disposableTransaction)
@@ -214,18 +229,15 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		_currentTransaction = null;
 		_connection.Dispose();
-		_openLock.Dispose();
 	}
 
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{
-		if (_isDisposed)
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
 		// Dispose the current transaction first
 		if (_currentTransaction is IAsyncDisposable asyncDisposableTransaction)
@@ -239,12 +251,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		_currentTransaction = null;
 		await _connection.DisposeAsync().ConfigureAwait(false);
-		_openLock.Dispose();
 	}
 
 	private void ThrowIfDisposed()
 	{
-		ObjectDisposedException.ThrowIf(_isDisposed, this);
+		ObjectDisposedException.ThrowIf(IsDisposed, this);
 	}
 
 	private void ThrowIfTransactionActive()

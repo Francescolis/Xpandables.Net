@@ -169,7 +169,55 @@ internal static class DataScalarConverter
 			return System.Convert.ChangeType(value, target, CultureInfo.InvariantCulture);
 		}
 
+		// A wrapper — a strongly-typed identifier — is read back through its conversion from the scalar it is
+		// written as. Parameters were unwrapped on the way in, so such a column could be written but not read.
+		if (WrapperConversions.GetOrAdd(target, FindWrapperConversion) is { } conversion)
+		{
+			object inner = conversion.Source.IsInstanceOfType(value) ? value : ConvertToType(value, conversion.Source);
+			return conversion.Method.Invoke(null, [inner])!;
+		}
+
 		throw Incompatible(value, target);
+	}
+
+	private sealed record WrapperConversion(Type Source, System.Reflection.MethodInfo Method);
+
+	private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, WrapperConversion?> WrapperConversions = new();
+
+	/// <summary>
+	/// Finds the public static conversion (<c>op_Implicit</c>, else <c>op_Explicit</c>) from a scalar to
+	/// <paramref name="target"/>.
+	/// </summary>
+	[Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetMethods",
+		Justification = "The target is the declared type of a mapped property; if the trimmer removed its conversion, the value is reported as incompatible.")]
+	private static WrapperConversion? FindWrapperConversion(Type target)
+	{
+		WrapperConversion? explicitConversion = null;
+
+		foreach (System.Reflection.MethodInfo method in target.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+		{
+			if (method.ReturnType != target
+				|| method.GetParameters() is not [{ ParameterType: var source }]
+				|| source == target
+				|| Type.GetTypeCode(Nullable.GetUnderlyingType(source) ?? source) == TypeCode.Object
+					&& source != typeof(Guid) && source != typeof(byte[]) && source != typeof(DateTimeOffset)
+					&& source != typeof(TimeSpan) && source != typeof(DateOnly) && source != typeof(TimeOnly))
+			{
+				continue;
+			}
+
+			if (method.Name == "op_Implicit")
+			{
+				return new WrapperConversion(Nullable.GetUnderlyingType(source) ?? source, method);
+			}
+
+			if (method.Name == "op_Explicit")
+			{
+				explicitConversion ??= new WrapperConversion(Nullable.GetUnderlyingType(source) ?? source, method);
+			}
+		}
+
+		return explicitConversion;
 	}
 
 	private static InvalidCastException Incompatible(object value, Type target) =>

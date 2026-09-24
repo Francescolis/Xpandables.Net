@@ -79,16 +79,24 @@ internal static class SqlParameterBinder
 				continue;
 			}
 
-			dbParam.Value = UnwrapValue(param.Value) ?? DBNull.Value;
+			object? value = UnwrapValue(param.Value);
+			dbParam.Value = value ?? DBNull.Value;
 
-			// Determine DbType
-			if (param.Type is not null)
+			// The type of what is sent: the value's once unwrapped — a wrapped identifier mapped from its own
+			// type became DbType.Object (sql_variant on SQL Server) — or, for a null, the declared type, so
+			// that a null byte[] is not sent as text. A type the dialect does not map is left to the
+			// provider rather than forced to DbType.Object.
+			Type? clrType = value is not null and not DBNull
+				? value.GetType()
+				: param.Type is { } declared ? UnwrapType(declared) : null;
+
+			if (clrType is not null)
 			{
-				dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Type);
-			}
-			else if (param.Value is not null)
-			{
-				dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Value.GetType());
+				DbType dbType = typeMapper.MapClrTypeToDbType(clrType);
+				if (dbType != DbType.Object)
+				{
+					dbParam.DbType = dbType;
+				}
 			}
 
 			// Apply optional metadata only if explicitly set
@@ -317,6 +325,40 @@ internal static class SqlParameterBinder
 			? fallback
 			: throw new NotSupportedException(
 				$"Parameter '{paramName}' has element type '{fallback}', which has no ADO.NET representation.");
+	}
+
+	/// <summary>
+	/// The ADO.NET type a value of <paramref name="type"/> is sent as: itself when compatible, the underlying
+	/// integer type for an enum, the target of a wrapper's implicit conversion (a strongly-typed identifier).
+	/// </summary>
+	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetMethods",
+		Justification = "Same as BuildUnwrapper: the declared type of a mapped property; a trimmed conversion leaves the type to the provider.")]
+	private static Type? UnwrapType(Type type)
+	{
+		type = Nullable.GetUnderlyingType(type) ?? type;
+
+		if (IsAdoNetCompatible(type))
+		{
+			return type;
+		}
+
+		if (type.IsEnum)
+		{
+			return Enum.GetUnderlyingType(type);
+		}
+
+		foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
+		{
+			if (method.Name == "op_Implicit"
+				&& method.GetParameters() is [{ ParameterType: var paramType }]
+				&& paramType == type
+				&& IsAdoNetCompatible(method.ReturnType))
+			{
+				return method.ReturnType;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>

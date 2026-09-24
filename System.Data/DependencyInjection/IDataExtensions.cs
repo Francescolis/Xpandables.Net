@@ -153,8 +153,8 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.MsSqlServer.InvariantName, connectionString));
+		services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.MsSqlServer.InvariantName, connectionString)));
 		return services;
 	}
 
@@ -176,8 +176,8 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.PostgreSql.InvariantName, connectionString));
+		services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.PostgreSql.InvariantName, connectionString)));
 		return services;
 	}
 
@@ -198,8 +198,8 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.MySql.InvariantName, connectionString));
+		services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.MySql.InvariantName, connectionString)));
 		return services;
 	}
 
@@ -213,8 +213,8 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.Oracle.InvariantName, connectionString));
+		services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.Oracle.InvariantName, connectionString)));
 		return services;
 	}
 
@@ -233,8 +233,8 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(DbProviders.SQLite.InvariantName, connectionString));
+		services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(DbProviders.SQLite.InvariantName, connectionString)));
 		return services;
 	}
 
@@ -253,8 +253,8 @@ public static class IDataExtensions
 		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
 		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-		services.TryAddSingleton<IDataConnectionFactory>(
-			_ => new DataConnectionFactory(providerInvariantName, connectionString));
+		services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory>(
+			_ => new DataConnectionFactory(providerInvariantName, connectionString)));
 
 		return services;
 	}
@@ -270,7 +270,7 @@ public static class IDataExtensions
 		where TFactory : class, IDataConnectionFactory
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataConnectionFactory, TFactory>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataConnectionFactory, TFactory>());
 	}
 
 	/// <summary>
@@ -282,7 +282,8 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataConnectionScopeFactory(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataConnectionScopeFactory, DataConnectionScopeFactory>();
+		services.TryAddSingleton<IDataConnectionScopeFactory, DataConnectionScopeFactory>();
+		return services;
 	}
 
 	/// <summary>
@@ -316,7 +317,7 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(factory);
-		return services.AddScoped(factory);
+		return services.Replace(ServiceDescriptor.Scoped(factory));
 	}
 
 	/// <summary>
@@ -335,7 +336,7 @@ public static class IDataExtensions
 		where TSqlMapper : class, IDataSqlMapper
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlMapper, TSqlMapper>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataSqlMapper, TSqlMapper>());
 	}
 
 	/// <summary>
@@ -351,7 +352,8 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataSqlMapper(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXDataSqlMapper<DataSqlMapper>();
+		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
+		return services;
 	}
 
 	/// <summary>
@@ -366,7 +368,7 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataMsSqlBuilder(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, MsDataSqlBuilder>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataSqlBuilder, MsDataSqlBuilder>());
 	}
 
 	/// <summary>
@@ -380,7 +382,7 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataPostgreSqlBuilder(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, PostgreDataSqlBuilder>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataSqlBuilder, PostgreDataSqlBuilder>());
 	}
 
 	/// <summary>
@@ -395,7 +397,7 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataMySqlBuilder(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, MyDataSqlBuilder>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataSqlBuilder, MyDataSqlBuilder>());
 	}
 
 	/// <summary>
@@ -409,7 +411,7 @@ public static class IDataExtensions
 		where TBuilder : class, IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlBuilder, TBuilder>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataSqlBuilder, TBuilder>());
 	}
 
 	/// <summary>
@@ -528,7 +530,7 @@ public static class IDataExtensions
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataUnitOfWork<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUnitOfWork>(this IServiceCollection services)
 		where TUnitOfWork : class, IDataUnitOfWork =>
-		services.AddScoped<IDataUnitOfWork, TUnitOfWork>();
+		services.Replace(ServiceDescriptor.Scoped<IDataUnitOfWork, TUnitOfWork>());
 
 	/// <summary>
 	/// Registers a keyed, scoped unit of work service of the specified type for dependency injection.
@@ -563,7 +565,7 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataUnitOfWork<TInterface, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
 		where TInterface : class, IDataUnitOfWork
 		where TImplementation : class, TInterface =>
-		services.AddScoped<TInterface, TImplementation>();
+		services.Replace(ServiceDescriptor.Scoped<TInterface, TImplementation>());
 
 	/// <summary>
 	/// Registers a keyed, scoped service for a specified data unit of work interface and its implementation in the
@@ -602,7 +604,7 @@ public static class IDataExtensions
 		where TFactory : class, IDataSqlServiceAccessorFactory
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddSingleton<IDataSqlServiceAccessorFactory, TFactory>();
+		return services.Replace(ServiceDescriptor.Singleton<IDataSqlServiceAccessorFactory, TFactory>());
 	}
 
 	/// <summary>
@@ -639,7 +641,8 @@ public static class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddXDataSqlBuilder<TSqlBuilder>();
 		services.AddXDataSqlMapper<TSqlMapper>();
-		return services.AddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+		services.TryAddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+		return services;
 	}
 
 	/// <summary>
@@ -658,7 +661,8 @@ public static class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddXDataSqlBuilder<TSqlBuilder>();
 		services.AddXDataSqlMapper();
-		return services.AddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+		services.TryAddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
+		return services;
 	}
 
 	/// <summary>
@@ -718,7 +722,7 @@ public static class IDataExtensions
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), typeof(DataRepository<TData>), serviceLifetime));
+		services.Replace(new ServiceDescriptor(typeof(IDataRepository<TData>), typeof(DataRepository<TData>), serviceLifetime));
 		return services;
 	}
 
@@ -752,7 +756,7 @@ public static class IDataExtensions
 		ObjectFactory<DataRepository<TData>> objectFactory =
 			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(Func<IDataConnectionScope>)]);
 
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), provider =>
+		services.Replace(new ServiceDescriptor(typeof(IDataRepository<TData>), provider =>
 		{
 			Func<IDataConnectionScope> scopeFactory = () => factory(provider);
 			return objectFactory(provider, [scopeFactory]);
@@ -783,7 +787,7 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, typeof(DataRepository<TData>), serviceLifetime));
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataRepository<TData>), key, typeof(DataRepository<TData>), serviceLifetime));
 		return services;
 	}
 
@@ -819,7 +823,7 @@ public static class IDataExtensions
 		ObjectFactory<DataRepository<TData>> objectFactory =
 			ActivatorUtilities.CreateFactory<DataRepository<TData>>([typeof(Func<IDataConnectionScope>)]);
 
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) =>
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataRepository<TData>), key, (provider, _) =>
 		{
 			Func<IDataConnectionScope> scopeFactory = () => factory(provider);
 			return objectFactory(provider, [scopeFactory]);
@@ -877,7 +881,9 @@ public static class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
 
-		services.Add(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), serviceLifetime));
+		// With its key: it was registered unkeyed, so the keyed resolution failed and every call added
+		// another unkeyed duplicate.
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(TRepository), key, typeof(TImplementation), serviceLifetime));
 
 		return services;
 	}
@@ -916,9 +922,13 @@ public static class IDataExtensions
 		ObjectFactory<TImplementation> objectFactory =
 			ActivatorUtilities.CreateFactory<TImplementation>([typeof(IDataConnectionScope)]);
 
-		services.Add(new ServiceDescriptor(typeof(TRepository), provider =>
+		// The scope created for the resolution is invisible to the container, and a repository taking it
+		// through its constructor does not own it: it leaked one pooled connection per resolution. It is now
+		// released with the container scope that resolved the repository.
+		services.TryAddScoped<DataConnectionScopeTracker>();
+		services.Replace(new ServiceDescriptor(typeof(TRepository), provider =>
 		{
-			IDataConnectionScope dbConnectionScope = factory(provider);
+			IDataConnectionScope dbConnectionScope = provider.GetRequiredService<DataConnectionScopeTracker>().Track(factory(provider));
 			return objectFactory(provider, [dbConnectionScope]);
 		}, serviceLifetime));
 
@@ -957,9 +967,11 @@ public static class IDataExtensions
 		ObjectFactory<TImplementation> objectFactory =
 			ActivatorUtilities.CreateFactory<TImplementation>([typeof(IDataConnectionScope)]);
 
-		services.Add(new ServiceDescriptor(typeof(TRepository), key, (provider, _) =>
+		// See the unkeyed overload: the scope is released with the container scope that resolved the repository.
+		services.TryAddScoped<DataConnectionScopeTracker>();
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(TRepository), key, (provider, _) =>
 		{
-			IDataConnectionScope dbConnectionScope = factory(provider);
+			IDataConnectionScope dbConnectionScope = provider.GetRequiredService<DataConnectionScopeTracker>().Track(factory(provider));
 			return objectFactory(provider, [dbConnectionScope]);
 		}, serviceLifetime));
 
@@ -1057,5 +1069,25 @@ public static class IDataExtensions
 		}
 
 		return services;
+	}
+
+	/// <summary>
+	/// Removes the registrations of the descriptor's service type under the same key, then adds it: the explicit
+	/// registration wins, and repeated calls do not accumulate duplicates.
+	/// </summary>
+	private static void ReplaceKeyed(IServiceCollection services, ServiceDescriptor descriptor)
+	{
+		for (int i = services.Count - 1; i >= 0; i--)
+		{
+			ServiceDescriptor existing = services[i];
+			if (existing.ServiceType == descriptor.ServiceType
+				&& existing.IsKeyedService
+				&& Equals(existing.ServiceKey, descriptor.ServiceKey))
+			{
+				services.RemoveAt(i);
+			}
+		}
+
+		services.Add(descriptor);
 	}
 }

@@ -229,6 +229,17 @@ await repository.DeleteAsync(target, cancellationToken);
 
 The repository also supports `QueryFirstAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleAsync`, `QuerySingleOrDefaultAsync`, `ExistsAsync`, raw SQL queries, batch inserts, and identity retrieval.
 
+- **Batch inserts** (`InsertAsync(IEnumerable<T>)`) are split so that no statement exceeds the provider's
+  parameter limit (2 100 for SQL Server, 32 766 for SQLite, 65 535 for PostgreSQL, MySQL and Oracle); several
+  statements run in the caller's transaction, or in one of their own. Oracle batches use `INSERT ALL`.
+- **Identity retrieval** (`InsertAsync<TIdentity>`) converts the provider's value (a `long` from SQLite, a
+  `decimal` from Oracle) to `TIdentity`. It uses `RETURNING` on PostgreSQL and SQLite, `OUTPUT INSERTED` on SQL
+  Server, `LAST_INSERT_ID()` on MySQL/MariaDB and an output parameter (`RETURNING … INTO`) on Oracle.
+- **Parameters**: a `NULL` is sent with the type of its column (a null `byte[]` as binary); a wrapped identifier
+  (a type with an implicit conversion to `Guid`, `int`…) is sent as its scalar and read back through its
+  conversion from it. On PostgreSQL a `DateTime` is left for Npgsql to type from its `Kind` (`timestamp` or
+  `timestamptz`).
+
 ## Unit of Work and Transactions
 
 ```csharp
@@ -269,12 +280,23 @@ services.AddXDataRepository<Order>();
 
 The minimum registrations are a connection factory, connection scope factory/scope, SQL service accessor, and repository. `AddXDataUnitOfWork` is required only when the application resolves `IDataUnitOfWork`.
 
+Registrations follow one rule: a method that makes a choice (a dialect, a type) replaces the previous choice —
+the last one wins, for the connection factory as for the SQL builder — and a method that adds a default keeps
+what is already registered. Calling a method twice never registers a service twice. A repository whose
+connection scope and SQL builder are of different dialects is rejected when it is constructed. A connection
+string read from configuration must name its provider (`Provider=Npgsql`); none is assumed.
+
+A repository registered with a scope factory (`AddXDataRepository<TService, TImplementation>(factory)`) gets a
+scope that is released with the container scope that resolved it. Keyed registrations are registered under
+their key.
+
 | Method | Purpose |
 |---|---|
 | `AddXDataConnectionMsSqlServer`, `AddXDataConnectionPostgreSql`, `AddXDataConnectionMySql`, `AddXDataConnectionOracle`, `AddXDataConnectionSQLite` | Registers the database connection factory |
 | `AddXDataConnectionScopeFactory` and `AddXDataConnectionScope` | Registers scoped command/transaction infrastructure |
 | `AddXDataSqlServiceAccessorFor(SqlDialect)` | Registers the dialect SQL builder and `DataSqlMapper` |
 | `AddXDataRepository<TEntity>` | Registers `IDataRepository<TEntity>` using `DataRepository<TEntity>` |
+| `AddXDataRepositoryKeyed<…>(key, …)` | The same, under a service key |
 | `AddXDataRepository<TService, TImplementation>` | Registers a custom repository implementation |
 | `AddXDataUnitOfWork` | Registers `IDataUnitOfWork` with command interception |
 | `AddXDataCommandInterceptor<TInterceptor>` | Replaces the default command interceptor |

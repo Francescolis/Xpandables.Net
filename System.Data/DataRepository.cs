@@ -72,7 +72,11 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	// case — the unit of work hands the same scope to every repository and disposes it itself — the
 	// scope is left untouched here, so CA2213 is suppressed rather than fixed.
 	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Disposed conditionally when owned; see _ownsConnectionScope and Dispose.")]
-	protected IDataConnectionScope ConnectionScope { get; } = connectionScope ?? throw new ArgumentNullException(nameof(connectionScope));
+	// A scope of one dialect with a builder of another sent SQL the database could not run — typically a
+	// SQL Server connection registered first, then a PostgreSQL builder. Rejected at construction instead.
+	protected IDataConnectionScope ConnectionScope { get; } = RequireSameDialect(
+		connectionScope ?? throw new ArgumentNullException(nameof(connectionScope)),
+		(dataSqlService ?? throw new ArgumentNullException(nameof(dataSqlService))).DataSqlBuilder);
 	private readonly IDataSqlBuilder _sqlBuilder = dataSqlService.DataSqlBuilder ?? throw new ArgumentNullException(nameof(dataSqlService));
 	private readonly IDataSqlMapper _sqlMapper = dataSqlService.DataSqlMapper ?? throw new ArgumentNullException(nameof(dataSqlService));
 	private readonly IDataCommandInterceptor _interceptor = interceptor ?? DataCommandInterceptor.Default;
@@ -81,7 +85,9 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	// container (plain registration), and disposing it here would be wrong. Set true only by the
 	// Func-based constructor, which creates a scope dedicated to this repository.
 	private readonly bool _ownsConnectionScope;
-	private bool _isDisposed;
+	private int _disposed;
+
+	private bool IsDisposedCore => Volatile.Read(ref _disposed) != 0;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataRepository{TData}"/> class that
@@ -117,7 +123,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			interceptor) => _ownsConnectionScope = true;
 
 #pragma warning disable CA1033 // Interface methods should be callable by child types
-	bool IDisposableCheck.IsDisposed => _isDisposed;
+	bool IDisposableCheck.IsDisposed => IsDisposedCore;
 #pragma warning restore CA1033 // Interface methods should be callable by child types
 
 	/// <inheritdoc />
@@ -525,16 +531,57 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			return 0;
 		}
 
-		SqlQueryResult queryResult = _sqlBuilder.BuildInsertBatch(dataList);
+		// Split so that no statement exceeds the provider's parameter limit: one statement for every row used
+		// to fail as soon as rows × columns passed it (2 100 parameters on SQL Server).
+		IReadOnlyList<SqlQueryResult> statements = _sqlBuilder.BuildInsertBatches(dataList);
 
-		if (string.IsNullOrEmpty(queryResult.Sql))
+		if (statements.Count == 0)
 		{
 			return 0;
 		}
 
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		if (statements.Count == 1)
+		{
+			return await ExecuteInsertStatementAsync(statements[0], cancellationToken).ConfigureAwait(false);
+		}
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
+		// Several statements are one insert: inside the caller's transaction, or in one of their own so that
+		// a failure part-way does not leave half the rows behind.
+		if (ConnectionScope.HasActiveTransaction)
+		{
+			return await ExecuteInsertStatementsAsync(statements, cancellationToken).ConfigureAwait(false);
+		}
+
+		IDataTransaction transaction = await ConnectionScope
+			.BeginTransactionAsync(cancellationToken: cancellationToken)
+			.ConfigureAwait(false);
+
+		await using (transaction.ConfigureAwait(false))
+		{
+			int inserted = await ExecuteInsertStatementsAsync(statements, cancellationToken).ConfigureAwait(false);
+			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+			return inserted;
+		}
+	}
+
+	private async Task<int> ExecuteInsertStatementsAsync(
+		IReadOnlyList<SqlQueryResult> statements,
+		CancellationToken cancellationToken)
+	{
+		int inserted = 0;
+		foreach (SqlQueryResult statement in statements)
+		{
+			inserted += await ExecuteInsertStatementAsync(statement, cancellationToken).ConfigureAwait(false);
+		}
+
+		return inserted;
+	}
+
+	private async Task<int> ExecuteInsertStatementAsync(SqlQueryResult statement, CancellationToken cancellationToken)
+	{
+		var context = new DataCommandContext(statement.Sql, statement.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+
+		DbCommand command = ConnectionScope.CreateCommand(statement);
 		await using (command.ConfigureAwait(false))
 		{
 			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
@@ -550,13 +597,43 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ArgumentNullException.ThrowIfNull(entity);
 
 		SqlQueryResult queryResult = _sqlBuilder.BuildInsertWithIdentity<TData, TIdentity>(entity);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
+
+		// Oracle returns the key through an output parameter (RETURNING … INTO), not a result set: the scalar
+		// read returned null there. Every other dialect selects it.
+		string? outputName = null;
+		foreach (SqlParameter parameter in queryResult.Parameters)
+		{
+			if (parameter.Direction is ParameterDirection.Output or ParameterDirection.InputOutput or ParameterDirection.ReturnValue)
+			{
+				outputName = parameter.Name;
+			}
+		}
+
+		var context = new DataCommandContext(
+			queryResult.Sql,
+			queryResult.Parameters,
+			outputName is null ? DataCommandOperationType.Scalar : DataCommandOperationType.NonQuery,
+			_entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
 		await using (command.ConfigureAwait(false))
 		{
-			object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-			return (TIdentity)result!;
+			object? result;
+			if (outputName is null)
+			{
+				result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
+			else
+			{
+				_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				result = command.Parameters[outputName].Value;
+			}
+
+			// Converted, not unboxed: providers widen (SQLite returns a long for an int key, Oracle a decimal).
+			return result is null or DBNull
+				? throw new InvalidOperationException(
+					$"The insert of '{_entityTypeName}' returned no generated key.")
+				: DataScalarConverter.Convert<TIdentity>(result);
 		}
 	}
 
@@ -721,23 +798,35 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	private void ApplyParameters(DbCommand command, IReadOnlyList<SqlParameter> parameters) =>
 		SqlParameterBinder.Apply(command, parameters, ConnectionScope.Dialect);
 
+	private static IDataConnectionScope RequireSameDialect(IDataConnectionScope connectionScope, IDataSqlBuilder? sqlBuilder)
+	{
+
+		if (sqlBuilder is not null && connectionScope.Dialect != sqlBuilder.Dialect)
+		{
+			throw new InvalidOperationException(
+				$"The connection scope is for {connectionScope.Dialect} but the SQL builder writes {sqlBuilder.Dialect}. " +
+				"Register the connection factory and the SQL builder of the same database (for example " +
+				"AddXDataConnectionPostgreSql with AddXDataSqlServiceAccessorFor(SqlDialect.PostgreSql)).");
+		}
+
+		return connectionScope;
+	}
+
 	/// <summary>
 	/// Throws if the repository has been disposed.
 	/// </summary>
 	protected void ThrowIfDisposed()
 	{
-		ObjectDisposedException.ThrowIf(_isDisposed, this);
+		ObjectDisposedException.ThrowIf(IsDisposedCore, this);
 	}
 
 	/// <inheritdoc />
 	public void Dispose()
 	{
-		if (_isDisposed)
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
 		// Release the scope only when this repository owns it (the Func-based constructor). A shared
 		// scope belongs to the unit of work or the DI container; disposing it here would close a
@@ -753,12 +842,10 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{
-		if (_isDisposed)
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 		{
 			return;
 		}
-
-		_isDisposed = true;
 
 		// See Dispose: only an owned scope is released here.
 		if (_ownsConnectionScope)

@@ -38,6 +38,10 @@ namespace System.Data;
 [RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 {
+	/// <inheritdoc />
+	/// <remarks>65 535: the PostgreSQL wire protocol counts parameters on 16 bits.</remarks>
+	protected override int MaxParametersPerStatement => 65_535;
+
 	/// <summary>
 	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
 	/// </summary>

@@ -287,7 +287,8 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(char), DbType.StringFixedLength),
 		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
 		KeyValuePair.Create(typeof(Guid), DbType.Guid),
-		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
+		// No DateTime: Npgsql maps DbType.DateTime to timestamptz, which rejects a DateTime that is not UTC
+		// and shifts a UTC value written to a timestamp column. Left unset, Npgsql chooses from the Kind.
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Time),
 	]));
@@ -365,8 +366,10 @@ internal static class SqlParameterTypeMapperFactory
 	]));
 
 	/// <summary>
-	/// Gets the type mapper for the specified dialect, falling back to SQL Server for an unknown one.
+	/// Gets the type mapper for the specified dialect.
 	/// </summary>
+	/// <exception cref="ArgumentOutOfRangeException">The dialect is not one of the supported dialects; it used to
+	/// fall back to the SQL Server mapping silently.</exception>
 	/// <param name="dialect">The SQL dialect.</param>
 	/// <returns>The corresponding <see cref="ISqlParameterTypeMapper"/> instance.</returns>
 	public static ISqlParameterTypeMapper GetMapper(SqlDialect dialect) => dialect switch
@@ -375,7 +378,8 @@ internal static class SqlParameterTypeMapperFactory
 		SqlDialect.MySql => _mySql,
 		SqlDialect.Oracle => _oracle,
 		SqlDialect.SQLite => _sqlite,
-		_ => _sqlServer
+		SqlDialect.SqlServer => _sqlServer,
+		_ => throw new ArgumentOutOfRangeException(nameof(dialect), dialect, "Unsupported SQL dialect.")
 	};
 }
 
@@ -451,12 +455,31 @@ public interface IDataSqlBuilder
 	/// <summary>
 	/// Builds an INSERT statement for multiple entities.
 	/// </summary>
+	/// <remarks>One statement for all the entities: it fails when their parameters exceed the provider's limit
+	/// (2 100 for SQL Server). <see cref="BuildInsertBatches{TEntity}(IEnumerable{TEntity})"/> splits them.</remarks>
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <param name="entities">The entities to insert.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
 	SqlQueryResult BuildInsertBatch<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
 		IEnumerable<TEntity> entities)
 		where TEntity : class;
+
+	/// <summary>
+	/// Builds the INSERT statements for multiple entities, each within the provider's parameter limit.
+	/// </summary>
+	/// <remarks>The default implementation returns the single statement of
+	/// <see cref="BuildInsertBatch{TEntity}(IEnumerable{TEntity})"/>; the built-in builders split the entities so
+	/// that no statement exceeds the dialect's limit.</remarks>
+	/// <typeparam name="TEntity">The entity type.</typeparam>
+	/// <param name="entities">The entities to insert.</param>
+	/// <returns>The statements, in order; empty when there is nothing to insert.</returns>
+	IReadOnlyList<SqlQueryResult> BuildInsertBatches<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+		IEnumerable<TEntity> entities)
+		where TEntity : class
+	{
+		SqlQueryResult statement = BuildInsertBatch(entities);
+		return string.IsNullOrEmpty(statement.Sql) ? [] : [statement];
+	}
 
 	/// <summary>
 	/// Builds an UPDATE statement from a query and updater.

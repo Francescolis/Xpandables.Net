@@ -292,9 +292,27 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return Nullable.GetUnderlyingType(property.PropertyType) is not null;
 		}
 
-		_nullabilityContext ??= new NullabilityInfoContext();
-		return _nullabilityContext.Create(property).ReadState != NullabilityState.NotNull;
+		if (Volatile.Read(ref _nullabilityUnsupported))
+		{
+			return true;
+		}
+
+		try
+		{
+			_nullabilityContext ??= new NullabilityInfoContext();
+			return _nullabilityContext.Create(property).ReadState != NullabilityState.NotNull;
+		}
+		catch (InvalidOperationException)
+		{
+			// NullabilityInfoContext is disabled in a trimmed application unless the feature switch
+			// System.Reflection.NullabilityInfoContext.IsSupported is set; every Build* call used to throw.
+			// Without it, nullability is unknown, which is treated as nullable (see the remarks).
+			Volatile.Write(ref _nullabilityUnsupported, true);
+			return true;
+		}
 	}
+
+	private static bool _nullabilityUnsupported;
 
 	/// <summary>
 	/// Resolves mapped column metadata for a runtime entity type.
@@ -601,6 +619,54 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		sql.Append("); ");
 
 		return new SqlQueryResult(sql.ToString(), parameters);
+	}
+
+	/// <summary>
+	/// The largest number of parameters one statement may carry for this dialect.
+	/// </summary>
+	/// <remarks>2 100, SQL Server's limit, unless the dialect overrides it.</remarks>
+	protected virtual int MaxParametersPerStatement => 2_100;
+
+	/// <inheritdoc />
+	/// <remarks>Each statement carries at most <see cref="MaxParametersPerStatement"/> parameters, and at least one
+	/// row.</remarks>
+	public virtual IReadOnlyList<SqlQueryResult> BuildInsertBatches<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+		IEnumerable<TEntity> entities)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(entities);
+
+		var entityList = entities as IReadOnlyList<TEntity> ?? entities.ToList();
+		if (entityList.Count == 0)
+		{
+			return [];
+		}
+
+		Type type = typeof(TEntity);
+		int columnCount = GetColumnBindingsForType(type)
+			.Count(m => type.GetProperty(m.Key) is { CanRead: true } property && !IsDatabaseGeneratedIdentity(property));
+
+		int rowsPerStatement = Math.Max(1, MaxParametersPerStatement / Math.Max(1, columnCount));
+
+		if (entityList.Count <= rowsPerStatement)
+		{
+			return [BuildInsertBatch(entityList)];
+		}
+
+		var statements = new List<SqlQueryResult>((entityList.Count + rowsPerStatement - 1) / rowsPerStatement);
+		for (int start = 0; start < entityList.Count; start += rowsPerStatement)
+		{
+			int count = Math.Min(rowsPerStatement, entityList.Count - start);
+			var chunk = new TEntity[count];
+			for (int i = 0; i < count; i++)
+			{
+				chunk[i] = entityList[start + i];
+			}
+
+			statements.Add(BuildInsertBatch(chunk));
+		}
+
+		return statements;
 	}
 
 	/// <inheritdoc />
@@ -2019,8 +2085,26 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		{
 			Name = name,
 			Value = value,
-			Type = value?.GetType().IsEnum == true ? value.GetType() : null
+			Type = value is not null
+				? value.GetType().IsEnum ? value.GetType() : null
+				: NullValueType(column)
 		};
+	}
+
+	/// <summary>
+	/// The type a <c>NULL</c> is sent as: the column's, so that a null <c>byte[]</c> is not sent as text (SQL
+	/// Server then refuses it for a <c>varbinary</c> column); <see cref="string"/> for an enum stored as its name.
+	/// </summary>
+	private static Type? NullValueType(ColumnBinding? column)
+	{
+		if (column is null)
+		{
+			return null;
+		}
+
+		Type type = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
+
+		return type.IsEnum && IsStringSqlType(column.SqlTypeName) ? typeof(string) : column.ClrType;
 	}
 
 	private static bool IsStringSqlType(string? sqlTypeName)
