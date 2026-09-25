@@ -81,6 +81,11 @@
   `7`) and threw `NotSupportedException` on read. The context now lists the factory in its
   `[JsonSourceGenerationOptions(Converters = ...)]`, so it round-trips on its own, without a hand-built
   `JsonSerializerOptions`.
+- **Fixed** `OptionalJsonConverterFactory` threw `InvalidOperationException` ("JsonSerializerOptions instances
+  cannot be modified once encapsulated…") when declared in a user `[JsonSourceGenerationOptions(Converters = ...)]`
+  context: it added `OptionalJsonContext` to the already locked `TypeInfoResolverChain`. The factory no longer
+  touches the options; `OptionalJsonConverter<T>` takes the value's metadata from the caller's options and falls
+  back to `OptionalJsonContext` for the primitive types it declares.
 
 ## v10.0.15 - 2026-09-12
 

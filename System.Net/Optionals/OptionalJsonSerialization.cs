@@ -28,7 +28,7 @@ namespace System.Optionals;
 /// <typeparam name="T">The type of the optional value.</typeparam>
 public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 {
-    private JsonTypeInfo<T>? _typeInfo;
+    private Tuple<JsonSerializerOptions, JsonTypeInfo<T>>? _typeInfo;
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -63,20 +63,30 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
         JsonSerializer.Serialize(writer, value.Value, GetTypeInfo(options));
     }
 
-    // The JsonTypeInfo belongs to one options instance. A converter created by the factory is cached per
-    // options, but a converter instance added to Converters by hand can be shared, so the cache is keyed
-    // on the options it came from.
+    // The value's JsonTypeInfo comes from the caller's options when their resolver knows T, and from
+    // OptionalJsonContext otherwise, so a user context only has to declare the types it adds. A converter
+    // created by the factory is cached per options, but a converter instance added to Converters by hand
+    // can be shared, so the cache is keyed on the options it was resolved for (held in one reference so
+    // the pair is read and written atomically).
     private JsonTypeInfo<T> GetTypeInfo(JsonSerializerOptions options)
     {
-        JsonTypeInfo<T>? typeInfo = _typeInfo;
-        if (typeInfo is null || !ReferenceEquals(typeInfo.Options, options))
+        Tuple<JsonSerializerOptions, JsonTypeInfo<T>>? cache = _typeInfo;
+        if (cache is not null && ReferenceEquals(cache.Item1, options))
         {
-            typeInfo = (JsonTypeInfo<T>?)options.GetTypeInfo(typeof(T))
-                ?? throw new JsonException($"No type info found for type {typeof(T)}.");
-            _typeInfo = typeInfo;
+            return cache.Item2;
         }
 
-        return typeInfo;
+        JsonTypeInfo? typeInfo = options.TryGetTypeInfo(typeof(T), out JsonTypeInfo? resolved)
+            ? resolved
+            : OptionalJsonContext.Default.GetTypeInfo(typeof(T));
+
+        if (typeInfo is not JsonTypeInfo<T> typed)
+        {
+            throw new JsonException($"No type info found for type {typeof(T)}.");
+        }
+
+        _typeInfo = Tuple.Create(options, typed);
+        return typed;
     }
 }
 
@@ -85,8 +95,10 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 /// Use this with JsonSerializerOptions.TypeInfoResolver for optimal performance.
 /// </summary>
 /// <remarks>
-/// The OptionalJsonConverterFactory will automatically discover all Optional&lt;T&gt; types
-/// declared here as well as those used throughout your codebase.
+/// <see cref="OptionalJsonConverter{T}"/> resolves the wrapped value's metadata from the caller's options
+/// first and falls back to this context, so the primitive types declared here work from any context that
+/// declares <see cref="OptionalJsonConverterFactory"/> in its converters. A custom value type
+/// <c>T</c> has to be declared with <c>[JsonSerializable]</c> on the caller's own context.
 /// </remarks>
 [JsonSourceGenerationOptions(
     WriteIndented = true,

@@ -173,4 +173,23 @@ public sealed class OptionalTests
 		Optional<int> empty = JsonSerializer.Deserialize("null", OptionalJsonContext.Default.OptionalInt32);
 		Assert.True(empty.IsEmpty);
 	}
+
+	[Fact]
+	public void Json_RoundTripsThroughAUserContextDeclaringTheFactory()
+	{
+		Assert.Equal("""{"Name":"x"}""", JsonSerializer.Serialize(new OptionalDto(Optional.Some("x")), OptionalUserContext.Default.OptionalDto));
+		Assert.Equal("""{"Name":null}""", JsonSerializer.Serialize(new OptionalDto(Optional.Empty<string>()), OptionalUserContext.Default.OptionalDto));
+
+		OptionalDto some = JsonSerializer.Deserialize("""{"Name":"x"}""", OptionalUserContext.Default.OptionalDto)!;
+		Assert.Equal("x", some.Name.Value);
+
+		OptionalDto empty = JsonSerializer.Deserialize("""{"Name":null}""", OptionalUserContext.Default.OptionalDto)!;
+		Assert.True(empty.Name.IsEmpty);
+	}
 }
+
+public sealed record OptionalDto(Optional<string> Name);
+
+[JsonSourceGenerationOptions(Converters = [typeof(OptionalJsonConverterFactory)])]
+[JsonSerializable(typeof(OptionalDto))]
+internal sealed partial class OptionalUserContext : JsonSerializerContext;

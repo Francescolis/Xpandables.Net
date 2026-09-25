@@ -67,12 +67,6 @@ public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
         ArgumentNullException.ThrowIfNull(typeToConvert);
         ArgumentNullException.ThrowIfNull(options);
 
-        if (options.TypeInfoResolverChain.FirstOrDefault(static resolver =>
-            resolver is OptionalJsonContext) is null)
-        {
-            options.TypeInfoResolverChain.Add(OptionalJsonContext.Default);
-        }
-
         Type valueType = typeToConvert.GetGenericArguments()[0];
 
         return CreateKnownConverter(valueType) ?? CreateDynamicConverter(valueType);
