@@ -132,6 +132,9 @@
   totalCountAsync, CursorOptions<T>? = null, PaginationStrategy = Manual)`: counts the `Skip`/`Take`-free query
   asynchronously instead of the blocking `LongCount()`. A literal `null` second argument to `Create(query, …)` is
   now ambiguous (CS0121). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** paged JSON deserialization lost the pagination when a read boundary fell inside the `pagination`
+  object; requested before the items, the pagination scan also consumed every item, so the sequence came back
+  empty with an empty pagination. The reader now rewinds to the property name and waits for the whole value.
 
 ## v10.0.15 - 2026-09-12
 

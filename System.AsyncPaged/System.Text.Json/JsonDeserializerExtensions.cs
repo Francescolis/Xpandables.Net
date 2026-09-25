@@ -290,20 +290,19 @@ public static class JsonDeserializerExtensions
 							}
 						}
 
-						while (!needMoreData && reader.Read())
+						while (!needMoreData)
 						{
+							Utf8JsonReader beforeToken = reader;
+							if (!reader.Read())
+							{
+								break;
+							}
+
 							if (reader.TokenType == JsonTokenType.PropertyName)
 							{
 								if (reader.ValueTextEquals(PaginationPropertyNameUtf8))
 								{
-									if (!reader.Read())
-									{
-										needMoreData = true;
-										break;
-									}
-
-									if (!TryDeserializeValue(ref reader, buffer,
-											PaginationJsonContext.Default.Pagination, out Pagination paginationValue))
+									if (!TryReadPagination(ref reader, buffer, beforeToken, out Pagination paginationValue))
 									{
 										needMoreData = true;
 										break;
@@ -441,21 +440,20 @@ public static class JsonDeserializerExtensions
 
 					Pagination? found = null;
 
-					while (reader.Read())
+					while (true)
 					{
+						Utf8JsonReader beforeToken = reader;
+						if (!reader.Read())
+						{
+							break;
+						}
+
 						if (reader.TokenType == JsonTokenType.PropertyName
 							&& reader.ValueTextEquals(PaginationPropertyNameUtf8))
 						{
-							if (!reader.Read())
-							{
-								break;
-							}
-
-							if (TryDeserializeValue(ref reader, buffer,
-									PaginationJsonContext.Default.Pagination, out Pagination paginationValue))
+							if (TryReadPagination(ref reader, buffer, beforeToken, out Pagination paginationValue))
 							{
 								found = paginationValue;
-								break;
 							}
 
 							break;
@@ -488,6 +486,33 @@ public static class JsonDeserializerExtensions
 			ItemsIterator(cancellationToken),
 			PaginationFactory,
 			strategy);
+	}
+
+	/// <summary>
+	/// Reads the value of the <c>pagination</c> property whose name the reader has just read.
+	/// </summary>
+	/// <remarks>
+	/// When the value is not complete in <paramref name="buffer"/>, the reader is rewound to
+	/// <paramref name="beforeName"/>, the copy taken before the property name was read, and <see langword="false"/>
+	/// is returned. The caller then commits only up to the name, so the next read sees the name again together
+	/// with the rest of the value. Committing past the name resumed inside the object, where the name never
+	/// appears: the pagination was lost and, requested first, its scan walked over the items as well.
+	/// </remarks>
+	private static bool TryReadPagination(
+		ref Utf8JsonReader reader,
+		ReadOnlySequence<byte> buffer,
+		Utf8JsonReader beforeName,
+		out Pagination pagination)
+	{
+		if (reader.Read()
+			&& TryDeserializeValue(ref reader, buffer, PaginationJsonContext.Default.Pagination, out pagination))
+		{
+			return true;
+		}
+
+		reader = beforeName;
+		pagination = default;
+		return false;
 	}
 
 	private static bool TryReadArrayItems<TValue>(
