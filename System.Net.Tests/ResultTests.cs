@@ -999,4 +999,36 @@ public sealed class ResultTests
 		int firstHash = hashCodes[0];
 		Assert.True(hashCodes.All(h => h == firstHash), "Hash codes should remain consistent");
 	}
+
+	[Fact]
+	public void Merge_WithoutStrategy_MatchesConcatStrategy()
+	{
+		Result left = Result.Failure()
+			.WithError("shared", "e1").WithError("left", "l1")
+			.WithHeader("h", "v1").WithExtension("x", "a");
+		Result right = Result.Failure(HttpStatusCode.Conflict)
+			.WithTitle("t").WithError("shared", "e2")
+			.WithHeader("h", "v2").WithExtension("x", "b").WithExtension("y", "c");
+
+		Result merged = left.Merge(right);
+
+		Assert.Equal(left.Merge(right, MergeStrategy.Concat), merged);
+		Assert.True(merged.Errors.TryGetEntry("shared", out ElementEntry? shared));
+		Assert.Equal(new[] { "e1", "e2" }, shared.Values.ToArray());
+		Assert.True(merged.Headers.TryGetEntry("h", out ElementEntry? header));
+		Assert.Equal(new[] { "v1", "v2" }, header.Values.ToArray());
+		Assert.Equal(2, merged.Extensions.Count);
+		Assert.Equal("t", merged.Title);
+		Assert.Equal(HttpStatusCode.BadRequest, merged.StatusCode);
+	}
+
+	[Fact]
+	public void GetHashCode_EqualTypedResults_ReturnSameHash()
+	{
+		Result<string> first = Result.Success("value").WithError("k", "v");
+		Result<string> second = Result.Success("value").WithError("k", "v");
+
+		Assert.Equal(first, second);
+		Assert.Equal(first.GetHashCode(), second.GetHashCode());
+	}
 }

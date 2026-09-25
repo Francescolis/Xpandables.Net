@@ -170,34 +170,7 @@ public partial class Result : IEquatable<Result>
 	/// result. Errors, headers, extensions, and exception information from both Results are combined.</remarks>
 	/// <param name="other">The Result whose properties and error information are combined. Cannot be null.</param>
 	/// <returns>A new Result containing merged properties from both instances.</returns>
-	public Result Merge(Result other)
-	{
-		ArgumentNullException.ThrowIfNull(other);
-
-		Result result = new()
-		{
-			StatusCode = StatusCode,
-			Title = !string.IsNullOrEmpty(other.Title) ? other.Title : Title,
-			Detail = !string.IsNullOrEmpty(other.Detail) ? other.Detail : Detail,
-			Location = Location,
-			Value = Value,
-			Exception = Exception,
-		};
-
-		result.WithErrors(Errors);
-		result.WithErrors(other.Errors);
-		result.WithHeaders(Headers);
-		result.WithHeaders(other.Headers);
-		result.WithExtensions(Extensions);
-		result.WithExtensions(other.Extensions);
-
-		if (other.Exception is not null)
-		{
-			result.WithException(other.Exception);
-		}
-
-		return result;
-	}
+	public Result Merge(Result other) => Merge(other, MergeStrategy.Concat);
 
 	/// <summary>
 	/// Creates a new Result that combines the details of the current instance with those of the specified
@@ -283,16 +256,7 @@ public partial class Result : IEquatable<Result>
 	}
 
 	/// <summary>Determines whether the specified Result is equal to the current Result.</summary>
-	public override bool Equals(object? obj) =>
-		obj is Result other
-		&& StatusCode == other.StatusCode
-		&& Title == other.Title
-		&& Detail == other.Detail
-		&& Location == other.Location
-		&& Errors.Equals(other.Errors)
-		&& Headers.Equals(other.Headers)
-		&& Extensions.Equals(other.Extensions)
-		&& EqualityComparer<object?>.Default.Equals(Value, other.Value);
+	public override bool Equals(object? obj) => Equals(obj as Result);
 
 	/// <summary>Determines whether the specified Result is equal to the current Result (IEquatable implementation).</summary>
 	/// <remarks>This provides fast-path structural equality without boxing/type checks, suitable for high-performance scenarios.</remarks>
@@ -404,21 +368,8 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 	public override bool Equals(object? obj) => Equals(obj as Result<TValue>);
 
 	/// <summary>Serves as the default hash function.</summary>
-	public override int GetHashCode()
-	{
-		unchecked
-		{
-			int hashCode = StatusCode.GetHashCode();
-			hashCode = (hashCode * 397) ^ (Title?.GetHashCode(StringComparison.Ordinal) ?? 0);
-			hashCode = (hashCode * 397) ^ (Detail?.GetHashCode(StringComparison.Ordinal) ?? 0);
-			hashCode = (hashCode * 397) ^ (Location?.GetHashCode() ?? 0);
-			hashCode = (hashCode * 397) ^ Errors.GetHashCode();
-			hashCode = (hashCode * 397) ^ Headers.GetHashCode();
-			hashCode = (hashCode * 397) ^ Extensions.GetHashCode();
-			hashCode = (hashCode * 397) ^ (Value != null ? EqualityComparer<TValue>.Default.GetHashCode(Value) : 0);
-			return hashCode;
-		}
-	}
+	public override int GetHashCode() =>
+		HashCode.Combine(StatusCode, Title, Detail, Location, Errors, Headers, Extensions, Value);
 }
 
 /// <summary>
@@ -650,11 +601,7 @@ public static partial class ResultExtensions
 	/// </summary>
 	public static Result<TValue> WithError<TValue>(this Result<TValue> @this, string key, string error)
 	{
-		ArgumentNullException.ThrowIfNull(@this);
-		ArgumentNullException.ThrowIfNull(key);
-		ArgumentNullException.ThrowIfNull(error);
-
-		@this.Errors.Add(key, error);
+		WithError((Result)@this, key, error);
 		return @this;
 	}
 
@@ -663,9 +610,7 @@ public static partial class ResultExtensions
 	/// </summary>
 	public static Result<TValue> WithError<TValue>(this Result<TValue> @this, ElementEntry error)
 	{
-		ArgumentNullException.ThrowIfNull(@this);
-
-		@this.Errors.Add(error);
+		WithError((Result)@this, error);
 		return @this;
 	}
 
@@ -674,9 +619,7 @@ public static partial class ResultExtensions
 	/// </summary>
 	public static Result<TValue> WithErrors<TValue>(this Result<TValue> @this, ElementCollection errors)
 	{
-		ArgumentNullException.ThrowIfNull(@this);
-
-		@this.Errors.AddRange(errors);
+		WithErrors((Result)@this, errors);
 		return @this;
 	}
 
@@ -685,33 +628,9 @@ public static partial class ResultExtensions
 	/// </summary>
 	public static Result<TValue> WithException<TValue>(this Result<TValue> @this, Exception exception)
 	{
-		ArgumentNullException.ThrowIfNull(@this);
-		ArgumentNullException.ThrowIfNull(exception);
-
-		Exception? existingException = @this.Exception;
-
-		if (existingException is not null)
-		{
-			if (existingException is AggregateException aggregate)
-			{
-				existingException = new AggregateException(aggregate.InnerExceptions.Append(exception));
-			}
-			else
-			{
-				existingException = new AggregateException(existingException, exception);
-			}
-		}
-		else
-		{
-			existingException = exception;
-		}
-
-		@this.Exception = existingException;
-
+		WithException((Result)@this, exception);
 		return @this;
 	}
-
-#pragma warning disable CS8604 // Result<TValue>.Value may be null by design (AllowNull)
 
 	/// <summary>Evaluates the result and returns one of two values based on success or failure.</summary>
 	public static TResult Match<TValue, TResult>(
@@ -792,6 +711,4 @@ public static partial class ResultExtensions
 			? binder(@this.Value).Map(intermediate => resultSelector(@this.Value, intermediate))
 			: @this.ToResult<TResult>();
 	}
-
-#pragma warning restore CS8604
 }

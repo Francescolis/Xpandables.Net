@@ -391,4 +391,32 @@ public sealed class ResultExtensionsTests
     {
         Assert.Throws<ArgumentNullException>(() => ((Action<int>)null!).Try(1));
     }
+
+    [Fact]
+    public void ToResult_String_ProblemDetails_ParsesErrorsAndExtensionsOfEveryKind()
+    {
+        const string json = """
+            {"title":"T","status":409,"detail":"D","traceId":"abc","count":3,"flag":true,"nested":{"a":1},
+             "tags":["x",2,""],"blank":" ","nothing":null,
+             "errors":{"name":["required","",5],"age":"too young","bad":7,"  ":"ignored"}}
+            """;
+
+        Result result = json.ToResult();
+
+        Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+        Assert.Equal(5, result.Extensions.Count);
+        Assert.Equal("abc", ValuesOf(result.Extensions, "traceId"));
+        Assert.Equal("3", ValuesOf(result.Extensions, "count"));
+        Assert.Equal("true", ValuesOf(result.Extensions, "flag"));
+        Assert.Equal("""{"a":1}""", ValuesOf(result.Extensions, "nested"));
+        Assert.Equal("x|2", ValuesOf(result.Extensions, "tags"));
+        Assert.Equal(2, result.Errors.Count);
+        Assert.Equal("required", ValuesOf(result.Errors, "name"));
+        Assert.Equal("too young", ValuesOf(result.Errors, "age"));
+    }
+
+    private static string ValuesOf(ElementCollection collection, string key) =>
+        collection.TryGetEntry(key, out ElementEntry? entry)
+            ? string.Join("|", entry.Values.ToArray())
+            : "<missing>";
 }

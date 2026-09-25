@@ -27,6 +27,16 @@ namespace System.Results;
 /// </summary>
 public static partial class ResultExtensions
 {
+	private static readonly bool s_isDevelopment =
+		(Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+			?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+			?? "Development") == "Development";
+
+	private static readonly HashSet<string> s_problemDetailsFields = new(StringComparer.OrdinalIgnoreCase)
+	{
+		"type", "title", "status", "detail", "instance", "errors"
+	};
+
 	/// <summary>
 	/// Converts a collection of validation results into a structured Result object that represents a bad request.
 	/// </summary>
@@ -102,9 +112,6 @@ public static partial class ResultExtensions
 	{
 		ArgumentNullException.ThrowIfNull(exception);
 
-		bool isDevelopment = (Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-			?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Development") == "Development";
-
 		if (exception is ResultException resultException)
 		{
 			Result executionResult = resultException.Result;
@@ -132,7 +139,7 @@ public static partial class ResultExtensions
 
 		return Result
 			.Failure(statusCode.Value)
-			.WithTitle(isDevelopment ? reason ?? exception.Message : statusCode.Value.Title)
+			.WithTitle(s_isDevelopment ? reason ?? exception.Message : statusCode.Value.Title)
 			.WithDetail(statusCode.Value.Detail)
 			.WithException(exception)
 			.WithErrors(exception.GetElementEntries());
@@ -406,63 +413,8 @@ public static partial class ResultExtensions
 		return Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri) ? uri : null;
 	}
 
-	private static ElementCollection GetExtensions(JsonElement root)
-	{
-		HashSet<string> standardFields = new(StringComparer.OrdinalIgnoreCase)
-		{
-			"type", "title", "status", "detail", "instance", "errors"
-		};
-
-		var entries = new List<ElementEntry>();
-		foreach (JsonProperty property in root.EnumerateObject())
-		{
-			if (string.IsNullOrWhiteSpace(property.Name) || standardFields.Contains(property.Name))
-			{
-				continue;
-			}
-
-			string key = property.Name;
-			switch (property.Value.ValueKind)
-			{
-				case JsonValueKind.String:
-				{
-					string? value = property.Value.GetString();
-					if (!string.IsNullOrWhiteSpace(value))
-					{
-						entries.Add(new ElementEntry(key, value));
-					}
-					break;
-				}
-				case JsonValueKind.Number:
-				case JsonValueKind.True:
-				case JsonValueKind.False:
-					entries.Add(new ElementEntry(key, property.Value.GetRawText()));
-					break;
-				case JsonValueKind.Array:
-				{
-					var values = new List<string>();
-					foreach (JsonElement item in property.Value.EnumerateArray())
-					{
-						values.Add(item.ValueKind == JsonValueKind.String
-							? item.GetString() ?? string.Empty
-							: item.GetRawText());
-					}
-
-					values.RemoveAll(static s => string.IsNullOrWhiteSpace(s));
-					if (values.Count > 0)
-					{
-						entries.Add(new ElementEntry(key, values.ToArray()));
-					}
-					break;
-				}
-				case JsonValueKind.Object:
-					entries.Add(new ElementEntry(key, property.Value.GetRawText()));
-					break;
-			}
-		}
-
-		return entries.Count == 0 ? [] : ElementCollection.With(entries);
-	}
+	private static ElementCollection GetExtensions(JsonElement root) =>
+		ReadEntries(root, s_problemDetailsFields, includeNonStringValues: true);
 
 	private static bool TryGetStatusCode(JsonElement root, out HttpStatusCode statusCode)
 	{
@@ -494,61 +446,73 @@ public static partial class ResultExtensions
 		return true;
 	}
 
-	private static ElementCollection GetErrors(JsonElement root)
+	private static ElementCollection GetErrors(JsonElement root) =>
+		JsonPayloadParser.TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsElement)
+			&& errorsElement.ValueKind == JsonValueKind.Object
+			? ReadEntries(errorsElement, excludedNames: null, includeNonStringValues: false)
+			: [];
+
+	/// <summary>
+	/// Reads the properties of a JSON object into an <see cref="ElementCollection"/>. String values and arrays are
+	/// kept; blank names and blank values are skipped. When <paramref name="includeNonStringValues"/> is
+	/// <see langword="true"/>, numbers, booleans and objects (and non-string array items) are kept as raw JSON text;
+	/// otherwise they are skipped.
+	/// </summary>
+	private static ElementCollection ReadEntries(
+		JsonElement element,
+		HashSet<string>? excludedNames,
+		bool includeNonStringValues)
 	{
-		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsElement) || errorsElement.ValueKind != JsonValueKind.Object)
+		ElementCollection entries = [];
+		foreach (JsonProperty property in element.EnumerateObject())
 		{
-			return [];
-		}
-
-		var entries = new List<ElementEntry>();
-		foreach (JsonProperty property in errorsElement.EnumerateObject())
-		{
-			if (string.IsNullOrWhiteSpace(property.Name))
+			if (string.IsNullOrWhiteSpace(property.Name) || excludedNames?.Contains(property.Name) == true)
 			{
 				continue;
 			}
 
-			if (property.Value.ValueKind == JsonValueKind.String)
+			JsonElement value = property.Value;
+			switch (value.ValueKind)
 			{
-				string? value = property.Value.GetString();
-				if (!string.IsNullOrWhiteSpace(value))
+				case JsonValueKind.String:
 				{
-					entries.Add(new ElementEntry(property.Name, value));
+					string? text = value.GetString();
+					if (!string.IsNullOrWhiteSpace(text))
+					{
+						entries.Add(new ElementEntry(property.Name, text));
+					}
+
+					break;
 				}
-				continue;
-			}
-
-			if (property.Value.ValueKind != JsonValueKind.Array)
-			{
-				continue;
-			}
-
-			List<string>? values = null;
-			foreach (JsonElement item in property.Value.EnumerateArray())
-			{
-				if (item.ValueKind != JsonValueKind.String)
+				case JsonValueKind.Array:
 				{
-					continue;
+					List<string> values = [];
+					foreach (JsonElement item in value.EnumerateArray())
+					{
+						string? itemText = item.ValueKind == JsonValueKind.String
+							? item.GetString()
+							: includeNonStringValues ? item.GetRawText() : null;
+						if (!string.IsNullOrWhiteSpace(itemText))
+						{
+							values.Add(itemText);
+						}
+					}
+
+					if (values.Count > 0)
+					{
+						entries.Add(new ElementEntry(property.Name, values.ToArray()));
+					}
+
+					break;
 				}
-
-				string? itemValue = item.GetString();
-				if (string.IsNullOrWhiteSpace(itemValue))
-				{
-					continue;
-				}
-
-				values ??= [];
-				values.Add(itemValue);
-			}
-
-			if (values is { Count: > 0 })
-			{
-				entries.Add(new ElementEntry(property.Name, values.ToArray()));
+				case JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Object
+					when includeNonStringValues:
+					entries.Add(new ElementEntry(property.Name, value.GetRawText()));
+					break;
 			}
 		}
 
-		return entries.Count == 0 ? [] : ElementCollection.With(entries);
+		return entries;
 	}
 
 	private static bool TryExtractStatusCodeFromPrefix(string message, out HttpStatusCode statusCode)
