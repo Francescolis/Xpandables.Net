@@ -391,6 +391,22 @@ public sealed class JsonExtensionsTests
 
         Assert.Empty(items);
     }
+
+    [Fact]
+    public async Task SerializeAsyncPaged_ToStream_WhenTheSourceFaults_LeavesTheStreamOpen()
+    {
+        IAsyncPagedEnumerable<TestItem> paged = AsyncPagedEnumerable.Create(
+            new FaultingAsyncEnumerable<TestItem>(),
+            _ => ValueTask.FromResult(Pagination.Create(10, 1, totalCount: 3)));
+        using var stream = new TrackingStream();
+
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            JsonSerializer.SerializeAsyncPaged(stream, paged, s_jsonTypeInfo));
+
+        Assert.Equal("Fault on first item", ex.Message);
+        Assert.False(stream.Disposed);
+        Assert.Equal(0, stream.Length);
+    }
 }
 
 file sealed class FaultingAsyncEnumerable<T> : IAsyncEnumerable<T>
@@ -407,4 +423,24 @@ file sealed class FaultingAsyncEnumerator<T> : IAsyncEnumerator<T>
         => new(Task.FromException<bool>(new InvalidOperationException("Fault on first item")));
 
     public ValueTask DisposeAsync() => default;
+}
+
+file sealed class TrackingStream : MemoryStream
+{
+    public TrackingStream()
+    {
+    }
+
+    public TrackingStream(byte[] buffer)
+        : base(buffer)
+    {
+    }
+
+    public bool Disposed { get; private set; }
+
+    protected override void Dispose(bool disposing)
+    {
+        Disposed = true;
+        base.Dispose(disposing);
+    }
 }

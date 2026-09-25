@@ -81,7 +81,7 @@ public static class JsonSerializerExtensions
 			ArgumentNullException.ThrowIfNull(pagedEnumerable);
 			ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-			return SerializeAsyncPagedCoreGenericAsync(
+			return SerializeAsyncPagedToStreamAsync(
 				utf8Json,
 				pagedEnumerable,
 				jsonTypeInfo,
@@ -139,7 +139,7 @@ public static class JsonSerializerExtensions
 			var jsonTypeInfo = (JsonTypeInfo<TValue>)(context.GetTypeInfo(typeof(TValue))
 				?? throw new InvalidOperationException($"The type '{typeof(TValue)}' is not registered in the provided JsonSerializerContext."));
 
-			return SerializeAsyncPagedCoreGenericAsync(
+			return SerializeAsyncPagedToStreamAsync(
 				utf8Json,
 				pagedEnumerable,
 				jsonTypeInfo,
@@ -147,8 +147,32 @@ public static class JsonSerializerExtensions
 		}
 	}
 
+	private static async Task SerializeAsyncPagedToStreamAsync<T>(
+		Stream stream,
+		IAsyncPagedEnumerable<T> paged,
+		JsonTypeInfo<T> jsonTypeInfo,
+		CancellationToken cancellationToken)
+	{
+		// The writer belongs to this call: complete it on every path, or its pooled buffers leak whenever the
+		// pagination, the enumeration or the serialization throws. The caller's stream stays open.
+		PipeWriter pipeWriter = PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true));
+
+		try
+		{
+			await SerializeAsyncPagedCoreGenericAsync(pipeWriter, paged, jsonTypeInfo, cancellationToken)
+				.ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			await pipeWriter.CompleteAsync(exception).ConfigureAwait(false);
+			throw;
+		}
+
+		await pipeWriter.CompleteAsync().ConfigureAwait(false);
+	}
+
 	private static async Task SerializeAsyncPagedCoreGenericAsync<T>(
-		object output,
+		PipeWriter pipeWriter,
 		IAsyncPagedEnumerable<T> paged,
 		JsonTypeInfo<T> jsonTypeInfo,
 		CancellationToken cancellationToken)
@@ -162,24 +186,6 @@ public static class JsonSerializerExtensions
 			Encoder = serializerOptions.Encoder,
 			SkipValidation = !serializerOptions.WriteIndented
 		};
-
-		PipeWriter pipeWriter;
-		bool ownsPipeWriter = false;
-
-		switch (output)
-		{
-			case PipeWriter providedPipe:
-				pipeWriter = providedPipe;
-				break;
-			case Stream stream:
-				pipeWriter = PipeWriter.Create(
-					stream,
-					new StreamPipeWriterOptions(leaveOpen: true));
-				ownsPipeWriter = true;
-				break;
-			default:
-				throw new ArgumentException("Output must be PipeWriter or Stream", nameof(output));
-		}
 
 		Pagination pagination = await paged
 			.GetPaginationAsync(cancellationToken)
@@ -246,11 +252,6 @@ public static class JsonSerializerExtensions
 		finally
 		{
 			await enumerator.DisposeAsync().ConfigureAwait(false);
-		}
-
-		if (ownsPipeWriter)
-		{
-			await pipeWriter.CompleteAsync().ConfigureAwait(false);
 		}
 	}
 

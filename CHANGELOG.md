@@ -135,6 +135,9 @@
 - **Fixed** paged JSON deserialization lost the pagination when a read boundary fell inside the `pagination`
   object; requested before the items, the pagination scan also consumed every item, so the sequence came back
   empty with an empty pagination. The reader now rewinds to the property name and waits for the whole value.
+- **Fixed** `JsonSerializer.SerializeAsyncPaged(Stream, …)` completed its internal `PipeWriter` only on success;
+  a throw from the pagination, the enumeration or the serialization leaked its pooled buffers. The writer is now
+  completed on every path (with the exception when one escapes); the stream stays open.
 
 ## v10.0.15 - 2026-09-12
 
