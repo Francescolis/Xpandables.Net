@@ -2393,7 +2393,8 @@ constructors) requires them. CA2229 (serialization constructor) only applies to 
 
 Checks:
 - `grep -rnE "\(HttpStatusCode\)\s*[0-9]" System.Net --include=*.cs` returns nothing.
-- `grep -rn "QueryableEmpty\|IsTooManyRequestsOfficial\|GetObjectData\|CA1031" System.Net --include=*.cs --include=*.md` returns nothing.
+- `grep -rn "QueryableEmpty\|IsTooManyRequestsOfficial" System.Net --include=*.cs --include=*.md` returns nothing.
+- `grep -n "GetObjectData\|CA1031" System.Net/Results/ResultException.cs System.Net/ExceptionExtensions.cs` returns nothing.
 
 - [ ] **Step 4: Run tests and build**
 
@@ -2740,7 +2741,7 @@ Existing tests replaced by this task (old expectation → new):
 
 - [ ] **Step 1: Write the failing tests**
 
-**1a.** In `System.Net.Tests/HttpStatusCodeExtensionsTests.cs`, replace lines 305-400 (every `[Fact]` from
+**1a.** In `System.Net.Tests/HttpStatusCodeExtensionsTests.cs`, replace lines 305-401 (every `[Fact]` from
 `GetException_BadRequest_ReturnsArgumentException` through `GetException_GatewayTimeout_ReturnsTimeoutException`,
 including the blank line after the last one; `GetException_NullMessage_ThrowsArgumentNullException` at line 402 and
 everything after it stay) with:
@@ -7635,7 +7636,7 @@ EOF
 
 **Interfaces:**
 - Consumes: `Optional.Some<T>(T)`, `Optional.Empty<T>()`, Lot 1's `Optional<T>` (`Value` / `GetValueOrDefault` test
-  `_hasValue`, so `Optional.Some<string?>(null).Value` is `null`).
+  `_hasValue`, and `Optional.Some<string?>(null)` is EMPTY — a null payload means empty, Task 3).
 - Produces: `public static class Optional` (was `readonly record struct`); `public static explicit operator T(Optional<T>)`
   (was implicit); operators `<, <=, >, >=` taking `(Optional<T>, T)` removed; `IStructuralComparable.CompareTo(object?, IComparer)`
   throws `ArgumentNullException` for a null comparer.
@@ -7663,9 +7664,9 @@ public sealed class OptionalTests
 	}
 
 	[Fact]
-	public void GetEnumerator_SomeNull_YieldsOneNull()
+	public void GetEnumerator_SomeNull_YieldsNothing()
 	{
-		Assert.Null(Assert.Single(Optional.Some<string?>(null)));
+		Assert.Empty(Optional.Some<string?>(null));
 	}
 
 	[Fact]
@@ -7755,7 +7756,7 @@ public sealed class OptionalTests
 - [ ] **Step 2: Run tests to verify the contract tests fail**
 Run: `dotnet test System.Net.Tests/System.Net.Tests.csproj -c Release --filter "FullyQualifiedName~System.Net.Tests.OptionalTests"`
 Expected: FAIL — exactly `StructuralCompareTo_UsesTheSuppliedComparer` (the comparer is ignored, `Comparer<int>.Default`
-is used) and `StructuralCompareTo_NullComparer_Throws` (no exception). The other 7 pass (the JSON tests pin behaviour the
+is used) and `StructuralCompareTo_NullComparer_Throws` (no exception). All other `OptionalTests` pass (Task 3 created this file; counts depend on the merge) (the JSON tests pin behaviour the
 cache must keep; `Comparison_WithRawValue_...` proves removing the `(Optional<T>, T)` operators stays source compatible).
 
 - [ ] **Step 3: Implement**
@@ -7804,7 +7805,7 @@ with (empty-ordering rules unchanged; the supplied comparer now compares the two
 			? new List<T> { Value }.GetEnumerator()
 			: Enumerable.Empty<T>().GetEnumerator();
 ```
-with (no `List<T>`, no boxed `List<T>.Enumerator`; reads the fields directly so `Some(null)` yields one `null`):
+with (no `List<T>`, no boxed `List<T>.Enumerator`; reads the fields directly; `Some(null)` is empty since Task 3, so it yields nothing):
 ```csharp
 	/// <inheritdoc/>
 	public readonly IEnumerator<T> GetEnumerator()
@@ -7910,7 +7911,7 @@ public static class Optional
 Run: `dotnet test System.Net.Tests/System.Net.Tests.csproj -c Release --filter "FullyQualifiedName~System.Net.Tests.OptionalTests"`
 then `dotnet test System.Net.Tests/System.Net.Tests.csproj -c Release`
 then `dotnet build System.Net/System.Net.csproj -c Release`
-Expected: PASS (9/9 for `OptionalTests`); build `0 Warning(s)`, `0 Error(s)`. No System.Net code relied on the implicit
+Expected: PASS (all `OptionalTests`, including Task 3's); build `0 Warning(s)`, `0 Error(s)`. No System.Net code relied on the implicit
 unwrap, the `(Optional<T>, T)` operators or on `Optional` being a struct (verified while writing this plan).
 
 - [ ] **Step 5: Document breaking change**
@@ -8584,8 +8585,7 @@ after it, and delete line 29 `[StructLayout(LayoutKind.Sequential)]` (sequential
 not a public API change).
 
 3f. `System.Net/TextCryptography.cs` — first check the two `Rfc2898DeriveBytes.Pbkdf2(` calls: the iteration argument
-must be 600 000 (Lot 1). If Lot 1 introduced a named constant for it, use that constant instead of the literal `600000`
-in `DeriveKeyAndIV` below and keep its declaration. Then replace everything from the line
+must use the `Pbkdf2Iterations` constant (600 000) introduced by Task 7; `DeriveKeyAndIV` below uses it too — keep its declaration. Then replace everything from the line
 `internal static EncryptedValue EncryptInternal(string value, string? key, string? salt)` (line 133) through the closing
 `}` of `DecryptInternal` (line 256) — keep the XML doc block above `EncryptInternal` (lines 126-132) and the class's final
 `}` — with:
@@ -8674,7 +8674,7 @@ in `DeriveKeyAndIV` below and keep its declaration. Then replace everything from
 		Rfc2898DeriveBytes.Pbkdf2(
 			SHA256.HashData(Encoding.UTF8.GetBytes(key)),
 			Convert.FromBase64String(salt),
-			600000,
+			Pbkdf2Iterations,
 			HashAlgorithmName.SHA256,
 			AesKeyLength + AesIVLength);
 ```
@@ -8747,7 +8747,7 @@ taken and its `}` ended the entry early, making System.Text.Json throw. It is co
 Dependencies on earlier lots:
 - Task 23 overwrites `GetExtensions`/`GetErrors` whole, so whatever Lot 3 wrote there for `ElementCollection.Empty` is
   replaced; it relies on Lot 3 keeping `TryGetEntry(string, out ElementEntry?)`, `ContainsKey`, `Count`, `Add(ElementEntry)` and `[]`.
-- Task 24's `GetEnumerator_SomeNull_YieldsOneNull` relies on Lot 1 fix #3. Task 24 may find `System.Net.Tests/OptionalTests.cs`
+- Task 24's `GetEnumerator_SomeNull_YieldsNothing` relies on Lot 1 fix #3 (null payload = empty). Task 24 may find `System.Net.Tests/OptionalTests.cs`
   already created by Lot 1; the step says to merge into it.
 - Task 26 relies on Lot 1 having set PBKDF2 iterations to 600 000. If it did not, the known-answer test (captured before the
   refactor) fails after it, which is the intended alarm.
@@ -8898,7 +8898,11 @@ Run:
 cd /c/Users/Kamersoft/Software/Xpandables.Net
 dotnet build Xpandables.Net.slnx -c Release 2>&1 | grep -E "error (CS|IL)" | sed -E 's/^.*\\([A-Za-z.]+)\\([^\\]+\.cs)\(([0-9]+).*error ([A-Z0-9]+): (.*) \[.*$/\1 | \2:\3 | \4 \5/' | sort -u
 ```
-Expected: every project/file listed also appears in `docs/superpowers/pending-adjustments.md`. Add a row for any line that is missing, in the table format `| Project | Location | API | Replacement |`.
+Then also build the AOT gate, which is not part of the solution file:
+```bash
+dotnet build AotProbe/AotProbe.csproj -c Release 2>&1 | grep -E "error (CS|IL)" | sort -u
+```
+Expected: every project/file listed by both commands also appears in `docs/superpowers/pending-adjustments.md` (AotProbe included; if it builds cleanly, add a row `| AotProbe | — | none | builds against 10.1.0 |`). Add a row for any line that is missing, in the table format `| Project | Location | API | Replacement |`.
 
 - [ ] **Step 6: Commit**
 
@@ -8984,7 +8988,8 @@ string headersJson = JsonSerializer.Serialize(headers, ElementCollectionContext.
 ElementCollection? headersBack = JsonSerializer.Deserialize(headersJson, ElementCollectionContext.Default.ElementCollection);
 Require(headersBack is not null && headersBack.Equals(headers), "ElementCollection JSON round-trip failed");
 
-Result<int> result = Result.Success(42).WithHeader("X-Probe", "yes");
+Result<int> result = Result.Success(42);
+result.WithHeader("X-Probe", "yes");
 string resultJson = JsonSerializer.Serialize(result, ResultJsonContext.Default.ResultInt32);
 Require(resultJson.Contains("42", StringComparison.Ordinal), "Result<int> JSON did not contain the value");
 
