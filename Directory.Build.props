@@ -14,7 +14,8 @@
     Only project-independent properties belong here. Packaging, signing, versioning and icon settings
     stay in the individual .csproj files because they resolve against paths relative to each project
     (PackageOutputPath, AssemblyOriginatorKeyFile, PackageIcon) and would silently change meaning if
-    evaluated from the repository root.
+    evaluated from the repository root. GeneratePackageOnBuild is the exception: it is a switch, not a
+    path, so it lives here with the other defaults.
   -->
 
   <PropertyGroup>
@@ -34,6 +35,19 @@
       And !$(MSBuildProjectName.EndsWith('.UnitTests'))
       And '$(MSBuildProjectName)' != 'System.Generators'
       And '$(MSBuildProjectName)' != 'System.EntityFramework'">true</IsAotCompatible>
+
+    <!--
+      Pack on Release builds only. Each shipped .csproj used to set GeneratePackageOnBuild=true
+      unconditionally, so every Debug build (IDE, test run) re-packed the library and overwrote the
+      Release .nupkg of the same version in PackageOutputPath with a Debug one. Test projects never
+      pack (and are IsPackable=false anyway); AotProbe and System.Data.Benchmarks are IsPackable=false,
+      which the Pack target honours. A project or command line can still override the value.
+    -->
+    <GeneratePackageOnBuild Condition="
+      '$(GeneratePackageOnBuild)' == ''
+      And '$(Configuration)' == 'Release'
+      And !$(MSBuildProjectName.EndsWith('.Tests'))
+      And !$(MSBuildProjectName.EndsWith('.UnitTests'))">true</GeneratePackageOnBuild>
   </PropertyGroup>
 
 </Project>

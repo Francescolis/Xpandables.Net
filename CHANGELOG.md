@@ -1,3 +1,11 @@
+## v10.1.0 - Unreleased
+
+### Xpandables.Net — System.Net review
+
+- **Changed** packaging: `GeneratePackageOnBuild` is set once in `Directory.Build.props` and only for Release
+  builds of non-test projects. A Debug build no longer overwrites the published `.nupkg` of the same version.
+- **Changed** the version of Xpandables.Net and Xpandables.Generators to 10.1.0.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
