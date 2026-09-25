@@ -103,10 +103,12 @@ A file is emitted only when its contract type is referenced by the project. The 
 
 ### What is discovered
 
-- Types declared in the project, and the public types of referenced assemblies that are named `Xpandables.*` or reference an `Xpandables.*` assembly (plugins).
-- Only concrete, non-generic types the project can access: abstract, static and open generic types, private nested types and the `internal` types of other assemblies are ignored.
+- Types declared in the project, and the public types of referenced assemblies that are named `Xpandables.*` or reference an `Xpandables.*` assembly (plugins). Only *direct* references are inspected: an assembly whose types implement a contract only through a base class declared in an intermediate assembly, without itself referencing an `Xpandables.*` assembly, is not scanned.
+- Only concrete, non-generic types the project can access: abstract, static and open generic types, private nested types, and types not accessible from the consuming project (internal ones unless `InternalsVisibleTo`) are ignored.
 - `IAddService` and `IUseService` implementations need an accessible parameterless constructor.
-- Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations. The name is the `[CacheType("name")]` argument, else the `[EventName("name")]` argument, else the simple type name.
+- Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations, each named by its own rule:
+  - Non-event cache types: the `[CacheType("name")]` argument, else the simple type name.
+  - Events (`IEvent` implementers): the `[EventName("name")]` argument, else the simple type name; `[CacheType]`'s argument is ignored.
 
 ```csharp
 [CacheType("orders.summary")]
@@ -124,8 +126,8 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 | ID | Severity | Meaning |
 |----|----------|---------|
 | `XSR001` | Warning | An `IAddService` or `IUseService` implementation has no accessible parameterless constructor; it is not registered. For a type of a referenced assembly the warning has no source location. |
-| `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair. |
-| `XCT002` | Error | A `[CacheType]` or `[EventName]` name is empty or whitespace. |
+| `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
+| `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
 
 ---
 

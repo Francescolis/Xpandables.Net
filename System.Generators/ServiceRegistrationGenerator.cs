@@ -384,9 +384,13 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	}
 
 	/// <summary>
-	/// Walks the referenced assemblies that are, or reference, an Xpandables assembly: no other reference can
-	/// implement the contracts. Only types accessible from the compilation are kept; the others could not be
-	/// instantiated by the generated code. Their XSR001 warnings have no source location.
+	/// Walks the referenced assemblies that are, or directly reference, an Xpandables assembly: no other direct
+	/// reference can implement the contracts. Only direct references are inspected — an assembly whose types
+	/// implement a contract only through a base class declared in an intermediate assembly, without itself
+	/// referencing an <c>Xpandables.*</c> assembly, is not scanned. An assembly bound only through an extern
+	/// alias (no <c>global</c> alias) is skipped too: the generated code's <c>global::</c> names could not
+	/// resolve to it. Only types accessible from the compilation are kept; the others could not be instantiated
+	/// by the generated code. Their XSR001 warnings have no source location.
 	/// </summary>
 	private static void DiscoverReferenced(
 		Compilation compilation,
@@ -398,6 +402,13 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
+
+			ImmutableArray<string> aliases = compilation.GetMetadataReference(assembly)?.Properties.Aliases
+				?? [];
+			if (!aliases.IsEmpty && !aliases.Contains("global"))
+			{
+				continue;
+			}
 
 			if (IsXpandables(assembly.Name)
 				|| assembly.Modules.Any(static m => m.ReferencedAssemblies.Any(static r => IsXpandables(r.Name))))

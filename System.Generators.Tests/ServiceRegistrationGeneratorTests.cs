@@ -2,10 +2,12 @@
 
 using System.Collections.Generic;
 using System.Composition;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -990,6 +992,107 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("order", message, StringComparison.Ordinal);
 	}
 
+	// Fix round 1: the generated code's global:: names resolve through an assembly's default ("global") alias
+	// only; a reference bound solely through an extern alias must be skipped, or DiscoverReferenced would emit
+	// a global:: name that cannot resolve.
+	[Fact]
+	public void Reference_Bound_Only_Through_Extern_Alias_Should_Not_Be_Walked()
+	{
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [ServiceStubs]);
+
+		const string pluginSource = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace Plugin;
+
+			public sealed class PluginModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		CSharpCompilation plugin = CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference());
+		MetadataReference aliasedPlugin = plugin.ToMetadataReference().WithAliases(["PluginAlias"]);
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(
+			CreateCompilation("App", ["namespace App;"], contracts.ToMetadataReference(), aliasedPlugin));
+
+		Assert.DoesNotContain("PluginModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: the earlier reference tests pass the plugin/contracts compilations as compilation-to-compilation
+	// references (ToMetadataReference()). This exercises the real NuGet/ProjectReference shape instead, where the
+	// generator only ever sees metadata (PE) symbols for referenced assemblies.
+	[Fact]
+	public void Public_Types_Of_Xpandables_Dependent_References_Via_Metadata_Image_Should_Be_Discovered()
+	{
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [ServiceStubs, CacheStubs]);
+		MetadataReference contractsImage = EmitToImageReference(contracts);
+
+		const string pluginSource = """
+			using System;
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace Plugin;
+
+			public sealed class PublicModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			internal sealed class InternalModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			[CacheType("plugin.order")]
+			public sealed class PluginOrder { }
+			""";
+
+		CSharpCompilation plugin = CreateCompilation("Plugin", [pluginSource], contractsImage);
+		MetadataReference pluginImage = EmitToImageReference(plugin);
+
+		const string appSource = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class AppModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			public static class Startup
+			{
+				public static IServiceCollection Configure(IServiceCollection services) =>
+					services.AddXServicesGenerated().AddXCacheTypesGenerated();
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(
+			CreateCompilation("App", [appSource], contractsImage, pluginImage));
+
+		string registration = GetSource(result, RegistrationHint);
+		Assert.Contains("new global::App.AppModule()).AddServices(services);", registration, StringComparison.Ordinal);
+		Assert.Contains("new global::Plugin.PublicModule()).AddServices(services);", registration, StringComparison.Ordinal);
+		Assert.DoesNotContain("InternalModule", registration, StringComparison.Ordinal);
+
+		string cacheTypes = GetSource(result, CacheTypesHint);
+		Assert.Contains("[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),", cacheTypes, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
 	private static int CountOccurrences(string text, string value)
 	{
 		int count = 0;
@@ -1010,6 +1113,20 @@ public sealed class ServiceRegistrationGeneratorTests
 			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 
 		return (driver.GetRunResult(), output);
+	}
+
+	/// <summary>
+	/// Emits <paramref name="compilation"/> to a real PE image and wraps it in a <see cref="MetadataReference"/>,
+	/// so a dependent compilation only ever sees metadata (PE) symbols for its types — the shape a NuGet package
+	/// or a built ProjectReference actually has, as opposed to <see cref="Compilation.ToMetadataReference"/>'s
+	/// compilation-to-compilation (source) symbols.
+	/// </summary>
+	private static MetadataReference EmitToImageReference(Compilation compilation)
+	{
+		using var stream = new MemoryStream();
+		EmitResult emitResult = compilation.Emit(stream);
+		Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+		return MetadataReference.CreateFromImage(stream.ToArray());
 	}
 
 	private static CSharpCompilation CreateCompilation(string assemblyName, string[] sources, params MetadataReference[] references) =>
