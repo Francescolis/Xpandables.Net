@@ -93,7 +93,7 @@ await app.UseXServicesGeneratedAsync();
 
 ### Generated methods
 
-A file is emitted only when its contract type is referenced by the project. The generated classes are `internal`: every assembly running the generator gets its own copy, and the copies of referenced assemblies never collide with it.
+A file is emitted only when its contract type is referenced by the project. The generated classes are `internal`: every assembly running the generator gets its own copy, and the copies of referenced assemblies are invisible to it. The exception is `InternalsVisibleTo`: when an assembly that runs the generator grants its internals to another that also runs it, the second sees both copies — the same type names in the same namespaces — and gets type-conflict warnings (CS0436) and ambiguous-call errors (CS0121) on the generated extension methods. Run the generator in only one of two such assemblies, or do not link them with `InternalsVisibleTo`.
 
 | Method | Class (namespace) | Emitted when | Behaviour |
 |--------|-------------------|--------------|-----------|
