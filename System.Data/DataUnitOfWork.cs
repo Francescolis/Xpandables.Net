@@ -33,9 +33,10 @@ namespace System.Data;
 /// and transaction context, ensuring consistency across operations.
 /// </para>
 /// <para>
-/// The unit of work creates and owns the <see cref="IDataConnectionScope"/> internally,
-/// ensuring single-owner disposal semantics — mirroring how EF Core's <c>DbContext</c>
-/// manages its connection. The connection scope is disposed when the unit of work is disposed.
+/// Registered in a container, the unit of work runs on the container's <see cref="IDataConnectionScope"/> of the
+/// request — the one injected repositories use — so a transaction begun here covers them too, and the container
+/// disposes that scope. Created from an <see cref="IDataConnectionScopeFactory"/> (as
+/// <see cref="DataUnitOfWorkFactory"/> does), it owns the scope it creates and disposes it with itself.
 /// </para>
 /// </remarks>
 #pragma warning disable CA1063 // Implement IDisposable correctly - simplified for sealed-like behavior
@@ -43,6 +44,7 @@ namespace System.Data;
 public class DataUnitOfWork : IDataUnitOfWork
 {
 	private readonly IDataConnectionScope _connectionScope;
+	private readonly bool _ownsConnectionScope;
 	private readonly IDataSqlServiceAccessor _sqlServiceAccessor;
 	private readonly IDataCommandInterceptor _interceptor;
 	private readonly ConcurrentDictionary<Type, object> _repositories = new();
@@ -64,7 +66,28 @@ public class DataUnitOfWork : IDataUnitOfWork
 		IDataCommandInterceptor? interceptor = null)
 	{
 		ArgumentNullException.ThrowIfNull(connectionScopeFactory);
+		ArgumentNullException.ThrowIfNull(sqlServiceAccessor);
 		_connectionScope = connectionScopeFactory.CreateScope();
+		_ownsConnectionScope = true;
+		_sqlServiceAccessor = sqlServiceAccessor;
+		_interceptor = interceptor ?? DataCommandInterceptor.Default;
+	}
+
+	/// <summary>
+	/// Initializes a new instance of the <see cref="DataUnitOfWork"/> class on a connection scope it does not own:
+	/// typically the container's scope of the request, shared with the repositories injected in it.
+	/// </summary>
+	/// <remarks>Disposing the unit of work leaves <paramref name="connectionScope"/> to its owner.</remarks>
+	/// <param name="connectionScope">The connection scope to run on. Must not be null.</param>
+	/// <param name="sqlServiceAccessor">The accessor providing SQL builder and mapper services. Must not be null.</param>
+	/// <param name="interceptor">The optional command interceptor for logging and telemetry.
+	/// When <see langword="null"/>, <see cref="DataCommandInterceptor.Default"/> is used.</param>
+	public DataUnitOfWork(
+		IDataConnectionScope connectionScope,
+		IDataSqlServiceAccessor sqlServiceAccessor,
+		IDataCommandInterceptor? interceptor = null)
+	{
+		_connectionScope = connectionScope ?? throw new ArgumentNullException(nameof(connectionScope));
 		_sqlServiceAccessor = sqlServiceAccessor ?? throw new ArgumentNullException(nameof(sqlServiceAccessor));
 		_interceptor = interceptor ?? DataCommandInterceptor.Default;
 	}
@@ -241,7 +264,10 @@ public class DataUnitOfWork : IDataUnitOfWork
 		}
 		finally
 		{
-			_connectionScope.Dispose();
+			if (_ownsConnectionScope)
+			{
+				_connectionScope.Dispose();
+			}
 		}
 
 		GC.SuppressFinalize(this);
@@ -291,7 +317,10 @@ public class DataUnitOfWork : IDataUnitOfWork
 		}
 		finally
 		{
-			await _connectionScope.DisposeAsync().ConfigureAwait(false);
+			if (_ownsConnectionScope)
+			{
+				await _connectionScope.DisposeAsync().ConfigureAwait(false);
+			}
 		}
 
 		GC.SuppressFinalize(this);

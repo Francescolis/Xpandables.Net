@@ -516,6 +516,54 @@ public static class IDataExtensions
 	}
 
 	/// <summary>
+	/// Registers a named database: its connection scope (one per container scope, leasing from the application's
+	/// <see cref="System.Data.Common.DbDataSource"/> registered under <paramref name="name"/>), its SQL services for
+	/// <paramref name="dialect"/>, and its unit of work, all keyed by <paramref name="name"/>.
+	/// </summary>
+	/// <remarks>
+	/// <para>The data source is the application's, registered with the same key — for example
+	/// <c>services.AddNpgsqlDataSource(connectionString, serviceKey: "main")</c> — so the library takes no provider
+	/// dependency. The container disposes it; the scopes only lease from it.</para>
+	/// <para>Resolve <c>[FromKeyedServices("main")] IDataUnitOfWork</c>, or register repositories with
+	/// <see cref="AddXDataRepository{TData}(IServiceCollection, string)"/> and resolve
+	/// <c>[FromKeyedServices("main")] IDataRepository&lt;TData&gt;</c>: in one container scope they share the
+	/// database's connection scope, and so its transaction.</para>
+	/// </remarks>
+	/// <param name="services">The service collection to register services into.</param>
+	/// <param name="name">The name of the database: the service key of its data source and of the services
+	/// registered here.</param>
+	/// <param name="dialect">The SQL dialect of the database.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown when <paramref name="name"/> is null, empty or white space.</exception>
+	[RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
+	public static IServiceCollection AddXDataSource(this IServiceCollection services, string name, SqlDialect dialect)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+		services.AddXDataCommandInterceptor();
+		services.AddXDataSqlMapper();
+		services.AddXDataSqlBuilderOptions();
+		services.TryAddSingleton<IDataSqlServiceAccessorFactory, DataSqlServiceAccessorFactory>();
+
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataConnectionScope), name,
+			(provider, _) => new DataConnectionScope(provider.GetRequiredKeyedService<System.Data.Common.DbDataSource>(name), dialect),
+			ServiceLifetime.Scoped));
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataSqlServiceAccessor), name,
+			(provider, _) => provider.GetRequiredService<IDataSqlServiceAccessorFactory>().Create(dialect),
+			ServiceLifetime.Singleton));
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataUnitOfWork), name,
+			(provider, _) => new DataUnitOfWork(
+				provider.GetRequiredKeyedService<IDataConnectionScope>(name),
+				provider.GetRequiredKeyedService<IDataSqlServiceAccessor>(name),
+				provider.GetService<IDataCommandInterceptor>()),
+			ServiceLifetime.Scoped));
+
+		return services;
+	}
+
+	/// <summary>
 	/// Registers the specified unit of work implementation as a scoped service in the dependency injection
 	/// container.
 	/// </summary>
@@ -528,8 +576,11 @@ public static class IDataExtensions
 	/// <returns>The IServiceCollection instance to allow for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataUnitOfWork<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUnitOfWork>(this IServiceCollection services)
-		where TUnitOfWork : class, IDataUnitOfWork =>
-		services.Replace(ServiceDescriptor.Scoped<IDataUnitOfWork, TUnitOfWork>());
+		where TUnitOfWork : class, IDataUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.Replace(DescribeUnitOfWork(services, typeof(IDataUnitOfWork), typeof(TUnitOfWork), key: null));
+	}
 
 	/// <summary>
 	/// Registers a keyed, scoped unit of work service of the specified type for dependency injection.
@@ -546,8 +597,10 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataUnitOfWorkKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUnitOfWork>(this IServiceCollection services, string key)
 		where TUnitOfWork : class, IDataUnitOfWork
 	{
+		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
-		return services.AddKeyedScoped<IDataUnitOfWork, TUnitOfWork>(key);
+		services.Add(DescribeUnitOfWork(services, typeof(IDataUnitOfWork), typeof(TUnitOfWork), key));
+		return services;
 	}
 
 	/// <summary>
@@ -563,8 +616,11 @@ public static class IDataExtensions
 	/// <returns>The IServiceCollection instance that this method was called on, to support method chaining.</returns>
 	public static IServiceCollection AddXDataUnitOfWork<TInterface, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
 		where TInterface : class, IDataUnitOfWork
-		where TImplementation : class, TInterface =>
-		services.Replace(ServiceDescriptor.Scoped<TInterface, TImplementation>());
+		where TImplementation : class, TInterface
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		return services.Replace(DescribeUnitOfWork(services, typeof(TInterface), typeof(TImplementation), key: null));
+	}
 
 	/// <summary>
 	/// Registers a keyed, scoped service for a specified data unit of work interface and its implementation in the
@@ -583,8 +639,48 @@ public static class IDataExtensions
 		where TInterface : class, IDataUnitOfWork
 		where TImplementation : class, TInterface
 	{
+		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
-		return services.AddKeyedScoped<TInterface, TImplementation>(key);
+		services.Add(DescribeUnitOfWork(services, typeof(TInterface), typeof(TImplementation), key));
+		return services;
+	}
+
+	/// <summary>
+	/// Describes a scoped unit of work. <see cref="DataUnitOfWork"/> is created on the container's connection scope
+	/// — the database's registered under <paramref name="key"/> by <see cref="AddXDataSource"/> when there is one,
+	/// the default database's otherwise — which is registered here if it is not yet.
+	/// </summary>
+	private static ServiceDescriptor DescribeUnitOfWork(
+		IServiceCollection services,
+		Type serviceType,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type implementationType,
+		object? key)
+	{
+		if (implementationType != typeof(DataUnitOfWork))
+		{
+			return key is null
+				? new ServiceDescriptor(serviceType, implementationType, ServiceLifetime.Scoped)
+				: new ServiceDescriptor(serviceType, key, implementationType, ServiceLifetime.Scoped);
+		}
+
+		services.TryAddScoped(static provider => provider.GetRequiredService<IDataConnectionScopeFactory>().CreateScope());
+
+		// DataUnitOfWork has two constructors the container can satisfy once a connection scope is registered, which
+		// it reports as ambiguous: the one taking the scope is chosen here.
+		ObjectFactory factory = ActivatorUtilities.CreateFactory(
+			implementationType,
+			[typeof(IDataConnectionScope), typeof(IDataSqlServiceAccessor)]);
+
+		return key is null
+			? new ServiceDescriptor(serviceType, provider => factory(provider,
+				[provider.GetRequiredService<IDataConnectionScope>(), provider.GetRequiredService<IDataSqlServiceAccessor>()]),
+				ServiceLifetime.Scoped)
+			: new ServiceDescriptor(serviceType, key, (provider, _) => factory(provider,
+				[
+					provider.GetKeyedService<IDataConnectionScope>(key) ?? provider.GetRequiredService<IDataConnectionScope>(),
+					provider.GetKeyedService<IDataSqlServiceAccessor>(key) ?? provider.GetRequiredService<IDataSqlServiceAccessor>(),
+				]),
+				ServiceLifetime.Scoped);
 	}
 
 	/// <summary>
@@ -707,7 +803,7 @@ public static class IDataExtensions
 	/// Registers a scoped data repository for the specified data type in the service collection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <remarks>This method throws an ArgumentNullException if the service collection is null. It is intended for
 	/// use in dependency injection scenarios where a data repository is needed for the specified data type.</remarks>
 	/// <typeparam name="TData">The type of data that the repository will manage. This type must be a class and should have public properties
@@ -717,10 +813,11 @@ public static class IDataExtensions
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		services.Replace(new ServiceDescriptor(typeof(IDataRepository<TData>), typeof(DataRepository<TData>), serviceLifetime));
 		return services;
 	}
@@ -735,17 +832,18 @@ public static class IDataExtensions
 	/// isolation of database operations within each dependency injection scope.</remarks>
 	/// <typeparam name="TData">Specifies the type of data managed by the repository. This type must be a class with public properties.</typeparam>
 	/// <param name="factory">A factory function that provides an instance of IDataConnectionScope for each repository scope. Cannot be null.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <returns>The IServiceCollection instance, allowing for method chaining during service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="factory"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		ArgumentNullException.ThrowIfNull(factory);
 
 		// Pass the scope through the Func-based constructor so the repository owns and disposes it.
@@ -774,17 +872,18 @@ public static class IDataExtensions
 	/// different contexts or configurations.</remarks>
 	/// <typeparam name="TData">Specifies the type of data that the repository will manage. This type must be a class with public properties.</typeparam>
 	/// <param name="key">The unique key used to identify the repository service within the service collection. Cannot be null.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="key"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
 	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		string key,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		ArgumentNullException.ThrowIfNull(key);
 		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataRepository<TData>), key, typeof(DataRepository<TData>), serviceLifetime));
 		return services;
@@ -802,7 +901,7 @@ public static class IDataExtensions
 	/// <param name="key">The unique key used to identify the data repository service within the service collection. Cannot be null.</param>
 	/// <param name="factory">A factory function that creates an instance of IDataConnectionScope for managing database connections. Cannot be
 	/// null.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="key"/>, or <paramref name="factory"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
@@ -810,10 +909,11 @@ public static class IDataExtensions
 		this IServiceCollection services,
 		string key,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(factory);
 
@@ -836,7 +936,7 @@ public static class IDataExtensions
 	/// dependency injection container.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <remarks>Use this method to enable dependency injection of a custom data repository throughout
 	/// the application. If the repository type is already registered, this method will not overwrite the existing
 	/// registration.</remarks>
@@ -846,11 +946,12 @@ public static class IDataExtensions
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataRepository<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 
 		services.TryAdd(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), serviceLifetime));
 
@@ -867,17 +968,18 @@ public static class IDataExtensions
 	/// <typeparam name="TImplementation">Specifies the concrete implementation type for the data repository interface. Must provide public constructors and
 	/// implement TRepository.</typeparam>
 	/// <param name="key">The unique key used to identify the repository registration. Cannot be null.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <returns>The updated IServiceCollection instance for further configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="key"/> is null.</exception>
 	public static IServiceCollection AddXDataRepositoryKeyed<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
 		string key,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		ArgumentNullException.ThrowIfNull(key);
 
 		// With its key: it was registered unkeyed, so the keyed resolution failed and every call added
@@ -905,17 +1007,18 @@ public static class IDataExtensions
 	/// <typeparam name="TImplementation">The concrete implementation type of the data repository that will be instantiated.</typeparam>
 	/// <param name="factory">A factory function that provides an instance of IDataConnectionScope, which is used to manage database
 	/// connections for the repository.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <returns>The IServiceCollection instance to allow for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="factory"/> is null.</exception>
 	public static IServiceCollection AddXDataRepository<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		ArgumentNullException.ThrowIfNull(factory);
 
 		ObjectFactory<TImplementation> objectFactory =
@@ -948,18 +1051,19 @@ public static class IDataExtensions
 	/// <param name="key">The unique key used to identify the registered repository service. Must not be null.</param>
 	/// <param name="factory">A factory function that creates an IDataConnectionScope instance for managing database connections. Must not be
 	/// null.</param>
-	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
+	/// <param name="serviceLifetime">The lifetime of the repository: Scoped (the default) or Transient. A singleton is rejected: it would outlive the connection scope of the request it runs its commands on.</param>
 	/// <returns>The IServiceCollection instance with the keyed repository registration added, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="key"/>, or <paramref name="factory"/> is null.</exception>
 	public static IServiceCollection AddXDataRepositoryKeyed<TRepository, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
 		this IServiceCollection services,
 		string key,
 		Func<IServiceProvider, IDataConnectionScope> factory,
-		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
+		ServiceLifetime serviceLifetime = ServiceLifetime.Scoped)
 		where TRepository : class, IDataRepository
 		where TImplementation : class, TRepository
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(serviceLifetime);
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(factory);
 
@@ -1002,6 +1106,7 @@ public static class IDataExtensions
 		params (Type InterfaceType, Type ImplementationType)[] repositoryRegistrations)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(lifetime);
 		ArgumentNullException.ThrowIfNull(repositoryRegistrations);
 		ArgumentOutOfRangeException.ThrowIfZero(repositoryRegistrations.Length, nameof(repositoryRegistrations));
 
@@ -1045,6 +1150,7 @@ public static class IDataExtensions
 		params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ThrowIfSingletonRepository(lifetime);
 		ArgumentNullException.ThrowIfNull(assemblies);
 
 		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
@@ -1074,6 +1180,50 @@ public static class IDataExtensions
 	/// Removes the registrations of the descriptor's service type under the same key, then adds it: the explicit
 	/// registration wins, and repeated calls do not accumulate duplicates.
 	/// </summary>
+	/// <summary>
+	/// Registers a scoped repository of <typeparamref name="TData"/> on the named database registered by
+	/// <see cref="AddXDataSource"/>, keyed by <paramref name="name"/>.
+	/// </summary>
+	/// <remarks>The repository runs on the database's connection scope of the request, shared with its unit of
+	/// work (<c>[FromKeyedServices(name)] IDataUnitOfWork</c>) and its other repositories, and so with their
+	/// transaction. Resolve it with <c>[FromKeyedServices(name)] IDataRepository&lt;TData&gt;</c>.</remarks>
+	/// <typeparam name="TData">The data type.</typeparam>
+	/// <param name="services">The service collection to register services into.</param>
+	/// <param name="name">The name of the database, as given to <see cref="AddXDataSource"/>.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance for chaining.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
+	/// <exception cref="ArgumentException">Thrown when <paramref name="name"/> is null, empty or white space.</exception>
+	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
+		this IServiceCollection services,
+		string name)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+		ReplaceKeyed(services, new ServiceDescriptor(typeof(IDataRepository<TData>), name,
+			(provider, _) => new DataRepository<TData>(
+				provider.GetRequiredKeyedService<IDataConnectionScope>(name),
+				provider.GetRequiredKeyedService<IDataSqlServiceAccessor>(name),
+				provider.GetService<IDataCommandInterceptor>()),
+			ServiceLifetime.Scoped));
+
+		return services;
+	}
+
+	private static void ThrowIfSingletonRepository(ServiceLifetime lifetime, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(lifetime))] string? parameterName = null)
+	{
+		if (lifetime == ServiceLifetime.Singleton)
+		{
+			throw new ArgumentException(
+				"A repository cannot be registered as a singleton: it runs its commands on the connection scope of " +
+				"one container scope (one request), which a singleton would outlive. Register it as Scoped (the " +
+				"default) or Transient.",
+				parameterName);
+		}
+	}
+
 	private static void ReplaceKeyed(IServiceCollection services, ServiceDescriptor descriptor)
 	{
 		for (int i = services.Count - 1; i >= 0; i--)
