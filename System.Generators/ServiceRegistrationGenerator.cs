@@ -95,9 +95,10 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
 			|| type.IsAbstract
 			|| type.IsStatic
-			// A file-local type is invisible outside its declaring file (CS0234 from the generated file); a ref
-			// struct cannot be cast to an interface (CS0030). Both are unusable to the generated code, silently.
-			|| type.IsFileLocal
+			// A file-local type — or a type nested inside one, which is invisible outside the declaring file too
+			// but does not itself report IsFileLocal — is invisible outside its declaring file (CS0234 from the
+			// generated file). A ref struct cannot be cast to an interface (CS0030). Both are unusable, silently.
+			|| IsFileLocal(type)
 			|| type.IsRefLikeType
 			|| HasTypeParameters(type)
 			|| !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
@@ -138,20 +139,45 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		return false;
 	}
 
+	/// <summary>
+	/// True when <paramref name="type"/> or a containing type is declared <c>file</c>. Only a top-level type can
+	/// carry the <c>file</c> modifier, so a nested type reports <see cref="INamedTypeSymbol.IsFileLocal"/> as
+	/// <see langword="false"/> for itself even though it is just as invisible outside the declaring file.
+	/// </summary>
+	private static bool IsFileLocal(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			if (current.IsFileLocal)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
 
 	private const string ObsoleteAttributeMetadataName = "System.ObsoleteAttribute";
-	private const string SetsRequiredMembersAttributeMetadataName = "System.Runtime.CompilerServices.SetsRequiredMembersAttribute";
+	private const string SetsRequiredMembersAttributeMetadataName = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
 
 	/// <summary>
 	/// A constructor the generated code can call as <c>new T()</c> and have the result compile clean, under
-	/// nullable and warnings-as-errors: accessible, parameterless, not <c>[Obsolete]</c> (error or warning form —
-	/// either breaks the consumer's build), and, when <paramref name="type"/> has required members (its own or
+	/// nullable and warnings-as-errors: <paramref name="type"/> and every containing type must not be
+	/// <c>[Obsolete]</c> (a qualified reference such as <c>Outer.Inner</c> is checked against <c>Outer</c> too),
+	/// and the constructor itself must be accessible, parameterless, not <c>[Obsolete]</c> (error or warning form
+	/// — either breaks the consumer's build), and, when <paramref name="type"/> has required members (its own or
 	/// inherited), marked <c>[SetsRequiredMembers]</c> (otherwise the required members are left unset: CS9035).
 	/// </summary>
 	private static bool HasAccessibleParameterlessConstructor(INamedTypeSymbol type, Compilation compilation)
 	{
+		if (IsObsolete(type))
+		{
+			return false;
+		}
+
 		bool hasRequiredMembers = HasRequiredMembers(type);
 
 		// A struct without a declared parameterless constructor uses the implicit one, which carries none of the
@@ -166,6 +192,24 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			&& compilation.IsSymbolAccessibleWithin(c, compilation.Assembly)
 			&& !HasAttribute(c, ObsoleteAttributeMetadataName)
 			&& (!hasRequiredMembers || HasAttribute(c, SetsRequiredMembersAttributeMetadataName)));
+	}
+
+	/// <summary>
+	/// True when <paramref name="type"/> or a containing type carries <c>[Obsolete]</c>. The generated code
+	/// references the type by its fully qualified name (e.g. <c>global::App.Outer.Inner</c>), which the compiler
+	/// checks obsoletion against every qualifier, not just the innermost type.
+	/// </summary>
+	private static bool IsObsolete(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			if (HasAttribute(current, ObsoleteAttributeMetadataName))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>

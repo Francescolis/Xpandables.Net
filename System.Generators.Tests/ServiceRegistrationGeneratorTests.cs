@@ -325,6 +325,102 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
+	// Fix round 2: only a top-level type can be declared `file`, so a type nested inside one reports
+	// IsFileLocal = false and IsSymbolAccessibleWithin = true for itself, even though it is just as invisible
+	// outside the declaring file (CS0234) as its file-local container.
+	[Fact]
+	public void Type_Nested_In_File_Local_Type_Should_Be_Skipped()
+	{
+		const string source = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			file sealed class Outer
+			{
+				public sealed class Inner : IAddService
+				{
+					public void AddServices(IServiceCollection services) { }
+					public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+				}
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+		string generated = GetSource(result, RegistrationHint);
+
+		Assert.DoesNotContain("Inner", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 2: the metadata name used for [SetsRequiredMembers] pointed at the wrong namespace
+	// (System.Runtime.CompilerServices instead of System.Diagnostics.CodeAnalysis), so the real attribute was
+	// never recognized and a correctly-annotated type was always reported as XSR001 and dropped. This is the
+	// positive counterpart of Required_Member_Without_SetsRequiredMembers_Should_Report_XSR001_And_Skip.
+	[Fact]
+	public void Required_Member_With_SetsRequiredMembers_Should_Be_Registered()
+	{
+		const string source = """
+			using System.Composition;
+			using System.Diagnostics.CodeAnalysis;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class ConfiguredModule : IAddService
+			{
+				public required string Name { get; init; }
+
+				[SetsRequiredMembers]
+				public ConfiguredModule() => Name = "default";
+
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+		string generated = GetSource(result, RegistrationHint);
+
+		Assert.Contains("new global::App.ConfiguredModule()).AddServices(services);", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 2: [Obsolete] on the TYPE itself (not just its constructor) was not guarded, so
+	// `new global::App.OldModule()` in the generated file was CS0619 (error form) or CS0612/CS0618 (warning
+	// form, which breaks a warnings-as-errors consumer build).
+	[Fact]
+	public void Obsolete_Type_Should_Report_XSR001_And_Skip()
+	{
+		const string source = """
+			using System;
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			[Obsolete("Replaced by NewModule.", true)]
+			public sealed class OldModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
+		Assert.Contains("global::App.OldModule", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("OldModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
 	private static int CountOccurrences(string text, string value)
 	{
 		int count = 0;
