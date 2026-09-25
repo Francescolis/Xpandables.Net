@@ -24,11 +24,13 @@ namespace System.Composition;
 /// <summary>
 /// Represents an empty catalog of composable parts.
 /// </summary>
+[RequiresUnreferencedCode("EmptyCatalog is part of the MEF integration, which relies on reflection.")]
+[RequiresDynamicCode("EmptyCatalog is part of the MEF integration, which relies on runtime code generation.")]
 public sealed class EmptyCatalog : ComposablePartCatalog
 {
     /// <inheritdoc/>
     public override IQueryable<ComposablePartDefinition> Parts =>
-       new QueryableEmpty<ComposablePartDefinition>();
+       Array.Empty<ComposablePartDefinition>().AsQueryable();
 }
 
 /// <summary>

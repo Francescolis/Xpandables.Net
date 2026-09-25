@@ -239,7 +239,7 @@ public partial class Result
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
 	/// <returns>A <see cref="Result"/> representing an unprocessable entity failure response.</returns>
-	public static Result UnprocessableEntity() => new() { StatusCode = (HttpStatusCode)422 };
+	public static Result UnprocessableEntity() => new() { StatusCode = HttpStatusCode.UnprocessableContent };
 
 	/// <summary>
 	/// Creates a failure result indicating that the request could not be processed due to semantic errors, using
@@ -249,7 +249,7 @@ public partial class Result
 	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
 	/// <returns>A <see cref="Result{TValue}"/> representing a failure with status code 422
 	/// (Unprocessable Entity).</returns>
-	public static Result<TValue> UnprocessableEntity<TValue>() => new() { StatusCode = (HttpStatusCode)422 };
+	public static Result<TValue> UnprocessableEntity<TValue>() => new() { StatusCode = HttpStatusCode.UnprocessableContent };
 
 	/// <summary>
 	/// Creates a failure result indicating that the service is unavailable.

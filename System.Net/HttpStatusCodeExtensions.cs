@@ -135,7 +135,7 @@ public static class HttpStatusCodeExtensions
 		/// Determines whether the specified HTTP status code is Too Many Requests (429).
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code is Too Many Requests; otherwise, <see langword="false"/>.</returns>
-		public bool IsTooManyRequests => statusCode == (HttpStatusCode)429;
+		public bool IsTooManyRequests => statusCode == HttpStatusCode.TooManyRequests;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is Conflict (409).
@@ -212,31 +212,25 @@ public static class HttpStatusCodeExtensions
 		/// Determines whether the specified HTTP status code is Precondition Required (428).
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code is Precondition Required; otherwise, <see langword="false"/>.</returns>
-		public bool IsPreconditionRequired => statusCode == (HttpStatusCode)428;
-
-		/// <summary>
-		/// Determines whether the specified HTTP status code is Too Many Requests (429).
-		/// </summary>
-		/// <returns><see langword="true"/> if the status code is Too Many Requests; otherwise, <see langword="false"/>.</returns>
-		public bool IsTooManyRequestsOfficial => statusCode == (HttpStatusCode)429;
+		public bool IsPreconditionRequired => statusCode == HttpStatusCode.PreconditionRequired;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is Request Header Fields Too Large (431).
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code is Request Header Fields Too Large; otherwise, <see langword="false"/>.</returns>
-		public bool IsRequestHeaderFieldsTooLarge => statusCode == (HttpStatusCode)431;
+		public bool IsRequestHeaderFieldsTooLarge => statusCode == HttpStatusCode.RequestHeaderFieldsTooLarge;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is Unavailable For Legal Reasons (451).
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code is Unavailable For Legal Reasons; otherwise, <see langword="false"/>.</returns>
-		public bool IsUnavailableForLegalReasons => statusCode == (HttpStatusCode)451;
+		public bool IsUnavailableForLegalReasons => statusCode == HttpStatusCode.UnavailableForLegalReasons;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code is Network Authentication Required (511).
 		/// </summary>
 		/// <returns><see langword="true"/> if the status code is Network Authentication Required; otherwise, <see langword="false"/>.</returns>
-		public bool IsNetworkAuthenticationRequired => statusCode == (HttpStatusCode)511;
+		public bool IsNetworkAuthenticationRequired => statusCode == HttpStatusCode.NetworkAuthenticationRequired;
 
 		/// <summary>
 		/// Determines whether the specified HTTP status code represents a redirect response (3xx).
@@ -438,13 +432,13 @@ public static class HttpStatusCodeExtensions
 				HttpStatusCode.UnsupportedMediaType => new InvalidOperationException(message, innerException),
 				HttpStatusCode.RequestedRangeNotSatisfiable => new ArgumentOutOfRangeException(message: message, innerException: innerException),
 				HttpStatusCode.ExpectationFailed => new InvalidOperationException(message, innerException),
-				(HttpStatusCode)422 => new DataException(message, innerException), // Unprocessable Entity
-				(HttpStatusCode)423 => new SynchronizationLockException(message, innerException), // Locked
-				(HttpStatusCode)424 => new InvalidOperationException(message, innerException), // Failed Dependency
-				(HttpStatusCode)428 => new InvalidOperationException(message, innerException), // Precondition Required
-				(HttpStatusCode)429 => new InvalidOperationException(message, innerException), // Too Many Requests
-				(HttpStatusCode)431 => new InvalidOperationException(message, innerException), // Request Header Fields Too Large
-				(HttpStatusCode)451 => new InvalidOperationException(message, innerException), // Unavailable For Legal Reasons
+				HttpStatusCode.UnprocessableContent => new DataException(message, innerException), // Unprocessable Entity
+				HttpStatusCode.Locked => new SynchronizationLockException(message, innerException), // Locked
+				HttpStatusCode.FailedDependency => new InvalidOperationException(message, innerException), // Failed Dependency
+				HttpStatusCode.PreconditionRequired => new InvalidOperationException(message, innerException), // Precondition Required
+				HttpStatusCode.TooManyRequests => new InvalidOperationException(message, innerException), // Too Many Requests
+				HttpStatusCode.RequestHeaderFieldsTooLarge => new InvalidOperationException(message, innerException), // Request Header Fields Too Large
+				HttpStatusCode.UnavailableForLegalReasons => new InvalidOperationException(message, innerException), // Unavailable For Legal Reasons
 
 				// 5xx Server Errors
 				HttpStatusCode.InternalServerError => new InvalidOperationException(message, innerException),
@@ -453,11 +447,11 @@ public static class HttpStatusCodeExtensions
 				HttpStatusCode.ServiceUnavailable => new InvalidOperationException(message, innerException),
 				HttpStatusCode.GatewayTimeout => new TimeoutException(message, innerException),
 				HttpStatusCode.HttpVersionNotSupported => new InvalidOperationException(message, innerException),
-				(HttpStatusCode)506 => new InvalidOperationException(message, innerException), // Variant Also Negotiates
-				(HttpStatusCode)507 => new InsufficientMemoryException(message, innerException), // Insufficient Storage
-				(HttpStatusCode)508 => new InvalidOperationException(message, innerException), // Loop Detected
-				(HttpStatusCode)510 => new InvalidOperationException(message, innerException), // Not Extended
-				(HttpStatusCode)511 => new AuthenticationException(message, innerException), // Network Authentication Required
+				HttpStatusCode.VariantAlsoNegotiates => new InvalidOperationException(message, innerException), // Variant Also Negotiates
+				HttpStatusCode.InsufficientStorage => new InsufficientMemoryException(message, innerException), // Insufficient Storage
+				HttpStatusCode.LoopDetected => new InvalidOperationException(message, innerException), // Loop Detected
+				HttpStatusCode.NotExtended => new InvalidOperationException(message, innerException), // Not Extended
+				HttpStatusCode.NetworkAuthenticationRequired => new AuthenticationException(message, innerException), // Network Authentication Required
 
 				// 1xx, 2xx, 3xx and default cases
 				_ => new InvalidOperationException(message, innerException)

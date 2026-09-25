@@ -534,7 +534,7 @@ public partial class ResultJsonContext : JsonSerializerContext { }
 | Namespace | Types |
 |-----------|-------|
 | `System.Results` | `Result`, `Result<TValue>`, `ResultException`, `ResultJsonContext` |
-| `System.Collections` | `ElementCollection`, `ElementEntry`, `ElementCollectionContext`, `ElementEntryContext`, `QueryableEmpty<T>` |
+| `System.Collections` | `ElementCollection`, `ElementEntry`, `ElementCollectionContext`, `ElementEntryContext` |
 | `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser` |
 
 ---

@@ -154,7 +154,6 @@ public static class ExceptionExtensions
 				return;
 			}
 
-#pragma warning disable CA1031 // Do not catch general exception types
 			try
 			{
                 using var doc = JsonDocument.Parse(jsonPayload);
@@ -215,11 +214,10 @@ public static class ExceptionExtensions
 					}
 				}
 			}
-			catch
+			catch (JsonException)
 			{
-				// Ignore JSON parse errors and move on
+				// The segment looked like JSON but is not: there are no entries to collect.
 			}
-#pragma warning restore CA1031 // Do not catch general exception types
 		}
 	}
 
@@ -276,10 +274,10 @@ public static class ExceptionExtensions
 			// No direct .NET exception maps well
 
 			// 422 - Unprocessable Entity
-			InvalidDataException => (HttpStatusCode)422, // Unprocessable Entity
+			InvalidDataException => HttpStatusCode.UnprocessableContent, // Unprocessable Entity
 
 			// 423 - Locked
-			SynchronizationLockException => (HttpStatusCode)423, // Locked
+			SynchronizationLockException => HttpStatusCode.Locked, // Locked
 
 			// 428 - Precondition Required
 			// No direct .NET exception maps well

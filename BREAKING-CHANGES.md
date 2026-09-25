@@ -91,6 +91,21 @@ requires `Type.MakeGenericType` at run time, which is not Native AOT compatible,
 `services.XTryDecorate<IHandler<CreateOrder>, LoggingHandler<CreateOrder>>()`, or register the decorator in the
 source generator that produces the handler registrations.
 
+### `QueryableEmpty<T>`, `IsTooManyRequestsOfficial` and `ResultException` serialization members removed
+
+| Before | After |
+|---|---|
+| `new QueryableEmpty<T>()` | `Array.Empty<T>().AsQueryable()` |
+| `statusCode.IsTooManyRequestsOfficial` | `statusCode.IsTooManyRequests` |
+| `ResultException.GetObjectData(SerializationInfo, StreamingContext)` override and serialization constructor | removed |
+
+**Why.** `QueryableEmpty<T>` re-implemented what `Enumerable`/`Queryable` already provide.
+`IsTooManyRequestsOfficial` was an exact duplicate of `IsTooManyRequests`. The serialization members supported
+`BinaryFormatter`, which is removed from .NET, and `Exception.GetObjectData` is obsolete (SYSLIB0051).
+
+**Migration.** Use the replacements in the table. A `ResultException` is no longer round-tripped through legacy
+`ISerializable` serialization; serialize its `Result` with `ResultJsonContext` instead.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -343,4 +343,14 @@ public sealed class ExceptionExtensionsTests
 
         Assert.Equal(HttpStatusCode.BadGateway, statusCode);
     }
+
+    [Fact]
+    public void GetElementEntries_MalformedJsonInMessage_ReturnsEmpty()
+    {
+        var ex = new InvalidOperationException("{not json}");
+
+        ElementCollection entries = ex.GetElementEntries();
+
+        Assert.True(entries.IsEmpty);
+    }
 }

@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.ComponentModel;
-using System.Runtime.Serialization;
 
 namespace System.Results;
 
@@ -74,31 +73,6 @@ public sealed class ResultException : Exception
 		ArgumentNullException.ThrowIfNull(result);
 		result.StatusCode.EnsureFailure();
 		Result = result;
-	}
-
-	[Obsolete("Use constructor with Result")]
-	[EditorBrowsable(EditorBrowsableState.Never)]
-	private ResultException(
-		SerializationInfo serializationInfo,
-		StreamingContext streamingContext)
-		: base(serializationInfo, streamingContext)
-	{
-		ArgumentNullException.ThrowIfNull(serializationInfo);
-		Result = (Result)serializationInfo
-			.GetValue(nameof(Result), typeof(Result))!;
-	}
-
-	/// <summary>
-	/// Sets the <see cref="SerializationInfo"/> with information about the exception.
-	/// </summary>
-	/// <param name="info">The object that holds the serialized object data.</param>
-	/// <param name="context">The contextual information about the source or destination.</param>
-	[Obsolete("Use constructor with Result")]
-	[EditorBrowsable(EditorBrowsableState.Never)]
-	public override void GetObjectData(SerializationInfo info, StreamingContext context)
-	{
-		base.GetObjectData(info, context);
-		info.AddValue(nameof(Result), Result, typeof(Result));
 	}
 
 	///<inheritdoc/>
