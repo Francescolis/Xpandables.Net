@@ -25,15 +25,19 @@ namespace System;
 [Serializable]
 public abstract class DisposableAsync : IAsyncDisposable
 {
+	// Set by the first public DisposeAsync call; later and concurrent calls return without running the
+	// disposal. Separate from _isDisposed because derived overrides check IsDisposed before releasing
+	// and must still see false while the one real disposal runs.
+	private int _disposeStarted;
+	private volatile bool _isDisposed;
+
 	/// <summary>
-	/// Gets or sets a value indicating whether this instance is disposed.
+	/// Gets a value indicating whether this instance is disposed.
 	/// </summary>
 	/// <value>
-	///  <c>true</c> if this instance is disposed; otherwise, <c>false</c>.
+	///  <c>true</c> once the base <see cref="DisposeAsync(bool)"/> has run; otherwise, <c>false</c>.
 	/// </value>
-	/// <remarks>Default initialization for 
-	/// a <see cref="bool"/> is <c>false</c>.</remarks>
-	protected bool IsDisposed { get; private set; }
+	protected bool IsDisposed => _isDisposed;
 
 	/// <summary>
 	/// Public Implementation of DisposeAsync according to .NET 
@@ -55,6 +59,11 @@ public abstract class DisposableAsync : IAsyncDisposable
 	/// </remarks>
 	public async ValueTask DisposeAsync()
 	{
+		if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
+		{
+			return;
+		}
+
 		await DisposeAsync(true).ConfigureAwait(false);
 		GC.SuppressFinalize(this);
 	}
@@ -83,7 +92,7 @@ public abstract class DisposableAsync : IAsyncDisposable
 	/// </remarks>
 	protected virtual async ValueTask DisposeAsync(bool disposing)
 	{
-		if (IsDisposed)
+		if (_isDisposed)
 		{
 			return;
 		}
@@ -101,7 +110,7 @@ public abstract class DisposableAsync : IAsyncDisposable
 		// Set large fields to null.
 
 		// Dispose has been called.
-		IsDisposed = true;
+		_isDisposed = true;
 
 		// If it is available, make the call to the
 		// base class's DisposeAsync(boolean) method

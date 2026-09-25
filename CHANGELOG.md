@@ -22,6 +22,8 @@
   race now throws `InvalidOperationException` instead of overwriting the newer state.
 - **Changed** `TextCryptography`: PBKDF2 iterations 100 000 → 600 000 and a constant-time `AreEqual`. Values
   encrypted by 10.0.x no longer decrypt. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `Disposable.Dispose()` and `DisposableAsync.DisposeAsync()`: two concurrent calls both ran the
+  disposal. The first call now wins atomically; later calls return immediately.
 
 ## v10.0.15 - 2026-09-12
 

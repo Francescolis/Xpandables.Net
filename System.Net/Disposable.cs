@@ -25,15 +25,19 @@ namespace System;
 [Serializable]
 public abstract class Disposable : IDisposable
 {
+	// Set by the first public Dispose call; later and concurrent calls return without running the
+	// disposal. Separate from _isDisposed because derived overrides check IsDisposed before releasing
+	// and must still see false while the one real disposal runs.
+	private int _disposeStarted;
+	private volatile bool _isDisposed;
+
 	/// <summary>
-	/// Gets or sets a value indicating whether this instance is disposed.
+	/// Gets a value indicating whether this instance is disposed.
 	/// </summary>
 	/// <value>
-	///  <c>true</c> if this instance is disposed; otherwise, <c>false</c>.
+	///  <c>true</c> once the base <see cref="Dispose(bool)"/> has run; otherwise, <c>false</c>.
 	/// </value>
-	/// <remarks>Default initialization for 
-	/// a <see cref="bool"/> is <c>false</c>.</remarks>
-	protected bool IsDisposed { get; private set; }
+	protected bool IsDisposed => _isDisposed;
 
 	/// <summary>
 	/// Public Implementation of Dispose according to .NET Framework 
@@ -53,8 +57,15 @@ public abstract class Disposable : IDisposable
 	/// <para>Always use SuppressFinalize() in case 
 	/// a subclass of this type implements a finalizer.</para>
 	/// </remarks>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1063:Implement IDisposable Correctly",
+		Justification = "The Interlocked guard makes concurrent and repeated Dispose calls run the disposal once.")]
 	public void Dispose()
 	{
+		if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
+		{
+			return;
+		}
+
 		Dispose(true);
 		GC.SuppressFinalize(this);
 	}
@@ -83,7 +94,7 @@ public abstract class Disposable : IDisposable
 	/// </remarks>
 	protected virtual void Dispose(bool disposing)
 	{
-		if (IsDisposed)
+		if (_isDisposed)
 		{
 			return;
 		}
@@ -101,7 +112,7 @@ public abstract class Disposable : IDisposable
 		// Set large fields to null.
 
 		// Dispose has been called.
-		IsDisposed = true;
+		_isDisposed = true;
 
 		// If it is available, make the call to the
 		// base class's Dispose(boolean) method
