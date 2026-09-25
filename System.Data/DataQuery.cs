@@ -17,6 +17,7 @@
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 
 namespace System.Data;
 
@@ -383,11 +384,15 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
 	/// <remarks>
-	/// The joined type must have been introduced by a matching <see cref="InnerJoin{TJoin}"/>,
+	/// <para>The joined type must have been introduced by a matching <see cref="InnerJoin{TJoin}"/>,
 	/// <see cref="LeftJoin{TJoin}"/>, <see cref="RightJoin{TJoin}"/>, <see cref="FullJoin{TJoin}"/> or
-	/// <see cref="CrossJoin{TJoin}"/> call, in the same order as the lambda parameters.
+	/// <see cref="CrossJoin{TJoin}"/> call, in the same order as the lambda parameters.</para>
+	/// <para>Predicates are combined into one lambda whose delegate type is that of the predicate naming every
+	/// joined entity involved. Two predicates over different joined entities (<c>Where&lt;A&gt;</c> then
+	/// <c>Where&lt;B&gt;</c>) have no such predicate: their combination builds a delegate type at run time, which
+	/// throws <see cref="NotSupportedException"/> where dynamic code is not supported (native AOT). Write them as
+	/// one lambda over both (<c>Where&lt;A, B&gt;</c>).</para>
 	/// </remarks>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> Where<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
@@ -400,7 +405,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <typeparam name="TJoin2">The second joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> Where<TJoin1, TJoin2>(Expression<Func<TData, TJoin1, TJoin2, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -415,7 +419,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <typeparam name="TJoin3">The third joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(Expression<Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -445,7 +448,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <remarks>
 	/// The <c>OR</c> applies to the whole accumulated predicate. See <see cref="OrWhere(Expression{Func{TData, bool}})"/>.
 	/// </remarks>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> OrWhere<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
@@ -465,7 +467,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <typeparam name="TJoin">The joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression to negate.</param>
 	/// <returns>The same builder with the negated predicate applied.</returns>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> WhereNot<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
@@ -478,7 +479,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		ArgumentNullException.ThrowIfNull(predicate);
 
 		LambdaExpression incoming = negate
-			? MakeLambda(Expression.Not(predicate.Body), predicate.Parameters)
+			? Expression.Lambda(predicate.Type, Expression.Not(predicate.Body), predicate.Parameters)
 			: predicate;
 
 		_predicate = _predicate is null
@@ -489,22 +490,30 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	}
 
 	/// <summary>
-	/// Builds a predicate lambda, preferring the statically-typed overload so that the common
-	/// single-entity case stays AOT-safe.
+	/// Builds the lambda of two combined predicates over <paramref name="parameters"/>. Its delegate type is taken
+	/// from <paramref name="template"/>, a typed lambda of the caller over the same parameter types; only when
+	/// there is none is it built at run time, where dynamic code is supported.
 	/// </summary>
-	private static LambdaExpression MakeLambda(Expression body, IReadOnlyList<ParameterExpression> parameters)
-		=> parameters.Count == 1 && parameters[0].Type == typeof(TData)
-			? Expression.Lambda<Func<TData, bool>>(body, parameters[0])
-			: BuildJoinedLambda(body, parameters);
+	private static LambdaExpression MakeLambda(
+		Expression body,
+		List<ParameterExpression> parameters,
+		LambdaExpression? template)
+	{
+		if (template is not null)
+		{
+			return Expression.Lambda(template.Type, body, parameters);
+		}
 
-	/// <summary>
-	/// Builds a predicate lambda over more than one entity, whose delegate type is only known at runtime.
-	/// </summary>
-	[UnconditionalSuppressMessage("AOT", "IL3050:Requires dynamic code",
-		Justification = "A parameter list that is not a single TData can only come from the joined " +
-			"Where/OrWhere/WhereNot overloads, which are themselves annotated RequiresDynamicCode.")]
-	private static LambdaExpression BuildJoinedLambda(Expression body, IReadOnlyList<ParameterExpression> parameters)
-		=> Expression.Lambda(body, parameters);
+		if (!RuntimeFeature.IsDynamicCodeSupported)
+		{
+			throw new NotSupportedException(
+				"Predicates over different joined entities cannot be combined where dynamic code is not " +
+				"supported (native AOT): their combination needs a delegate type built at run time. Write them as " +
+				$"one lambda over every joined entity: Where<{string.Join(", ", parameters.Skip(1).Select(p => p.Type.Name))}>(...).");
+		}
+
+		return Expression.Lambda(body, parameters);
+	}
 
 	/// <summary>
 	/// Adds an inner join to the query.
@@ -1142,10 +1151,12 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		LambdaExpression right,
 		ExpressionType combineWith)
 	{
-		// The merged list stays at exactly one parameter unless one of the two lambdas carried a join
-		// parameter, because only parameters after index 0 are added. That is what lets BuildJoinedLambda
-		// suppress IL3050: a merged count above one implies the predicate entered through a joined
-		// Where/OrWhere/WhereNot overload, and those are annotated RequiresDynamicCode.
+		// The lambda naming every joined entity of the other (if either does) is merged first, so that the merged
+		// parameters are its parameters, in its order: the combination then takes its delegate type, and no
+		// delegate type is built at run time.
+		LambdaExpression? template = Covers(right, left) ? right : Covers(left, right) ? left : null;
+		bool rightFirst = ReferenceEquals(template, right) && !ReferenceEquals(template, left);
+
 		ParameterExpression baseParameter = Expression.Parameter(typeof(TData), "x");
 		var merged = new List<ParameterExpression> { baseParameter };
 		var byType = new Dictionary<Type, ParameterExpression>();
@@ -1177,14 +1188,71 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 			return map;
 		}
 
-		Expression leftBody = ReplaceParameters(left.Body, MapParameters(left));
-		Expression rightBody = ReplaceParameters(right.Body, MapParameters(right));
+		Dictionary<ParameterExpression, ParameterExpression> rightMap;
+		Dictionary<ParameterExpression, ParameterExpression> leftMap;
+		if (rightFirst)
+		{
+			rightMap = MapParameters(right);
+			leftMap = MapParameters(left);
+		}
+		else
+		{
+			leftMap = MapParameters(left);
+			rightMap = MapParameters(right);
+		}
+
+		Expression leftBody = ReplaceParameters(left.Body, leftMap);
+		Expression rightBody = ReplaceParameters(right.Body, rightMap);
 
 		BinaryExpression combined = combineWith == ExpressionType.OrElse
 			? Expression.OrElse(leftBody, rightBody)
 			: Expression.AndAlso(leftBody, rightBody);
 
-		return MakeLambda(combined, merged);
+		// The template's parameter types are the merged ones only if it names each joined type once.
+		if (template is not null && !SameTypes(template.Parameters, merged))
+		{
+			template = null;
+		}
+
+		return MakeLambda(combined, merged, template);
+
+		static bool Covers(LambdaExpression wide, LambdaExpression narrow)
+		{
+			for (int i = 1; i < narrow.Parameters.Count; i++)
+			{
+				Type joined = narrow.Parameters[i].Type;
+				bool found = false;
+				for (int k = 1; k < wide.Parameters.Count && !found; k++)
+				{
+					found = wide.Parameters[k].Type == joined;
+				}
+
+				if (!found)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		static bool SameTypes(IReadOnlyList<ParameterExpression> left, List<ParameterExpression> right)
+		{
+			if (left.Count != right.Count)
+			{
+				return false;
+			}
+
+			for (int i = 0; i < left.Count; i++)
+			{
+				if (left[i].Type != right[i].Type)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
 	}
 
 	private static Expression ReplaceParameters(
@@ -1272,6 +1340,40 @@ public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 		Top = top;
 		IsDistinct = isDistinct;
 		SelectorEvaluation = selectorEvaluation;
+	}
+
+	/// <summary>
+	/// This query reading at most <paramref name="rows"/> rows: its <see cref="Top"/> or <see cref="Take"/> lowered to
+	/// <paramref name="rows"/> when it asks for more, or a <see cref="Take"/> of <paramref name="rows"/> when it has
+	/// neither.
+	/// </summary>
+	internal DataQuery<TData, TResult> LimitedTo(int rows)
+	{
+		if (Top is { } top)
+		{
+			return top <= rows ? this : With(take: Take, top: rows);
+		}
+
+		if (Take is { } take && take <= rows)
+		{
+			return this;
+		}
+
+		return With(take: rows, top: null);
+
+		DataQuery<TData, TResult> With(int? take, int? top) => new(
+			Source,
+			Predicate,
+			Selector,
+			(ImmutableArray<IJoinClause>)Joins,
+			(ImmutableArray<LambdaExpression>)GroupBy,
+			Having,
+			(ImmutableArray<OrderClause>)OrderBy,
+			Skip,
+			take,
+			top,
+			IsDistinct,
+			SelectorEvaluation);
 	}
 }
 

@@ -41,6 +41,7 @@ Each stage runs under a 30-second timeout and prints `[name] ok`:
 | `data`, `data-predicates`, `data-compiled` | scalar mapping, dialects, predicate composition, compiled queries (generic, generated and hand-registered arguments) |
 | `data-sqlite` | on an in-memory SQLite database: SQL builder inserts, batch insert, a bound compiled query and a count, run through `DataConnectionScope` and read with the scalar mapper |
 | `data-leases` | on a SQLite database file: a scope from `DataConnectionScopeFactory` leasing from the provider's `DbDataSource` — a transaction on one pinned connection that refuses an overlapping lease, then concurrent counts on connections of their own |
+| `data-joins` | on an in-memory SQLite database: a left self-join filtered on its joined side, as the outbox claim does, combined with a base predicate; predicates over two different joined entities refused with `NotSupportedException` |
 | `events-sqlite` |the shipped SQLite event tables, and an outbox row written and read through the SQL builder |
 | `rests`, `rests-client` | request composers, and a real `IRestClient` send over an in-memory handler with source-generated JSON |
 | `optional-json`, `validations` | `Optional<T>` converters, validator registrations, specifications |

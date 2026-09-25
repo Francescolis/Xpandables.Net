@@ -69,6 +69,7 @@ internal static class Program
 			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
 			await StageAsync("data-leases", ExerciseDataLeasesAsync).ConfigureAwait(false);
+			await StageAsync("data-joins", ExerciseDataJoinsAsync).ConfigureAwait(false);
 			await StageAsync("events-sqlite", ExerciseEventsSqliteAsync).ConfigureAwait(false);
 			await StageAsync("rests-client", ExerciseRestClientAsync).ConfigureAwait(false);
 			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
@@ -609,6 +610,51 @@ internal static class Program
 		}
 	}
 
+	/// <summary>
+	/// Filters over a joined row as the outbox claim does — a left self-join and a predicate on the joined side,
+	/// combined with one on the base row — and runs it on SQLite. Predicates over two different joined entities
+	/// cannot be combined without dynamic code: that must throw <see cref="NotSupportedException"/> naming the
+	/// one-lambda form.
+	/// </summary>
+	private static async Task ExerciseDataJoinsAsync()
+	{
+		IDataConnectionScope scope = await OpenSqliteScopeAsync().ConfigureAwait(false);
+		await using (scope.ConfigureAwait(false))
+		{
+			await ExecuteAsync(scope, "CREATE TABLE \"ProbeRow\" (\"Id\" INTEGER NOT NULL PRIMARY KEY, \"Name\" TEXT NULL)").ConfigureAwait(false);
+			await ExecuteAsync(scope, "INSERT INTO \"ProbeRow\" VALUES (1, 'a'), (2, 'b'), (3, NULL)").ConfigureAwait(false);
+
+			LiteDataSqlBuilder builder = new();
+
+			// Rows without a later row of the same name: the shape of "not queued behind an earlier event of its key".
+			DataQuery<ProbeRow, int> query = DataQuery.For<ProbeRow>()
+				.LeftJoin<ProbeRow>((row, later) => row.Name == later.Name && later.Id > row.Id, "later")
+				.Where(row => row.Id > 0)
+				.Where<ProbeRow>((row, later) => later.Name == null)
+				.OrderBy(row => row.Id)
+				.Select(row => row.Id);
+
+			List<long> ids = await ReadScalarsAsync<long>(scope, builder.BuildSelect(query)).ConfigureAwait(false);
+			Require(ids.Count == 3 && ids[0] == 1 && ids[2] == 3, "joined predicate");
+
+			bool refused = false;
+			try
+			{
+				_ = DataQuery.For<ProbeRow>()
+					.InnerJoin<ProbeFilterRow>((row, filter) => row.Id == filter.RowId)
+					.InnerJoin<ProbeTagRow>((row, tag) => row.Id == tag.RowId)
+					.Where<ProbeFilterRow>((row, filter) => filter.RowId > 0)
+					.Where<ProbeTagRow>((row, tag) => tag.RowId > 0);
+			}
+			catch (NotSupportedException exception) when (exception.Message.Contains("Where<ProbeFilterRow, ProbeTagRow>", StringComparison.Ordinal))
+			{
+				refused = true;
+			}
+
+			Require(refused, "predicates over different joins without dynamic code");
+		}
+	}
+
 	private static async Task ExecuteLeasedAsync(IDataConnectionScope scope, SqlQueryResult statement)
 	{
 		DataConnectionLease lease = await scope.LeaseAsync().ConfigureAwait(false);
@@ -822,6 +868,18 @@ internal sealed class ProbeRow
 {
 	public int Id { get; init; }
 	public string? Name { get; init; }
+}
+
+/// <summary>Stand-in entities joined to <see cref="ProbeRow"/> by the joins stage.</summary>
+internal sealed class ProbeFilterRow
+{
+	public int RowId { get; init; }
+}
+
+/// <inheritdoc cref="ProbeFilterRow"/>
+internal sealed class ProbeTagRow
+{
+	public int RowId { get; init; }
 }
 
 /// <summary>

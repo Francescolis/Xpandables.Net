@@ -50,7 +50,6 @@ namespace System.Events.Data;
 /// others back; it stays failed, for inspection.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Claiming events filters over a joined outbox row (an event queued behind an earlier one of its key); a predicate over joined entities builds its delegate type at run time.")]
 public sealed class OutboxStore<
 	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventOutbox> : IOutboxStore
 	where TDataEventOutbox : class, IDataEventOutbox

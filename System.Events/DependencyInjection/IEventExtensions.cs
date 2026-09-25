@@ -42,10 +42,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// support for event storage and outbox processing in your application's service pipeline.</remarks>
 public static class IEventExtensions
 {
-	private const string OutboxDynamicCode =
-		"The outbox store claims events with a filter over a joined outbox row; a predicate over joined entities builds its delegate type at run time.";
-
-	/// <summary>
+/// <summary>
 	/// Adds services required for event context propagation and enrichment to the dependency injection container.
 	/// <code>
 	/// If you want to set correlation/causation for a scope
@@ -806,7 +803,6 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to resolve the IDataUnitOfWork instance. If null, the default resolution mechanism is
 	/// used.</param>
 	/// <returns>The same service collection so that multiple calls can be chained.</returns>
-	[RequiresDynamicCode(OutboxDynamicCode)]
 	public static IServiceCollection AddXOutboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -821,7 +817,6 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. When <see langword="null"/>,
 	/// default registration is used.</param>
 	/// <returns>The service collection for method chaining.</returns>
-	[RequiresDynamicCode(OutboxDynamicCode)]
 	public static IServiceCollection AddXOutboxStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventOutbox>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
@@ -936,14 +931,10 @@ public static class IEventExtensions
 	/// <summary>
 	/// Registers the event store, outbox store, and inbox store services with the dependency injection container.
 	/// </summary>
-	/// <remarks>The outbox store requires dynamic code: claiming events filters over a joined outbox row. The
-	/// event and inbox stores alone do not; register them with <see cref="AddXEventStore(IServiceCollection, Func{IServiceProvider, IDataUnitOfWork}?)"/>
-	/// and <see cref="AddXInboxStore(IServiceCollection, Func{IServiceProvider, IDataUnitOfWork}?)"/> in an AOT application.</remarks>
-	/// <param name="services">The service collection to add the services to.</param>
+/// <param name="services">The service collection to add the services to.</param>
 	/// <param name="factory">An optional factory function that creates an <see cref="IDataUnitOfWork"/> instance. If <see langword="null"/>,
 	/// default registration is used.</param>
 	/// <returns>The service collection to enable method chaining.</returns>
-	[RequiresDynamicCode(OutboxDynamicCode)]
 	[RequiresUnreferencedCode("ADO.NET event store registration uses generic instantiation.")]
 	public static IServiceCollection AddXAllEventStores(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
