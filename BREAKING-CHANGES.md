@@ -23,6 +23,23 @@ converter already turned `null` into an empty optional; every construction path 
 **Migration.** Code that used `Some(null)` to mean "present but null" must represent that state explicitly (a
 sentinel value or a dedicated type). Checks written as `IsNotEmpty && Value is not null` can drop the null test.
 
+### `TextCryptography` derives keys with 600 000 PBKDF2 iterations
+
+| Before | After |
+|---|---|
+| PBKDF2-HMAC-SHA256 with 100 000 iterations | 600 000 iterations |
+| `AreEqual` compared with `==`, stopping at the first difference | `AreEqual` compares the cipher-text with `CryptographicOperations.FixedTimeEquals` |
+
+Signatures are unchanged, but a value produced by `Encrypt` in 10.0.x is **not** readable by 10.1.0: `Decrypt`
+fails (typically `CryptographicException`, padding is invalid) and `AreEqual` returns `false`.
+
+**Why.** 600 000 iterations is the OWASP recommendation for PBKDF2-HMAC-SHA256; 100 000 was a sixth of it. The
+early-exit comparison in `AreEqual` leaked, through its timing, how much of a guessed value matched.
+
+**Migration.** Before upgrading, decrypt stored values with 10.0.x (`TextCryptography.Decrypt`) and re-encrypt
+them with 10.1.0; or, for values only ever checked with `AreEqual` (passwords), re-encrypt at the next successful
+check made with 10.0.x. There is no compatibility switch.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -55,6 +55,10 @@ public readonly record struct EncryptedValue
 /// multi-threaded applications.</remarks>
 public static class TextCryptography
 {
+	// OWASP Password Storage Cheat Sheet recommendation for PBKDF2-HMAC-SHA256. Changing this value makes
+	// every value encrypted with the previous count undecryptable.
+	private const int Pbkdf2Iterations = 600_000;
+
 	/// <summary>
 	/// Encrypts the specified value using the provided key and salt.
 	/// </summary>
@@ -88,8 +92,12 @@ public static class TextCryptography
 	{
 		ArgumentNullException.ThrowIfNull(value);
 
+		// Key and salt are taken from 'encrypted', so only the cipher-text can differ; it is compared in
+		// constant time so the comparison does not reveal how many leading characters match.
 		EncryptedValue comp = Encrypt(value, encrypted.Key, encrypted.Salt);
-		return comp == encrypted;
+		return CryptographicOperations.FixedTimeEquals(
+			MemoryMarshal.AsBytes(comp.Value.AsSpan()),
+			MemoryMarshal.AsBytes(encrypted.Value.AsSpan()));
 	}
 
 	/// <summary>
@@ -155,7 +163,7 @@ public static class TextCryptography
 			byte[] derivedBytes = Rfc2898DeriveBytes.Pbkdf2(
 				keyBytes,
 				saltBytes,
-				100000,
+				Pbkdf2Iterations,
 				HashAlgorithmName.SHA256,
 				keyLength + ivLength);
 
@@ -223,7 +231,7 @@ public static class TextCryptography
 			byte[] derivedBytes = Rfc2898DeriveBytes.Pbkdf2(
 				keyBytes,
 				saltBytes,
-				100000,
+				Pbkdf2Iterations,
 				HashAlgorithmName.SHA256,
 				keyLength + ivLength);
 

@@ -153,4 +153,20 @@ public sealed class TextCryptographyTests
 
         Assert.NotEqual(encrypted1, encrypted2);
     }
+
+    [Fact]
+    public void Encrypt_KnownKeyAndSalt_Uses600000Pbkdf2Iterations()
+    {
+        // Expected value computed independently: PBKDF2-HMAC-SHA256(SHA256(UTF8(key)), salt, 600000, 48 bytes),
+        // bytes 0-31 as the AES-256 key, bytes 32-47 as the IV, AES-CBC with PKCS7 over UTF8("hello world").
+        // With 100000 iterations the same inputs give "iIV7A2wPwPGbDnfzoEUt2A==".
+        const string salt = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+		EncryptedValue encrypted = TextCryptography.Encrypt("hello world", "fixed-key", salt);
+
+        Assert.Equal("1JNYcux8odlGEeLMp2fFFw==", encrypted.Value);
+        Assert.Equal("hello world", TextCryptography.Decrypt(encrypted));
+        Assert.True(TextCryptography.AreEqual(encrypted, "hello world"));
+        Assert.False(TextCryptography.AreEqual(encrypted, "hello worle"));
+    }
 }

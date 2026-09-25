@@ -20,6 +20,8 @@
   the same lock, so a handler waiting on another thread that used the context deadlocked. No user code runs under
   a lock any more; the state is swapped atomically and `CurrentState` is a volatile read. A transition that loses a
   race now throws `InvalidOperationException` instead of overwriting the newer state.
+- **Changed** `TextCryptography`: PBKDF2 iterations 100 000 → 600 000 and a constant-time `AreEqual`. Values
+  encrypted by 10.0.x no longer decrypt. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
