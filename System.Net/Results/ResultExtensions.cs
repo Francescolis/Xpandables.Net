@@ -147,7 +147,22 @@ public static partial class ResultExtensions
 	/// successfully or an error occurred.</returns>
 	public static Result Try(this Action action)
 	{
-		return Try(() => action());
+		ArgumentNullException.ThrowIfNull(action);
+
+		try
+		{
+			action();
+			return Result.Success();
+		}
+		catch (ResultException executionException)
+		{
+			return executionException.Result;
+		}
+		catch (Exception exception)
+			when (exception is not ResultException)
+		{
+			return exception.ToResult();
+		}
 	}
 
 	/// <summary>
@@ -188,6 +203,7 @@ public static partial class ResultExtensions
 	/// completed successfully or an error occurred.</returns>
 	public static Result Try<T>(this Action<T> action, T args)
 	{
+		ArgumentNullException.ThrowIfNull(action);
 		return Try(() => action(args));
 	}
 

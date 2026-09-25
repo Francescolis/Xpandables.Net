@@ -322,4 +322,73 @@ public sealed class ResultExtensionsTests
         Assert.True(result.Errors.ContainsKey("email"));
         Assert.True(result.Errors.ContainsKey("name"));
     }
+
+    [Fact]
+    public void Try_Action_Success_ReturnsSuccess()
+    {
+        bool executed = false;
+        Action action = () => executed = true;
+
+        Result result = action.Try();
+
+        Assert.True(result.IsSuccess);
+        Assert.True(executed);
+    }
+
+    [Fact]
+    public void Try_Action_Throws_ReturnsFailure()
+    {
+        Action action = () => throw new InvalidOperationException("oops");
+
+        Result result = action.Try();
+
+        Assert.True(result.IsFailure);
+        Assert.IsType<InvalidOperationException>(result.Exception);
+    }
+
+    [Fact]
+    public void Try_Action_ThrowsResultException_ReturnsCarriedResult()
+    {
+        Action action = () => throw new ResultException(Result.Failure(HttpStatusCode.Conflict));
+
+        Result result = action.Try();
+
+        Assert.True(result.IsFailure);
+        Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+    }
+
+    [Fact]
+    public void Try_Action_Null_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Action)null!).Try());
+    }
+
+    [Fact]
+    public void Try_ActionOfT_PassesArgument_ReturnsSuccess()
+    {
+        int received = 0;
+        Action<int> action = value => received = value;
+
+        Result result = action.Try(7);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(7, received);
+    }
+
+    [Fact]
+    public void Try_ActionOfT_Throws_ReturnsFailure()
+    {
+        Action<string> action = value => throw new ArgumentException(value);
+
+        Result result = action.Try("bad");
+
+        Assert.True(result.IsFailure);
+        Assert.IsType<ArgumentException>(result.Exception);
+    }
+
+    [Fact]
+    public void Try_ActionOfT_Null_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => ((Action<int>)null!).Try(1));
+    }
 }

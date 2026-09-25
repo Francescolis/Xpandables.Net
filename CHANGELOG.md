@@ -5,6 +5,8 @@
 - **Changed** packaging: `GeneratePackageOnBuild` is set once in `Directory.Build.props` and only for Release
   builds of non-test projects. A Debug build no longer overwrites the published `.nupkg` of the same version.
 - **Changed** the version of Xpandables.Net and Xpandables.Generators to 10.1.0.
+- **Fixed** `ResultExtensions.Try(Action)` and `Try<T>(Action<T>, T)`: they called themselves and crashed the
+  process with a stack overflow. They now run the action and return a success or failure `Result`.
 
 ## v10.0.15 - 2026-09-12
 
