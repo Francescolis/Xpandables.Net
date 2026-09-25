@@ -53,24 +53,6 @@ public static class RequestScopeAccessor
 	{
 		ArgumentNullException.ThrowIfNull(provider);
 
-		IServiceProvider? prior = s_provider.Value;
-		s_provider.Value = provider;
-		return new RestoreScope(prior);
-	}
-
-	private sealed class RestoreScope(IServiceProvider? prior) : IDisposable
-	{
-		private bool _disposed;
-
-		public void Dispose()
-		{
-			if (_disposed)
-			{
-				return;
-			}
-
-			_disposed = true;
-			s_provider.Value = prior;
-		}
+		return AsyncLocalScope<IServiceProvider?>.Begin(s_provider, provider);
 	}
 }

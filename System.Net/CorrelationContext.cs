@@ -14,8 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Runtime.InteropServices;
-
 namespace System;
 
 /// <summary>
@@ -26,7 +24,6 @@ namespace System;
 /// boundaries. This enables consistent tracking of operations for logging, diagnostics, and distributed tracing
 /// scenarios. The identifiers are typically used to relate events and requests in complex, distributed
 /// systems.</remarks>
-[StructLayout(LayoutKind.Sequential)]
 public readonly record struct CorrelationContext
 {
 	/// <summary>

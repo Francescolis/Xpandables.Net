@@ -47,43 +47,13 @@ public static class CorrelationContextScopeExtensions
 		{
 			ArgumentNullException.ThrowIfNull(accessor);
 
-			if (accessor is not AsyncLocalCorrelationContextAccessor asyncLocalAccessor)
+			if (accessor is not AsyncLocalCorrelationContextAccessor)
 			{
 				throw new InvalidOperationException(
 					$"'{nameof(accessor)}' must be an '{nameof(AsyncLocalCorrelationContextAccessor)}' to use '{nameof(BeginScope)}'.");
 			}
 
-			CorrelationContext prior = asyncLocalAccessor.Current;
-			asyncLocalAccessor.SetCurrent(context);
-			return new RestoreScope(asyncLocalAccessor, prior);
-		}
-	}
-
-	private sealed class RestoreScope(AsyncLocalCorrelationContextAccessor accessor, CorrelationContext prior) : IDisposable
-	{
-		private readonly AsyncLocalCorrelationContextAccessor _accessor = accessor;
-		private readonly CorrelationContext _prior = prior;
-		private bool _disposed;
-
-		public void Dispose()
-		{
-			if (_disposed)
-			{
-				return;
-			}
-
-			_disposed = true;
-
-			// Clear the async-local slot when restoring to default to avoid
-			// keeping a stale value in long-lived execution contexts.
-			if (_prior == default)
-			{
-				_accessor.ClearCurrent();
-			}
-			else
-			{
-				_accessor.SetCurrent(_prior);
-			}
+			return AsyncLocalCorrelationContextAccessor.EnterScope(context);
 		}
 	}
 }

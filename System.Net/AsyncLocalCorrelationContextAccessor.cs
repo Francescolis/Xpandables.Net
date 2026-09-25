@@ -33,8 +33,6 @@ namespace System;
 /// // ... operations that need the context
 /// // context is automatically restored on dispose
 /// </code>
-/// <para>For non-scoped cleanup (e.g., at the end of a background service iteration), call
-/// <see cref="ClearCurrent"/>.</para>
 /// </remarks>
 public sealed class AsyncLocalCorrelationContextAccessor : ICorrelationContextAccessor
 {
@@ -45,21 +43,11 @@ public sealed class AsyncLocalCorrelationContextAccessor : ICorrelationContextAc
 	public CorrelationContext Current => s_current.Value ?? default;
 
 	/// <summary>
-	/// Sets the current correlation context for the logical execution flow.
+	/// Sets the current correlation context for the logical execution flow and returns a scope that restores the
+	/// previous one (or no context at all) when disposed.
 	/// </summary>
 	/// <param name="context">The correlation context to associate with the current flow.</param>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
-	internal void SetCurrent(CorrelationContext context) => s_current.Value = context;
-
-	/// <summary>
-	/// Clears the current correlation context, removing any value from the async-local slot.
-	/// </summary>
-	/// <remarks>
-	/// Use this method at the end of a logical operation in non-scoped scenarios (e.g., background services)
-	/// to prevent stale context from being visible in subsequent iterations or pooled threads.
-	/// In ASP.NET Core middleware, prefer <see cref="CorrelationContextScopeExtensions.BeginScope"/> instead,
-	/// which automatically restores the previous context on dispose.
-	/// </remarks>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "<Pending>")]
-	internal void ClearCurrent() => s_current.Value = null;
+	/// <returns>The scope to dispose when the context no longer applies.</returns>
+	internal static IDisposable EnterScope(CorrelationContext context) =>
+		AsyncLocalScope<CorrelationContext?>.Begin(s_current, context);
 }

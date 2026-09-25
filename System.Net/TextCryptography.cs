@@ -145,56 +145,23 @@ public static class TextCryptography
 
 		try
 		{
-			byte[] valueBytes = Encoding.UTF8.GetBytes(value);
-			byte[] keyBytes = SHA256.HashData(Encoding.UTF8.GetBytes(key));
-			byte[] saltBytes = Convert.FromBase64String(salt);
-
-			using MemoryStream memoryStream = new(valueBytes.Length + 16);
+			byte[] derivedBytes = DeriveKeyAndIV(key, salt);
 			using var aes = Aes.Create();
+			aes.Key = derivedBytes[..AesKeyLength];
 
-			aes.KeySize = 256;
-			aes.BlockSize = 128;
-			aes.Padding = PaddingMode.PKCS7;
-			aes.Mode = CipherMode.CBC;
-
-			int keyLength = aes.KeySize / 8;
-			int ivLength = aes.BlockSize / 8;
-
-			byte[] derivedBytes = Rfc2898DeriveBytes.Pbkdf2(
-				keyBytes,
-				saltBytes,
-				Pbkdf2Iterations,
-				HashAlgorithmName.SHA256,
-				keyLength + ivLength);
-
-			aes.Key = derivedBytes[..keyLength];
-			aes.IV = derivedBytes[keyLength..];
-
-			using (CryptoStream cryptoStream = new(
-				memoryStream,
-#pragma warning disable CA5401
-				aes.CreateEncryptor(),
-#pragma warning restore CA5401
-				CryptoStreamMode.Write))
-			{
-				cryptoStream.Write(valueBytes);
-			}
+			byte[] cipherBytes = aes.EncryptCbc(
+				Encoding.UTF8.GetBytes(value),
+				derivedBytes[AesKeyLength..],
+				PaddingMode.PKCS7);
 
 			return new EncryptedValue
 			{
 				Key = key,
-				Value = Convert.ToBase64String(memoryStream.ToArray()),
+				Value = Convert.ToBase64String(cipherBytes),
 				Salt = salt
 			};
 		}
-		catch (Exception exception)
-			when (exception is EncoderFallbackException
-							or FormatException
-							or ObjectDisposedException
-							or ArgumentException
-							or ArgumentOutOfRangeException
-							or NotSupportedException
-							or TargetInvocationException)
+		catch (Exception exception) when (IsCryptographyFailure(exception))
 		{
 			throw new InvalidOperationException(
 				"Cryptography failed. See inner exception.",
@@ -213,53 +180,45 @@ public static class TextCryptography
 	{
 		try
 		{
-			byte[] valueBytes = Convert.FromBase64String(value);
-			byte[] keyBytes = SHA256.HashData(Encoding.UTF8.GetBytes(key));
-			byte[] saltBytes = Convert.FromBase64String(salt);
-
-			using MemoryStream memoryStream = new(valueBytes.Length);
+			byte[] cipherBytes = Convert.FromBase64String(value);
+			byte[] derivedBytes = DeriveKeyAndIV(key, salt);
 			using var aes = Aes.Create();
+			aes.Key = derivedBytes[..AesKeyLength];
 
-			aes.KeySize = 256;
-			aes.BlockSize = 128;
-			aes.Padding = PaddingMode.PKCS7;
-			aes.Mode = CipherMode.CBC;
+			byte[] plainBytes = aes.DecryptCbc(
+				cipherBytes,
+				derivedBytes[AesKeyLength..],
+				PaddingMode.PKCS7);
 
-			int keyLength = aes.KeySize / 8;
-			int ivLength = aes.BlockSize / 8;
-
-			byte[] derivedBytes = Rfc2898DeriveBytes.Pbkdf2(
-				keyBytes,
-				saltBytes,
-				Pbkdf2Iterations,
-				HashAlgorithmName.SHA256,
-				keyLength + ivLength);
-
-			aes.Key = derivedBytes[..keyLength];
-			aes.IV = derivedBytes[keyLength..];
-
-			using (CryptoStream cryptoStream = new(
-				memoryStream,
-				aes.CreateDecryptor(),
-				CryptoStreamMode.Write))
-			{
-				cryptoStream.Write(valueBytes);
-			}
-
-			return Encoding.UTF8.GetString(memoryStream.ToArray());
+			return Encoding.UTF8.GetString(plainBytes);
 		}
-		catch (Exception exception)
-			when (exception is EncoderFallbackException
-							or FormatException
-							or ObjectDisposedException
-							or ArgumentException
-							or ArgumentOutOfRangeException
-							or NotSupportedException
-							or TargetInvocationException)
+		catch (Exception exception) when (IsCryptographyFailure(exception))
 		{
 			throw new InvalidOperationException(
 				"Cryptography failed. See inner exception.",
 				exception);
 		}
 	}
+
+	private const int AesKeyLength = 32; // AES-256
+	private const int AesIVLength = 16; // AES block size
+
+	// PBKDF2-SHA256 over SHA256(key) and the salt yields the AES key followed by the CBC IV.
+	private static byte[] DeriveKeyAndIV(string key, string salt) =>
+		Rfc2898DeriveBytes.Pbkdf2(
+			SHA256.HashData(Encoding.UTF8.GetBytes(key)),
+			Convert.FromBase64String(salt),
+			Pbkdf2Iterations,
+			HashAlgorithmName.SHA256,
+			AesKeyLength + AesIVLength);
+
+	// EncoderFallbackException/ArgumentException cover malformed input; FormatException covers Base64 decoding;
+	// ObjectDisposedException/NotSupportedException/TargetInvocationException cover the cryptographic primitives.
+	private static bool IsCryptographyFailure(Exception exception) =>
+		exception is EncoderFallbackException
+			or FormatException
+			or ObjectDisposedException
+			or ArgumentException
+			or NotSupportedException
+			or TargetInvocationException;
 }

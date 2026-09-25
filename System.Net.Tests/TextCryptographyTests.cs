@@ -169,4 +169,19 @@ public sealed class TextCryptographyTests
         Assert.True(TextCryptography.AreEqual(encrypted, "hello world"));
         Assert.False(TextCryptography.AreEqual(encrypted, "hello worle"));
     }
+
+    [Theory]
+    [InlineData("", "AKtzOZEKFLTcR7W2EOVpPw==")]
+    [InlineData("0123456789abcdef", "yymPV3jtgJwzKvBWg4DsB7LCs01igxT0lQZRL3lm6KM=")]
+    [InlineData("The quick brown fox jumps over the lazy dog é€", "fZDxEEI8FaRAoEqKrovvGgZw5FL7y+gkMe5kXZJXoOwS6KW9xO/IGxJxEnBOAm/1KaMCqtqHLbZ6yBuOpPLkTw==")]
+    public void Encrypt_FixedKeyAndSalt_ProducesTheKnownCipherText(string plainText, string expectedCipherText)
+    {
+        // 32 bytes 0x00..0x1F, base64-encoded: a fixed salt makes the output deterministic.
+        const string salt = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+        EncryptedValue encrypted = TextCryptography.Encrypt(plainText, "fixed-key", salt);
+
+        Assert.Equal(expectedCipherText, encrypted.Value);
+        Assert.Equal(plainText, TextCryptography.Decrypt(encrypted));
+    }
 }
