@@ -190,6 +190,34 @@ conversion with `ToReadOnlyDictionary()`, `with { }` with `Copy()`, and `Concurr
 a dictionary key or a `HashSet` element: it is mutable and its hash changes with its keys. A JSON `null` still reads
 as an empty collection; the JSON format is unchanged.
 
+### `CacheTypeResolver` takes its name → type map; assembly scanning removed
+
+| Before | After |
+|---|---|
+| `new CacheTypeResolver()` reading a process-wide static registry | `new CacheTypeResolver(IReadOnlyDictionary<string, Type> types)` — immutable, per instance, `StringComparer.Ordinal` |
+| `CacheTypeResolver.RegisterAssemblies(assemblies)` | `[CacheType]` on each type + `services.AddXCacheTypesGenerated()` (Xpandables.Generators) |
+| `CacheTypeResolver.RegisterAssemblies(predicate, assemblies)` | same |
+| `CacheTypeResolver.RegisterAssemblies(predicate, nameSelector, assemblies)` | `[CacheType("name")]` + `services.AddXCacheTypesGenerated()` |
+| `services.AddXCacheTypeResolver()` | `services.AddXCacheTypesGenerated()`, or `services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(map))` |
+| `services.AddXCacheTypeResolver(assemblies)` / `AddXCacheTypeResolver(predicate, assemblies)` | same as above |
+| — | new `CacheTypeAttribute(string? name = null)` (classes and structs, not inherited) |
+
+`AddXCacheTypeResolver<TCacheTypeResolver>()` and `AddXCacheTypeResolver(Type)`, which register a custom resolver,
+are unchanged.
+
+**Why.** Scanning assemblies with `Assembly.GetTypes()` requires unreferenced code and cannot work under trimming or
+Native AOT, and a static registry shared by every instance made resolution depend on registration order and on
+whatever another component had registered. The generator builds the map at compile time and reports two types
+sharing a name (`XCT001`) or an empty name (`XCT002`) as build errors instead of startup exceptions.
+
+**Migration.** Reference `Xpandables.Generators` (`PrivateAssets="all"`), mark each type resolved by name with
+`[CacheType]` (registered under `Type.Name`, as `RegisterAssemblies` did) or `[CacheType("stable-name")]`, and replace
+the `RegisterAssemblies` / `AddXCacheTypeResolver()` calls with `services.AddXCacheTypesGenerated()`. Concrete
+`System.Events.IEvent` implementations are picked up without the attribute (name from `[EventName]`, else
+`Type.Name`). Without the generator, register the map yourself:
+`services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type> { ["Order"] = typeof(Order) }))`.
+`services.AddXCacheTypeResolver<CacheTypeResolver>()` does not work: the container cannot supply the map.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

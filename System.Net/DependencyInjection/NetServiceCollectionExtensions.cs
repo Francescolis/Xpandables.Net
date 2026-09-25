@@ -97,13 +97,16 @@ public static class NetServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Registers a singleton implementation of the specified cache type resolver in the service collection.
+	/// Registers a custom <see cref="ICacheTypeResolver"/> implementation as a singleton.
 	/// </summary>
-	/// <remarks>Use this method to configure dependency injection for event cache type resolution. If
-	/// an IEventCacheTypeResolver is already registered, this method will not overwrite the existing
-	/// registration.</remarks>
-	/// <typeparam name="TCacheTypeResolver">The type of cache type resolver to register. Must implement the ICacheTypeResolver interface
-	/// and have a public constructor.</typeparam>
+	/// <remarks>Does not overwrite an existing <see cref="ICacheTypeResolver"/> registration. The container constructs
+	/// the implementation, so its constructor dependencies must be registered. The default
+	/// <see cref="CacheTypeResolver"/> needs its name → type map: register it with the generated
+	/// <c>AddXCacheTypesGenerated()</c> (package Xpandables.Generators), or as
+	/// <c>services.AddSingleton&lt;ICacheTypeResolver&gt;(new CacheTypeResolver(map))</c>.</remarks>
+	/// <typeparam name="TCacheTypeResolver">The cache type resolver to register. Must implement
+	/// <see cref="ICacheTypeResolver"/> and have a public constructor.</typeparam>
+	/// <param name="services">The service collection.</param>
 	/// <returns>The IServiceCollection instance with the cache type resolver registered.</returns>
 	public static IServiceCollection AddXCacheTypeResolver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCacheTypeResolver>(this IServiceCollection services)
 		where TCacheTypeResolver : class, ICacheTypeResolver
@@ -125,60 +128,6 @@ public static class NetServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddSingleton(typeof(ICacheTypeResolver), cacheTypeResolver);
-		return services;
-	}
-
-	/// <summary>
-	/// Adds the default implementation of the ICacheTypeResolver service to the service collection.
-	/// </summary>
-	/// <remarks>This method registers CacheTypeResolver as a singleton service for the
-	/// ICacheTypeResolver interface if it has not already been registered. Call this method during application
-	/// startup to enable type resolution for caching scenarios.</remarks>
-	/// <returns>The IServiceCollection instance with the ICacheTypeResolver service registered.</returns>
-	public static IServiceCollection AddXCacheTypeResolver(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddSingleton<ICacheTypeResolver, CacheTypeResolver>();
-		return services;
-	}
-
-	/// <summary>
-	/// Adds the default cache type resolver to the service collection.
-	/// </summary>
-	/// <param name="services"></param>
-	/// <param name="assemblies">An optional array of assemblies to register for type resolution. If no assemblies are provided, all non-legacy
-	/// assemblies will be registered.</param>
-	/// <remarks>This method registers the CacheTypeResolver as the implementation for
-	/// cache type resolution. Call this method during application startup to enable cache type resolution
-	/// services.</remarks>
-	/// <returns>The same IServiceCollection instance, allowing for method chaining.</returns>
-	[RequiresUnreferencedCode("Uses reflection to load types from assemblies.")]
-	public static IServiceCollection AddXCacheTypeResolver(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddXCacheTypeResolver();
-		CacheTypeResolver.RegisterAssemblies(assemblies);
-		return services;
-	}
-
-	/// <summary>
-	/// Registers a type resolver for Cache that scans the specified assemblies and filters types using the provided
-	/// predicate.
-	/// </summary>
-	/// <remarks>This method uses reflection to load types from assemblies, which may impact trimming and linking
-	/// scenarios. The resolver will only include types that satisfy the specified predicate.</remarks>
-	/// <param name="services"></param>
-	/// <param name="predicate">A delegate that determines whether a given type should be included by the resolver. Cannot be null.</param>
-	/// <param name="assemblies">The assemblies to scan for types. At least one assembly must be provided.</param>
-	/// <returns>The service collection with the Cache type resolver registered. This enables further chaining of service
-	/// configuration.</returns>
-	[RequiresUnreferencedCode("Uses reflection to load types from assemblies.")]
-	public static IServiceCollection AddXCacheTypeResolver(this IServiceCollection services, Predicate<Type> predicate, params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		services.AddXCacheTypeResolver();
-		CacheTypeResolver.RegisterAssemblies(predicate, assemblies);
 		return services;
 	}
 
