@@ -123,10 +123,6 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 		// An unconditional write, not TryAdd: when the previous value has been collected its dead
 		// entry still occupies the key, and TryAdd would fail silently and leave it there — so every
 		// later call would re-invoke the factory while TryGetValue kept missing.
-		//
-		// The compare-and-swap overloads (AddOrUpdate/TryUpdate) cannot be used here. They compare the
-		// existing entry using EqualityComparer<WeakCacheEntry<TValue>>, and a collected entry is not
-		// equal to itself, so the comparison never succeeds and the retry loop spins forever.
 		_cache[key] = CreateEntry(newValue);
 
 		// A concurrent caller may have won the race with a different instance; return whatever is

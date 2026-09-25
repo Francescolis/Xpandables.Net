@@ -26,6 +26,7 @@
 | `ResultException.GetObjectData(SerializationInfo, StreamingContext)` / its serialization constructor | removed (`BinaryFormatter`-era `ISerializable`); serialize `ResultException.Result` with `ResultJsonContext` instead |
 | `json.DeserializeAnonymousType(sample, options)` | `JsonSerializer.Deserialize(json, MyContext.Default.MyType)` with a named type in a `JsonSerializerContext` |
 | `TextCryptography.Decrypt` with an empty `EncryptedValue.Value` returning `""` | throws `CryptographicException`; treat an empty cipher text as invalid input |
+| `MimeTypes.GetMimeType("REPORT.PDF")` returning `null` (case-sensitive lookup) | now returns `"application/pdf"`: extensions match case-insensitively and `MimeTypes.Mappings.Comparer` is `StringComparer.OrdinalIgnoreCase` |
 
 See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) 10.1.0 for the full rationale behind each row, and
 [docs/superpowers/pending-adjustments.md](./docs/superpowers/pending-adjustments.md) for the adjustments still
