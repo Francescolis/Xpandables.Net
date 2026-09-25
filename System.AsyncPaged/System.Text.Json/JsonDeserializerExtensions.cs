@@ -72,8 +72,9 @@ public static class JsonDeserializerExtensions
 		/// Deserializes a UTF-8 encoded JSON stream into an asynchronous paged enumerable of elements of type TValue.
 		/// </summary>
 		/// <remarks>The returned enumerable reads and deserializes items from the stream as they are
-		/// requested, enabling efficient processing of large or paged JSON datasets. The caller is responsible for
-		/// disposing the stream when enumeration is complete.</remarks>
+		/// requested, enabling efficient processing of large or paged JSON datasets. The returned enumerable owns
+		/// the stream: it is closed when the items have been enumerated to the end or when the enumerable is
+		/// disposed, whichever comes first.</remarks>
 		/// <typeparam name="TValue">The type of elements to deserialize from the JSON stream.</typeparam>
 		/// <param name="utf8Json">The stream containing UTF-8 encoded JSON data representing a paged collection of TValue elements. Must not
 		/// be null.</param>
@@ -158,7 +159,7 @@ public static class JsonDeserializerExtensions
 		}
 	}
 
-	private static IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerableCore<TValue>(
+	private static OwningAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerableCore<TValue>(
 		Stream utf8Json,
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		bool topLevelValues,
@@ -168,7 +169,9 @@ public static class JsonDeserializerExtensions
 		ArgumentNullException.ThrowIfNull(utf8Json);
 		ArgumentNullException.ThrowIfNull(jsonTypeInfo);
 
-		// Create PipeReader that will be disposed when enumeration completes
+		// The reader owns the stream. The items iterator completes it once the items have been enumerated to the
+		// end; the wrapper completes it when the sequence is disposed, so a sequence whose items are never
+		// enumerated no longer keeps the stream open. Completing a reader twice is a no-op.
 		var reader = PipeReader.Create(
 			utf8Json,
 			new StreamPipeReaderOptions(
@@ -177,8 +180,10 @@ public static class JsonDeserializerExtensions
 				useZeroByteReads: true,
 				leaveOpen: false));
 
-		return DeserializeAsyncPagedEnumerableCore(reader, jsonTypeInfo, topLevelValues, strategy, cancellationToken,
-			ownsPipeReader: true);
+		IAsyncPagedEnumerable<TValue?> inner = DeserializeAsyncPagedEnumerableCore(reader, jsonTypeInfo,
+			topLevelValues, strategy, cancellationToken, ownsPipeReader: true);
+
+		return new OwningAsyncPagedEnumerable<TValue?>(inner, reader);
 	}
 
 	private static ReadOnlySpan<byte> PaginationPropertyNameUtf8 => "pagination"u8;

@@ -407,6 +407,44 @@ public sealed class JsonExtensionsTests
         Assert.False(stream.Disposed);
         Assert.Equal(0, stream.Length);
     }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_PaginationOnlyThenDispose_ClosesTheStream()
+    {
+        using var stream = new TrackingStream(await SerializeTestPayloadAsync());
+        IAsyncPagedEnumerable<TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_jsonTypeInfo);
+
+        Pagination pagination = await sut.GetPaginationAsync();
+        await sut.DisposeAsync();
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.True(stream.Disposed);
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_EnumeratedThenDisposed_DoesNotThrow()
+    {
+        using var stream = new TrackingStream(await SerializeTestPayloadAsync());
+        IAsyncPagedEnumerable<TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_jsonTypeInfo);
+
+        var items = new List<TestItem?>();
+        await foreach (TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        // Enumerating to the end already released the stream; disposing afterwards completes the reader again.
+        Assert.True(stream.Disposed);
+        Assert.Null(await Record.ExceptionAsync(() => sut.DisposeAsync().AsTask()));
+        Assert.Equal(3, items.Count);
+    }
+
+    private static async Task<byte[]> SerializeTestPayloadAsync()
+    {
+        using var buffer = new MemoryStream();
+        await JsonSerializer.SerializeAsyncPaged(buffer, CreateTestPagedEnumerable(), s_jsonTypeInfo);
+        return buffer.ToArray();
+    }
 }
 
 file sealed class FaultingAsyncEnumerable<T> : IAsyncEnumerable<T>

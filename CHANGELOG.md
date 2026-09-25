@@ -138,6 +138,9 @@
 - **Fixed** `JsonSerializer.SerializeAsyncPaged(Stream, …)` completed its internal `PipeWriter` only on success;
   a throw from the pagination, the enumeration or the serialization leaked its pooled buffers. The writer is now
   completed on every path (with the exception when one escapes); the stream stays open.
+- **Fixed** `JsonSerializer.DeserializeAsyncPagedEnumerable(Stream, …)` closed the stream only when the items
+  were enumerated to the end; a sequence disposed after reading only its pagination kept the stream open.
+  Disposing the sequence now closes it.
 
 ## v10.0.15 - 2026-09-12
 
