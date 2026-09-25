@@ -273,7 +273,7 @@ public static partial class ResultExtensions
 	/// Extracts the <c>errors</c> section from a problem-details JSON payload embedded in a message.
 	/// </summary>
 	/// <param name="message">The message that may contain a problem-details JSON payload.</param>
-	/// <returns>The extracted <see cref="ElementCollection"/> or <see cref="ElementCollection.Empty"/> when unavailable.</returns>
+	/// <returns>The extracted <see cref="ElementCollection"/> or an empty collection when unavailable.</returns>
 	public static ElementCollection ToErrors(this string message)
 	{
 		ArgumentNullException.ThrowIfNull(message);
@@ -287,7 +287,7 @@ public static partial class ResultExtensions
 			out _,
 			out _)
 			? errors
-			: ElementCollection.Empty;
+			: [];
 	}
 	/// <summary>
 	/// Creates a <see cref="Result"/> from a plain message or an embedded problem-details JSON payload.
@@ -341,9 +341,9 @@ public static partial class ResultExtensions
 		statusCode = HttpStatusCode.BadRequest;
 		title = string.Empty;
 		detail = string.Empty;
-		errors = ElementCollection.Empty;
+		errors = [];
 		location = null;
-		extensions = ElementCollection.Empty;
+		extensions = [];
 
 		if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
 		{
@@ -461,7 +461,7 @@ public static partial class ResultExtensions
 			}
 		}
 
-		return entries.Count == 0 ? ElementCollection.Empty : ElementCollection.With(entries);
+		return entries.Count == 0 ? [] : ElementCollection.With(entries);
 	}
 
 	private static bool TryGetStatusCode(JsonElement root, out HttpStatusCode statusCode)
@@ -498,7 +498,7 @@ public static partial class ResultExtensions
 	{
 		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsElement) || errorsElement.ValueKind != JsonValueKind.Object)
 		{
-			return ElementCollection.Empty;
+			return [];
 		}
 
 		var entries = new List<ElementEntry>();
@@ -548,7 +548,7 @@ public static partial class ResultExtensions
 			}
 		}
 
-		return entries.Count == 0 ? ElementCollection.Empty : ElementCollection.With(entries);
+		return entries.Count == 0 ? [] : ElementCollection.With(entries);
 	}
 
 	private static bool TryExtractStatusCodeFromPrefix(string message, out HttpStatusCode statusCode)

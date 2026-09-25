@@ -31,7 +31,7 @@ public static class ValidationResultExtensions
 	/// <remarks>Member names that are null, empty, or consist only of whitespace are excluded from
 	/// the returned collection.</remarks>
 	/// <returns>An <see cref="ElementCollection"/> containing one entry for each non-empty member name with the associated
-	/// error message. Returns <see cref="ElementCollection.Empty"/> if there are no member names or the error
+	/// error message. Returns an empty collection if there are no member names or the error
 	/// message is null.</returns>
 	public static ElementCollection ToElementCollection(this ValidationResult validationResult)
 	{
@@ -39,7 +39,7 @@ public static class ValidationResultExtensions
 
 		if (validationResult.ErrorMessage is null || !validationResult.MemberNames.Any())
 		{
-			return ElementCollection.Empty;
+			return [];
 		}
 
 		ElementEntry[] entries = [.. validationResult
@@ -48,7 +48,7 @@ public static class ValidationResultExtensions
 				.Select(s => new ElementEntry(s, validationResult.ErrorMessage))];
 
 		return entries.Length == 0
-			? ElementCollection.Empty
+			? []
 			: ElementCollection.With(entries);
 	}
 
@@ -56,7 +56,7 @@ public static class ValidationResultExtensions
 	/// Converts a sequence of <see cref="ValidationResult"/> instances to an <see cref="ElementCollection"/>.
 	/// </summary>
 	/// <returns>An <see cref="ElementCollection"/> containing entries for all member names and error messages from the
-	/// source validation results. Returns <see cref="ElementCollection.Empty"/> if the source is empty or contains no
+	/// source validation results. Returns an empty collection if the source is empty or contains no
 	/// valid entries.</returns>
 	public static ElementCollection ToElementCollection(this IEnumerable<ValidationResult> source)
 	{
@@ -69,7 +69,7 @@ public static class ValidationResultExtensions
 					.Select(m => new ElementEntry(m, s.ErrorMessage!)))];
 
 		return entries.Length == 0
-			? ElementCollection.Empty
+			? []
 			: ElementCollection.With(entries);
 	}
 }

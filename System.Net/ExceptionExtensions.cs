@@ -66,7 +66,7 @@ public static class ExceptionExtensions
 	/// to collect validation errors and errors represented in JSON format. The returned collection may include
 	/// entries from multiple sources within the exception hierarchy. </remarks>
 	/// <returns>An <see cref="ElementCollection"/> containing all element entries found within the exception hierarchy.
-	/// Returns <see cref="ElementCollection.Empty"/> if no entries are found.</returns>
+	/// Returns an empty collection if no entries are found.</returns>
 	public static ElementCollection GetElementEntries(this Exception exception)
 	{
 		ArgumentNullException.ThrowIfNull(exception);
@@ -139,7 +139,7 @@ public static class ExceptionExtensions
 			}
 		}
 
-		return buffer.Count == 0 ? ElementCollection.Empty : ElementCollection.With(buffer);
+		return buffer.Count == 0 ? [] : ElementCollection.With(buffer);
 
 		static void TryCollectJsonErrors(string? message, List<ElementEntry> sink)
 		{

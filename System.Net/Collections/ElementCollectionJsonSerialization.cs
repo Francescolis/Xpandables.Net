@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,77 +20,91 @@ using System.Text.Json.Serialization;
 namespace System.Collections;
 
 /// <summary>
-/// JSON converter factory for ElementCollection types, providing AOT-compatible serialization for .NET 10.
+/// JSON converter factory for <see cref="ElementCollection"/>, providing AOT-compatible serialization.
 /// </summary>
 public sealed class ElementCollectionJsonConverterFactory : JsonConverterFactory
 {
-    /// <inheritdoc/>
-    public override bool CanConvert(Type typeToConvert)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
+	/// <inheritdoc/>
+	public override bool CanConvert(Type typeToConvert)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
 
-        return typeToConvert == typeof(ElementCollection) || typeToConvert == typeof(ElementCollection?);
-    }
+		return typeToConvert == typeof(ElementCollection);
+	}
 
-    /// <inheritdoc/>
-    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
-        ArgumentNullException.ThrowIfNull(options);
+	/// <inheritdoc/>
+	public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
+		ArgumentNullException.ThrowIfNull(options);
 
-        return new ElementCollectionJsonConverter();
-    }
+		return new ElementCollectionJsonConverter();
+	}
 }
 
 /// <summary>
-/// JSON converter for ElementCollection that provides clean serialization as an array of ElementEntry objects.
+/// JSON converter for <see cref="ElementCollection"/> that serializes it as an array of <see cref="ElementEntry"/> objects.
 /// </summary>
+/// <remarks>A JSON <c>null</c> reads as a new empty collection, so a payload never leaves an
+/// <see cref="ElementCollection"/> property such as <c>Result.Errors</c> null.</remarks>
 public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollection>
 {
-    /// <inheritdoc/>
-    public override ElementCollection Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        if (reader.TokenType == JsonTokenType.Null)
-        {
-            return ElementCollection.Empty;
-        }
+	// Entries are read with the hand-written converter: the source-generated ElementEntryContext cannot
+	// instantiate the read-only StringValues and throws NotSupportedException on every read.
+	private static readonly ElementEntryJsonConverter s_entryConverter = new();
 
-        if (reader.TokenType != JsonTokenType.StartArray)
-        {
-            throw new JsonException("ElementCollection must be serialized as a JSON array.");
-        }
+	/// <inheritdoc/>
+	public override bool HandleNull => true;
 
-        var entries = new List<ElementEntry>();
+	/// <inheritdoc/>
+	public override ElementCollection Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+	{
+		if (reader.TokenType == JsonTokenType.Null)
+		{
+			return [];
+		}
 
-        while (reader.Read())
-        {
-            if (reader.TokenType == JsonTokenType.EndArray)
+		if (reader.TokenType != JsonTokenType.StartArray)
+		{
+			throw new JsonException("ElementCollection must be serialized as a JSON array.");
+		}
+
+		var entries = new List<ElementEntry>();
+
+		while (reader.Read())
+		{
+			if (reader.TokenType == JsonTokenType.EndArray)
 			{
 				break;
 			}
 
 			if (reader.TokenType == JsonTokenType.StartObject)
-            {
-                var entry = (ElementEntry)JsonSerializer.Deserialize(ref reader, typeof(ElementEntry), ElementEntryContext.Default)!;
-                entries.Add(entry);
-            }
-        }
+			{
+				entries.Add(s_entryConverter.Read(ref reader, typeof(ElementEntry), options));
+			}
+		}
 
-        return ElementCollection.With(entries);
-    }
+		return ElementCollection.With(entries);
+	}
 
-    /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, ElementCollection value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
+	/// <inheritdoc/>
+	public override void Write(Utf8JsonWriter writer, ElementCollection? value, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
 
-        writer.WriteStartArray();
+		if (value is null)
+		{
+			writer.WriteNullValue();
+			return;
+		}
 
-        foreach (ElementEntry entry in value)
-        {
-            JsonSerializer.Serialize(writer, entry, typeof(ElementEntry), ElementEntryContext.Default);
-        }
+		writer.WriteStartArray();
 
-        writer.WriteEndArray();
-    }
+		foreach (ElementEntry entry in value)
+		{
+			JsonSerializer.Serialize(writer, entry, typeof(ElementEntry), ElementEntryContext.Default);
+		}
+
+		writer.WriteEndArray();
+	}
 }

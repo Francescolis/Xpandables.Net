@@ -36,12 +36,12 @@ public static partial class StringExtensions
 		/// <summary>
 		/// Deserializes the current JSON string value to an instance of the ElementCollection class.
 		/// </summary>
-		/// <returns>An ElementCollection object representing the deserialized JSON value, or null if the value cannot be
-		/// deserialized.</returns>
+		/// <returns>An ElementCollection representing the deserialized JSON value; a new empty collection when the JSON
+		/// is <c>null</c>.</returns>
 		/// <exception cref="JsonException">Thrown when the JSON is invalid or cannot be deserialized to an ElementCollection.</exception>
 		/// <exception cref="NotSupportedException">Thrown when the type is not supported for deserialization.</exception>
 		public ElementCollection ToElementCollection() =>
-			JsonSerializer.Deserialize(value, ElementCollectionContext.Default.ElementCollection);
+			JsonSerializer.Deserialize(value, ElementCollectionContext.Default.ElementCollection) ?? [];
 
 		/// <summary>
 		/// Splits the type name stored in the current instance into its constituent parts based on common naming

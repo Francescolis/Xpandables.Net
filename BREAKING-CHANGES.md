@@ -159,6 +159,37 @@ every defined 4xx and 5xx code, and `UnauthorizedAccessException` means "authent
 Code that caught the old exception types returned by `GetException` for unmapped codes must catch
 `HttpRequestException` and read `StatusCode`. Callers that treated cancellation as 504 must handle 499.
 
+### `ElementCollection` is a thread-safe sealed class; `ConcurrentElementCollection` removed
+
+| Before | After |
+|---|---|
+| `public readonly record struct ElementCollection` | `public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEquatable<ElementCollection>` |
+| `ElementCollection.Empty` | `[]` (a new instance each time) |
+| `default(ElementCollection)` / an unassigned field behaved as an empty collection | `null`; initialise with `[]` |
+| `ElementCollection?` was `Nullable<ElementCollection>` (`.HasValue`, `.Value`) | nullable reference (`is not null`) |
+| `ReadOnlyDictionary<string, StringValues> d = collection;` (implicit conversion) | `collection.ToReadOnlyDictionary()` |
+| `collection with { }` | `collection.Copy()` |
+| `ConcurrentElementCollection` | `ElementCollection` |
+| `ConcurrentElementCollection.TryGetValue(key, out entry)` / `TryGetValue(key)` | `ElementCollection.TryGetEntry(key, out entry)` / `TryGetEntry(key)` |
+| `ConcurrentElementCollection.ToElementCollection()` | `ElementCollection.Copy()` |
+| `GetHashCode()` depended on entry order | XOR of the case-insensitive key hashes (agrees with the order-independent `Equals`) |
+| `FromDictionary` appended keys without validation or merging | goes through `Add`: keys differing only in case are merged, a null/empty key throws `ArgumentException` |
+| `Merge(default)`, operators on `default` operands: no-op | `Merge(null)`, `Subtract(null, …)`, operators with a `null` collection operand throw `ArgumentNullException` |
+
+**Why.** A struct wrapping a `List` and a `Dictionary` had reference semantics disguised as value semantics: copies
+shared state, `Empty` was one shared mutable instance (`Empty.Add(...)`, or `[] + entry` through `Copy()`, leaked
+into every later use of `Empty`), `default(ElementCollection).Add` threw `NullReferenceException`, and concurrent
+writes corrupted the index, so a second, divergent `ConcurrentElementCollection` existed. The class locks every read
+and write and enumerates over an immutable snapshot, so enumerating during a write never throws "collection was
+modified". JSON reading also works again: entries were read through the source-generated `ElementEntryContext`,
+which cannot instantiate `StringValues`, so every deserialization threw `NotSupportedException`.
+
+**Migration.** Replace `ElementCollection.Empty` and `default(ElementCollection)` with `[]`, the implicit dictionary
+conversion with `ToReadOnlyDictionary()`, `with { }` with `Copy()`, and `ConcurrentElementCollection` with
+`ElementCollection` (renamed members above). `==` and `!=` still compare content. Do not use an `ElementCollection` as
+a dictionary key or a `HashSet` element: it is mutable and its hash changes with its keys. A JSON `null` still reads
+as an empty collection; the JSON format is unchanged.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

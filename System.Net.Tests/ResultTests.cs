@@ -853,21 +853,6 @@ public sealed class ResultTests
 	}
 
 	/// <summary>
-	/// Documents that ElementCollection is NOT thread-safe for concurrent mutations.
-	/// This test is marked as skipped because ElementCollection uses non-concurrent collections
-	/// and will fail under concurrent access. Use ConcurrentElementCollection for thread-safe scenarios.
-	/// NOTE: Concurrent mutations on ElementCollection will throw InvalidOperationException due to
-	/// Dictionary corruption - this is expected and by-design.
-	/// </summary>
-	[Fact(Skip = "ElementCollection is not thread-safe by design. Use ConcurrentElementCollection for concurrent scenarios.")]
-	public void ConcurrentMutations_ElementCollections_NotThreadSafe_ByDesign()
-	{
-		// This test documents the limitation that ElementCollection cannot be safely mutated
-		// from multiple threads. The internal Dictionary will throw InvalidOperationException
-		// when concurrent modifications are attempted.
-	}
-
-	/// <summary>
 	/// Verifies that concurrent equality checks remain consistent.
 	/// </summary>
 	[Fact]
