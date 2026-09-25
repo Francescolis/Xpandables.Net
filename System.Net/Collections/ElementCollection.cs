@@ -561,7 +561,7 @@ public readonly record struct ElementCollection : IEnumerable<ElementEntry>, IRe
 		// Different counts
 		if (Count != other.Count)
 		{
-			return true;
+			return false;
 		}
 
 		// Compare entries by keys and values

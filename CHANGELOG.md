@@ -7,6 +7,8 @@
 - **Changed** the version of Xpandables.Net and Xpandables.Generators to 10.1.0.
 - **Fixed** `ResultExtensions.Try(Action)` and `Try<T>(Action<T>, T)`: they called themselves and crashed the
   process with a stack overflow. They now run the action and return a success or failure `Result`.
+- **Fixed** `ElementCollection.Equals` returned `true` for two collections with different counts (`{a}` equalled
+  `{a, b}`).
 
 ## v10.0.15 - 2026-09-12
 
