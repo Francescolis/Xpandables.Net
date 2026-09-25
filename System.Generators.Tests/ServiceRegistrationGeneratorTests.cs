@@ -46,8 +46,42 @@ public sealed class ServiceRegistrationGeneratorTests
 		}
 		""";
 
+	/// <summary>The System.Net cache-type surface the generated resolver registration binds to.</summary>
+	private const string CacheStubs = """
+		namespace System
+		{
+			[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+			public sealed class CacheTypeAttribute(string? name = null) : Attribute
+			{
+				public string? Name { get; } = name;
+			}
+
+			public interface ICacheTypeResolver { }
+
+			public sealed class CacheTypeResolver(System.Collections.Generic.IReadOnlyDictionary<string, Type> types) : ICacheTypeResolver
+			{
+				public int Count => types.Count;
+			}
+		}
+		""";
+
+	/// <summary>The System.Events surface: events are cache types too.</summary>
+	private const string EventStubs = """
+		namespace System.Events
+		{
+			public interface IEvent { }
+
+			[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+			public sealed class EventNameAttribute(string name) : Attribute
+			{
+				public string Name { get; } = name;
+			}
+		}
+		""";
+
 	private const string RegistrationHint = "Services.Registration.g.cs";
 	private const string PipelineHint = "Services.Pipeline.g.cs";
+	private const string CacheTypesHint = "Services.CacheTypes.g.cs";
 
 	[Fact]
 	public void Concrete_Implementer_Should_Be_Instantiated_In_Both_Overloads()
@@ -536,6 +570,140 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("IUseService", diagnostic.GetMessage(), StringComparison.Ordinal);
 		Assert.DoesNotContain("Ordered", GetSource(result, PipelineHint), StringComparison.Ordinal);
 		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Cache_Names_Should_Follow_CacheType_Then_EventName_Then_Type_Name()
+	{
+		const string source = """
+			using System;
+			using System.Events;
+
+			namespace App;
+
+			[CacheType("orders.placed")]
+			public sealed record OrderPlaced { }
+
+			[CacheType]
+			public sealed class Customer { }
+
+			[CacheType]
+			public readonly struct Money { }
+
+			public sealed record Shipped : IEvent { }
+
+			[EventName("billing.invoiced.v1")]
+			public sealed record Invoiced : IEvent { }
+
+			[CacheType("audit.both"), EventName("ignored")]
+			public sealed record Both : IEvent { }
+
+			[CacheType, EventName("from.event")]
+			public sealed record EventNamed : IEvent { }
+
+			public abstract record AbstractEvent : IEvent { }
+
+			public sealed class NotCached { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Contains("internal static class GeneratedCacheTypeExtensions", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"orders.placed\"] = typeof(global::App.OrderPlaced),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"Customer\"] = typeof(global::App.Customer),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"Money\"] = typeof(global::App.Money),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"Shipped\"] = typeof(global::App.Shipped),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"billing.invoiced.v1\"] = typeof(global::App.Invoiced),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"audit.both\"] = typeof(global::App.Both),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"from.event\"] = typeof(global::App.EventNamed),", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("AbstractEvent", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("NotCached", generated, StringComparison.Ordinal);
+		Assert.Contains("services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Duplicate_Cache_Name_Should_Report_XCT001_Once_Per_Pair()
+	{
+		const string source = """
+			using System;
+
+			namespace One
+			{
+				[CacheType]
+				public sealed class Order { }
+			}
+
+			namespace Two
+			{
+				[CacheType]
+				public sealed class Order { }
+
+				[CacheType("Order")]
+				public sealed class Renamed { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
+
+		List<Diagnostic> duplicates = [.. result.Diagnostics.Where(d => d.Id == "XCT001")];
+		Assert.Equal(3, duplicates.Count);
+		Assert.All(duplicates, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+		Assert.Contains(duplicates, d => d.GetMessage().Contains("'global::One.Order' and 'global::Two.Order' share the cache type name 'Order'", StringComparison.Ordinal));
+		Assert.Contains(duplicates, d => d.GetMessage().Contains("'global::One.Order' and 'global::Two.Renamed'", StringComparison.Ordinal));
+		Assert.Contains(duplicates, d => d.GetMessage().Contains("'global::Two.Order' and 'global::Two.Renamed'", StringComparison.Ordinal));
+
+		// The first full name wins in the emitted map, which stays valid C#.
+		string generated = GetSource(result, CacheTypesHint);
+		Assert.Equal(1, CountOccurrences(generated, "[\"Order\"] = typeof("));
+		Assert.Contains("[\"Order\"] = typeof(global::One.Order),", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Empty_Cache_Name_Should_Report_XCT002_And_Skip()
+	{
+		const string source = """
+			using System;
+			using System.Events;
+
+			namespace App;
+
+			[CacheType("  ")]
+			public sealed class Blank { }
+
+			[EventName("")]
+			public sealed record Unnamed : IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+
+		List<Diagnostic> empty = [.. result.Diagnostics.Where(d => d.Id == "XCT002")];
+		Assert.Equal(2, empty.Count);
+		Assert.All(empty, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
+		Assert.Contains(empty, d => d.GetMessage().Contains("global::App.Blank", StringComparison.Ordinal));
+		Assert.Contains(empty, d => d.GetMessage().Contains("global::App.Unnamed", StringComparison.Ordinal));
+
+		string generated = GetSource(result, CacheTypesHint);
+		Assert.DoesNotContain("Blank", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("Unnamed", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void No_Cache_File_When_CacheTypeAttribute_Is_Absent()
+	{
+		const string source = """
+			namespace App;
+
+			public sealed record Shipped : System.Events.IEvent { }
+			""";
+
+		(GeneratorDriverRunResult result, _) = Run(EventStubs, source);
+
+		Assert.Empty(result.GeneratedTrees);
 	}
 
 	private static int CountOccurrences(string text, string value)
