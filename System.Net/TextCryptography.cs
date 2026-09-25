@@ -143,15 +143,18 @@ public static class TextCryptography
 		key ??= TextGenerator.Generate(12);
 		salt ??= GenerateSalt();
 
+		byte[]? derivedBytes = null;
+		byte[]? keyBytes = null;
 		try
 		{
-			byte[] derivedBytes = DeriveKeyAndIV(key, salt);
+			derivedBytes = DeriveKeyAndIV(key, salt);
 			using var aes = Aes.Create();
-			aes.Key = derivedBytes[..AesKeyLength];
+			keyBytes = derivedBytes[..AesKeyLength];
+			aes.Key = keyBytes;
 
 			byte[] cipherBytes = aes.EncryptCbc(
 				Encoding.UTF8.GetBytes(value),
-				derivedBytes[AesKeyLength..],
+				derivedBytes.AsSpan(AesKeyLength),
 				PaddingMode.PKCS7);
 
 			return new EncryptedValue
@@ -167,6 +170,18 @@ public static class TextCryptography
 				"Cryptography failed. See inner exception.",
 				exception);
 		}
+		finally
+		{
+			if (derivedBytes is not null)
+			{
+				CryptographicOperations.ZeroMemory(derivedBytes);
+			}
+
+			if (keyBytes is not null)
+			{
+				CryptographicOperations.ZeroMemory(keyBytes);
+			}
+		}
 	}
 
 	/// <summary>
@@ -178,16 +193,19 @@ public static class TextCryptography
 	/// <returns>The decrypted plain-text string.</returns>
 	internal static string DecryptInternal(string value, string key, string salt)
 	{
+		byte[]? derivedBytes = null;
+		byte[]? keyBytes = null;
 		try
 		{
 			byte[] cipherBytes = Convert.FromBase64String(value);
-			byte[] derivedBytes = DeriveKeyAndIV(key, salt);
+			derivedBytes = DeriveKeyAndIV(key, salt);
 			using var aes = Aes.Create();
-			aes.Key = derivedBytes[..AesKeyLength];
+			keyBytes = derivedBytes[..AesKeyLength];
+			aes.Key = keyBytes;
 
 			byte[] plainBytes = aes.DecryptCbc(
 				cipherBytes,
-				derivedBytes[AesKeyLength..],
+				derivedBytes.AsSpan(AesKeyLength),
 				PaddingMode.PKCS7);
 
 			return Encoding.UTF8.GetString(plainBytes);
@@ -197,6 +215,18 @@ public static class TextCryptography
 			throw new InvalidOperationException(
 				"Cryptography failed. See inner exception.",
 				exception);
+		}
+		finally
+		{
+			if (derivedBytes is not null)
+			{
+				CryptographicOperations.ZeroMemory(derivedBytes);
+			}
+
+			if (keyBytes is not null)
+			{
+				CryptographicOperations.ZeroMemory(keyBytes);
+			}
 		}
 	}
 
@@ -212,11 +242,11 @@ public static class TextCryptography
 			HashAlgorithmName.SHA256,
 			AesKeyLength + AesIVLength);
 
-	// EncoderFallbackException/ArgumentException cover malformed input; FormatException covers Base64 decoding;
-	// ObjectDisposedException/NotSupportedException/TargetInvocationException cover the cryptographic primitives.
+	// ArgumentException covers malformed input, including EncoderFallbackException (it derives from
+	// ArgumentException); FormatException covers Base64 decoding; ObjectDisposedException/NotSupportedException/
+	// TargetInvocationException cover the cryptographic primitives.
 	private static bool IsCryptographyFailure(Exception exception) =>
-		exception is EncoderFallbackException
-			or FormatException
+		exception is FormatException
 			or ObjectDisposedException
 			or ArgumentException
 			or NotSupportedException

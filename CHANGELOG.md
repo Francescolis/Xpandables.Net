@@ -24,6 +24,10 @@
   encrypted by 10.0.x no longer decrypt. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Fixed** `Disposable.Dispose()` and `DisposableAsync.DisposeAsync()`: two concurrent calls both ran the
   disposal. The first call now wins atomically; later calls return immediately.
+- **Changed** `TextCryptography.EncryptInternal`/`DecryptInternal` to use the one-shot `Aes.EncryptCbc`/`DecryptCbc`
+  APIs instead of `MemoryStream`/`CryptoStream`, with byte-identical output for valid input (pinned by a
+  known-answer test). Derived key material is zeroed after use. `Decrypt` on an empty cipher text now throws
+  `CryptographicException` instead of returning `""`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

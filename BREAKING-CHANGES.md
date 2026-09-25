@@ -305,6 +305,21 @@ a value compiled into formatting the whole entry; a lossy, surprising conversion
 **Migration.** Call `ToString()` where the `"key: values"` text was wanted; read `entry.Values` (a `StringValues`,
 convertible to `string`) where the value was wanted.
 
+### `TextCryptography.Decrypt` on an empty cipher text throws `CryptographicException`, not `InvalidOperationException`
+
+| Before | After |
+|---|---|
+| `Decrypt` with `Value = ""` returned `""` | `Decrypt` with `Value = ""` throws `CryptographicException` ("Padding is invalid and cannot be removed.") |
+
+**Why.** `EncryptInternal`/`DecryptInternal` now call the one-shot `Aes.EncryptCbc`/`DecryptCbc` APIs instead of
+writing through a `CryptoStream`. Valid PKCS7-CBC cipher text is never empty (it is always a positive multiple of
+the block size), so `DecryptCbc` rejects an empty input at the padding check. `CryptographicException` is not one
+of the exception types `TextCryptography` wraps in `InvalidOperationException`, so it now surfaces unwrapped — the
+same as it already did for other malformed cipher text (e.g. wrong key, corrupted bytes).
+
+**Migration.** Treat an empty `EncryptedValue.Value` as invalid input; catch `CryptographicException` where a
+tampered or truncated cipher text must be handled, same as for any other decrypt failure.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

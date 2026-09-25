@@ -1,4 +1,6 @@
-﻿namespace System.Tests;
+﻿using System.Security.Cryptography;
+
+namespace System.Tests;
 
 public sealed class TextCryptographyTests
 {
@@ -183,5 +185,17 @@ public sealed class TextCryptographyTests
 
         Assert.Equal(expectedCipherText, encrypted.Value);
         Assert.Equal(plainText, TextCryptography.Decrypt(encrypted));
+    }
+
+    [Fact]
+    public void Decrypt_EmptyCipherText_ThrowsCryptographicException()
+    {
+        // Valid PKCS7-CBC ciphertext is never empty (it is always a positive multiple of the block size), so an
+        // empty cipher-text fails the padding check and surfaces as a raw CryptographicException, unlike other
+        // malformed inputs which TextCryptography wraps in InvalidOperationException.
+        EncryptedValue encrypted = TextCryptography.Encrypt("some value");
+        EncryptedValue emptyCipherText = encrypted with { Value = "" };
+
+        Assert.Throws<CryptographicException>(() => TextCryptography.Decrypt(emptyCipherText));
     }
 }
