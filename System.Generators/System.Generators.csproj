@@ -21,11 +21,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Generators</Title>
-    <Description>Roslyn source generators for the Xpandables libraries: AOT-safe handler registration and mediator dispatch for Xpandables.Handlers, and compiled-query argument types for Xpandables.Data.</Description>
+    <Description>Roslyn source generators for the Xpandables libraries: AOT-safe handler registration and mediator dispatch for Xpandables.Handlers, compiled-query argument types for Xpandables.Data, and service and cache-type registration for Xpandables.Net.</Description>
     <AssemblyName>Xpandables.Generators</AssemblyName>
     <RootNamespace>System</RootNamespace>
     <PackageId>Xpandables.Generators</PackageId>
-    <PackageTags>source-generator, aot, IRequest, IRequestHandler, IPipelineBehavior, DataQuery</PackageTags>
+    <PackageTags>source-generator, aot, IRequest, IRequestHandler, IPipelineBehavior, DataQuery, IAddService, IUseService, CacheType</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>

@@ -747,6 +747,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		const string partTwo = """
 			namespace App;
 
+			[System.Serializable]
 			public sealed partial class SplitOrder { }
 			""";
 
@@ -839,6 +840,154 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
 
 		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Public_Types_Of_Xpandables_Dependent_References_Should_Be_Discovered()
+	{
+		// The contracts live in an assembly named like the real one; the plugin qualifies by referencing it.
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [ServiceStubs, CacheStubs]);
+
+		const string pluginSource = """
+			using System;
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace Plugin;
+
+			public sealed class PublicModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			internal sealed class InternalModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			public sealed class NeedsArgument(int value) : IAddService
+			{
+				public int Value => value;
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			[CacheType("plugin.order")]
+			public sealed class PluginOrder { }
+
+			[CacheType]
+			internal sealed class HiddenOrder { }
+			""";
+
+		// The plugin runs the generator as well. Its generated classes are internal, so they neither clash with the
+		// application's (CS0436) nor make the application's extension calls ambiguous (CS0121).
+		(_, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+
+		const string appSource = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class AppModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+
+			public static class Startup
+			{
+				public static IServiceCollection Configure(IServiceCollection services) =>
+					services.AddXServicesGenerated().AddXCacheTypesGenerated();
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(
+			CreateCompilation("App", [appSource], contracts.ToMetadataReference(), plugin.ToMetadataReference()));
+
+		string registration = GetSource(result, RegistrationHint);
+		Assert.Contains("new global::App.AppModule()).AddServices(services);", registration, StringComparison.Ordinal);
+		Assert.Contains("new global::Plugin.PublicModule()).AddServices(services);", registration, StringComparison.Ordinal);
+		Assert.DoesNotContain("InternalModule", registration, StringComparison.Ordinal);
+		Assert.DoesNotContain("NeedsArgument", registration, StringComparison.Ordinal);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
+		Assert.Contains("global::Plugin.NeedsArgument", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Equal(Location.None, diagnostic.Location);
+
+		string cacheTypes = GetSource(result, CacheTypesHint);
+		Assert.Contains("[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),", cacheTypes, StringComparison.Ordinal);
+		Assert.DoesNotContain("HiddenOrder", cacheTypes, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void References_Unrelated_To_Xpandables_Should_Not_Be_Walked()
+	{
+		// Same contracts, but neither assembly name nor references carry the "Xpandables." prefix.
+		CSharpCompilation contracts = CreateCompilation("Contracts", [ServiceStubs]);
+
+		const string otherSource = """
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace Other;
+
+			public sealed class OtherModule : System.Composition.IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		CSharpCompilation other = CreateCompilation("Other", [otherSource], contracts.ToMetadataReference());
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(
+			CreateCompilation("App", ["namespace App;"], contracts.ToMetadataReference(), other.ToMetadataReference()));
+
+		Assert.DoesNotContain("OtherModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	// Review Focus 3: a cache name reused across the plugin and the application is XCT001, not a silent overwrite.
+	[Fact]
+	public void Cache_Name_Shared_Between_Reference_And_Application_Should_Report_XCT001()
+	{
+		CSharpCompilation contracts = CreateCompilation("Xpandables.Net", [ServiceStubs, CacheStubs]);
+
+		const string pluginSource = """
+			using System;
+
+			namespace Plugin;
+
+			[CacheType("order")]
+			public sealed class PluginOrder { }
+			""";
+
+		(_, Compilation plugin) = Run(CreateCompilation("Plugin", [pluginSource], contracts.ToMetadataReference()));
+
+		const string appSource = """
+			using System;
+
+			namespace App;
+
+			[CacheType("order")]
+			public sealed class AppOrder { }
+			""";
+
+		(GeneratorDriverRunResult result, _) = Run(
+			CreateCompilation("App", [appSource], contracts.ToMetadataReference(), plugin.ToMetadataReference()));
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XCT001");
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		string message = diagnostic.GetMessage();
+		Assert.Contains("global::App.AppOrder", message, StringComparison.Ordinal);
+		Assert.Contains("global::Plugin.PluginOrder", message, StringComparison.Ordinal);
+		Assert.Contains("order", message, StringComparison.Ordinal);
 	}
 
 	private static int CountOccurrences(string text, string value)

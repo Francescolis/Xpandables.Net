@@ -17,6 +17,7 @@
 
 - **HandlerSourceGenerator** scans the compilation for request handlers and pipeline behaviors and emits `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` plus an AOT-safe `IMediator`, replacing the reflection-based `AddXRequestHandlers()`.
 - **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
+- **ServiceRegistrationGenerator** replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net: from the `IAddService`, `IUseService`, `[CacheType]` and `IEvent` types it finds, it emits `AddXServicesGenerated()`, `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddXCacheTypesGenerated()`.
 
 ---
 
@@ -70,11 +71,70 @@ The generator recognizes built-in behaviors `ExceptionBehavior<,>`, `CachingBeha
 
 ---
 
+## 🧩 Service Registration (Xpandables.Net)
+
+`ServiceRegistrationGenerator` replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net with code generated at compile time, so service modules and cache types register under trimming and Native AOT. The generator is not embedded in the Xpandables.Net package: add it to the project that calls the generated methods.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Xpandables.Generators" Version="10.1.0" PrivateAssets="all" />
+</ItemGroup>
+```
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+builder.Services
+    .AddXServicesGenerated(builder.Configuration)
+    .AddXCacheTypesGenerated();
+
+var app = builder.Build();
+await app.UseXServicesGeneratedAsync();
+```
+
+### Generated methods
+
+A file is emitted only when its contract type is referenced by the project. The generated classes are `internal`: every assembly running the generator gets its own copy, and the copies of referenced assemblies never collide with it.
+
+| Method | Class (namespace) | Emitted when | Behaviour |
+|--------|-------------------|--------------|-----------|
+| `AddXServicesGenerated(this IServiceCollection, IConfiguration)` and `AddXServicesGenerated(this IServiceCollection)` | `GeneratedServiceRegistrationExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.Composition.IAddService` is referenced | Calls `AddServices(services, configuration)` / `AddServices(services)` on a new instance of every discovered `IAddService` |
+| `UseXServicesGenerated(this WebApplication)` and `UseXServicesGeneratedAsync(this WebApplication, CancellationToken)` | `GeneratedApplicationServiceExtensions` (`Microsoft.AspNetCore.Builder`) | `Microsoft.AspNetCore.Builder.IUseService` (Xpandables.AspNetCore.Net) is referenced | Calls `UseServices` / awaits `UseServicesAsync` on a new instance of every discovered `IUseService`, in ascending `Order`; equal orders keep the full-name order |
+| `AddXCacheTypesGenerated(this IServiceCollection)` | `GeneratedCacheTypeExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.CacheTypeAttribute` is referenced | Registers a singleton `ICacheTypeResolver` built with `new CacheTypeResolver(map)`, mapping every cache name to its type |
+
+### What is discovered
+
+- Types declared in the project, and the public types of referenced assemblies that are named `Xpandables.*` or reference an `Xpandables.*` assembly (plugins).
+- Only concrete, non-generic types the project can access: abstract, static and open generic types, private nested types and the `internal` types of other assemblies are ignored.
+- `IAddService` and `IUseService` implementations need an accessible parameterless constructor.
+- Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations. The name is the `[CacheType("name")]` argument, else the `[EventName("name")]` argument, else the simple type name.
+
+```csharp
+[CacheType("orders.summary")]
+public sealed record OrderSummary(string Id, decimal Total);          // "orders.summary"
+
+[CacheType]
+public sealed record CustomerView(string Id);                          // "CustomerView"
+
+[EventName("Ordering.OrderPlaced.v1")]
+public sealed record OrderPlaced : EventBase;                          // "Ordering.OrderPlaced.v1"
+```
+
+### Diagnostics
+
+| ID | Severity | Meaning |
+|----|----------|---------|
+| `XSR001` | Warning | An `IAddService` or `IUseService` implementation has no accessible parameterless constructor; it is not registered. For a type of a referenced assembly the warning has no source location. |
+| `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair. |
+| `XCT002` | Error | A `[CacheType]` or `[EventName]` name is empty or whitespace. |
+
+---
+
 ## 📦 Package Contents
 
 | Namespace | Type |
 |-----------|------|
 | `System.Handlers` | `HandlerSourceGenerator` (IIncrementalGenerator) |
+| `System.Composition` | `ServiceRegistrationGenerator` (IIncrementalGenerator) |
 
 ---
 

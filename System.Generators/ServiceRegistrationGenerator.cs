@@ -70,8 +70,8 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			static (ctx, cancellationToken) => DiscoverDeclared(ctx, cancellationToken));
 
 		// Combined with the whole Compilation, as HandlerSourceGenerator does: the output step needs it to look up
-		// the contract types, so it re-runs on every compilation change; the per-declaration transform above stays
-		// cached and the emitted text only changes when the discovered model does.
+		// the contract types and to walk the referenced assemblies, so it re-runs on every compilation change; the
+		// per-declaration transform above stays cached and the emitted text only changes when the model does.
 		IncrementalValueProvider<(Compilation Left, ImmutableArray<Discovery> Right)> combined =
 			context.CompilationProvider.Combine(declared.Collect());
 
@@ -337,6 +337,8 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			diagnostics.AddRange(discovery.Diagnostics);
 		}
 
+		DiscoverReferenced(compilation, known, types, diagnostics, context.CancellationToken);
+
 		foreach (Diagnostic diagnostic in DistinctDiagnostics(diagnostics))
 		{
 			context.ReportDiagnostic(diagnostic);
@@ -378,6 +380,72 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			{
 				yield return diagnostic;
 			}
+		}
+	}
+
+	/// <summary>
+	/// Walks the referenced assemblies that are, or reference, an Xpandables assembly: no other reference can
+	/// implement the contracts. Only types accessible from the compilation are kept; the others could not be
+	/// instantiated by the generated code. Their XSR001 warnings have no source location.
+	/// </summary>
+	private static void DiscoverReferenced(
+		Compilation compilation,
+		KnownTypes known,
+		List<ServiceTypeInfo> types,
+		List<Diagnostic> diagnostics,
+		CancellationToken cancellationToken)
+	{
+		foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			if (IsXpandables(assembly.Name)
+				|| assembly.Modules.Any(static m => m.ReferencedAssemblies.Any(static r => IsXpandables(r.Name))))
+			{
+				DiscoverNamespace(assembly.GlobalNamespace, compilation, known, types, diagnostics);
+			}
+		}
+	}
+
+	private static bool IsXpandables(string assemblyName) =>
+		assemblyName.StartsWith("Xpandables.", StringComparison.Ordinal);
+
+	private static void DiscoverNamespace(
+		INamespaceSymbol ns,
+		Compilation compilation,
+		KnownTypes known,
+		List<ServiceTypeInfo> types,
+		List<Diagnostic> diagnostics)
+	{
+		foreach (INamespaceSymbol child in ns.GetNamespaceMembers())
+		{
+			DiscoverNamespace(child, compilation, known, types, diagnostics);
+		}
+
+		foreach (INamedTypeSymbol type in ns.GetTypeMembers())
+		{
+			DiscoverType(type, compilation, known, types, diagnostics);
+		}
+	}
+
+	private static void DiscoverType(
+		INamedTypeSymbol type,
+		Compilation compilation,
+		KnownTypes known,
+		List<ServiceTypeInfo> types,
+		List<Diagnostic> diagnostics)
+	{
+		// An inaccessible type hides its nested types too: prune the whole branch.
+		if (!compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+		{
+			return;
+		}
+
+		Classify(type, known, compilation, Location.None, types, diagnostics);
+
+		foreach (INamedTypeSymbol nested in type.GetTypeMembers())
+		{
+			DiscoverType(nested, compilation, known, types, diagnostics);
 		}
 	}
 
