@@ -52,18 +52,10 @@ public static class ElementCollectionExtensions
         /// <exception cref="ArgumentNullException">Thrown when the source collection is null.</exception>
         /// <exception cref="InvalidOperationException">Thrown when there are duplicate keys in the source collection.</exception>
         /// <exception cref="ArgumentException">Thrown when the source collection contains invalid data that cannot be converted to a dictionary.</exception>
-        public IDictionary<string, object?> ToDictionaryObject()
-        {
-            if (!source.Any())
-            {
-                return new Dictionary<string, object?>();
-            }
-
-            return source
-                .ToDictionary(
-                    entry => entry.Key,
-                    entry => (object?)entry.Values.StringJoin(" "));
-        }
+        public IDictionary<string, object?> ToDictionaryObject() =>
+            source.ToDictionary(
+                static entry => entry.Key,
+                static entry => (object?)entry.Values.StringJoin(" "));
 
         /// <summary>
         /// Converts the current collection to a dictionary of strings, concatenating multiple values for each key into
@@ -74,17 +66,9 @@ public static class ElementCollectionExtensions
         /// concatenated values follows their original sequence in the collection.</remarks>
         /// <returns>A dictionary containing each key from the collection mapped to a space-separated string of its associated
         /// values. Returns an empty dictionary if the collection contains no entries.</returns>
-        public IDictionary<string, string> ToDictionaryString()
-        {
-            if (!source.Any())
-            {
-                return new Dictionary<string, string>();
-            }
-
-            return source
-                .ToDictionary(
-                    entry => entry.Key,
-                    entry => entry.Values.StringJoin(" "));
-        }
+        public IDictionary<string, string> ToDictionaryString() =>
+            source.ToDictionary(
+                static entry => entry.Key,
+                static entry => entry.Values.StringJoin(" "));
     }
 }

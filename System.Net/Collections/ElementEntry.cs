@@ -63,16 +63,6 @@ public sealed record ElementEntry
 	/// </summary>
 	/// <returns> A string that represents the current <see cref="ElementEntry"/>.</returns>
 	public override string ToString() => $"{Key}: {Values}";
-
-	/// <summary>
-	/// Implicitly converts an <see cref="ElementEntry"/> to a <see cref="string"/>.
-	/// </summary>
-	/// <param name="entry">The ElementEntry to convert.</param>
-	public static implicit operator string(ElementEntry entry)
-	{
-		ArgumentNullException.ThrowIfNull(entry);
-		return entry.ToString();
-	}
 }
 
 /// <summary>

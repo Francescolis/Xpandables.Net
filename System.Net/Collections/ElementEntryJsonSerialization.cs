@@ -76,34 +76,42 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 				string? propertyName = reader.GetString();
 				reader.Read();
 
-				switch (propertyName?.ToUpperInvariant())
+				if (string.Equals(propertyName, "key", StringComparison.OrdinalIgnoreCase))
 				{
-					case "KEY":
-						key = reader.GetString();
-						break;
-					case "VALUES":
-						if (reader.TokenType == JsonTokenType.StartArray)
+					key = reader.GetString();
+				}
+				else if (string.Equals(propertyName, "values", StringComparison.OrdinalIgnoreCase)
+					&& reader.TokenType == JsonTokenType.StartArray)
+				{
+					var valuesList = new List<string>();
+					while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+					{
+						if (reader.TokenType == JsonTokenType.String)
 						{
-							var valuesList = new List<string>();
-							while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+							string? value = reader.GetString();
+							if (value is not null)
 							{
-								if (reader.TokenType == JsonTokenType.String)
-								{
-									string? value = reader.GetString();
-									if (value is not null)
-									{
-										valuesList.Add(value);
-									}
-								}
+								valuesList.Add(value);
 							}
-							values = new StringValues([.. valuesList]);
 						}
-						else if (reader.TokenType == JsonTokenType.String)
+						else
 						{
-							string? singleValue = reader.GetString();
-							values = singleValue is not null ? new StringValues(singleValue) : StringValues.Empty;
+							reader.Skip();
 						}
-						break;
+					}
+					values = new StringValues([.. valuesList]);
+				}
+				else if (string.Equals(propertyName, "values", StringComparison.OrdinalIgnoreCase)
+					&& reader.TokenType == JsonTokenType.String)
+				{
+					string? singleValue = reader.GetString();
+					values = singleValue is not null ? new StringValues(singleValue) : StringValues.Empty;
+				}
+				else
+				{
+					// Unknown property, or a value of an unexpected shape: step over it whole so that a
+					// nested object or array cannot be mistaken for this entry's own tokens.
+					reader.Skip();
 				}
 			}
 		}

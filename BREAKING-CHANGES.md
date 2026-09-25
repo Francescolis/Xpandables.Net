@@ -292,6 +292,19 @@ the argument broke that contract. Empty-ordering is unchanged (empty sorts befor
 
 **Migration.** Pass the comparer you mean; `Comparer<T>.Default` reproduces the previous ordering.
 
+### `ElementEntry` no longer converts implicitly to `string`
+
+| Before | After |
+|---|---|
+| `string text = entry;` | `string text = entry.ToString();` (or `$"{entry}"`) |
+| `string value = collection["X"]!;` (silently produced `"X: value"`) | `string? value = collection["X"]?.Values;` |
+
+**Why.** The conversion returned the display text `"key: v1,v2"`, not the value. An assignment that looks like reading
+a value compiled into formatting the whole entry; a lossy, surprising conversion has to be spelled out.
+
+**Migration.** Call `ToString()` where the `"key: values"` text was wanted; read `entry.Values` (a `StringValues`,
+convertible to `string`) where the value was wanted.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
