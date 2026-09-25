@@ -53,49 +53,59 @@ public static class ThrowExceptionExtensions
     }
 
     /// <summary>
-    /// Throws an InvalidOperationException if the provided Task throws an 
-    /// exception that is not an InvalidOperationException.
+    /// Awaits the provided Task and rethrows any exception that is not an InvalidOperationException
+    /// as an InvalidOperationException wrapping it.
     /// </summary>
     /// <typeparam name="T">The type of the result produced by the Task.</typeparam>
-    /// <param name="func">The Task to execute.</param>
-    /// <returns>The original Task.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when the Task 
+    /// <param name="func">The Task to await.</param>
+    /// <returns>A task that completes with the result of <paramref name="func"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown synchronously when <paramref name="func"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the Task
     /// throws an exception that is not an InvalidOperationException.</exception>
     public static Task<T> ThrowInvalidOperationException<T>(this Task<T> func)
     {
         ArgumentNullException.ThrowIfNull(func);
+        return AwaitAsync(func);
 
-        try
+        static async Task<T> AwaitAsync(Task<T> task)
         {
-            return func;
-        }
-        catch (Exception exception)
-            when (exception is not InvalidOperationException)
-        {
-            throw new InvalidOperationException(exception.Message, exception);
+            try
+            {
+                return await task.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+                when (exception is not InvalidOperationException)
+            {
+                throw new InvalidOperationException(exception.Message, exception);
+            }
         }
     }
 
     /// <summary>
-    /// Throws an InvalidOperationException if the provided Task throws an 
-    /// exception that is not an InvalidOperationException.
+    /// Awaits the provided Task and rethrows any exception that is not an InvalidOperationException
+    /// as an InvalidOperationException wrapping it.
     /// </summary>
-    /// <param name="func">The Task to execute.</param>
-    /// <returns>The original Task.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when the Task 
+    /// <param name="func">The Task to await.</param>
+    /// <returns>A task that completes when <paramref name="func"/> completes.</returns>
+    /// <exception cref="ArgumentNullException">Thrown synchronously when <paramref name="func"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the Task
     /// throws an exception that is not an InvalidOperationException.</exception>
     public static Task ThrowInvalidOperationException(this Task func)
     {
         ArgumentNullException.ThrowIfNull(func);
+        return AwaitAsync(func);
 
-        try
+        static async Task AwaitAsync(Task task)
         {
-            return func;
-        }
-        catch (Exception exception)
-            when (exception is not InvalidOperationException)
-        {
-            throw new InvalidOperationException(exception.Message, exception);
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch (Exception exception)
+                when (exception is not InvalidOperationException)
+            {
+                throw new InvalidOperationException(exception.Message, exception);
+            }
         }
     }
 }

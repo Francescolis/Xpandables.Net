@@ -2,109 +2,127 @@
 
 public sealed class ThrowExceptionExtensionsTests
 {
-    [Fact]
-    public void ThrowInvalidOperationException_Func_Success_ReturnsResult()
-    {
+	[Fact]
+	public void ThrowInvalidOperationException_Func_Success_ReturnsResult()
+	{
 		Func<int> func = () => 42;
 
-        var result = func.ThrowInvalidOperationException();
+		var result = func.ThrowInvalidOperationException();
 
-        Assert.Equal(42, result);
-    }
+		Assert.Equal(42, result);
+	}
 
-    [Fact]
-    public void ThrowInvalidOperationException_Func_ThrowsInvalidOperationException_Rethrows()
-    {
-        Func<int> func = () => throw new InvalidOperationException("expected");
-
-		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
-        Assert.Equal("expected", ex.Message);
-    }
-
-    [Fact]
-    public void ThrowInvalidOperationException_Func_ThrowsOtherException_WrapsInInvalidOperationException()
-    {
-        Func<int> func = () => throw new ArgumentException("bad arg");
+	[Fact]
+	public void ThrowInvalidOperationException_Func_ThrowsInvalidOperationException_Rethrows()
+	{
+		Func<int> func = () => throw new InvalidOperationException("expected");
 
 		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
-        Assert.IsType<ArgumentException>(ex.InnerException);
-    }
+		Assert.Equal("expected", ex.Message);
+	}
 
-    [Fact]
-    public void ThrowInvalidOperationException_Func_Null_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() => ((Func<int>)null!).ThrowInvalidOperationException());
-    }
+	[Fact]
+	public void ThrowInvalidOperationException_Func_ThrowsOtherException_WrapsInInvalidOperationException()
+	{
+		Func<int> func = () => throw new ArgumentException("bad arg");
 
-    [Fact]
-    public void ThrowInvalidOperationException_TaskOfT_Success_ReturnsTask()
-    {
+		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => func.ThrowInvalidOperationException());
+		Assert.IsType<ArgumentException>(ex.InnerException);
+	}
+
+	[Fact]
+	public void ThrowInvalidOperationException_Func_Null_ThrowsArgumentNullException()
+	{
+		Assert.Throws<ArgumentNullException>(() => ((Func<int>)null!).ThrowInvalidOperationException());
+	}
+
+	[Fact]
+	public async Task ThrowInvalidOperationException_TaskOfT_Success_ReturnsResult()
+	{
 		Task<string> task = Task.FromResult("done");
 
-		Task<string> result = task.ThrowInvalidOperationException();
+		string result = await task.ThrowInvalidOperationException();
 
-        Assert.Same(task, result);
-    }
+		Assert.Equal("done", result);
+	}
 
-    [Fact]
-    public void ThrowInvalidOperationException_TaskOfT_Faulted_ReturnsOriginalTask()
-    {
+	[Fact]
+	public async Task ThrowInvalidOperationException_TaskOfT_FaultedWithOther_WrapsInInvalidOperationException()
+	{
 		Task<string> task = Task.FromException<string>(new ArgumentException("fail"));
 
-		Task<string> result = task.ThrowInvalidOperationException();
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+			() => task.ThrowInvalidOperationException());
 
-        Assert.Same(task, result);
-    }
+		Assert.Equal("fail", ex.Message);
+		Assert.IsType<ArgumentException>(ex.InnerException);
+	}
+
+	[Fact]
+	public async Task ThrowInvalidOperationException_TaskOfT_FaultedWithInvalidOperation_Rethrows()
+	{
+		Task<string> task = Task.FromException<string>(new InvalidOperationException("already-iop"));
+
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+			() => task.ThrowInvalidOperationException());
+
+		Assert.Equal("already-iop", ex.Message);
+		Assert.Null(ex.InnerException);
+	}
 
 #pragma warning disable xUnit2014
-    [Fact]
-    public void ThrowInvalidOperationException_TaskOfT_Null_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() =>
-        {
-            ((Task<string>)null!).ThrowInvalidOperationException();
-        });
-    }
+	[Fact]
+	public void ThrowInvalidOperationException_TaskOfT_Null_ThrowsArgumentNullException()
+	{
+		Assert.Throws<ArgumentNullException>(() =>
+		{
+			((Task<string>)null!).ThrowInvalidOperationException();
+		});
+	}
 #pragma warning restore xUnit2014
 
-    [Fact]
-    public void ThrowInvalidOperationException_Task_Success_ReturnsTask()
-    {
+	[Fact]
+	public async Task ThrowInvalidOperationException_Task_Success_Completes()
+	{
 		Task task = Task.CompletedTask;
 
 		Task result = task.ThrowInvalidOperationException();
+		await result;
 
-        Assert.Same(task, result);
-    }
+		Assert.True(result.IsCompletedSuccessfully);
+	}
 
-    [Fact]
-    public void ThrowInvalidOperationException_Task_Faulted_ReturnsOriginalTask()
-    {
-        var task = Task.FromException(new InvalidOperationException("already-iop"));
+	[Fact]
+	public async Task ThrowInvalidOperationException_Task_FaultedWithInvalidOperation_Rethrows()
+	{
+		var task = Task.FromException(new InvalidOperationException("already-iop"));
 
-		Task result = task.ThrowInvalidOperationException();
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+			() => task.ThrowInvalidOperationException());
 
-        Assert.Same(task, result);
-    }
+		Assert.Equal("already-iop", ex.Message);
+		Assert.Null(ex.InnerException);
+	}
 
-    [Fact]
-    public void ThrowInvalidOperationException_Task_FaultedWithOther_ReturnsOriginalTask()
-    {
-        var task = Task.FromException(new ArgumentNullException("param"));
+	[Fact]
+	public async Task ThrowInvalidOperationException_Task_FaultedWithOther_WrapsInInvalidOperationException()
+	{
+		var task = Task.FromException(new ArgumentNullException("param"));
 
-		Task result = task.ThrowInvalidOperationException();
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+			() => task.ThrowInvalidOperationException());
 
-        Assert.Same(task, result);
-    }
+		Assert.IsType<ArgumentNullException>(ex.InnerException);
+	}
 
 #pragma warning disable xUnit2014
-    [Fact]
-    public void ThrowInvalidOperationException_Task_Null_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() =>
-        {
-            ((Task)null!).ThrowInvalidOperationException();
-        });
-    }
+	[Fact]
+	public void ThrowInvalidOperationException_Task_Null_ThrowsArgumentNullException()
+	{
+		Assert.Throws<ArgumentNullException>(() =>
+		{
+			((Task)null!).ThrowInvalidOperationException();
+		});
+	}
 #pragma warning restore xUnit2014
 }

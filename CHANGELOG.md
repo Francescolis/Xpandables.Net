@@ -11,6 +11,9 @@
   `{a, b}`).
 - **Fixed** `Optional<T>`: a `null` payload now produces an empty optional. `Optional.Some<string?>(null)` used to
   report a value while `Value` threw. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `ThrowInvalidOperationException(Task)` and `ThrowInvalidOperationException<T>(Task<T>)` returned the
+  task unobserved, so a failure never became an `InvalidOperationException`. They now await it; the returned task
+  is a new task, not the argument.
 
 ## v10.0.15 - 2026-09-12
 
