@@ -218,6 +218,31 @@ the `RegisterAssemblies` / `AddXCacheTypeResolver()` calls with `services.AddXCa
 `services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type> { ["Order"] = typeof(Order) }))`.
 `services.AddXCacheTypeResolver<CacheTypeResolver>()` does not work: the container cannot supply the map.
 
+### MEF service exports and reflection-based `AddXServices` removed
+
+| Before | After |
+|---|---|
+| `IAddServiceExport` / `AddServiceExport` + `[Export(typeof(IAddServiceExport))]` | `IAddService` / `AddService` (namespace `System.Composition`, no attribute) |
+| `services.AddXServiceExports(configuration)` | `services.AddXServicesGenerated(configuration)` |
+| `services.AddXServiceExports(configuration, options => ...)` | `services.AddXServicesGenerated(configuration)` |
+| `services.AddXServices(configuration, assemblies)` | `services.AddXServicesGenerated(configuration)` or `services.AddXServicesGenerated()` |
+| `ExportOptions`, `ServiceExportExtensions.ApplyServiceExports<T>` / `ApplyServiceExportsAsync<T>`, `EmptyCatalog`, `RecursiveDirectoryCatalog` | — |
+| package dependency `System.ComponentModel.Composition` | — |
+
+**Why.** MEF loads assemblies from a directory at run time and composes them by reflection
+(`RequiresUnreferencedCode`, `RequiresDynamicCode`, `RequiresAssemblyFiles`); `AddXServices` scanned assemblies with
+`GetTypes()` and `Activator.CreateInstance`. Neither can run under trimming or Native AOT. The
+`Xpandables.Generators` source generator finds the concrete `IAddService` implementations of the application and of
+its references at compile time and emits direct `new T().AddServices(...)` calls.
+
+**Migration.** Reference `Xpandables.Generators` (`PrivateAssets="all"`). Change `IAddServiceExport` /
+`AddServiceExport` implementations to `IAddService` / `AddService` and remove `[Export]`; the class must be concrete,
+non-generic and have an accessible parameterless constructor (otherwise the generator reports warning `XSR001` and
+skips it). Replace the calls with `services.AddXServicesGenerated(configuration)`, which calls
+`AddServices(services, configuration)` on each implementation, or `services.AddXServicesGenerated()`, which calls
+`AddServices(services)`. Plugins dropped into a folder at run time are no longer discovered: reference them at build
+time.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
