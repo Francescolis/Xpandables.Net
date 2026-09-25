@@ -86,6 +86,15 @@
   context: it added `OptionalJsonContext` to the already locked `TypeInfoResolverChain`. The factory no longer
   touches the options; `OptionalJsonConverter<T>` takes the value's metadata from the caller's options and falls
   back to `OptionalJsonContext` for the primitive types it declares.
+- **Fixed** `ElementEntryContext.Default.ElementEntry` and `ElementCollectionContext.Default.ElementEntry` threw
+  `NotSupportedException` on every read (the generated metadata cannot instantiate `StringValues`).
+  `ElementEntry` now carries `[JsonConverter(typeof(ElementEntryJsonConverter))]`, so every context and options
+  instance uses the hand-written converter. `ElementEntryJsonConverterFactory` no longer adds `ElementEntryContext`
+  to the options' locked `TypeInfoResolverChain` (which threw `InvalidOperationException` from a source-generated
+  context). An entry with no string value (`{"key":"a","values":[]}`) now throws `JsonException` instead of
+  `ArgumentOutOfRangeException`. `ElementEntryJsonConverter` now always writes `values` as an array — a
+  single-value entry is `["v"]`, no longer `"v"`; the reader accepts both. `ElementCollection`'s JSON output is
+  unchanged. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

@@ -323,6 +323,23 @@ same as it already did for other malformed cipher text (e.g. wrong key, corrupte
 **Migration.** Treat an empty `EncryptedValue.Value` as invalid input; catch `CryptographicException` where a
 tampered or truncated cipher text must be handled, same as for any other decrypt failure.
 
+### `ElementEntryJsonConverter` writes `values` as an array; an entry without values throws `JsonException`
+
+| Before | After |
+|---|---|
+| `ElementEntryJsonConverter` wrote a single-value entry as `{"key":"k","values":"v"}` | `{"key":"k","values":["v"]}` |
+| Reading `{"key":"k","values":[]}` or `{"key":"k"}` threw `ArgumentOutOfRangeException` | throws `JsonException` |
+| `ElementEntryContext.Default.ElementEntry` / `ElementCollectionContext.Default.ElementEntry` threw `NotSupportedException` on read | they read and write through `ElementEntryJsonConverter` |
+
+**Why.** `ElementEntry` now declares `[JsonConverter(typeof(ElementEntryJsonConverter))]` so the public
+source-generated contexts can read it. Writing through those contexts always produced an array, and so does
+`ElementCollection`; the converter now matches, so an entry has one JSON shape whichever path writes it. A JSON
+payload that cannot form an entry is a JSON error, not an argument error.
+
+**Migration.** Readers of this library's output need no change: the reader still accepts a single string. A
+consumer that parsed `values` as a string for single-value entries must accept an array. Catch `JsonException`
+(not `ArgumentOutOfRangeException`) around deserialization of untrusted entries.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

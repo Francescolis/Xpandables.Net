@@ -39,11 +39,6 @@ public sealed class ElementEntryJsonConverterFactory : JsonConverterFactory
 		ArgumentNullException.ThrowIfNull(typeToConvert);
 		ArgumentNullException.ThrowIfNull(options);
 
-		if (options.TypeInfoResolverChain.FirstOrDefault(resolver => resolver is ElementEntryContext) is null)
-		{
-			options.TypeInfoResolverChain.Add(ElementEntryContext.Default);
-		}
-
 		return new ElementEntryJsonConverter();
 	}
 }
@@ -51,6 +46,11 @@ public sealed class ElementEntryJsonConverterFactory : JsonConverterFactory
 /// <summary>
 /// JSON converter for ElementEntry that provides clean serialization optimized for AOT scenarios.
 /// </summary>
+/// <remarks>
+/// <see cref="ElementEntry"/> carries this converter through <see cref="JsonConverterAttribute"/>, so every
+/// context and options instance uses it. It writes <c>{"key":"k","values":["v1","v2"]}</c> — the values are
+/// always an array — and reads the values either as an array of strings or as a single string.
+/// </remarks>
 public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 {
 	/// <inheritdoc/>
@@ -121,6 +121,11 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 			throw new JsonException("ElementEntry requires a non-null key.");
 		}
 
+		if (values.Count == 0)
+		{
+			throw new JsonException("ElementEntry requires at least one string value.");
+		}
+
 		return new ElementEntry(key, values);
 	}
 
@@ -133,25 +138,12 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 		writer.WriteStartObject();
 		writer.WriteString("key", value.Key);
 
-		writer.WritePropertyName("values");
-		if (value.Values.Count == 0)
+		writer.WriteStartArray("values");
+		foreach (string? val in value.Values)
 		{
-			writer.WriteStartArray();
-			writer.WriteEndArray();
+			writer.WriteStringValue(val);
 		}
-		else if (value.Values.Count == 1)
-		{
-			writer.WriteStringValue(value.Values[0]);
-		}
-		else
-		{
-			writer.WriteStartArray();
-			foreach (string? val in value.Values)
-			{
-				writer.WriteStringValue(val);
-			}
-			writer.WriteEndArray();
-		}
+		writer.WriteEndArray();
 
 		writer.WriteEndObject();
 	}

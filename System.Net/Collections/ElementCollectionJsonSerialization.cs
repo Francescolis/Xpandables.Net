@@ -49,8 +49,7 @@ public sealed class ElementCollectionJsonConverterFactory : JsonConverterFactory
 /// <see cref="ElementCollection"/> property such as <c>Result.Errors</c> null.</remarks>
 public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollection>
 {
-	// Entries are read with the hand-written converter: the source-generated ElementEntryContext cannot
-	// instantiate the read-only StringValues and throws NotSupportedException on every read.
+	// ElementEntry's own converter, called directly so entries need no metadata from the caller's options.
 	private static readonly ElementEntryJsonConverter s_entryConverter = new();
 
 	/// <inheritdoc/>
@@ -102,7 +101,7 @@ public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollec
 
 		foreach (ElementEntry entry in value)
 		{
-			JsonSerializer.Serialize(writer, entry, typeof(ElementEntry), ElementEntryContext.Default);
+			s_entryConverter.Write(writer, entry, options);
 		}
 
 		writer.WriteEndArray();

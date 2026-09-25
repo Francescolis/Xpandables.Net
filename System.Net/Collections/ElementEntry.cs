@@ -31,6 +31,7 @@ namespace System.Collections;
 /// <para>For serialization and deserialization of <see cref="ElementEntry"/> instances, it is recommended to use the
 /// <see cref="ElementEntryContext"/> source generation context. This approach provides better performance</para>
 /// </remarks>
+[JsonConverter(typeof(ElementEntryJsonConverter))]
 public sealed record ElementEntry
 {
 	/// <summary>
