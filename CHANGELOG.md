@@ -128,6 +128,10 @@
 - **Fixed** `AsyncPagedEnumerable<T>.DisposeAsync`/`Dispose` released the source while the pagination computation
   could still be enumerating it. Disposal now cancels the computation, waits for it to end (`Dispose` releases as
   its continuation), then disposes the source.
+- **Added** `AsyncPagedEnumerable.Create(IQueryable<T>, Func<IQueryable<T>, CancellationToken, ValueTask<long>>
+  totalCountAsync, CursorOptions<T>? = null, PaginationStrategy = Manual)`: counts the `Skip`/`Take`-free query
+  asynchronously instead of the blocking `LongCount()`. A literal `null` second argument to `Create(query, …)` is
+  now ambiguous (CS0121). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

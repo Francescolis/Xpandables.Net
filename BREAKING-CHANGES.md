@@ -418,6 +418,23 @@ pagination are unchanged, only the extra enumeration is gone. Code that relied o
 in this specific interleaving (an unusual thing to depend on) must trigger that second pass itself, e.g. by calling
 `GetAsyncEnumerator` again after `GetPaginationAsync` completes.
 
+### `AsyncPagedEnumerable.Create(query, null)` is ambiguous
+
+| Before | After |
+|---|---|
+| `AsyncPagedEnumerable.Create(query, null)` and `Create(query, null, null)` bound `Create(IQueryable<T>, CursorOptions<T>?, Func<CancellationToken, ValueTask<Pagination>>?, PaginationStrategy)` | error CS0121: ambiguous with the new `Create(IQueryable<T>, Func<IQueryable<T>, CancellationToken, ValueTask<long>>, CursorOptions<T>?, PaginationStrategy)` |
+
+Calls without a literal `null` second argument — `Create(query)`, `Create(query, cursorOptions)`,
+`Create(query, cursorOptions: null)`, `Create(query, paginationFactory: f)` — bind as before. Compiled binaries
+are not affected.
+
+**Why.** Without a pagination factory the total count is the synchronous `LongCount()` of the query, which blocks
+the calling thread on a database provider. The new overload takes an asynchronous count delegate (for example EF
+Core's `LongCountAsync`). A literal `null` converts to both `CursorOptions<T>?` and that delegate, so the compiler
+cannot choose.
+
+**Migration.** Drop the argument (`Create(query)`) or name it (`Create(query, cursorOptions: null)`).
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

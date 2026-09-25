@@ -235,4 +235,42 @@ public sealed class AsyncPagedEnumerableTests
 			}
 		});
 	}
+
+	[Fact]
+	public async Task Create_FromQueryable_WithAsyncCount_CountsTheNormalizedQueryOnce()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 10).AsQueryable().Skip(2).Take(3);
+		int calls = 0;
+		IQueryable<int>? counted = null;
+
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			query,
+			(normalized, _) =>
+			{
+				calls++;
+				counted = normalized;
+				return new ValueTask<long>(normalized.LongCount());
+			});
+
+		Pagination first = await sut.GetPaginationAsync();
+		Pagination second = await sut.GetPaginationAsync();
+		Pagination synchronous = await AsyncPagedEnumerable.Create(query).GetPaginationAsync();
+
+		Assert.Equal(1, calls);
+		Assert.Equal(10, counted!.Count());
+		Assert.Equal(synchronous, first);
+		Assert.Equal(first, second);
+		Assert.Equal([3, 4, 5], await sut.ToListAsync());
+	}
+
+	[Fact]
+	public void Create_FromQueryable_WithNullAsyncCount_ThrowsArgumentNull()
+	{
+		Func<IQueryable<int>, CancellationToken, ValueTask<long>> totalCountAsync = null!;
+
+		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
+			() => AsyncPagedEnumerable.Create(new[] { 1 }.AsQueryable(), totalCountAsync));
+
+		Assert.Equal("totalCountAsync", exception.ParamName);
+	}
 }

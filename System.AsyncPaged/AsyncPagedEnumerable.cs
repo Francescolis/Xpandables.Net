@@ -74,17 +74,20 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
 	/// If null, pagination will be inferred from the query.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
+	/// <param name="totalCountAsync">Counts the query with <c>Skip</c>/<c>Take</c> removed when
+	/// <paramref name="paginationFactory"/> is null. If null, the count is the synchronous <c>LongCount()</c>.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
 	internal AsyncPagedEnumerable(
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions = null,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.None)
+		PaginationStrategy strategy = PaginationStrategy.None,
+		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync = null)
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
 		Func<CancellationToken, ValueTask<Pagination>> factory =
-			paginationFactory ?? QueryablePaginationFactory(query, cursorOptions);
+			paginationFactory ?? QueryablePaginationFactory(query, cursorOptions, totalCountAsync);
 		_core = new Core(null, query, async token => new State(await factory(token).ConfigureAwait(false), null), false, null);
 		_strategy = strategy;
 	}
@@ -172,13 +175,18 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
 		IQueryable<T> queryable,
-		CursorOptions<T>? cursorOptions)
+		CursorOptions<T>? cursorOptions,
+		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync)
 	{
 		(IQueryable<T>? normalizedQuery, int? skip, int? take) = QueryPaginationNormalizer.Normalize(queryable);
 		return async cancellationToken =>
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			long totalCountLong = normalizedQuery.LongCount();
+
+			// The synchronous count blocks the calling thread on a database provider; totalCountAsync does not.
+			long totalCountLong = totalCountAsync is null
+				? normalizedQuery.LongCount()
+				: await totalCountAsync(normalizedQuery, cancellationToken).ConfigureAwait(false);
 			int? totalCount = totalCountLong switch
 			{
 				< 0 => null,
