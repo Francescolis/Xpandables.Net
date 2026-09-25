@@ -320,6 +320,7 @@ public sealed class HttpStatusCodeExtensionsTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Found)]
     [InlineData(HttpStatusCode.PaymentRequired)]
     [InlineData(HttpStatusCode.ProxyAuthenticationRequired)]
     [InlineData(HttpStatusCode.Conflict)]
