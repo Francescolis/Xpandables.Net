@@ -141,6 +141,11 @@
 - **Fixed** `JsonSerializer.DeserializeAsyncPagedEnumerable(Stream, …)` closed the stream only when the items
   were enumerated to the end; a sequence disposed after reading only its pagination kept the stream open.
   Disposing the sequence now closes it.
+- **Fixed** paged JSON deserialization could mistake a nested property for the top-level one when a read
+  boundary fell inside an unrecognized property's value (or inside a non-array `items` value): the reader
+  resumed inside that value and read its own property names — including a nested `items` — as if they were
+  top-level. Such a value now also rewinds to its property name and waits for the whole value, as `pagination`
+  already did.
 
 ## v10.0.15 - 2026-09-12
 

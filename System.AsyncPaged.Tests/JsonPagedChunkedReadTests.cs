@@ -124,6 +124,98 @@ public sealed class JsonPagedChunkedReadTests
         Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
     }
 
+    private const string PayloadWithUnknownNestedItemsProperty =
+        """{"pagination":{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1},"meta":{"items":[{"Id":99,"Name":"Ghost"}]},"items":[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}]}""";
+
+    public static TheoryData<int> EverySplitPointForUnknownNestedItemsProperty
+    {
+        get
+        {
+            TheoryData<int> data = [];
+
+            for (int split = 1; split < Encoding.UTF8.GetByteCount(PayloadWithUnknownNestedItemsProperty); split++)
+            {
+                data.Add(split);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// A split inside an unknown property's value used to lose the same way the pagination value did (Task 3):
+    /// a failed <c>TrySkip</c> committed past the property name, so the next read resumed inside the skipped
+    /// value and treated its own nested property names — such as a nested "items" — as top-level. Here the
+    /// unknown "meta" property carries a nested "items" array that must never be mistaken for the real one.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EverySplitPointForUnknownNestedItemsProperty))]
+    public async Task Pagination_and_items_survive_a_split_inside_an_unknown_property_with_a_nested_items_array(
+        int firstReadLength)
+    {
+        PipeReader reader = PipeReader.Create(
+            new SplitStream(Encoding.UTF8.GetBytes(PayloadWithUnknownNestedItemsProperty), firstReadLength));
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(reader, s_typeInfo);
+
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        await foreach (JsonExtensionsTests.TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        Pagination pagination = await sut.GetPaginationAsync();
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
+    }
+
+    private const string PayloadWithPaginationLast =
+        """{"items":[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}],"pagination":{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}}""";
+
+    public static TheoryData<int> EverySplitPointForPaginationLast
+    {
+        get
+        {
+            TheoryData<int> data = [];
+
+            for (int split = 1; split < Encoding.UTF8.GetByteCount(PayloadWithPaginationLast); split++)
+            {
+                data.Add(split);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Mirrors <see cref="Pagination_and_items_survive_a_split_anywhere_in_the_body"/> for a payload that puts
+    /// "pagination" after "items". Only items-first enumeration is supported in that order: pagination is not
+    /// on the wire yet when items starts, so it can only be read once the items have gone by.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EverySplitPointForPaginationLast))]
+    public async Task Items_and_pagination_survive_a_split_anywhere_in_the_body_when_pagination_is_last(
+        int firstReadLength)
+    {
+        PipeReader reader = PipeReader.Create(
+            new SplitStream(Encoding.UTF8.GetBytes(PayloadWithPaginationLast), firstReadLength));
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(reader, s_typeInfo);
+
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        await foreach (JsonExtensionsTests.TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        Pagination pagination = await sut.GetPaginationAsync();
+
+        Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal(3, pagination.PageSize);
+    }
+
     /// <summary>Returns the first <c>firstReadLength</c> bytes on its first read and the rest afterwards.</summary>
     private sealed class SplitStream(byte[] data, int firstReadLength) : Stream
     {

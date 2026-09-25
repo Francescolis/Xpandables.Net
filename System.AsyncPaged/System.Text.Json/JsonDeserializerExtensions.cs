@@ -335,8 +335,13 @@ public static class JsonDeserializerExtensions
 									}
 									else
 									{
+										// A failed TrySkip leaves the reader just past the property name (Utf8JsonReader
+										// restores to where TrySkip started, not to before the name). Committing there
+										// would resume inside this value next time, so its own nested property names —
+										// such as a nested "items" — would be read as if they were top-level.
 										if (!reader.TrySkip())
 										{
+											reader = beforeToken;
 											needMoreData = true;
 											break;
 										}
@@ -344,8 +349,10 @@ public static class JsonDeserializerExtensions
 								}
 								else
 								{
+									// Same rewind, for a value under a property name this reader does not recognize.
 									if (!reader.TrySkip())
 									{
+										reader = beforeToken;
 										needMoreData = true;
 										break;
 									}
