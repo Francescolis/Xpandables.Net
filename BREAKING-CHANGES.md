@@ -435,6 +435,27 @@ cannot choose.
 
 **Migration.** Drop the argument (`Create(query)`) or name it (`Create(query, cursorOptions: null)`).
 
+### The `Stream` overloads of `JsonSerializer.DeserializeAsyncPagedEnumerable` return an owning wrapper
+
+| Before | After |
+|---|---|
+| The returned `IAsyncPagedEnumerable<T?>`'s runtime type was `AsyncPagedEnumerable<T?>`; casting to it succeeded | The runtime type is an internal wrapper that owns the stream; casting to `AsyncPagedEnumerable<T?>` throws `InvalidCastException` |
+| The caller was expected to dispose the `Stream` itself; disposing the returned sequence did not release it unless enumeration had already run to the end | Disposing the returned sequence always releases the stream (see the CHANGELOG "Fixed" entry above); disposing the `Stream` directly as well then races the wrapper's own completion of its `PipeReader` |
+
+The `PipeReader` overloads are unaffected: they never owned their reader and still return
+`AsyncPagedEnumerable<T?>` directly.
+
+**Why.** The `Stream` overloads create their own `PipeReader` over the stream, so - unlike the `PipeReader`
+overloads, which read a reader the caller supplied and still owns - they are the stream's only owner. Wrapping
+the result so disposing it also completes that `PipeReader` is what makes disposing the returned sequence
+release the stream even when its items are never enumerated (see the CHANGELOG "Fixed" entry above); the wrapper
+has no public type of its own, so the concrete type behind `IAsyncPagedEnumerable<T?>` changed.
+
+**Migration.** Depend only on `IAsyncPagedEnumerable<T?>`; drop any cast to `AsyncPagedEnumerable<T?>` on a
+sequence obtained from a `Stream` overload. Dispose the returned sequence (a `using`/`await using` declaration,
+or a synchronous `Dispose()` where only that is available) instead of disposing the `Stream` yourself; the
+sequence now owns the stream and disposing it is what releases it.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
