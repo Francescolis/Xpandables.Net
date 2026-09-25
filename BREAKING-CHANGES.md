@@ -387,7 +387,7 @@ or check the extension yourself if such files must stay unrecognised. Code that 
 
 | Before | After |
 |---|---|
-| `Create(source).WithStrategy(x)` returned a view backed by its *own*, separately materializing copy of the pagination state; disposing that view left the original instance (and the source) usable, and vice versa | The view shares the source, the computed pagination and the lifetime of the instance it was created from; disposing either one disposes the shared source once |
+| `Create(source).WithStrategy(x)` returned a view backed by its *own*, separately materializing copy of the pagination state; disposing that view left the original instance not marked disposed (the shared source was disposed by each), and vice versa | The view shares the source, the computed pagination and the lifetime of the instance it was created from; disposing either one disposes the shared source once |
 | Getting the pagination of `original` after disposing only `view` (or the reverse) succeeded | throws `ObjectDisposedException` |
 
 **Why.** The old `WithStrategy` created an independent `AsyncPagedEnumerable<T>` that captured the same

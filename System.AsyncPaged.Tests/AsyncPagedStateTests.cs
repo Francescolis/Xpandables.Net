@@ -162,7 +162,7 @@ public sealed class AsyncPagedStateTests
 	}
 
 	[Fact]
-	public async Task GetPagination_WithAPreCancelledToken_DoesNotStartTheComputation()
+	public async Task GetPagination_WithACancelledTokenBeforeComputing_ThrowsAndDoesNotStartTheComputation()
 	{
 		int calls = 0;
 		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
@@ -182,32 +182,75 @@ public sealed class AsyncPagedStateTests
 	}
 
 	[Fact]
-	public async Task DisposeAsync_SourceDisposalThrows_StillDisposesAndLeavesTheInstanceUsable()
+	public async Task GetPagination_WithACancelledTokenAfterComputing_ReturnsTheCachedPagination()
 	{
-		var source = new ThrowingDisposeSource();
-		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+		int calls = 0;
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			AsyncEnumerable.Range(0, 3),
+			_ =>
+			{
+				calls++;
+				return ValueTask.FromResult(Pagination.FromTotalCount(3));
+			});
 
-		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.DisposeAsync().AsTask());
+		Pagination first = await sut.GetPaginationAsync();
 
-		// The instance is marked disposed before the throw (owner/lifetime cleanup happens in a finally),
-		// so a second call is a silent no-op rather than a second throw.
-		await sut.DisposeAsync();
+		using CancellationTokenSource cts = new();
+		cts.Cancel();
 
-		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => sut.GetPaginationAsync());
+		// A cached pagination is returned regardless of the token, matching the pre-rewrite fast path: only a
+		// caller that would actually start or wait for the computation is denied by a pre-cancelled token.
+		Pagination second = await sut.GetPaginationAsync(cts.Token);
+
+		Assert.Equal(first, second);
+		Assert.Equal(1, calls);
 	}
 
 	[Fact]
-	public async Task Dispose_SourceDisposalThrows_StillDisposesAndLeavesTheInstanceUsable()
+	public async Task DisposeAsync_SourceDisposalThrows_StillReleasesTheLifetime()
 	{
 		var source = new ThrowingDisposeSource();
-		var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(source);
+		CancellationToken capturedToken = default;
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			source,
+			token =>
+			{
+				capturedToken = token;
+				return ValueTask.FromResult(Pagination.FromTotalCount(0));
+			});
+
+		// Computes first so Dispose takes the "nothing in flight, release now" path straight into the
+		// source's throwing DisposeAsync, exercising the try/finally around it.
+		_ = await sut.GetPaginationAsync();
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.DisposeAsync().AsTask());
+
+		// The lifetime CancellationTokenSource backing capturedToken was disposed in the finally, despite the
+		// source's DisposeAsync throwing: accessing WaitHandle on a token whose source is disposed throws.
+		// (On the pre-fix code, the throw from the source's DisposeAsync exited the method before this line
+		// was ever reached, so the token's source was never disposed and this assertion failed.)
+		_ = Assert.Throws<ObjectDisposedException>(() => capturedToken.WaitHandle);
+	}
+
+	[Fact]
+	public async Task Dispose_SourceDisposalThrows_StillReleasesTheLifetime()
+	{
+		var source = new ThrowingDisposeSource();
+		CancellationToken capturedToken = default;
+		var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(
+			source,
+			token =>
+			{
+				capturedToken = token;
+				return ValueTask.FromResult(Pagination.FromTotalCount(0));
+			});
+
+		_ = await sut.GetPaginationAsync();
 
 		_ = Assert.Throws<InvalidOperationException>(sut.Dispose);
 
-		// Same idempotency guarantee as the async path.
-		sut.Dispose();
-
-		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => sut.GetPaginationAsync());
+		// Same guarantee as the async path, pinned through the synchronous Release() path.
+		_ = Assert.Throws<ObjectDisposedException>(() => capturedToken.WaitHandle);
 	}
 
 	[Fact]

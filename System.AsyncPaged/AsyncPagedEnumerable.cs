@@ -105,8 +105,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
 		// One read: the items and the pagination handed to the enumerator come from the same moment. If the
-		// computation is still pending (or has not started), the enumerator starts with Pagination.Empty, as
-		// before this rewrite; it observes the real Pagination once the computation completes.
+		// computation is still pending (or has not started), this enumerator starts with Pagination.Empty, as
+		// before this rewrite; it never later reflects the completed Pagination (the value is copied into it
+		// here, not observed live) — only a GetAsyncEnumerator call made after the computation completes sees it.
 		Task<State>? state = _core.PublishedState;
 		Pagination initial = state is { IsCompletedSuccessfully: true } ? state.Result.Pagination : Pagination.Empty;
 
@@ -125,6 +126,17 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
 		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
+
+		// A cached pagination is returned regardless of the token, matching the pre-rewrite fast path: a
+		// caller that only wants an already-computed value should not be denied it by an incidentally
+		// cancelled token. Only a caller that would actually start or wait for the computation observes a
+		// pre-cancelled token.
+		Task<State>? published = _core.PublishedState;
+		if (published is { IsCompletedSuccessfully: true })
+		{
+			return (await published.ConfigureAwait(false)).Pagination;
+		}
+
 		cancellationToken.ThrowIfCancellationRequested();
 
 		// The shared computation runs under the instance lifetime; each caller observes only its own token.
