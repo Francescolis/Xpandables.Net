@@ -27,10 +27,14 @@ namespace System.Results;
 /// </summary>
 public static partial class ResultExtensions
 {
-	private static readonly bool s_isDevelopment =
-		(Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-			?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
-			?? "Development") == "Development";
+	private static readonly bool s_isDevelopment = IsDevelopmentEnvironment(
+		Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"),
+		Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"));
+
+	// Exception messages reach HTTP clients only in Development. Like ASP.NET Core, an unset environment is
+	// Production and the name is compared case-insensitively.
+	internal static bool IsDevelopmentEnvironment(string? dotnetEnvironment, string? aspnetcoreEnvironment) =>
+		string.Equals(dotnetEnvironment ?? aspnetcoreEnvironment, "Development", StringComparison.OrdinalIgnoreCase);
 
 	private static readonly HashSet<string> s_problemDetailsFields = new(StringComparer.OrdinalIgnoreCase)
 	{

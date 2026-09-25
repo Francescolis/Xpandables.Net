@@ -1,6 +1,7 @@
 ﻿using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
+using System.Reflection;
 using System.Results;
 
 namespace System.Net.Tests;
@@ -419,4 +420,23 @@ public sealed class ResultExtensionsTests
         collection.TryGetEntry(key, out ElementEntry? entry)
             ? string.Join("|", entry.Values.ToArray())
             : "<missing>";
+
+    // The decision is read once into a static field, so it is tested through the helper that computes it
+    // rather than through ToResult(Exception), which would depend on the test machine's environment.
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("Development", null, true)]
+    [InlineData(null, "Development", true)]
+    [InlineData("development", null, true)]
+    [InlineData("Production", null, false)]
+    [InlineData(null, "Staging", false)]
+    [InlineData("Production", "Development", false)]
+    public void IsDevelopmentEnvironment_DefaultsToProductionWhenUnset(string? dotnet, string? aspnetcore, bool expected)
+    {
+        MethodInfo method = typeof(ResultExtensions).GetMethod(
+            "IsDevelopmentEnvironment", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.NotNull(method);
+
+        Assert.Equal(expected, (bool)method.Invoke(null, [dotnet, aspnetcore])!);
+    }
 }

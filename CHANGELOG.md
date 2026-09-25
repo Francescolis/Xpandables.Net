@@ -95,6 +95,10 @@
   `ArgumentOutOfRangeException`. `ElementEntryJsonConverter` now always writes `values` as an array — a
   single-value entry is `["v"]`, no longer `"v"`; the reader accepts both. `ElementCollection`'s JSON output is
   unchanged. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `ResultExtensions.ToResult(Exception)` treated a process with neither `DOTNET_ENVIRONMENT` nor
+  `ASPNETCORE_ENVIRONMENT` set as Development and put `exception.Message` into the `Title` returned to HTTP
+  clients. An unset environment is now Production, as in ASP.NET Core, and the name is compared
+  case-insensitively. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

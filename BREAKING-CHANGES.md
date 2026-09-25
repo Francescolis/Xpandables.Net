@@ -340,6 +340,20 @@ payload that cannot form an entry is a JSON error, not an argument error.
 consumer that parsed `values` as a string for single-value entries must accept an array. Catch `JsonException`
 (not `ArgumentOutOfRangeException`) around deserialization of untrusted entries.
 
+### `ToResult(Exception)` treats an unset environment as Production
+
+| Before | After |
+|---|---|
+| Neither `DOTNET_ENVIRONMENT` nor `ASPNETCORE_ENVIRONMENT` set → Development: `Title` = `exception.Message` | → Production: `Title` = the status code's generic title |
+| `DOTNET_ENVIRONMENT=development` (lower case) → not Development | → Development |
+
+**Why.** ASP.NET Core defaults to Production when no environment is configured and compares environment names
+case-insensitively. Defaulting to Development leaked exception messages to HTTP clients of every host that did not
+set the variable, which is the usual case in production.
+
+**Migration.** Set `DOTNET_ENVIRONMENT=Development` (or `ASPNETCORE_ENVIRONMENT=Development`) on machines where
+exception messages should appear in `Title`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
