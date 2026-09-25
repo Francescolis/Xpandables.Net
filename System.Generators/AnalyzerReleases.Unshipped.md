@@ -8,3 +8,4 @@ Rule ID | Category | Severity | Notes
 XDQ001 | Usage | Error | [DataQueryArgs] type must be partial
 XDQ002 | Usage | Error | [DataQueryArgs] type shape not supported
 XDQ003 | Usage | Error | int property cannot carry a paging marker
+XSR001 | Usage | Warning | Service type has no accessible parameterless constructor
