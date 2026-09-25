@@ -30,6 +30,7 @@ public static class MimeTypes
 	/// <summary>
 	/// Gets a read-only mapping of file extensions to MIME types.
 	/// </summary>
+	/// <remarks>Keys are compared with <see cref="StringComparer.OrdinalIgnoreCase"/>.</remarks>
 	public static FrozenDictionary<string, string> Mappings => s_mimeTypes;
 
 	private static readonly FrozenDictionary<string, string> s_mimeTypes =
@@ -416,10 +417,10 @@ public static class MimeTypes
 				{ ".xwd", "image/x-xwindowdump" },
 				{ ".z", "application/x-compress" },
 				{ ".zip", "application/x-zip-compressed" },
-		}.ToFrozenDictionary();
+		}.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
-	// Looks up a span without materializing the extension as a string. The dictionary keeps the default
-	// (ordinal, case-sensitive) string comparer it has always had, so lookups stay case-sensitive.
+	// Looks up a span without materializing the extension as a string, with the dictionary's
+	// OrdinalIgnoreCase comparer.
 	private static readonly FrozenDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> s_spanLookup =
 		s_mimeTypes.GetAlternateLookup<ReadOnlySpan<char>>();
 
@@ -429,7 +430,7 @@ public static class MimeTypes
 	/// <param name="filePath">The file path to act on.</param>
 	/// <returns>A string that represents the MIME type of the
 	/// specified file path or null if not found.</returns>
-	/// <remarks>The extension is matched case-sensitively against <see cref="Mappings"/>. A <see langword="null"/>,
+	/// <remarks>The extension is matched case-insensitively (ordinal) against <see cref="Mappings"/>. A <see langword="null"/>,
 	/// empty or extension-less path returns <see langword="null"/>.</remarks>
 	public static string? GetMimeType(string filePath) =>
 		TryGetMimeType(filePath.AsSpan(), out string? mimeType) ? mimeType : null;
@@ -438,7 +439,7 @@ public static class MimeTypes
 	/// Attempts to get the MIME type of the given file path without allocating.
 	/// </summary>
 	/// <remarks>The extension is the text from the last '.' of the last path segment (as returned by
-	/// <see cref="Path.GetExtension(ReadOnlySpan{char})"/>), matched case-sensitively against
+	/// <see cref="Path.GetExtension(ReadOnlySpan{char})"/>), matched case-insensitively (ordinal) against
 	/// <see cref="Mappings"/>. Invalid path characters do not throw.</remarks>
 	/// <param name="filePath">The file path to act on.</param>
 	/// <param name="mimeType">When this method returns <see langword="true"/>, the MIME type of the extension;

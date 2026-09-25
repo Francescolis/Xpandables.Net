@@ -43,7 +43,10 @@
 - **Removed** helpers that duplicate the BCL: `DateOnlyJsonConverter`/`TimeOnlyJsonConverter` (+ nullable
   variants), `DeserializeAnonymousType`, and `QueryableEmpty<T>`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Added** `MimeTypes.TryGetMimeType(ReadOnlySpan<char>, out string?)`, an allocation-free lookup;
-  `GetMimeType(string)` now delegates to it with unchanged results (the lookup stays case-sensitive).
+  `GetMimeType(string)` now delegates to it.
+- **Fixed** `MimeTypes` matched extensions case-sensitively (`GetMimeType("photo.JPG")` returned `null`):
+  `ToFrozenDictionary()` dropped the table's `OrdinalIgnoreCase` comparer. Lookups and `Mappings` are now
+  case-insensitive. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Added** a `MemoryAwareCache<TKey, TValue>(cleanupInterval, maxAge, TimeProvider)` constructor: the cleanup timer
   and entry ages come from the `TimeProvider`. The existing constructor uses `TimeProvider.System`.
 - **Fixed** `MemoryAwareCache.Dispose()`: two concurrent calls could both run the disposal. The first call now wins

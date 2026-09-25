@@ -547,8 +547,8 @@ string? type = MimeTypes.GetMimeType("reports/2026.pdf");      // "application/p
 if (MimeTypes.TryGetMimeType(path.AsSpan(), out string? mimeType)) { /* ... */ }
 ```
 
-`MimeTypes.Mappings` is the read-only extension → MIME type table. Extensions are matched case-sensitively
-(`".PDF"` is not found); a path without an extension returns `null`.
+`MimeTypes.Mappings` is the read-only extension → MIME type table. Extensions are matched case-insensitively
+(`".PDF"` and `".pdf"` both match); a path without an extension returns `null`.
 
 ### Weak-reference cache
 

@@ -363,6 +363,24 @@ from ASP.NET Core's request-aborted handling, which then reported a cancelled re
 **Migration.** Code that caught `InvalidOperationException` to handle cancellation must catch
 `OperationCanceledException`.
 
+### `MimeTypes` matches extensions case-insensitively
+
+| Before | After |
+|---|---|
+| `MimeTypes.GetMimeType("REPORT.PDF")` → `null` (only the exact-case `.pdf` matched) | → `"application/pdf"` |
+| `MimeTypes.Mappings[".JSON"]` threw `KeyNotFoundException`; `Mappings.ContainsKey(".JSON")` was `false` | → `"application/json"`; `true` |
+| `MimeTypes.Mappings.Comparer` was `EqualityComparer<string>.Default` (ordinal, case-sensitive) | `StringComparer.OrdinalIgnoreCase` |
+
+Results for lower-case extensions, unknown extensions and paths without an extension are unchanged.
+
+**Why.** The table was always declared with `StringComparer.OrdinalIgnoreCase` and is taken from ASP.NET Core's
+case-insensitive `FileExtensionContentTypeProvider`, but `ToFrozenDictionary()` was called without a comparer and
+silently dropped it, so `photo.JPG` had no MIME type.
+
+**Migration.** Code that relied on `null` for an upper- or mixed-case extension now receives the MIME type; normalise
+or check the extension yourself if such files must stay unrecognised. Code that enumerates `Mappings` or reads
+`Mappings.Comparer` sees the same 381 entries with a case-insensitive comparer.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
