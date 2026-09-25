@@ -107,8 +107,7 @@ public static class JsonSerializerExtensions
 			ArgumentNullException.ThrowIfNull(pagedEnumerable);
 			ArgumentNullException.ThrowIfNull(context);
 
-			var jsonTypeInfo = (JsonTypeInfo<TValue>)(context.GetTypeInfo(typeof(TValue))
-				?? throw new InvalidOperationException($"The type '{typeof(TValue)}' is not registered in the provided JsonSerializerContext."));
+			JsonTypeInfo<TValue> jsonTypeInfo = GetRequiredTypeInfo<TValue>(context);
 
 			return SerializeAsyncPagedCoreGenericAsync(
 				utf8Json,
@@ -136,8 +135,7 @@ public static class JsonSerializerExtensions
 			ArgumentNullException.ThrowIfNull(pagedEnumerable);
 			ArgumentNullException.ThrowIfNull(context);
 
-			var jsonTypeInfo = (JsonTypeInfo<TValue>)(context.GetTypeInfo(typeof(TValue))
-				?? throw new InvalidOperationException($"The type '{typeof(TValue)}' is not registered in the provided JsonSerializerContext."));
+			JsonTypeInfo<TValue> jsonTypeInfo = GetRequiredTypeInfo<TValue>(context);
 
 			return SerializeAsyncPagedToStreamAsync(
 				utf8Json,
@@ -146,6 +144,15 @@ public static class JsonSerializerExtensions
 				cancellationToken);
 		}
 	}
+
+	/// <summary>
+	/// Resolves the metadata of <typeparamref name="T"/> from a source-generated context.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">The context does not register <typeparamref name="T"/>.</exception>
+	internal static JsonTypeInfo<T> GetRequiredTypeInfo<T>(JsonSerializerContext context) =>
+		(JsonTypeInfo<T>)(context.GetTypeInfo(typeof(T))
+			?? throw new InvalidOperationException(
+				$"The type '{typeof(T)}' is not registered in the provided JsonSerializerContext."));
 
 	private static async Task SerializeAsyncPagedToStreamAsync<T>(
 		Stream stream,

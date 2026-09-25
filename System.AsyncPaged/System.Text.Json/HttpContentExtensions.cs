@@ -67,8 +67,7 @@ public static class HttpContentExtensions
 		ArgumentNullException.ThrowIfNull(content);
 		ArgumentNullException.ThrowIfNull(context);
 
-		var jsonTypeInfo = (JsonTypeInfo<TValue>)(context.GetTypeInfo(typeof(TValue))
-			?? throw new InvalidOperationException($"The type '{typeof(TValue)}' is not registered in the provided JsonSerializerContext."));
+		JsonTypeInfo<TValue> jsonTypeInfo = JsonSerializerExtensions.GetRequiredTypeInfo<TValue>(context);
 
 		return ReadFromJsonAsAsyncPagedEnumerableCore(content, jsonTypeInfo, strategy, cancellationToken);
 	}

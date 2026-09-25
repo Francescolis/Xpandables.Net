@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipelines;
 using System.Linq;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -507,6 +508,17 @@ public sealed class JsonExtensionsTests
         using var buffer = new MemoryStream();
         await JsonSerializer.SerializeAsyncPaged(buffer, CreateTestPagedEnumerable(), s_jsonTypeInfo);
         return buffer.ToArray();
+    }
+
+    [Fact]
+    public void ReadFromJsonAsAsyncPagedEnumerable_WithAContextMissingTheType_Throws()
+    {
+        using var content = new StringContent("{}");
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() =>
+            content.ReadFromJsonAsAsyncPagedEnumerable<Guid>(new TestItemJsonContext()));
+
+        Assert.Equal("The type 'System.Guid' is not registered in the provided JsonSerializerContext.", ex.Message);
     }
 }
 
