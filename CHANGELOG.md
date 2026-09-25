@@ -14,6 +14,8 @@
 - **Fixed** `ThrowInvalidOperationException(Task)` and `ThrowInvalidOperationException<T>(Task<T>)` returned the
   task unobserved, so a failure never became an `InvalidOperationException`. They now await it; the returned task
   is a new task, not the argument.
+- **Fixed** `TextGenerator.cs` was saved as Windows-1252; the accented characters of `LookupCharacters` depended on
+  the build machine's code page and became U+FFFD elsewhere. The file is UTF-8 now.
 
 ## v10.0.15 - 2026-09-12
 

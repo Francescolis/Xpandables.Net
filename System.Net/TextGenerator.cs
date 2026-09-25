@@ -1,4 +1,4 @@
-/*******************************************************************************
+ï»¿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -31,7 +31,7 @@ public static class TextGenerator
 	/// The lookup characters used to generate random string.  
 	/// </summary>  
 	public const string LookupCharacters = "abcdefghijklmonpqrstuvwxyzABCDEFGH" +
-		"IJKLMNOPQRSTUVWXYZ0123456789,;!(-è_çàà)=@%µ£¨//?§/.?";
+		"IJKLMNOPQRSTUVWXYZ0123456789,;!(-Ã¨_Ã§Ã Ã )=@%ÂµÂ£Â¨//?Â§/.?";
 
 	/// <summary>  
 	/// Generates a random string of the specified length using the default   

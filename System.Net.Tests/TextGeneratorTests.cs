@@ -91,4 +91,15 @@ public sealed class TextGeneratorTests
         Assert.Contains("0", TextGenerator.LookupCharacters);
         Assert.Contains("!", TextGenerator.LookupCharacters);
     }
+
+    [Fact]
+    public void LookupCharacters_NonAsciiTail_IsDecodedAsIntended()
+    {
+        // Code points, not literals, so the assertion does not depend on how this file is encoded.
+        // Intended: e-grave, c-cedilla, a-grave, a-grave, micro sign, pound sign, diaeresis, section sign.
+        int[] nonAscii = [.. TextGenerator.LookupCharacters.Where(static c => c > 0x7F).Select(static c => (int)c)];
+
+        Assert.Equal([0xE8, 0xE7, 0xE0, 0xE0, 0xB5, 0xA3, 0xA8, 0xA7], nonAscii);
+        Assert.EndsWith("/.?", TextGenerator.LookupCharacters, StringComparison.Ordinal);
+    }
 }
