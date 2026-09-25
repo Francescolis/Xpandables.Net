@@ -68,6 +68,7 @@ internal static class Program
 			await StageAsync("data-predicates", () => { ExerciseDataPredicates(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
+			await StageAsync("data-leases", ExerciseDataLeasesAsync).ConfigureAwait(false);
 			await StageAsync("events-sqlite", ExerciseEventsSqliteAsync).ConfigureAwait(false);
 			await StageAsync("rests-client", ExerciseRestClientAsync).ConfigureAwait(false);
 			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
@@ -537,6 +538,94 @@ internal static class Program
 				scope,
 				builder.BuildCount(DataQuery.For<ProbeRow>().Where(row => row.Name != null).Build())).ConfigureAwait(false);
 			Require(count.Count == 1 && count[0] == 3, "sqlite count");
+		}
+	}
+
+	/// <summary>
+	/// Leases connections from the provider's data source: on a SQLite database file, a scope from the scope factory
+	/// runs a transaction on one pinned connection — refusing an overlapping lease — and concurrent counts outside
+	/// it, each on a connection of its own.
+	/// </summary>
+	private static async Task ExerciseDataLeasesAsync()
+	{
+		string path = Path.Combine(Path.GetTempPath(), $"xp-aotprobe-{Guid.NewGuid():N}.db");
+		DbProviderFactories.RegisterFactory("Microsoft.Data.Sqlite", SqliteFactory.Instance);
+
+		try
+		{
+			DataConnectionFactory factory = new("Microsoft.Data.Sqlite", $"Data Source={path};Pooling=False", SqlDialect.SQLite);
+			await using (factory.ConfigureAwait(false))
+			{
+				LiteDataSqlBuilder builder = new();
+				IDataConnectionScope scope = new DataConnectionScopeFactory(factory).CreateScope();
+				await using (scope.ConfigureAwait(false))
+				{
+					await ExecuteLeasedAsync(scope, new SqlQueryResult("CREATE TABLE \"ProbeRow\" (\"Id\" INTEGER NOT NULL PRIMARY KEY, \"Name\" TEXT NULL)", [])).ConfigureAwait(false);
+
+					IDataTransaction transaction = await scope.BeginTransactionAsync().ConfigureAwait(false);
+					await using (transaction.ConfigureAwait(false))
+					{
+						DataConnectionLease lease = await scope.LeaseAsync().ConfigureAwait(false);
+						await using (lease.ConfigureAwait(false))
+						{
+							Require(lease.IsPinned && lease.Transaction == transaction.DbTransaction, "lease in a transaction");
+
+							using DbCommand insert = lease.CreateCommand(builder.BuildInsert(new ProbeRow { Id = 1, Name = "one" }));
+							_ = await insert.ExecuteNonQueryAsync().ConfigureAwait(false);
+
+							bool refused = false;
+							try
+							{
+								_ = await scope.LeaseAsync().ConfigureAwait(false);
+							}
+							catch (InvalidOperationException)
+							{
+								refused = true;
+							}
+
+							Require(refused, "overlapping lease in a transaction");
+						}
+
+						await transaction.CommitAsync().ConfigureAwait(false);
+					}
+
+					SqlQueryResult count = builder.BuildCount(DataQuery.For<ProbeRow>().Where(row => row.Name != null).Build());
+					long[] counts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => CountLeasedAsync(scope, count))).ConfigureAwait(false);
+					Require(Array.TrueForAll(counts, value => value == 1), "concurrent leases");
+				}
+			}
+		}
+		finally
+		{
+			SqliteConnection.ClearAllPools();
+			try
+			{
+				File.Delete(path);
+			}
+			catch (IOException)
+			{
+				// A temporary file; the test run does not depend on its removal.
+			}
+		}
+	}
+
+	private static async Task ExecuteLeasedAsync(IDataConnectionScope scope, SqlQueryResult statement)
+	{
+		DataConnectionLease lease = await scope.LeaseAsync().ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
+		{
+			using DbCommand command = lease.CreateCommand(statement);
+			_ = await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+		}
+	}
+
+	private static async Task<long> CountLeasedAsync(IDataConnectionScope scope, SqlQueryResult count)
+	{
+		DataConnectionLease lease = await scope.LeaseAsync().ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
+		{
+			using DbCommand command = lease.CreateCommand(count);
+			return Convert.ToInt64(await command.ExecuteScalarAsync().ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
 		}
 	}
 
