@@ -73,6 +73,9 @@ public sealed class StateContextTests
 
 		Assert.Throws<InvalidOperationException>(() => context.TransitionToState(b));
 		Assert.Same(c, context.CurrentState);
+		Assert.Equal(1, context.Log.Count(entry => entry == "Exit A"));
+		Assert.DoesNotContain("Enter B", context.Log);
+		Assert.DoesNotContain(context.Log, entry => entry.StartsWith("OnTransitioned A->B", StringComparison.Ordinal));
 	}
 
 	private sealed class TestState(string name) : State<TestContext>

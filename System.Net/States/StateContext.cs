@@ -25,8 +25,11 @@ namespace System.States;
 /// the states' enter/exit methods all run on the calling thread outside any lock, so a handler may block on
 /// work that reads <see cref="CurrentState"/> or transitions this context from another thread. The state is
 /// replaced with an atomic compare-and-swap against the state the transition started from; if another
-/// transition replaced it in the meantime, the later one throws <see cref="InvalidOperationException"/>
-/// and is not applied.
+/// transition replaced it in the meantime, the transition whose swap finds the state already replaced throws
+/// <see cref="InvalidOperationException"/>. Only the state change itself is not applied: that transition's
+/// pre-swap callbacks (<see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
+/// <see cref="StateTransitioning"/>) may already have run before the race is detected, and another thread can
+/// observe the new state before its enter callback has completed.
 /// </remarks>
 /// <typeparam name="TState">The type of the state.</typeparam>
 public abstract class StateContext<TState> : IStateContext<TState>
@@ -62,8 +65,11 @@ public abstract class StateContext<TState> : IStateContext<TState>
 	/// leaves the current state unchanged.</remarks>
 	/// <param name="state">The state to transition to.</param>
 	/// <exception cref="ArgumentNullException">Thrown when the state is null.</exception>
-	/// <exception cref="InvalidOperationException">Thrown when transition is not allowed, or when another
-	/// transition replaced the current state while this one was running.</exception>
+	/// <exception cref="InvalidOperationException">Thrown when transition is not allowed, or when the current
+	/// state no longer matches the state this transition started from (a concurrent transition, including one
+	/// re-entrantly triggered by this transition's own <see cref="OnStateTransitioning"/> or
+	/// <see cref="StateTransitioning"/>, already replaced it). This transition's own pre-swap callbacks may
+	/// already have run, but its state change is not applied.</exception>
 	public void TransitionToState(TState state)
 	{
 		ArgumentNullException.ThrowIfNull(state);
@@ -86,14 +92,17 @@ public abstract class StateContext<TState> : IStateContext<TState>
 		OnStateTransitioning(previousState, state);
 		StateTransitioning?.Invoke(this, transitionArgs);
 
+		if (!ReferenceEquals(_currentState, previousState))
+		{
+			throw CreateConcurrentTransitionException(previousState, state, _currentState);
+		}
+
 		previousState?.ExitStateContext(this);
 
 		TState? replaced = Interlocked.CompareExchange(ref _currentState, state, previousState);
 		if (!ReferenceEquals(replaced, previousState))
 		{
-			throw new InvalidOperationException(
-				$"State transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name} was not applied: " +
-				$"a concurrent transition changed the state to {replaced?.GetType().Name ?? "null"}.");
+			throw CreateConcurrentTransitionException(previousState, state, replaced);
 		}
 
 		state.EnterStateContext(this);
@@ -101,6 +110,12 @@ public abstract class StateContext<TState> : IStateContext<TState>
 		OnStateTransitioned(previousState, state);
 		StateTransitioned?.Invoke(this, transitionArgs);
 	}
+
+	private static InvalidOperationException CreateConcurrentTransitionException(
+		TState? previousState, TState state, TState? actualState) =>
+		new(
+			$"State transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name} was not applied: " +
+			$"a concurrent transition changed the state to {actualState?.GetType().Name ?? "null"}.");
 
 	/// <summary>
 	/// Determines if transition to the specified state is allowed.
