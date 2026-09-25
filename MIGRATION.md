@@ -1,5 +1,41 @@
 ﻿# Migration Guide: Architectural Enhancements (v2.0)
 
+## Migrating to Xpandables.Net 10.1.0
+
+| Removed / changed | Use instead |
+|---|---|
+| `AddXServiceExports`, `IAddServiceExport`, `AddServiceExport`, `ExportOptions`, `RecursiveDirectoryCatalog` (MEF) | Implement `IAddService` (or derive `AddService`), add `Xpandables.Generators`, call `services.AddXServicesGenerated(configuration)` |
+| `AddXServices(assemblies)` (reflection) | `services.AddXServicesGenerated(configuration)` |
+| `CacheTypeResolver.RegisterAssemblies(...)`, `AddXCacheTypeResolver()` | `[CacheType("name")]` on the types + `services.AddXCacheTypesGenerated()`; or register `new CacheTypeResolver(map)` yourself |
+| `ElementCollection` struct, `ElementCollection.Empty`, implicit conversion to `ReadOnlyDictionary` | `ElementCollection` is a class: create with `[]`, convert with `ToReadOnlyDictionary()`; it can now be `null` |
+| `ConcurrentElementCollection` | `ElementCollection` (thread-safe) |
+| `ChangeTypeNullable` | `T.Parse` / `T.TryParse` through `IParsable<T>` / `ISpanParsable<T>`, or `JsonSerializer` with a `JsonTypeInfo<T>` |
+| `StaticConfiguration` | Build `IConfiguration` in the host (`WebApplication.CreateBuilder`, `Host.CreateApplicationBuilder`) |
+| `MemoryAwareCache`, `WeakCacheEntry` | `IMemoryCache` / `HybridCache` (Microsoft.Extensions.Caching.*) |
+| `MimeTypes` | `System.Net.Mime.MediaTypeNames` (constants); `FileExtensionContentTypeProvider` (ASP.NET Core) for extension lookup |
+| `StringFormat(...)` | `string.Format`, interpolated strings, `string.Create(culture, $"...")`, `CompositeFormat` for reused templates |
+| `DateOnlyJsonConverter`, `TimeOnlyJsonConverter` (+ nullable variants) | Nothing: System.Text.Json handles `DateOnly` / `TimeOnly` natively (ISO 8601) |
+| Open-generic `XTryDecorate<TService, TDecorator, TMarker>` / `XTryDecorate(Type, Type, Type)` | Closed-type `XTryDecorate<TService, TDecorator>` per service |
+| `GetException` / `GetHttpStatusCode` mappings | See BREAKING-CHANGES.md 10.1.0: unmatched codes now use `HttpRequestException(message, inner, statusCode)` |
+| `TextCryptography` values encrypted before 10.1.0 | Re-encrypt: key derivation now uses 600 000 PBKDF2 iterations |
+| `Optional.Some<string?>(null)` reporting a value (`IsEmpty == false`, `Value` throwing) | `Optional.Some(null)` is now empty (`IsEmpty == true`); represent "present but null" with a sentinel value or a dedicated type |
+| `int value = optional;` (implicit `Optional<T>` → `T` conversion) | `int value = (int)optional;` or `optional.Value` |
+| `Optional` as a record struct (`new Optional()`, `default(Optional)`, a variable typed `Optional`) | `Optional` is a static factory class (`Optional.Some(...)`, `Optional.Empty<T>()`); remove the struct usages |
+| `operator <`, `<=`, `>`, `>=` between `Optional<T>` and `T` | removed; use `optional.CompareTo(value)` or `optional.CompareTo(Optional.Some(value))` (recompiling with a `T` that is an interface fails with `CS0019`, it is not source-compatible in that case) |
+| `IStructuralComparable.CompareTo(object, comparer)` ignoring the `comparer` argument | the `comparer` is honoured; pass `Comparer<T>.Default` to reproduce the previous ordering, and pass a non-null comparer (`null` now throws `ArgumentNullException`) |
+| `string text = entry;` (implicit `ElementEntry` → `string` conversion) | `entry.ToString()` for the `"key: values"` display text; `entry.Values` (a `StringValues`) for the value |
+| `new QueryableEmpty<T>()` | `Array.Empty<T>().AsQueryable()` |
+| `statusCode.IsTooManyRequestsOfficial` | `statusCode.IsTooManyRequests` |
+| `ResultException.GetObjectData(SerializationInfo, StreamingContext)` / its serialization constructor | removed (`BinaryFormatter`-era `ISerializable`); serialize `ResultException.Result` with `ResultJsonContext` instead |
+| `json.DeserializeAnonymousType(sample, options)` | `JsonSerializer.Deserialize(json, MyContext.Default.MyType)` with a named type in a `JsonSerializerContext` |
+| `TextCryptography.Decrypt` with an empty `EncryptedValue.Value` returning `""` | throws `CryptographicException`; treat an empty cipher text as invalid input |
+
+See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) 10.1.0 for the full rationale behind each row, and
+[docs/superpowers/pending-adjustments.md](./docs/superpowers/pending-adjustments.md) for the adjustments still
+pending in other libraries of this repository.
+
+---
+
 This guide documents breaking changes introduced in version 2.0 of Xpandables.Net, which includes comprehensive architectural enhancements to the Result pattern, REST response handling, and ADO.NET repository infrastructure.
 
 ## Overview of Changes

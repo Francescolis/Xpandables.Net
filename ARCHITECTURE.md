@@ -199,7 +199,7 @@ Because we need:
 - ✅ Content-based equality (for Result equality)
 
 **Trade-offs:**
-- ❌ Not thread-safe (use ConcurrentElementCollection for async)
+- ✅ Thread-safe (`ElementCollection` locks internally and enumerates a snapshot)
 - ❌ Manual iteration required (no LINQ directly)
 - ✅ Allocation-efficient (backing array-based)
 - ✅ JSON-serializable without special handling
@@ -538,32 +538,16 @@ var sql = $"SELECT * FROM Users WHERE Email = '{userEmail}'";
 
 ## Thread Safety & Concurrency
 
-### ElementCollection (NOT Thread-Safe)
+### ElementCollection (Thread-Safe)
 
-```csharp
-// ❌ Unsafe: Concurrent mutations
-Task.Run(() => result.Errors.Add("key1", "value"));
-Task.Run(() => result.Errors.Add("key2", "value"));
-// Dictionary can throw InvalidOperationException
-```
-
-### ConcurrentElementCollection (Thread-Safe)
+`ElementCollection` is a `sealed class` that locks internally on every read and write and enumerates an
+immutable snapshot, so concurrent mutations from multiple threads are safe:
 
 ```csharp
 // ✅ Safe: Concurrent mutations
-var concurrent = ConcurrentElementCollection.With("initial", "value");
-Task.Run(() => concurrent.Add("thread1", "value"));
-Task.Run(() => concurrent.Add("thread2", "value"));
-// All operations are thread-safe
+Task.Run(() => result.Errors.Add("key1", "value"));
+Task.Run(() => result.Errors.Add("key2", "value"));
 ```
-
-### When to Use Which?
-
-| Scenario | Use |
-|----------|-----|
-| Single-threaded app code | `ElementCollection` (faster, less overhead) |
-| Multi-threaded middleware | `ConcurrentElementCollection` (safe by design) |
-| Shared library code | `ConcurrentElementCollection` (safer default) |
 
 ### Unit of Work Transaction Safety
 

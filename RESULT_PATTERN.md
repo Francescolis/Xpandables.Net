@@ -692,19 +692,17 @@ result.Merge(other, MergeStrategy.Throw);
 // ✅ ValueTask minimizes allocations
 ValueTask<IDataUnitOfWork> CreateAsync(...);
 
-// Result structs are cheaper than classes
-public readonly record struct ElementCollection { ... }
+// ElementCollection is a thread-safe sealed class (array-backed, locks internally)
+public sealed class ElementCollection { ... }
 ```
 
 ### Concurrency Notes
 
 ```csharp
-// ⚠️ ElementCollection is NOT thread-safe
+// ✅ ElementCollection is thread-safe: safe to share across threads
 var result = new Result();
-// Don't use result.Errors/Headers/Extensions from multiple threads
-
-// ✅ Use ConcurrentElementCollection for multi-threaded scenarios
-var concurrent = ConcurrentElementCollection.With(...);
+Task.Run(() => result.Errors.Add("key1", "value"));
+Task.Run(() => result.Errors.Add("key2", "value"));
 ```
 
 ### Value Type Performance

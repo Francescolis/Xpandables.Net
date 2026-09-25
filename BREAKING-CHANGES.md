@@ -278,8 +278,11 @@ could be instantiated (`new Optional()`, `default(Optional)`) and compared, whic
 conversion, `optional < 5` binds to those with the same result (`CompareTo(T)` and `CompareTo(Optional<T>)` agree for
 every value, `null` included).
 
-**Migration.** Recompile; source code is unaffected. Only binaries compiled against the removed operators must be
-rebuilt. `optional.CompareTo(value)` is still available.
+**Migration.** Recompile. Source using `<`, `<=`, `>`, `>=` between an `Optional<T>` and a `T` still compiles when
+`T` is a class or a value type — it now binds to the `(Optional<T>, Optional<T>)` operator through the implicit
+`T` → `Optional<T>` conversion, with the same result. It does **not** recompile when `T` is an interface: the
+implicit conversion does not apply to an interface-typed operand, so the comparison fails with `CS0019`. Replace
+it with `optional.CompareTo(value)` or `optional.CompareTo(Optional.Some(value))`.
 
 ### `Optional<T>` honours the comparer passed to `IStructuralComparable.CompareTo`
 
@@ -305,7 +308,7 @@ a value compiled into formatting the whole entry; a lossy, surprising conversion
 **Migration.** Call `ToString()` where the `"key: values"` text was wanted; read `entry.Values` (a `StringValues`,
 convertible to `string`) where the value was wanted.
 
-### `TextCryptography.Decrypt` on an empty cipher text throws `CryptographicException`, not `InvalidOperationException`
+### `TextCryptography.Decrypt` on an empty cipher text throws `CryptographicException` instead of returning `""`
 
 | Before | After |
 |---|---|

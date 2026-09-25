@@ -28,6 +28,53 @@
   APIs instead of `MemoryStream`/`CryptoStream`, with byte-identical output for valid input (pinned by a
   known-answer test). Derived key material is zeroed after use. `Decrypt` on an empty cipher text now throws
   `CryptographicException` instead of returning `""`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Removed** `ObjectExtensions.ChangeTypeNullable`: a reflection-based conversion engine
+  (`RequiresUnreferencedCode`, `RequiresDynamicCode`) that could not be made Native AOT safe. Use the typed
+  `Parse`/`TryParse` API of the target type instead. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Removed** `StaticConfiguration` and the package's dependency on `Microsoft.Extensions.Configuration`,
+  `.Configuration.Json`, `.Configuration.EnvironmentVariables` and `.Caching.Abstractions`; only
+  `Microsoft.Extensions.Configuration.Abstractions` remains. Inject `IConfiguration` from the host instead. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Removed** the open-generic `XTryDecorate<TService, TDecorator, TMarker>` / `XTryDecorate(Type, Type, Type)`
+  overloads: `Type.MakeGenericType` at run time is not Native AOT compatible. Decorate each closed service type
+  explicitly. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `HttpStatusCode` extensions to use named status codes throughout and dropped duplicated or obsolete
+  members (`IsTooManyRequestsOfficial` — use `IsTooManyRequests`).
+- **Removed** helpers that duplicate the BCL: `DateOnlyJsonConverter`/`TimeOnlyJsonConverter` (+ nullable
+  variants), `MemoryAwareCache`, `WeakCacheEntry`, `MimeTypes`, the `StringFormat` extension overloads,
+  `DeserializeAnonymousType`, and `QueryableEmpty<T>`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** random text generation to use `RandomNumberGenerator.GetString` instead of a hand-rolled loop.
+- **Changed** `HttpStatusCode.GetException(message)` / `Exception.GetHttpStatusCode()` so every 4xx/5xx status
+  code round-trips (`code.GetException(m).GetHttpStatusCode() == code`); unmapped codes now produce an
+  `HttpRequestException` carrying the status code instead of a loosely related exception type. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `ElementCollection` from a `readonly record struct` to a thread-safe `sealed class`: it locks
+  internally, enumerates an immutable snapshot, keeps insertion order, and has no static `Empty`. Removed
+  `ConcurrentElementCollection` (folded into `ElementCollection`). See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `CacheTypeResolver` to take an immutable `IReadOnlyDictionary<string, Type>` map in its
+  constructor instead of a process-wide static registry populated by assembly scanning; removed
+  `CacheTypeResolver.RegisterAssemblies`. **Added** `CacheTypeAttribute` to mark a type for name-based
+  resolution. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Removed** MEF service exports (`IAddServiceExport`, `AddServiceExport`, `[Export]`, `ExportOptions`,
+  `RecursiveDirectoryCatalog`) and the reflection-based `AddXServices(assemblies)`, along with the
+  `System.ComponentModel.Composition` package dependency. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `Xpandables.Generators`' `ServiceRegistrationGenerator`: discovers concrete `IAddService`
+  implementations (and `IUseService` pipeline extensions) of the application and its referenced assemblies at
+  compile time and emits `AddXServicesGenerated(configuration)` / `AddXServicesGenerated()` and
+  `UseXServicesGenerated(WebApplication)` / `UseXServicesGeneratedAsync(...)`, with no reflection or assembly
+  scanning at run time. A type that cannot be constructed reports warning `XSR001` and is skipped.
+- **Added** generation of the cache type resolver registration: `services.AddXCacheTypesGenerated()` builds the
+  name → type map from `[CacheType]`-marked types and concrete `System.Events.IEvent` implementations (named by
+  `[EventName]`, else the type name) at compile time; two types sharing a name is build error `XCT001`.
+- **Fixed** `Result.Merge`, equality and problem-details parsing: deduplicated the three near-identical
+  implementations into one shared code path.
+- **Changed** `Optional<T>`: no longer converts implicitly to `T` (use an explicit cast or `.Value`); `Optional`
+  is now a static factory class instead of a record struct; the `(Optional<T>, T)` comparison operators were
+  removed in favour of `CompareTo`; `IStructuralComparable.CompareTo(object, IComparer)` now honours the
+  supplied comparer instead of ignoring it. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `ElementEntry`: no longer converts implicitly to `string` (call `.ToString()` or read `.Values`);
+  its JSON reading and dictionary conversions were streamlined. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

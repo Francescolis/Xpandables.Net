@@ -47,18 +47,40 @@ using Microsoft.Extensions.DependencyInjection;
 
 services.AddXJsonSerializerContext();
 services.AddXHttpStatusCodeExtension();
-services.AddXCacheTypeResolver();
 services.AddXLazyResolved();
 ```
 
-Use a custom JSON context or cache type resolver when required:
+Use a custom JSON context when required:
 
 ```csharp
 services.AddXJsonSerializerContext<MyJsonContext>();
-services.AddXCacheTypeResolver(typeof(MyDomainType).Assembly);
 ```
 
-`AddXServices(configuration, assemblies)` discovers sealed `IAddService` implementations. `AddXServiceExports` uses MEF and is reflection/dynamic-code based, so it is not suitable for trimmed or Native AOT deployments.
+### Service discovery (source-generated)
+
+Add the generator package next to Xpandables.Net:
+
+```xml
+<PackageReference Include="Xpandables.Generators" Version="10.1.0" PrivateAssets="all" />
+```
+
+Every concrete `IAddService` implementation in the application and in referenced assemblies that depend on
+an `Xpandables.*` package is discovered at compile time:
+
+```csharp
+public sealed class OrderingServices : AddService
+{
+    public override void AddServices(IServiceCollection services) =>
+        services.AddScoped<IOrderRepository, OrderRepository>();
+}
+
+// Program.cs
+builder.Services.AddXServicesGenerated(builder.Configuration);
+```
+
+No reflection, no assembly scanning: the call list is emitted by the compiler and is Native AOT safe. The
+generated `AddXServicesGenerated` extension class is `internal`, so call it from the application project itself
+(it is not visible from a downstream package).
 
 ---
 
@@ -189,8 +211,8 @@ try
 catch (Exception ex)
 {
     // Auto-maps exception type to HTTP status code:
-    // ArgumentNullException → 400, UnauthorizedAccessException → 401,
-    // KeyNotFoundException → 404, TimeoutException → 408, etc.
+    // ArgumentNullException → 400, UnauthorizedAccessException → 403,
+    // AuthenticationException → 401, KeyNotFoundException → 404, TimeoutException → 408, etc.
     Result result = ex.ToResult();
 }
 ```
@@ -324,19 +346,16 @@ ProductId typed = await repo.InsertAsync<ProductId>(entity, ct);
 
 ### Thread-safe metadata collections
 
-Use `ConcurrentElementCollection` for multi-threaded scenarios:
+`ElementCollection` is a thread-safe `sealed class`: every read and write takes an internal lock and
+enumeration walks an immutable snapshot, so it is safe to share across threads (a `Result`'s `Errors` /
+`Headers` / `Extensions` included):
 
 ```csharp
-// ⚠️ ElementCollection is NOT thread-safe
-Result result = new();
-// Don't use result.Errors/Headers from multiple threads
+ElementCollection concurrent = ElementCollection.With("key", "value");
 
-// ✅ Use this for concurrent access
-ConcurrentElementCollection concurrent = 
-    ConcurrentElementCollection.With("key", "value");
-
-// Now multiple threads can safely add/read
+// Multiple threads can safely add/read the same instance
 Task.Run(() => concurrent.Add("thread1-key", "value"));
+Task.Run(() => concurrent.Add("thread2-key", "value"));
 ```
 
 **See:** [Architectural Highlights](#-architectural-highlights)
@@ -352,7 +371,7 @@ Task.Run(() => concurrent.Add("thread1-key", "value"));
 | **Safety** | Explicit APIs, validated conversions, no implicit ops | Code is self-documenting and AOT-friendly |
 | **Performance** | `ValueTask` factories, `TryGetValue` optimization | Zero-allocation paths for fast completion |
 | **Flexibility** | Reference type identities, configurable merge strategies | Supports modern domain-driven design patterns |
-| **Concurrency** | Documented ElementCollection limitations, ConcurrentElementCollection option | Safe async/multi-threaded scenarios |
+| **Concurrency** | `ElementCollection` is a thread-safe sealed class (internal lock, snapshot enumeration) | Safe async/multi-threaded scenarios |
 | **Observability** | Exception preservation, structured metadata, merge tracking | Better diagnostics and error correlation |
 
 **Key Breaking Changes:**
@@ -386,10 +405,15 @@ var entry2 = new ElementEntry("roles", new StringValues(["admin", "user"]));
 
 ### ElementCollection
 
+`ElementCollection` is a thread-safe `sealed class` (not a struct): it keeps entries in insertion order,
+keys are case-insensitive, and there is no static `Empty` — use `[]` to create an empty instance. It
+converts to `ReadOnlyDictionary<string, StringValues>` with `ToReadOnlyDictionary()`, not implicitly.
+
 ```csharp
 using System.Collections;
 
 // Create collections
+ElementCollection empty = [];
 ElementCollection errors = ElementCollection.With("email", "Required");
 ElementCollection errors2 = [
     new ElementEntry("name", "Name is required"),
@@ -485,6 +509,33 @@ string fullMessage = new InvalidOperationException("Outer",
 
 ---
 
+### Status code ⇄ exception mapping
+
+`HttpStatusCode.GetException(message)` and `Exception.GetHttpStatusCode()` are inverse functions: for every
+4xx and 5xx code, `code.GetException(m).GetHttpStatusCode() == code`. Codes without a matching .NET exception
+produce an `HttpRequestException` that carries the status code.
+
+---
+
+## 🧭 Type resolution by name
+
+`ICacheTypeResolver` maps a persisted name back to a CLR type. Mark the types with `[CacheType]`
+(or implement `System.Events.IEvent`, named by `[EventName]`) and register the generated map:
+
+```csharp
+[CacheType("order-placed")]
+public sealed record OrderPlaced(Guid OrderId);
+
+builder.Services.AddXCacheTypesGenerated();
+```
+
+Two types sharing a name is a compile-time error (`XCT001`). For an `IEvent` type, the resolver registers it
+under its persisted `[EventName]` (or the type name when none is set); `[CacheType]` naming applies to every
+other type. The generated `AddXCacheTypesGenerated` extension class is `internal`, so call it from the
+application project.
+
+---
+
 ## 🧹 Disposable Base Class
 
 ```csharp
@@ -512,7 +563,12 @@ using var resource = new MyResource();
 
 ## 🚀 AOT Compatibility
 
-The package provides source-generated JSON serialization contexts for Native AOT:
+The package contains no `RequiresUnreferencedCode` or `RequiresDynamicCode` API. Discovery that used to rely
+on reflection — MEF service exports, assembly scanning (`AddXServices`, `CacheTypeResolver.RegisterAssemblies`),
+`ObjectExtensions.ChangeTypeNullable` — was removed or moved to the `Xpandables.Generators` source generator,
+which does the discovery at compile time and emits plain, trimmable code.
+
+It also provides source-generated JSON serialization contexts for Native AOT:
 
 | Context | Types |
 |---------|-------|
@@ -535,7 +591,7 @@ public partial class ResultJsonContext : JsonSerializerContext { }
 |-----------|-------|
 | `System.Results` | `Result`, `Result<TValue>`, `ResultException`, `ResultJsonContext` |
 | `System.Collections` | `ElementCollection`, `ElementEntry`, `ElementCollectionContext`, `ElementEntryContext` |
-| `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser` |
+| `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser`, `CacheTypeAttribute`, `CacheTypeResolver`, `ICacheTypeResolver` |
 
 ---
 
