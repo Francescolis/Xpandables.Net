@@ -159,7 +159,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// the computation ignores cancellation, the returned <see cref="ValueTask"/> does not complete until it
 	/// eventually does. A call on another view returned by <see cref="WithStrategy"/> - which shares the same
 	/// source and computation as this one - awaits that same release instead of returning as soon as it finds
-	/// disposal already under way.</remarks>
+	/// disposal already under way. Calling this from inside the pagination computation itself, while another
+	/// view's disposal is already waiting for that same computation to end, deadlocks: the computation the
+	/// waiting call needs to finish never does, because it is the one making this call.</remarks>
 	public ValueTask DisposeAsync() => _core.DisposeAsync();
 
 	private static State Materialized(List<T> items) =>
@@ -285,7 +287,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 
 		/// <summary>
-		/// Begins disposal, or joins an already-started one.
+		/// Begins disposal, or joins an already-started (or already-ended) one.
 		/// </summary>
 		/// <remarks>
 		/// <see cref="Dispose"/> and <see cref="DisposeAsync"/> share one <see cref="TaskCompletionSource"/>:
@@ -296,26 +298,61 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		/// Without this join, a second view's <see cref="DisposeAsync"/> could return while the first view's
 		/// release was still waiting out an in-flight pagination computation still reading the shared source -
 		/// letting a caller downstream of it (an owning wrapper completing a reader, for example) race that
-		/// read.
+		/// read. Calling <see cref="DisposeAsync"/> from inside the pagination computation itself, while
+		/// another view's disposal is already waiting for that same computation to end, deadlocks: the
+		/// computation the waiting call needs to finish never does, because it is the one making the call.
+		/// <para>The read of the existing <see cref="TaskCompletionSource"/> is a plain volatile read before the
+		/// exchange, so a joiner - overwhelmingly the common case once a sequence is disposed - does not allocate
+		/// one only to discard it.</para>
 		/// </remarks>
 		/// <param name="disposal">The task every caller - winner or joiner - awaits for disposal to end.</param>
 		/// <returns>The <see cref="TaskCompletionSource"/> this call must complete when it wins the race, or
 		/// <see langword="null"/> when another call already owns it.</returns>
 		private TaskCompletionSource? BeginDisposal(out Task disposal)
 		{
+			TaskCompletionSource? existing = Volatile.Read(ref _disposal);
+			if (existing is not null)
+			{
+				disposal = existing.Task;
+				return null;
+			}
+
 			TaskCompletionSource created = new(TaskCreationOptions.RunContinuationsAsynchronously);
-			TaskCompletionSource? existing = Interlocked.CompareExchange(ref _disposal, created, null);
-			disposal = (existing ?? created).Task;
-			return existing is null ? created : null;
+			TaskCompletionSource? winner = Interlocked.CompareExchange(ref _disposal, created, null);
+			disposal = (winner ?? created).Task;
+			return winner is null ? created : null;
 		}
 
 		public ValueTask DisposeAsync()
 		{
 			TaskCompletionSource? owned = BeginDisposal(out Task disposal);
-			return owned is null ? new ValueTask(disposal) : new ValueTask(DisposeCoreAsync(owned));
+			if (owned is not null)
+			{
+				_ = RunDisposeCoreAsync(owned);
+				return new ValueTask(disposal);
+			}
+
+			// A joiner. While the owning call's disposal is still in progress, await and observe its real
+			// outcome - the resource might still be in use, and its failure is this joiner's failure too.
+			// Once it has completed, a later call is idempotent - it must not keep rethrowing that same
+			// failure to every caller forever, matching .NET's Dispose guideline (as Disposable/DisposableAsync
+			// already do elsewhere in this library) and matching what Dispose() below already does for its own
+			// joiners, which never had anything to rethrow to in the first place.
+			return disposal.IsCompleted ? default : new ValueTask(disposal);
 		}
 
-		private async Task DisposeCoreAsync(TaskCompletionSource owned)
+		// Drives "owned" to completion; nothing ever awaits this method's own returned Task; only "owned" -
+		// returned to every caller, winner and joiner alike, by DisposeAsync above - is ever observed. A second,
+		// separate faulted Task besides "owned" here would be exactly the kind of task nobody awaits that
+		// produces a spurious UnobservedTaskException even when the caller did await and catch "owned"'s own
+		// failure.
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Design",
+			"CA1031:Do not catch general exception types",
+			Justification = "Deliberately not rethrown: nothing awaits this method's own task, only \"owned\" " +
+				"(completed just below on every path), so rethrowing here would only fault a second, unobserved " +
+				"task instead of the one callers actually await.")]
+		private async Task RunDisposeCoreAsync(TaskCompletionSource owned)
 		{
 			try
 			{
@@ -360,7 +397,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			catch (Exception exception)
 			{
 				owned.TrySetException(exception);
-				throw;
+				return;
 			}
 
 			owned.TrySetResult();
@@ -374,7 +411,24 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				return;
 			}
 
-			_lifetime.Cancel();
+			try
+			{
+				_lifetime.Cancel();
+			}
+			catch (Exception exception)
+			{
+				// A registered token callback that throws makes Cancel itself throw (an AggregateException),
+				// even though the token did transition to cancelled first. Without this, "owned" would never
+				// complete and every later Dispose/DisposeAsync call - on this instance or another view - would
+				// wait on it forever.
+				owned.TrySetException(exception);
+
+				// This exception already reaches the caller through the synchronous rethrow below; nothing
+				// else ever awaits or reads "owned"'s task in this path, so without this the GC would
+				// eventually report it as an unobserved task exception.
+				_ = owned.Task.Exception;
+				throw;
+			}
 
 			if (Volatile.Read(ref _state) is { IsCompleted: false } inFlight)
 			{
@@ -382,7 +436,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 					static (_, target) =>
 					{
 						(Core core, TaskCompletionSource disposal) = ((Core, TaskCompletionSource))target!;
-						core.Release(disposal);
+						core.Release(disposal, observeIfThrows: false);
 					},
 					(this, owned),
 					CancellationToken.None,
@@ -391,14 +445,24 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 			else
 			{
-				Release(owned);
+				Release(owned, observeIfThrows: true);
 			}
 		}
 
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
 		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
 
-		private void Release(TaskCompletionSource owned)
+		/// <param name="owned">The disposal's shared <see cref="TaskCompletionSource"/>, completed on every path.</param>
+		/// <param name="observeIfThrows">
+		/// <see langword="true"/> when this call is the synchronous, direct continuation of <see cref="Dispose"/>
+		/// (no in-flight computation to wait out): a failure here rethrows straight to that caller, but nothing
+		/// ever awaits <paramref name="owned"/>'s own task in that path, so it must be marked observed here or
+		/// the GC eventually reports it as unobserved even though the caller did see it. <see langword="false"/>
+		/// from the background continuation scheduled once the in-flight computation ends: a concurrent joiner
+		/// may still be about to await <paramref name="owned"/> for real, and awaiting it - not this flag -
+		/// is what marks it observed for that caller.
+		/// </param>
+		private void Release(TaskCompletionSource owned, bool observeIfThrows)
 		{
 			try
 			{
@@ -421,6 +485,11 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			catch (Exception exception)
 			{
 				owned.TrySetException(exception);
+				if (observeIfThrows)
+				{
+					_ = owned.Task.Exception;
+				}
+
 				throw;
 			}
 

@@ -62,9 +62,11 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 	/// <para>This method itself returns immediately; it does not wait for the reader to actually complete. The
 	/// reader is completed once any pagination computation that was in flight at the time of this call ends -
 	/// which, for a computation that ignores cancellation, can be well after this method has returned. That
-	/// completion runs as an unobserved background task: an exception from it - disposing the inner sequence, or
-	/// completing the reader - is not observed by this caller, or by anything else, and never propagates
-	/// anywhere. A <see cref="DisposeAsync"/> call made on this same instance after this one has already run does
+	/// completion runs as a background task nothing here awaits: a failure disposing the inner sequence is
+	/// recorded on that sequence's own shared <c>Core</c>, so a sibling view's <see cref="DisposeAsync"/> - one
+	/// that is still concurrently waiting on that same disposal - may observe it there, but this caller never
+	/// does; a failure completing this wrapper's own reader is not recorded anywhere and is never observed by
+	/// anyone. A <see cref="DisposeAsync"/> call made on this same instance after this one has already run does
 	/// not wait for that background completion either: the idempotency guard above short-circuits it to an
 	/// already-completed <see cref="ValueTask"/>.</para>
 	/// </remarks>

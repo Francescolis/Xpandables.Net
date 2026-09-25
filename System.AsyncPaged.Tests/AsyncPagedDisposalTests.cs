@@ -143,7 +143,7 @@ public sealed class AsyncPagedDisposalTests
     }
 
     [Fact]
-    public async Task Dispose_SharedCoreAcrossViews_LaterViewJoinsTheFirstViewsDisposal()
+    public async Task DisposeAsync_SharedCoreAcrossViews_LaterDisposeAsyncJoinsAnInFlightDisposeAsync()
     {
         var source = new TrackingAsyncEnumerable<int>([1, 2, 3]);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -155,7 +155,7 @@ public sealed class AsyncPagedDisposalTests
             {
                 started.TrySetResult();
                 // Ignoring the token here mirrors GatedStream in JsonExtensionsTests: the read must stay
-                // genuinely blocked until the gate is released, regardless of the cancellation Dispose()
+                // genuinely blocked until the gate is released, regardless of the cancellation DisposeAsync()
                 // below triggers, or this test would not be exercising the in-flight window it targets.
                 await gate.Task.ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
@@ -166,9 +166,9 @@ public sealed class AsyncPagedDisposalTests
         Task<Pagination> pagination = viewA.GetPaginationAsync();
         await started.Task;
 
-        // View A's own disposal is deliberately not awaited: Core.Dispose cancels the computation but only
-        // releases the source once that computation ends - the in-flight window this test needs to catch
-        // view B racing ahead in.
+        // View A's own DisposeAsync is deliberately not awaited: Core.DisposeAsync cancels the computation
+        // but only releases the source once that computation ends - the in-flight window this test needs to
+        // catch view B racing ahead in.
         _ = viewA.DisposeAsync();
 
         Task viewBDispose = viewB.DisposeAsync().AsTask();
@@ -176,6 +176,50 @@ public sealed class AsyncPagedDisposalTests
 
         // Before the fix, view B's DisposeAsync found Core already "disposed" (view A's flag) and returned
         // immediately, racing the still-in-flight computation below.
+        Assert.NotSame(viewBDispose, winner);
+        Assert.False(source.Disposed);
+
+        gate.SetResult();
+        _ = await Record.ExceptionAsync(() => pagination);
+
+        await viewBDispose.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, source.DisposeCount);
+    }
+
+    [Fact]
+    public async Task Dispose_SharedCoreAcrossViews_LaterDisposeAsyncJoinsAnInFlightSyncDispose()
+    {
+        // The synchronous Release path only disposes a source through IDisposable (it cannot await an
+        // IAsyncDisposable one), so this test's source needs to implement that - unlike TrackingAsyncEnumerable,
+        // which is IAsyncDisposable-only and used by the DisposeAsync-initiated test above.
+        var source = new TrackingSyncDisposableAsyncEnumerable<int>([1, 2, 3]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        IAsyncPagedEnumerable<int> viewA = AsyncPagedEnumerable.Create(
+            source,
+            async token =>
+            {
+                started.TrySetResult();
+                await gate.Task.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return Pagination.FromTotalCount(3);
+            });
+        IAsyncPagedEnumerable<int> viewB = viewA.WithStrategy(PaginationStrategy.PageAware);
+
+        Task<Pagination> pagination = viewA.GetPaginationAsync();
+        await started.Task;
+
+        // View A's synchronous Dispose() only cancels the computation and schedules the actual release as a
+        // background continuation once it ends; it does not wait for it. This exercises the Core.Dispose /
+        // Release background-continuation path specifically, as opposed to the DisposeAsync-initiated path
+        // covered above.
+        ((IDisposable)viewA).Dispose();
+
+        Task viewBDispose = viewB.DisposeAsync().AsTask();
+        Task winner = await Task.WhenAny(viewBDispose, Task.Delay(TimeSpan.FromMilliseconds(200)));
+
         Assert.NotSame(viewBDispose, winner);
         Assert.False(source.Disposed);
 
@@ -204,6 +248,151 @@ public sealed class AsyncPagedDisposalTests
         // The completed task is the source of truth. Reading a separately-assigned field let a caller
         // that arrived between completion and assignment observe Pagination.Empty.
         Assert.All(results, r => Assert.Equal(42, r.TotalCount));
+    }
+
+    [Fact]
+    public async Task Dispose_TokenCallbackThrows_LaterDisposeAsyncStillCompletes()
+    {
+        var source = new TrackingAsyncEnumerable<int>([1]);
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+            source,
+            token =>
+            {
+                _ = token.Register(() => throw new InvalidOperationException("token callback boom"));
+                return ValueTask.FromResult(Pagination.FromTotalCount(1));
+            });
+
+        _ = await sut.GetPaginationAsync();
+
+        // CancellationTokenSource.Cancel() runs every registered callback synchronously and, when one
+        // throws, wraps every callback failure into one AggregateException once they have all run - the
+        // token itself still ends up cancelled. Before the fix, the shared disposal TaskCompletionSource
+        // was never completed when Cancel() itself threw this way, so it - and every later call joining
+        // it - hung forever.
+        _ = Assert.Throws<AggregateException>(() => ((IDisposable)sut).Dispose());
+        Assert.False(source.Disposed);
+
+        // A later call, after that first (failed) disposal has already completed, is an idempotent no-op
+        // per .NET's Dispose guideline - it must not hang, and must not keep rethrowing that failure.
+        await sut.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_FailureAwaitedAndCaught_DoesNotReportAnUnobservedTaskException()
+    {
+        List<UnobservedTaskExceptionEventArgs> unobserved = [];
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            unobserved.Add(e);
+            e.SetObserved();
+        };
+
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            var source = new FaultingAsyncEnumerable<int>([1], new InvalidOperationException("dispose boom"));
+            IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+            try
+            {
+                await sut.DisposeAsync();
+            }
+            catch (InvalidOperationException)
+            {
+                // Expected: the winning DisposeAsync call's own await is how it observes the shared
+                // disposal task's failure - this try/catch is the "awaited-and-caught failure" the fix
+                // targets.
+            }
+
+            for (int i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        // Best-effort: the CLR raises UnobservedTaskException only from a faulted task's finalizer, which
+        // is not guaranteed to have run within any bounded number of GC passes on every runtime - so this
+        // assertion is not fully deterministic. The deterministic part, and what the fix is actually
+        // about, is architectural: DisposeAsync's winner now returns/awaits the very same task it
+        // completes (Core.DisposeAsync/RunDisposeCoreAsync share one task instead of two), so there is no
+        // longer a *second*, separate faulted task that this await never touches. Absent that second task,
+        // there is nothing left for the GC to ever report here.
+        Assert.Empty(unobserved);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_RepeatedAfterAFailedDisposal_IsANoOp()
+    {
+        var source = new FaultingAsyncEnumerable<int>([1], new InvalidOperationException("dispose boom"));
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.DisposeAsync().AsTask());
+
+        // A later call, after the first disposal has already completed (with a failure), is a no-op per
+        // .NET's Dispose idempotency guideline - it must not rethrow that same failure again.
+        await sut.DisposeAsync();
+
+        Assert.Equal(1, source.DisposeAttempts);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_ConcurrentJoinerWhileDisposalIsInProgress_ObservesTheFailure()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FaultingAsyncEnumerable<int>([1], new InvalidOperationException("dispose boom"))
+        {
+            Started = started,
+            Gate = gate,
+        };
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+        Task first = sut.DisposeAsync().AsTask();
+        await started.Task;
+
+        // Genuinely concurrent: the first disposal has not completed yet, so this joiner must observe its
+        // real outcome instead of the idempotent no-op a call made after completion gets.
+        Task second = sut.DisposeAsync().AsTask();
+
+        gate.SetResult();
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => first);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => second);
+        Assert.Equal(1, source.DisposeAttempts);
+    }
+
+    private sealed class FaultingAsyncEnumerable<T>(T[] items, Exception exception) : IAsyncEnumerable<T>, IAsyncDisposable
+    {
+        public TaskCompletionSource? Started { get; init; }
+        public TaskCompletionSource? Gate { get; init; }
+        public int DisposeAttempts { get; private set; }
+
+        public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            foreach (T item in items)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return item;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            DisposeAttempts++;
+            Started?.TrySetResult();
+            if (Gate is not null)
+            {
+                await Gate.Task.ConfigureAwait(false);
+            }
+
+            throw exception;
+        }
     }
 
     private sealed class TrackingPagedEnumerable<T>(T[] items) : IAsyncPagedEnumerable<T>
@@ -260,5 +449,23 @@ public sealed class AsyncPagedDisposalTests
             DisposeCount++;
             return default;
         }
+    }
+
+    private sealed class TrackingSyncDisposableAsyncEnumerable<T>(T[] items) : IAsyncEnumerable<T>, IDisposable
+    {
+        public int DisposeCount { get; private set; }
+        public bool Disposed => DisposeCount > 0;
+
+        public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            foreach (T item in items)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return item;
+            }
+        }
+
+        public void Dispose() => DisposeCount++;
     }
 }

@@ -127,7 +127,10 @@
   disposes the source once.
 - **Fixed** `AsyncPagedEnumerable<T>.DisposeAsync`/`Dispose` released the source while the pagination computation
   could still be enumerating it. Disposal now cancels the computation, waits for it to end (`Dispose` releases as
-  its continuation), then disposes the source.
+  its continuation), then disposes the source. A concurrent `DisposeAsync`/`Dispose` call on a `WithStrategy` view
+  sharing that same disposal now waits for and observes the first call's own outcome, including any exception it
+  throws, instead of returning early; a call made after that release has already ended is always a no-op. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Added** `AsyncPagedEnumerable.Create(IQueryable<T>, Func<IQueryable<T>, CancellationToken, ValueTask<long>>
   totalCountAsync, CursorOptions<T>? = null, PaginationStrategy = Manual)`: counts the `Skip`/`Take`-free query
   asynchronously instead of the blocking `LongCount()`. A literal `null` second argument to `Create(query, …)` is
