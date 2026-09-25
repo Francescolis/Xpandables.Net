@@ -16,6 +16,10 @@
   is a new task, not the argument.
 - **Fixed** `TextGenerator.cs` was saved as Windows-1252; the accented characters of `LookupCharacters` depended on
   the build machine's code page and became U+FFFD elsewhere. The file is UTF-8 now.
+- **Fixed** `StateContext<TState>` ran validation, callbacks and events inside its lock, and `CurrentState` took
+  the same lock, so a handler waiting on another thread that used the context deadlocked. No user code runs under
+  a lock any more; the state is swapped atomically and `CurrentState` is a volatile read. A transition that loses a
+  race now throws `InvalidOperationException` instead of overwriting the newer state.
 
 ## v10.0.15 - 2026-09-12
 

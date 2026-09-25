@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,99 +20,107 @@ namespace System.States;
 /// <summary>
 /// Represents the context for managing state transitions with thread-safety.
 /// </summary>
+/// <remarks>
+/// No lock is held while user code runs: <see cref="CanTransitionTo"/>, the virtual callbacks, the events and
+/// the states' enter/exit methods all run on the calling thread outside any lock, so a handler may block on
+/// work that reads <see cref="CurrentState"/> or transitions this context from another thread. The state is
+/// replaced with an atomic compare-and-swap against the state the transition started from; if another
+/// transition replaced it in the meantime, the later one throws <see cref="InvalidOperationException"/>
+/// and is not applied.
+/// </remarks>
 /// <typeparam name="TState">The type of the state.</typeparam>
 public abstract class StateContext<TState> : IStateContext<TState>
-    where TState : class, IState
+	where TState : class, IState
 {
-    private readonly Lock _stateLock = new();
-    private volatile TState _currentState = null!;
+	private volatile TState? _currentState;
 
-    /// <inheritdoc/>
-    public event EventHandler<StateTransitionEventArgs>? StateTransitioning;
+	/// <inheritdoc/>
+	public event EventHandler<StateTransitionEventArgs>? StateTransitioning;
 
-    /// <inheritdoc/>
-    public event EventHandler<StateTransitionEventArgs>? StateTransitioned;
+	/// <inheritdoc/>
+	public event EventHandler<StateTransitionEventArgs>? StateTransitioned;
 
-    /// <summary>
-    /// Gets the current state in a thread-safe manner.
-    /// </summary>
-    public TState CurrentState
-    {
-        get
-        {
-            lock (_stateLock)
-            {
-                return _currentState;
-            }
-        }
-    }
+	/// <summary>
+	/// Gets the current state. The read is lock-free (the backing field is volatile).
+	/// </summary>
+	public TState CurrentState => _currentState!;
 
-    /// <summary>
-    /// Initializes a new instance of the <see cref="StateContext{TState}"/> 
-    /// class with the specified initial state.
-    /// </summary>
-    /// <param name="initialState">The initial state.</param>
-    protected StateContext(TState initialState) =>
-        TransitionToState(initialState);
+	/// <summary>
+	/// Initializes a new instance of the <see cref="StateContext{TState}"/>
+	/// class with the specified initial state.
+	/// </summary>
+	/// <param name="initialState">The initial state.</param>
+	protected StateContext(TState initialState) =>
+		TransitionToState(initialState);
 
-    /// <summary>
-    /// Transitions to the specified state with thread-safety and validation.
-    /// </summary>
-    /// <param name="state">The state to transition to.</param>
-    /// <exception cref="ArgumentNullException">Thrown when the state is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when transition is not allowed.</exception>
-    public void TransitionToState(TState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
+	/// <summary>
+	/// Transitions to the specified state with thread-safety and validation.
+	/// </summary>
+	/// <remarks>Order: <see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
+	/// <see cref="StateTransitioning"/>, exit of the previous state, swap, enter of the new state,
+	/// <see cref="OnStateTransitioned"/>, <see cref="StateTransitioned"/>. An exception thrown before the swap
+	/// leaves the current state unchanged.</remarks>
+	/// <param name="state">The state to transition to.</param>
+	/// <exception cref="ArgumentNullException">Thrown when the state is null.</exception>
+	/// <exception cref="InvalidOperationException">Thrown when transition is not allowed, or when another
+	/// transition replaced the current state while this one was running.</exception>
+	public void TransitionToState(TState state)
+	{
+		ArgumentNullException.ThrowIfNull(state);
 
-        lock (_stateLock)
-        {
-			TState? previousState = _currentState;
-            var transitionArgs = new StateTransitionEventArgs
-            {
-                PreviousState = previousState,
-                NewState = state,
-                TransitionTime = DateTimeOffset.UtcNow
-            };
+		TState? previousState = _currentState;
 
-            if (!CanTransitionTo(state))
-            {
-                throw new InvalidOperationException(
-                    $"Invalid state transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name}");
-            }
+		if (!CanTransitionTo(state))
+		{
+			throw new InvalidOperationException(
+				$"Invalid state transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name}");
+		}
 
-            OnStateTransitioning(previousState, state);
-            StateTransitioning?.Invoke(this, transitionArgs);
+		var transitionArgs = new StateTransitionEventArgs
+		{
+			PreviousState = previousState,
+			NewState = state,
+			TransitionTime = DateTimeOffset.UtcNow
+		};
 
-            previousState?.ExitStateContext(this);
+		OnStateTransitioning(previousState, state);
+		StateTransitioning?.Invoke(this, transitionArgs);
 
-            _currentState = state;
-            state.EnterStateContext(this);
+		previousState?.ExitStateContext(this);
 
-            OnStateTransitioned(previousState, state);
-            StateTransitioned?.Invoke(this, transitionArgs);
-        }
-    }
+		TState? replaced = Interlocked.CompareExchange(ref _currentState, state, previousState);
+		if (!ReferenceEquals(replaced, previousState))
+		{
+			throw new InvalidOperationException(
+				$"State transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name} was not applied: " +
+				$"a concurrent transition changed the state to {replaced?.GetType().Name ?? "null"}.");
+		}
 
-    /// <summary>
-    /// Determines if transition to the specified state is allowed.
-    /// Override to implement custom transition validation logic.
-    /// </summary>
-    /// <param name="newState">The target state.</param>
-    /// <returns>True if transition is allowed, false otherwise.</returns>
-    protected virtual bool CanTransitionTo(TState newState) => true;
+		state.EnterStateContext(this);
 
-    /// <summary>
-    /// Called before state transition. Override to implement pre-transition logic.
-    /// </summary>
-    /// <param name="currentState">The current state.</param>
-    /// <param name="newState">The new state.</param>
-    protected virtual void OnStateTransitioning(TState? currentState, TState newState) { }
+		OnStateTransitioned(previousState, state);
+		StateTransitioned?.Invoke(this, transitionArgs);
+	}
 
-    /// <summary>
-    /// Called after successful state transition. Override to implement post-transition logic.
-    /// </summary>
-    /// <param name="previousState">The previous state.</param>
-    /// <param name="currentState">The current state.</param>
-    protected virtual void OnStateTransitioned(TState? previousState, TState currentState) { }
+	/// <summary>
+	/// Determines if transition to the specified state is allowed.
+	/// Override to implement custom transition validation logic.
+	/// </summary>
+	/// <param name="newState">The target state.</param>
+	/// <returns>True if transition is allowed, false otherwise.</returns>
+	protected virtual bool CanTransitionTo(TState newState) => true;
+
+	/// <summary>
+	/// Called before state transition. Override to implement pre-transition logic.
+	/// </summary>
+	/// <param name="currentState">The current state.</param>
+	/// <param name="newState">The new state.</param>
+	protected virtual void OnStateTransitioning(TState? currentState, TState newState) { }
+
+	/// <summary>
+	/// Called after successful state transition. Override to implement post-transition logic.
+	/// </summary>
+	/// <param name="previousState">The previous state.</param>
+	/// <param name="currentState">The current state.</param>
+	protected virtual void OnStateTransitioned(TState? previousState, TState currentState) { }
 }
