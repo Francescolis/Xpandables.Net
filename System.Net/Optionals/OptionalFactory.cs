@@ -24,7 +24,7 @@ namespace System.Optionals;
 /// <remarks>The Optional type serves as a non-generic entry point for constructing instances of the generic
 /// <see cref="Optional{T}"/> type. It enables the creation of empty or value-containing optionals in a concise manner.</remarks>
 [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
-public readonly record struct Optional
+public static class Optional
 {
 	/// <summary>
 	/// Returns an empty <see cref="Optional{T}"/>.

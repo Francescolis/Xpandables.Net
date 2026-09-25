@@ -243,6 +243,55 @@ skips it). Replace the calls with `services.AddXServicesGenerated(configuration)
 `AddServices(services)`. Plugins dropped into a folder at run time are no longer discovered: reference them at build
 time.
 
+### `Optional<T>` no longer converts implicitly to `T`
+
+| Before | After |
+|---|---|
+| `int value = optional;` | `int value = (int)optional;` or `optional.Value` |
+
+**Why.** The conversion reads `Value`, which throws `InvalidOperationException` when the optional is empty. An implicit
+conversion must not throw: hidden in an assignment or an argument, it turned an empty optional into an exception with
+no visible call site.
+
+**Migration.** Add an explicit cast where the value is known to be present, or use `Value`, `GetValueOrDefault(...)` or
+an `IsNotEmpty` check.
+
+### `Optional` is a static class
+
+| Before | After |
+|---|---|
+| `public readonly record struct Optional` | `public static class Optional` |
+
+**Why.** The type only carries the factories `Optional.Some<T>(value)` and `Optional.Empty<T>()`. As a record struct it
+could be instantiated (`new Optional()`, `default(Optional)`) and compared, which meant nothing.
+
+**Migration.** Calls to `Optional.Some(...)` and `Optional.Empty<T>()` are unchanged. Remove any `new Optional()`,
+`default(Optional)` or variable typed `Optional`.
+
+### Comparison operators between `Optional<T>` and `T` removed
+
+| Before | After |
+|---|---|
+| `operator <(Optional<T>, T)`, `<=`, `>`, `>=` | removed; the `(Optional<T>, Optional<T>)` operators, `IComparable<Optional<T>>` and `IComparable<T>` remain |
+
+**Why.** They duplicated the `(Optional<T>, Optional<T>)` operators: through the implicit `T` → `Optional<T>`
+conversion, `optional < 5` binds to those with the same result (`CompareTo(T)` and `CompareTo(Optional<T>)` agree for
+every value, `null` included).
+
+**Migration.** Recompile; source code is unaffected. Only binaries compiled against the removed operators must be
+rebuilt. `optional.CompareTo(value)` is still available.
+
+### `Optional<T>` honours the comparer passed to `IStructuralComparable.CompareTo`
+
+| Before | After |
+|---|---|
+| `comparer` ignored, values compared with `Comparer<T>.Default`; `null` comparer accepted | values compared with `comparer`; `null` comparer throws `ArgumentNullException` |
+
+**Why.** `IStructuralComparable.CompareTo(object, IComparer)` exists to let the caller choose the comparison; ignoring
+the argument broke that contract. Empty-ordering is unchanged (empty sorts before any value).
+
+**Migration.** Pass the comparer you mean; `Comparer<T>.Default` reproduces the previous ordering.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

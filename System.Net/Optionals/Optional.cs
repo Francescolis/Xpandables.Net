@@ -96,10 +96,13 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	public readonly bool IsNotEmpty => HasValue;
 
 	/// <inheritdoc/>
-	public readonly IEnumerator<T> GetEnumerator() =>
-		HasValue
-			? new List<T> { Value }.GetEnumerator()
-			: Enumerable.Empty<T>().GetEnumerator();
+	public readonly IEnumerator<T> GetEnumerator()
+	{
+		if (_hasValue)
+		{
+			yield return _value!;
+		}
+	}
 
 	readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 

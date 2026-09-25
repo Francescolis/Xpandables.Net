@@ -43,12 +43,22 @@ public readonly partial record struct Optional<T> :
             : IsNotEmpty ? 1 : 0;
 
     /// <inheritdoc/>
-    public readonly int CompareTo(object? other, IComparer comparer) =>
-        other is Optional<T> optional
-            ? CompareTo(optional)
-            : other is T value
-                ? CompareTo(value)
-                : -1;
+    public readonly int CompareTo(object? other, IComparer comparer)
+    {
+        ArgumentNullException.ThrowIfNull(comparer);
+        return other switch
+        {
+            Optional<T> optional => IsEmpty && optional.IsEmpty
+                ? 0
+                : IsEmpty
+                    ? -1
+                    : optional.IsEmpty
+                        ? 1
+                        : comparer.Compare(Value, optional.Value),
+            T value => IsNotEmpty ? comparer.Compare(Value, value) : -1,
+            _ => -1
+        };
+    }
 
     /// <inheritdoc/>
     public readonly bool Equals(T? other) =>

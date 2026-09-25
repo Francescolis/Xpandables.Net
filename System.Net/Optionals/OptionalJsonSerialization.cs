@@ -28,6 +28,8 @@ namespace System.Optionals;
 /// <typeparam name="T">The type of the optional value.</typeparam>
 public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 {
+    private JsonTypeInfo<T>? _typeInfo;
+
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public override Optional<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -40,10 +42,7 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
             return Optional.Empty<T>();
         }
 
-        JsonTypeInfo<T>? typeInfo = (JsonTypeInfo<T>?)options.GetTypeInfo(typeof(T))
-            ?? throw new JsonException($"No type info found for type {typeof(T)}.");
-
-		T? valueT = JsonSerializer.Deserialize(ref reader, typeInfo);
+        T? valueT = JsonSerializer.Deserialize(ref reader, GetTypeInfo(options));
 
         return valueT is not null ? Optional.Some(valueT) : Optional.Empty<T>();
     }
@@ -61,10 +60,23 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
             return;
         }
 
-        JsonTypeInfo<T>? typeInfo = (JsonTypeInfo<T>?)options.GetTypeInfo(typeof(T))
-            ?? throw new JsonException($"No type info found for type {typeof(T)}.");
+        JsonSerializer.Serialize(writer, value.Value, GetTypeInfo(options));
+    }
 
-        JsonSerializer.Serialize(writer, value.Value, typeInfo);
+    // The JsonTypeInfo belongs to one options instance. A converter created by the factory is cached per
+    // options, but a converter instance added to Converters by hand can be shared, so the cache is keyed
+    // on the options it came from.
+    private JsonTypeInfo<T> GetTypeInfo(JsonSerializerOptions options)
+    {
+        JsonTypeInfo<T>? typeInfo = _typeInfo;
+        if (typeInfo is null || !ReferenceEquals(typeInfo.Options, options))
+        {
+            typeInfo = (JsonTypeInfo<T>?)options.GetTypeInfo(typeof(T))
+                ?? throw new JsonException($"No type info found for type {typeof(T)}.");
+            _typeInfo = typeInfo;
+        }
+
+        return typeInfo;
     }
 }
 

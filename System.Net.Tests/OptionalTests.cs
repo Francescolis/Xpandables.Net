@@ -1,4 +1,8 @@
-﻿using System.Optionals;
+﻿using System.Collections;
+using System.Optionals;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace System.Net.Tests;
 
@@ -59,5 +63,99 @@ public sealed class OptionalTests
 		Assert.Equal(fallback, optional.GetValueOrDefault(fallback));
 		Assert.Equal(fallback, optional.GetValueOrDefault(() => fallback));
 		Assert.Empty(optional);
+	}
+
+	[Fact]
+	public void GetEnumerator_Some_YieldsTheValueOnce()
+	{
+		Assert.Equal(new[] { 42 }, Optional.Some(42).ToArray());
+	}
+
+	[Fact]
+	public void GetEnumerator_SomeNull_YieldsNothing()
+	{
+		Assert.Empty(Optional.Some<string?>(null));
+	}
+
+	[Fact]
+	public void GetEnumerator_Empty_YieldsNothing()
+	{
+		Assert.Empty(Optional.Empty<int>());
+	}
+
+	[Fact]
+	public void StructuralCompareTo_UsesTheSuppliedComparer()
+	{
+		IStructuralComparable one = Optional.Some(1);
+		IComparer descending = Comparer<int>.Create(static (x, y) => y.CompareTo(x));
+
+		Assert.True(one.CompareTo(Optional.Some(2), descending) > 0);
+		Assert.True(one.CompareTo(2, descending) > 0);
+		Assert.Equal(-1, ((IStructuralComparable)Optional.Empty<int>()).CompareTo(Optional.Some(2), descending));
+		Assert.Equal(1, one.CompareTo(Optional.Empty<int>(), descending));
+		Assert.Equal(0, ((IStructuralComparable)Optional.Empty<int>()).CompareTo(Optional.Empty<int>(), descending));
+	}
+
+	[Fact]
+	public void StructuralCompareTo_NullComparer_Throws()
+	{
+		IStructuralComparable one = Optional.Some(1);
+
+		Assert.Throws<ArgumentNullException>(() => one.CompareTo(Optional.Some(2), null!));
+	}
+
+	[Fact]
+	public void ExplicitConversion_Some_ReturnsTheValue()
+	{
+		Optional<int> optional = Optional.Some(5);
+
+		Assert.Equal(5, (int)optional);
+	}
+
+	[Fact]
+	public void Comparison_WithRawValue_StillCompilesThroughOptionalConversion()
+	{
+		Optional<int> optional = Optional.Some(5);
+
+		Assert.True(optional < 6);
+		Assert.True(optional >= 5);
+		Assert.False(Optional.Empty<int>() > 0);
+	}
+
+	[Fact]
+	public void Json_RoundTripsTwiceWithTheSameOptions()
+	{
+		JsonSerializerOptions options = new()
+		{
+			Converters = { new OptionalJsonConverterFactory() },
+			TypeInfoResolver = OptionalJsonContext.Default
+		};
+
+		for (int i = 0; i < 2; i++)
+		{
+			Assert.Equal("42", JsonSerializer.Serialize(Optional.Some(42), options));
+			Assert.Equal(42, JsonSerializer.Deserialize<Optional<int>>("42", options).Value);
+			Assert.True(JsonSerializer.Deserialize<Optional<int>>("null", options).IsEmpty);
+		}
+	}
+
+	[Fact]
+	public void Json_SharedConverterInstance_UsesTheOptionsOfEachCall()
+	{
+		OptionalJsonConverter<int> converter = new();
+		JsonSerializerOptions plain = new()
+		{
+			Converters = { converter },
+			TypeInfoResolver = new DefaultJsonTypeInfoResolver()
+		};
+		JsonSerializerOptions quoted = new()
+		{
+			Converters = { converter },
+			TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+			NumberHandling = JsonNumberHandling.WriteAsString
+		};
+
+		Assert.Equal("5", JsonSerializer.Serialize(Optional.Some(5), plain));
+		Assert.Equal("\"5\"", JsonSerializer.Serialize(Optional.Some(5), quoted));
 	}
 }

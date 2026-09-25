@@ -113,7 +113,7 @@ public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
     /// The runtime could not build the converter — under NativeAOT this means the
     /// <c>Optional&lt;T&gt;</c> instantiation was never statically reachable.
     /// </exception>
-    [UnconditionalSuppressMessage("AOT", "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
+    [UnconditionalSuppressMessage("AOT", "IL3050",
         Justification = "Reached only for types outside OptionalJsonContext. Reference-type arguments " +
             "share a canonical instantiation and are safe under AOT; a value-type argument that was never " +
             "statically reachable throws, and is translated below into a message naming the type and the " +
