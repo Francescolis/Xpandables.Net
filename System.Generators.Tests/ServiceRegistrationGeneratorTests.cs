@@ -595,6 +595,7 @@ public sealed class ServiceRegistrationGeneratorTests
 			[EventName("billing.invoiced.v1")]
 			public sealed record Invoiced : IEvent { }
 
+			// [CacheType] on an event is ignored for naming: events are read back by their persisted name.
 			[CacheType("audit.both"), EventName("ignored")]
 			public sealed record Both : IEvent { }
 
@@ -615,7 +616,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Contains("[\"Money\"] = typeof(global::App.Money),", generated, StringComparison.Ordinal);
 		Assert.Contains("[\"Shipped\"] = typeof(global::App.Shipped),", generated, StringComparison.Ordinal);
 		Assert.Contains("[\"billing.invoiced.v1\"] = typeof(global::App.Invoiced),", generated, StringComparison.Ordinal);
-		Assert.Contains("[\"audit.both\"] = typeof(global::App.Both),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"ignored\"] = typeof(global::App.Both),", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("audit.both", generated, StringComparison.Ordinal);
 		Assert.Contains("[\"from.event\"] = typeof(global::App.EventNamed),", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("AbstractEvent", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("NotCached", generated, StringComparison.Ordinal);
@@ -704,6 +706,139 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, _) = Run(EventStubs, source);
 
 		Assert.Empty(result.GeneratedTrees);
+	}
+
+	// Fix round 1, Review Focus 2: a public nested IEvent implementer is registered under its containing type's name.
+	[Fact]
+	public void Public_Nested_Event_Should_Be_Registered_With_Its_Containing_Type()
+	{
+		const string source = """
+			using System.Events;
+
+			namespace App;
+
+			public static class Outer
+			{
+				public sealed record Inner : IEvent;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Equal(1, CountOccurrences(generated, "[\"Inner\"] = typeof(global::App.Outer.Inner),"));
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: a partial cache type declared across two syntax trees must be registered once, not once per
+	// part (ServiceTypeInfo is a record; Execute's Distinct() collapses it, as it already does for IAddService).
+	[Fact]
+	public void Partial_Cache_Type_Should_Be_Registered_Once()
+	{
+		const string partOne = """
+			using System;
+
+			namespace App;
+
+			[CacheType("orders.split")]
+			public sealed partial class SplitOrder { }
+			""";
+
+		const string partTwo = """
+			namespace App;
+
+			public sealed partial class SplitOrder { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, partOne, partTwo);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Equal(1, CountOccurrences(generated, "[\"orders.split\"] = typeof(global::App.SplitOrder),"));
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: [Obsolete] (warning form) on a cache type must not block registration; typeof(...) against it
+	// only warns (CS0612/CS0618), which EmitCacheTypes suppresses with a pragma around the generated entries.
+	[Fact]
+	public void Warning_Form_Obsolete_Event_Should_Be_Registered_And_Compile()
+	{
+		const string source = """
+			using System;
+			using System.Events;
+
+			namespace App;
+
+			[Obsolete("Superseded by RenamedEvent.")]
+			public sealed record LegacyEvent : IEvent;
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Contains("[\"LegacyEvent\"] = typeof(global::App.LegacyEvent),", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: the error form [Obsolete(message, true)] makes typeof(...) a compile error (CS0619) that no
+	// pragma can suppress, so the type must be skipped silently rather than emitted.
+	[Fact]
+	public void Error_Form_Obsolete_Cache_Type_Should_Be_Excluded()
+	{
+		const string source = """
+			using System;
+
+			namespace App;
+
+			[Obsolete("Removed.", true)]
+			[CacheType]
+			public sealed class GoneType { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.DoesNotContain("GoneType", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	// Cache types need no parameterless constructor: a positional record IEvent implementer must not report XSR001.
+	[Fact]
+	public void Positional_Record_Event_Should_Be_Registered_Without_XSR001()
+	{
+		const string source = """
+			using System;
+			using System.Events;
+
+			namespace App;
+
+			public sealed record Shipped(Guid Id) : IEvent;
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, EventStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Contains("[\"Shipped\"] = typeof(global::App.Shipped),", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	// SymbolDisplay.FormatLiteral must escape a name containing a quote and a backslash so the generated map compiles.
+	[Fact]
+	public void Cache_Name_With_Quote_And_Backslash_Should_Compile()
+	{
+		const string source = """
+			using System;
+
+			namespace App;
+
+			[CacheType("a\"b\\c")]
+			public sealed class Tricky { }
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
+
+		AssertCompiles(result, output);
 	}
 
 	private static int CountOccurrences(string text, string value)

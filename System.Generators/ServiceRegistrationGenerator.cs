@@ -49,7 +49,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private static readonly DiagnosticDescriptor _duplicateCacheName = new(
 		"XCT001",
 		"Duplicate cache type name",
-		"'{1}' and '{2}' share the cache type name '{0}'; give one of them a distinct [CacheType] or [EventName] name",
+		"'{1}' and '{2}' share the cache type name '{0}'; give one of them a distinct name ([EventName] for events, [CacheType] otherwise)",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
@@ -152,15 +152,25 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		AttributeData? cacheType = FindAttribute(type, known.CacheTypeAttribute);
-		if (cacheType is null && (known.Event is null || !Implements(type, known.Event)))
+		bool isEvent = known.Event is not null && Implements(type, known.Event);
+		if (cacheType is null && !isEvent)
 		{
 			return;
 		}
 
-		// [CacheType("name")] wins, then [EventName("name")], then the simple type name.
-		string name = FirstStringArgument(cacheType)
-			?? FirstStringArgument(FindAttribute(type, known.EventNameAttribute))
-			?? type.Name;
+		// typeof(global::X) against an error-form [Obsolete(message, true)] type is CS0619, which no pragma can
+		// suppress; skip it silently, like a file-local type. The warning form is still registered — EmitCacheTypes
+		// wraps the generated entries in a pragma that silences the resulting CS0612/CS0618.
+		if (IsErrorObsolete(type))
+		{
+			return;
+		}
+
+		// Events are read back by their persisted name (IEvent.GetEventName(): [EventName] else type.Name), so
+		// [CacheType("name")] must never override it; [CacheType] only names non-event cache entries.
+		string name = isEvent
+			? FirstStringArgument(FindAttribute(type, known.EventNameAttribute)) ?? type.Name
+			: FirstStringArgument(cacheType) ?? type.Name;
 
 		if (string.IsNullOrWhiteSpace(name))
 		{
@@ -257,6 +267,29 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
 		{
 			if (HasAttribute(current, ObsoleteAttributeMetadataName))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// True when <paramref name="type"/> or a containing type carries the error form of <c>[Obsolete(message, true)]</c>.
+	/// <c>typeof(global::X)</c> against such a type is CS0619, an error no pragma can suppress, so the type must be
+	/// excluded from the cache map entirely. The warning form (no <c>error</c> argument, or <c>error: false</c>)
+	/// only raises CS0612/CS0618, which <see cref="EmitCacheTypes"/> suppresses with a pragma around the entries.
+	/// </summary>
+	private static bool IsErrorObsolete(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			AttributeData? obsolete = current.GetAttributes().FirstOrDefault(a =>
+				a.AttributeClass is { } attributeClass
+				&& attributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::" + ObsoleteAttributeMetadataName);
+
+			if (obsolete is { ConstructorArguments.Length: 2 } && obsolete.ConstructorArguments[1].Value is true)
 			{
 				return true;
 			}
@@ -514,6 +547,7 @@ internal static class GeneratedCacheTypeExtensions
 
         var types = new global::System.Collections.Generic.Dictionary<string, global::System.Type>(global::System.StringComparer.Ordinal)
         {
+#pragma warning disable CS0612, CS0618 // a discovered type may itself be [Obsolete] (warning form); typeof(...) below only warns.
 
 """);
 		foreach (ServiceTypeInfo cacheType in cacheTypes)
@@ -526,6 +560,7 @@ internal static class GeneratedCacheTypeExtensions
 		}
 
 		sb.Append("""
+#pragma warning restore CS0612, CS0618
         };
 
         services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));
