@@ -143,6 +143,51 @@ public sealed class AsyncPagedDisposalTests
     }
 
     [Fact]
+    public async Task Dispose_SharedCoreAcrossViews_LaterViewJoinsTheFirstViewsDisposal()
+    {
+        var source = new TrackingAsyncEnumerable<int>([1, 2, 3]);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        IAsyncPagedEnumerable<int> viewA = AsyncPagedEnumerable.Create(
+            source,
+            async token =>
+            {
+                started.TrySetResult();
+                // Ignoring the token here mirrors GatedStream in JsonExtensionsTests: the read must stay
+                // genuinely blocked until the gate is released, regardless of the cancellation Dispose()
+                // below triggers, or this test would not be exercising the in-flight window it targets.
+                await gate.Task.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return Pagination.FromTotalCount(3);
+            });
+        IAsyncPagedEnumerable<int> viewB = viewA.WithStrategy(PaginationStrategy.PageAware);
+
+        Task<Pagination> pagination = viewA.GetPaginationAsync();
+        await started.Task;
+
+        // View A's own disposal is deliberately not awaited: Core.Dispose cancels the computation but only
+        // releases the source once that computation ends - the in-flight window this test needs to catch
+        // view B racing ahead in.
+        _ = viewA.DisposeAsync();
+
+        Task viewBDispose = viewB.DisposeAsync().AsTask();
+        Task winner = await Task.WhenAny(viewBDispose, Task.Delay(TimeSpan.FromMilliseconds(200)));
+
+        // Before the fix, view B's DisposeAsync found Core already "disposed" (view A's flag) and returned
+        // immediately, racing the still-in-flight computation below.
+        Assert.NotSame(viewBDispose, winner);
+        Assert.False(source.Disposed);
+
+        gate.SetResult();
+        _ = await Record.ExceptionAsync(() => pagination);
+
+        await viewBDispose.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(1, source.DisposeCount);
+    }
+
+    [Fact]
     public async Task GetPaginationAsync_ConcurrentCallers_AllObserveTheComputedValue()
     {
         await using var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(

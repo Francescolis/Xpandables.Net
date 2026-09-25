@@ -52,13 +52,21 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 		Interlocked.Exchange(ref _disposed, 1) != 0 ? default : DisposeCoreAsync();
 
 	/// <summary>
-	/// Completes the reader synchronously, releasing the stream it owns.
+	/// Requests that the reader be completed, releasing the stream it owns.
 	/// </summary>
 	/// <remarks>
 	/// A caller that only knows its inner sequence as <see cref="IDisposable"/> - <c>AsyncPagedFactoryEnumerable
 	/// &lt;T&gt;.Dispose</c> in System.AsyncPaged/AsyncPagedEnumerable.cs, through
 	/// <c>(_inner as IDisposable)?.Dispose()</c>, is one - has no path to <see cref="DisposeAsync"/>. Idempotent
 	/// with <see cref="DisposeAsync"/>: whichever call comes first wins, the other is then a no-op.
+	/// <para>This method itself returns immediately; it does not wait for the reader to actually complete. The
+	/// reader is completed once any pagination computation that was in flight at the time of this call ends -
+	/// which, for a computation that ignores cancellation, can be well after this method has returned. That
+	/// completion runs as an unobserved background task: an exception from it - disposing the inner sequence, or
+	/// completing the reader - is not observed by this caller, or by anything else, and never propagates
+	/// anywhere. A <see cref="DisposeAsync"/> call made on this same instance after this one has already run does
+	/// not wait for that background completion either: the idempotency guard above short-circuits it to an
+	/// already-completed <see cref="ValueTask"/>.</para>
 	/// </remarks>
 	public void Dispose()
 	{
@@ -81,11 +89,18 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 
 	private async ValueTask DisposeCoreAsync()
 	{
-		await inner.DisposeAsync().ConfigureAwait(false);
-
-		// Completing the reader releases the content stream, which the reader was created to own. Reached
-		// from both Dispose and DisposeAsync, but only ever after inner's own disposal - awaited here,
-		// backgrounded from Dispose - has already waited out any in-flight pagination computation.
-		await reader.CompleteAsync().ConfigureAwait(false);
+		try
+		{
+			await inner.DisposeAsync().ConfigureAwait(false);
+		}
+		finally
+		{
+			// Completing the reader releases the content stream, which the reader was created to own. Reached
+			// from both Dispose and DisposeAsync, but only ever after inner's own disposal - awaited here,
+			// backgrounded from Dispose - has already waited out any in-flight pagination computation. The
+			// finally runs it even when inner.DisposeAsync() throws, so a faulty inner sequence does not leak
+			// the stream underneath it.
+			await reader.CompleteAsync().ConfigureAwait(false);
+		}
 	}
 }

@@ -149,14 +149,17 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 	/// <inheritdoc/>
 	/// <remarks>Cancels the in-flight pagination computation and releases the source once that computation has
-	/// ended. If the computation ignores cancellation, the source is released only once it eventually
-	/// does.</remarks>
+	/// ended. If the computation ignores cancellation, the source is released only once it eventually does. A
+	/// call on another view returned by <see cref="WithStrategy"/> - which shares the same source and
+	/// computation as this one - joins this same release instead of racing it.</remarks>
 	public void Dispose() => _core.Dispose();
 
 	/// <inheritdoc/>
 	/// <remarks>Cancels the in-flight pagination computation, waits for it to end, then releases the source. If
 	/// the computation ignores cancellation, the returned <see cref="ValueTask"/> does not complete until it
-	/// eventually does.</remarks>
+	/// eventually does. A call on another view returned by <see cref="WithStrategy"/> - which shares the same
+	/// source and computation as this one - awaits that same release instead of returning as soon as it finds
+	/// disposal already under way.</remarks>
 	public ValueTask DisposeAsync() => _core.DisposeAsync();
 
 	private static State Materialized(List<T> items) =>
@@ -229,7 +232,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		private readonly CancellationTokenSource _lifetime = new();
 		private Task<State>? _state;
-		private int _disposed;
+		private TaskCompletionSource? _disposal;
 
 		public IAsyncEnumerable<T>? Source => source;
 
@@ -237,7 +240,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		public bool Materializes => materializes;
 
-		public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+		public bool IsDisposed => Volatile.Read(ref _disposal) is not null;
 
 		public Task<State>? PublishedState => Volatile.Read(ref _state);
 
@@ -260,10 +263,11 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 
 			// Dispose can race this publish: it may have read _state as null (nothing to wait for) and
-			// already released the source before this exchange landed. Interlocked.Exchange (on _disposed)
-			// and this CompareExchange (on _state) are both full fences, so if Dispose's flag flip happened
-			// first, it is visible here — bail out without ever calling compute over a possibly-released
-			// source. Otherwise Dispose observes the task just published above and waits for it.
+			// already released the source before this exchange landed. Interlocked.CompareExchange (on
+			// _disposal) and this CompareExchange (on _state) are both full fences, so if Dispose's own
+			// exchange happened first, it is visible here — bail out without ever calling compute over a
+			// possibly-released source. Otherwise Dispose observes the task just published above and waits for
+			// it.
 			if (IsDisposed)
 			{
 				_ = published.TrySetException(new ObjectDisposedException(nameof(Core)));
@@ -280,55 +284,92 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			return published.Task;
 		}
 
-		public async ValueTask DisposeAsync()
+		/// <summary>
+		/// Begins disposal, or joins an already-started one.
+		/// </summary>
+		/// <remarks>
+		/// <see cref="Dispose"/> and <see cref="DisposeAsync"/> share one <see cref="TaskCompletionSource"/>:
+		/// whichever call wins the exchange owns completing it once its own release work ends; every other
+		/// call - through either method, from this instance or from another view returned by
+		/// <see cref="AsyncPagedEnumerable{T}.WithStrategy"/>, since every view shares this <c>Core</c> - joins
+		/// that same task instead of returning as soon as its own check finds disposal already under way.
+		/// Without this join, a second view's <see cref="DisposeAsync"/> could return while the first view's
+		/// release was still waiting out an in-flight pagination computation still reading the shared source -
+		/// letting a caller downstream of it (an owning wrapper completing a reader, for example) race that
+		/// read.
+		/// </remarks>
+		/// <param name="disposal">The task every caller - winner or joiner - awaits for disposal to end.</param>
+		/// <returns>The <see cref="TaskCompletionSource"/> this call must complete when it wins the race, or
+		/// <see langword="null"/> when another call already owns it.</returns>
+		private TaskCompletionSource? BeginDisposal(out Task disposal)
 		{
-			if (Interlocked.Exchange(ref _disposed, 1) != 0)
-			{
-				return;
-			}
+			TaskCompletionSource created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource? existing = Interlocked.CompareExchange(ref _disposal, created, null);
+			disposal = (existing ?? created).Task;
+			return existing is null ? created : null;
+		}
 
-			await _lifetime.CancelAsync().ConfigureAwait(false);
+		public ValueTask DisposeAsync()
+		{
+			TaskCompletionSource? owned = BeginDisposal(out Task disposal);
+			return owned is null ? new ValueTask(disposal) : new ValueTask(DisposeCoreAsync(owned));
+		}
 
-			// The computation may still be enumerating the source: release nothing before it has ended. Its
-			// outcome belongs to its callers.
-			if (Volatile.Read(ref _state) is Task inFlight)
-			{
-				await inFlight.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-			}
-
+		private async Task DisposeCoreAsync(TaskCompletionSource owned)
+		{
 			try
 			{
-				switch (source)
+				await _lifetime.CancelAsync().ConfigureAwait(false);
+
+				// The computation may still be enumerating the source: release nothing before it has ended. Its
+				// outcome belongs to its callers.
+				if (Volatile.Read(ref _state) is Task inFlight)
 				{
-					case IAsyncDisposable asyncDisposable:
-						await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-						break;
-					case IDisposable disposable:
-						disposable.Dispose();
-						break;
-					default:
-						break;
+					await inFlight.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 				}
-			}
-			finally
-			{
+
 				try
 				{
-					if (owner is not null)
+					switch (source)
 					{
-						await owner.DisposeAsync().ConfigureAwait(false);
+						case IAsyncDisposable asyncDisposable:
+							await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+							break;
+						case IDisposable disposable:
+							disposable.Dispose();
+							break;
+						default:
+							break;
 					}
 				}
 				finally
 				{
-					_lifetime.Dispose();
+					try
+					{
+						if (owner is not null)
+						{
+							await owner.DisposeAsync().ConfigureAwait(false);
+						}
+					}
+					finally
+					{
+						_lifetime.Dispose();
+					}
 				}
 			}
+			catch (Exception exception)
+			{
+				owned.TrySetException(exception);
+				throw;
+			}
+
+			owned.TrySetResult();
 		}
 
 		public void Dispose()
 		{
-			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			TaskCompletionSource? owned = BeginDisposal(out _);
+			if (owned is null)
 			{
 				return;
 			}
@@ -338,38 +379,52 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			if (Volatile.Read(ref _state) is { IsCompleted: false } inFlight)
 			{
 				_ = inFlight.ContinueWith(
-					static (_, target) => ((Core)target!).Release(),
-					this,
+					static (_, target) =>
+					{
+						(Core core, TaskCompletionSource disposal) = ((Core, TaskCompletionSource))target!;
+						core.Release(disposal);
+					},
+					(this, owned),
 					CancellationToken.None,
 					TaskContinuationOptions.ExecuteSynchronously,
 					TaskScheduler.Default);
 			}
 			else
 			{
-				Release();
+				Release(owned);
 			}
 		}
 
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
 		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
 
-		private void Release()
+		private void Release(TaskCompletionSource owned)
 		{
 			try
 			{
-				(source as IDisposable)?.Dispose();
-			}
-			finally
-			{
 				try
 				{
-					(owner as IDisposable)?.Dispose();
+					(source as IDisposable)?.Dispose();
 				}
 				finally
 				{
-					_lifetime.Dispose();
+					try
+					{
+						(owner as IDisposable)?.Dispose();
+					}
+					finally
+					{
+						_lifetime.Dispose();
+					}
 				}
 			}
+			catch (Exception exception)
+			{
+				owned.TrySetException(exception);
+				throw;
+			}
+
+			owned.TrySetResult();
 		}
 	}
 }
