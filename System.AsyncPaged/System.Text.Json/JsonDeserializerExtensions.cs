@@ -272,26 +272,37 @@ public static class JsonDeserializerExtensions
 						}
 						else if (awaitingItemsArray)
 						{
+							// Snapshot before consuming the value's first token. A failed TrySkip below restores
+							// only to here (its own restore target), not to before the "items" property name -
+							// which was committed on an earlier read and will not reappear. Without rewinding
+							// here too, a split inside a non-array items value would commit past its opening
+							// token and the next read would treat the value's own nested property names as
+							// top-level, the same corruption the "pagination" and unknown-property rewinds
+							// already guard against.
+							Utf8JsonReader beforeValue = reader;
+
 							if (!reader.Read())
 							{
+								needMoreData = true;
+							}
+							else if (reader.TokenType == JsonTokenType.StartArray)
+							{
+								awaitingItemsArray = false;
+
+								if (!TryReadArrayItems(ref reader, buffer, jsonTypeInfo, items))
+								{
+									insideItemsArray = true;
+									needMoreData = true;
+								}
+							}
+							else if (!reader.TrySkip())
+							{
+								reader = beforeValue;
 								needMoreData = true;
 							}
 							else
 							{
 								awaitingItemsArray = false;
-
-								if (reader.TokenType == JsonTokenType.StartArray)
-								{
-									if (!TryReadArrayItems(ref reader, buffer, jsonTypeInfo, items))
-									{
-										insideItemsArray = true;
-										needMoreData = true;
-									}
-								}
-								else if (!reader.TrySkip())
-								{
-									needMoreData = true;
-								}
 							}
 						}
 
@@ -305,7 +316,13 @@ public static class JsonDeserializerExtensions
 
 							if (reader.TokenType == JsonTokenType.PropertyName)
 							{
-								if (reader.ValueTextEquals(PaginationPropertyNameUtf8))
+								// Depth 1 is the root object's own properties. A property nested deeper that
+								// merely shares the "pagination"/"items" name - inside some other property's
+								// object value - is not the one this reader is looking for; falling through to
+								// the unknown-property skip below leaves it alone instead of misreading it.
+								bool isTopLevelProperty = reader.CurrentDepth == 1;
+
+								if (isTopLevelProperty && reader.ValueTextEquals(PaginationPropertyNameUtf8))
 								{
 									if (!TryReadPagination(ref reader, buffer, beforeToken, out Pagination paginationValue))
 									{
@@ -315,7 +332,7 @@ public static class JsonDeserializerExtensions
 
 									paginationCache = paginationValue;
 								}
-								else if (reader.ValueTextEquals(ItemsPropertyNameUtf8))
+								else if (isTopLevelProperty && reader.ValueTextEquals(ItemsPropertyNameUtf8))
 								{
 									if (!reader.Read())
 									{
@@ -335,10 +352,11 @@ public static class JsonDeserializerExtensions
 									}
 									else
 									{
-										// A failed TrySkip leaves the reader just past the property name (Utf8JsonReader
-										// restores to where TrySkip started, not to before the name). Committing there
-										// would resume inside this value next time, so its own nested property names —
-										// such as a nested "items" — would be read as if they were top-level.
+										// reader.Read() above already consumed the value's opening token (e.g. its
+										// "{"), so a failed TrySkip below restores only to there - not to before
+										// the "items" property name, which was already read and would not
+										// reappear on the next read. Rewinding to beforeToken, captured before the
+										// name, makes the whole "items": value be read again from scratch.
 										if (!reader.TrySkip())
 										{
 											reader = beforeToken;
@@ -460,7 +478,10 @@ public static class JsonDeserializerExtensions
 							break;
 						}
 
+						// Depth 1 only: a "pagination" nested inside some other top-level property's object
+						// value - a property that comes before the real one - must not be mistaken for it.
 						if (reader.TokenType == JsonTokenType.PropertyName
+							&& reader.CurrentDepth == 1
 							&& reader.ValueTextEquals(PaginationPropertyNameUtf8))
 						{
 							if (TryReadPagination(ref reader, buffer, beforeToken, out Pagination paginationValue))

@@ -216,8 +216,139 @@ public sealed class JsonPagedChunkedReadTests
         Assert.Equal(3, pagination.PageSize);
     }
 
-    /// <summary>Returns the first <c>firstReadLength</c> bytes on its first read and the rest afterwards.</summary>
-    private sealed class SplitStream(byte[] data, int firstReadLength) : Stream
+    private const string NonArrayItemsValueMarker = "\"items\":{\"items\":[99]}";
+
+    private const string PayloadWithNonArrayItemsValue =
+        """{"pagination":{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1},"items":{"items":[99]},"items":[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}]}""";
+
+    public static TheoryData<int> EverySplitPointForNonArrayItemsValue
+    {
+        get
+        {
+            TheoryData<int> data = [];
+
+            for (int split = 1; split < Encoding.UTF8.GetByteCount(PayloadWithNonArrayItemsValue); split++)
+            {
+                data.Add(split);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// Pins the rewind for the first "items" property here — its value is not an array, so the reader falls
+    /// into the same failed-<c>TrySkip</c>-then-rewind branch as an unknown property, in the same read that
+    /// consumed the property name and the value's opening token. A second, real "items" array follows, and the
+    /// ghost item nested inside the first (skipped) value must never reach the output.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EverySplitPointForNonArrayItemsValue))]
+    public async Task Pagination_and_items_survive_a_split_inside_a_non_array_items_value(int firstReadLength)
+    {
+        PipeReader reader = PipeReader.Create(
+            new SplitStream(Encoding.UTF8.GetBytes(PayloadWithNonArrayItemsValue), firstReadLength));
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(reader, s_typeInfo);
+
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        await foreach (JsonExtensionsTests.TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        Pagination pagination = await sut.GetPaginationAsync();
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
+    }
+
+    public static TheoryData<int> SecondSplitPointsInsideTheNonArrayItemsValue
+    {
+        get
+        {
+            int markerStart = PayloadWithNonArrayItemsValue.IndexOf(NonArrayItemsValueMarker, StringComparison.Ordinal);
+            int firstBoundary = markerStart + "\"items\":".Length;
+            int valueEnd = markerStart + NonArrayItemsValueMarker.Length;
+
+            TheoryData<int> data = [];
+
+            // Exhaustive for the value itself: the first boundary is pinned right after the property name
+            // (so the resume goes through the awaitingItemsArray path, not the same-read TrySkip path above),
+            // and the second boundary sweeps every offset strictly inside the value that follows it.
+            for (int secondBoundary = firstBoundary + 1; secondBoundary < valueEnd; secondBoundary++)
+            {
+                data.Add(secondBoundary);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// A split placed exactly after the "items" property name (before its value's opening token has arrived)
+    /// sets <c>awaitingItemsArray</c> and resumes on the next read. When that next read's own token — the
+    /// value's opening <c>{</c> — is followed by a second split inside the value, the resumed <c>TrySkip</c>
+    /// used to fail without rewinding, committing past the opening token and exposing the value's own nested
+    /// property names (a nested "items" here) as if they were top-level.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(SecondSplitPointsInsideTheNonArrayItemsValue))]
+    public async Task Pagination_and_items_survive_a_two_way_split_inside_the_awaited_items_value(int secondBoundary)
+    {
+        int markerStart = PayloadWithNonArrayItemsValue.IndexOf(NonArrayItemsValueMarker, StringComparison.Ordinal);
+        int firstBoundary = markerStart + "\"items\":".Length;
+
+        PipeReader reader = PipeReader.Create(
+            new SplitStream(Encoding.UTF8.GetBytes(PayloadWithNonArrayItemsValue), firstBoundary, secondBoundary));
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(reader, s_typeInfo);
+
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        await foreach (JsonExtensionsTests.TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        Pagination pagination = await sut.GetPaginationAsync();
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
+    }
+
+    private const string PayloadWithNestedPaginationBeforeTheRealOne =
+        """{"meta":{"pagination":{"TotalCount":999,"PageSize":999,"CurrentPage":999,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":999,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}},"pagination":{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1},"items":[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}]}""";
+
+    /// <summary>
+    /// The pagination factory used to scan for a "pagination" property name at any depth, so a "meta" object
+    /// preceding the real one — carrying its own nested "pagination" for whatever reason — was matched first
+    /// when the pagination was requested before enumeration. It must only match the top-level property
+    /// (<c>Utf8JsonReader.CurrentDepth == 1</c> when the name is read).
+    /// </summary>
+    [Fact]
+    public async Task GetPaginationAsync_RequestedFirst_IgnoresANestedPaginationProperty()
+    {
+        var pipe = new Pipe();
+        await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(PayloadWithNestedPaginationBeforeTheRealOne));
+        await pipe.Writer.CompleteAsync();
+
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, s_typeInfo);
+
+        Pagination pagination = await sut.GetPaginationAsync();
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal(3, pagination.PageSize);
+        Assert.Equal(1, pagination.CurrentPage);
+    }
+
+    /// <summary>
+    /// Returns data up to the next configured boundary on each read, then the rest once every boundary has been
+    /// passed — one boundary reproduces "the first read ends here, the rest arrives afterwards"; several
+    /// reproduce a value split by more than one read boundary (e.g. once right after a property name, and again
+    /// partway through its value).
+    /// </summary>
+    private sealed class SplitStream(byte[] data, params int[] readBoundaries) : Stream
     {
         private int _position;
 
@@ -235,7 +366,16 @@ public sealed class JsonPagedChunkedReadTests
 
         public override int Read(Span<byte> buffer)
         {
-            int end = _position < firstReadLength ? firstReadLength : data.Length;
+            int end = data.Length;
+            foreach (int boundary in readBoundaries)
+            {
+                if (_position < boundary)
+                {
+                    end = boundary;
+                    break;
+                }
+            }
+
             int length = Math.Min(buffer.Length, end - _position);
             data.AsSpan(_position, length).CopyTo(buffer);
             _position += length;
