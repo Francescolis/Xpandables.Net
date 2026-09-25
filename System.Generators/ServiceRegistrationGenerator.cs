@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -73,7 +74,8 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		var diagnostics = new List<Diagnostic>();
 
 		// The first source location, not this node's: every part of a partial type then yields the same
-		// diagnostic, and Execute collapses them with Distinct.
+		// diagnostic; Execute collapses them by value (see DistinctDiagnostics), since Diagnostic does not
+		// compare its message arguments by value and each part builds its own fullName string instance.
 		Location location = type.Locations.FirstOrDefault(static l => l.IsInSource) ?? Location.None;
 		Classify(type, new KnownTypes(compilation), compilation, location, types, diagnostics);
 
@@ -93,6 +95,10 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
 			|| type.IsAbstract
 			|| type.IsStatic
+			// A file-local type is invisible outside its declaring file (CS0234 from the generated file); a ref
+			// struct cannot be cast to an interface (CS0030). Both are unusable to the generated code, silently.
+			|| type.IsFileLocal
+			|| type.IsRefLikeType
 			|| HasTypeParameters(type)
 			|| !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
 		{
@@ -135,10 +141,59 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
 
-	private static bool HasAccessibleParameterlessConstructor(INamedTypeSymbol type, Compilation compilation) =>
-		type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && compilation.IsSymbolAccessibleWithin(c, compilation.Assembly))
-		// A struct without a declared parameterless constructor is always default-constructible.
-		|| (type.IsValueType && type.InstanceConstructors.All(static c => c.Parameters.Length > 0));
+	private const string ObsoleteAttributeMetadataName = "System.ObsoleteAttribute";
+	private const string SetsRequiredMembersAttributeMetadataName = "System.Runtime.CompilerServices.SetsRequiredMembersAttribute";
+
+	/// <summary>
+	/// A constructor the generated code can call as <c>new T()</c> and have the result compile clean, under
+	/// nullable and warnings-as-errors: accessible, parameterless, not <c>[Obsolete]</c> (error or warning form —
+	/// either breaks the consumer's build), and, when <paramref name="type"/> has required members (its own or
+	/// inherited), marked <c>[SetsRequiredMembers]</c> (otherwise the required members are left unset: CS9035).
+	/// </summary>
+	private static bool HasAccessibleParameterlessConstructor(INamedTypeSymbol type, Compilation compilation)
+	{
+		bool hasRequiredMembers = HasRequiredMembers(type);
+
+		// A struct without a declared parameterless constructor uses the implicit one, which carries none of the
+		// attributes checked below and so is always usable — unless required members force the issue anyway.
+		if (type.IsValueType && type.InstanceConstructors.All(static c => c.Parameters.Length > 0))
+		{
+			return !hasRequiredMembers;
+		}
+
+		return type.InstanceConstructors.Any(c =>
+			c.Parameters.Length == 0
+			&& compilation.IsSymbolAccessibleWithin(c, compilation.Assembly)
+			&& !HasAttribute(c, ObsoleteAttributeMetadataName)
+			&& (!hasRequiredMembers || HasAttribute(c, SetsRequiredMembersAttributeMetadataName)));
+	}
+
+	/// <summary>
+	/// True when <paramref name="type"/> or a base type declares a <c>required</c> member. The compiler only
+	/// attaches <c>RequiredMemberAttribute</c> to metadata at emit time, so it is not visible on a source symbol
+	/// while the generator runs; <see cref="IPropertySymbol.IsRequired"/> and <see cref="IFieldSymbol.IsRequired"/>
+	/// are the live equivalents and work before emission.
+	/// </summary>
+	private static bool HasRequiredMembers(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+		{
+			foreach (ISymbol member in current.GetMembers())
+			{
+				if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	private static bool HasAttribute(ISymbol symbol, string metadataName) =>
+		symbol.GetAttributes().Any(a =>
+			a.AttributeClass is { } attributeClass
+			&& attributeClass.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::" + metadataName);
 
 	private static void Execute(Compilation compilation, ImmutableArray<Discovery> declared, SourceProductionContext context)
 	{
@@ -152,17 +207,37 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			diagnostics.AddRange(discovery.Diagnostics);
 		}
 
-		foreach (Diagnostic diagnostic in diagnostics.Distinct())
+		foreach (Diagnostic diagnostic in DistinctDiagnostics(diagnostics))
 		{
 			context.ReportDiagnostic(diagnostic);
 		}
 
-		// Distinct collapses the parts of a partial type; the ordinal sort makes the output deterministic.
+		// Distinct collapses the parts of a partial type (ServiceTypeInfo is a record: value equality); the
+		// ordinal sort makes the output deterministic.
 		ServiceTypeInfo[] all = [.. types.Distinct().OrderBy(static t => t.FullyQualifiedName, StringComparer.Ordinal)];
 
 		if (known.AddService is not null)
 		{
 			context.AddSource("Services.Registration.g.cs", EmitRegistration(all));
+		}
+	}
+
+	/// <summary>
+	/// Diagnostic does not compare its message arguments by value, so two diagnostics built from different string
+	/// instances with the same content — e.g. one per part of a partial type — never compare equal under
+	/// <see cref="Enumerable.Distinct{TSource}(IEnumerable{TSource})"/>. Keying on id, location and the rendered
+	/// message collapses them correctly.
+	/// </summary>
+	private static IEnumerable<Diagnostic> DistinctDiagnostics(List<Diagnostic> diagnostics)
+	{
+		var seen = new HashSet<(string Id, Location Location, string Message)>();
+
+		foreach (Diagnostic diagnostic in diagnostics)
+		{
+			if (seen.Add((diagnostic.Id, diagnostic.Location, diagnostic.GetMessage(CultureInfo.InvariantCulture))))
+			{
+				yield return diagnostic;
+			}
 		}
 	}
 

@@ -205,6 +205,126 @@ public sealed class ServiceRegistrationGeneratorTests
 		Assert.Empty(result.Diagnostics);
 	}
 
+	// Fix round 1: Diagnostic does not compare message arguments by value, so a naive Distinct() left one XSR001
+	// per partial-type part instead of one per type.
+	[Fact]
+	public void Partial_Type_Without_Parameterless_Constructor_Should_Report_XSR001_Once()
+	{
+		const string source = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed partial class PartialCtorModule(int value) : IAddService
+			{
+				public int Value => value;
+				public void AddServices(IServiceCollection services) { }
+			}
+
+			[System.Serializable]
+			public sealed partial class PartialCtorModule
+			{
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
+		Assert.Contains("global::App.PartialCtorModule", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("PartialCtorModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: a file-local type is invisible outside its declaring file, so `new global::App.FileModule()`
+	// in the generated file was CS0234. It must be skipped silently (it is not a "no accessible constructor" case).
+	[Fact]
+	public void File_Local_Implementer_Should_Be_Skipped()
+	{
+		const string source = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			file sealed class FileModule : IAddService
+			{
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+		string generated = GetSource(result, RegistrationHint);
+
+		Assert.DoesNotContain("FileModule", generated, StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: `new T()` on a type with an unset required member is CS9035 unless the constructor carries
+	// [SetsRequiredMembers]. The implicit parameterless constructor here does not, so it must report XSR001.
+	[Fact]
+	public void Required_Member_Without_SetsRequiredMembers_Should_Report_XSR001_And_Skip()
+	{
+		const string source = """
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class NeedsRequiredName : IAddService
+			{
+				public required string Name { get; init; }
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
+		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Contains("global::App.NeedsRequiredName", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("NeedsRequiredName", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	// Fix round 1: [Obsolete] on the parameterless constructor makes `new T()` fail to compile (error obsoletion)
+	// or breaks a warnings-as-errors consumer build (warning obsoletion); either way it must report XSR001.
+	[Fact]
+	public void Obsolete_Parameterless_Constructor_Should_Report_XSR001_And_Skip()
+	{
+		const string source = """
+			using System;
+			using System.Composition;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class LegacyModule : IAddService
+			{
+				[Obsolete("Use the DI-friendly constructor instead.")]
+				public LegacyModule() { }
+
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
+		Assert.Contains("global::App.LegacyModule", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("LegacyModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
 	private static int CountOccurrences(string text, string value)
 	{
 		int count = 0;
