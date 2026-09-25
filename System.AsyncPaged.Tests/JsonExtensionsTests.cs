@@ -446,7 +446,7 @@ public sealed class JsonExtensionsTests
         IAsyncPagedEnumerable<TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_jsonTypeInfo);
 
         // Mirrors how a synchronous-only caller releases the sequence - AsyncPagedFactoryEnumerable<T>.Dispose
-        // in System.Rests does exactly this: (_inner as IDisposable)?.Dispose().
+        // (System.AsyncPaged/AsyncPagedEnumerable.cs) does exactly this: (_inner as IDisposable)?.Dispose().
         (sut as IDisposable)?.Dispose();
 
         Assert.True(stream.Disposed);
@@ -462,6 +462,44 @@ public sealed class JsonExtensionsTests
 
         Assert.True(stream.Disposed);
         Assert.Null(await Record.ExceptionAsync(() => sut.DisposeAsync().AsTask()));
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_SynchronousDispose_WaitsForAnInFlightPaginationRead()
+    {
+        using var stream = new GatedStream(await SerializeTestPayloadAsync());
+        IAsyncPagedEnumerable<TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_jsonTypeInfo);
+
+        Task<Pagination> paginationTask = sut.GetPaginationAsync();
+
+        // Wait until the pagination computation is genuinely blocked inside the gated read, so the assertion
+        // right after Dispose() below is not a race against the computation ever starting.
+        await stream.ReadStarted;
+
+        (sut as IDisposable)?.Dispose();
+
+        // The read the pagination computation is inside of has not returned yet: disposing synchronously must
+        // not have raced ahead of it and closed the stream out from under that read.
+        Assert.False(stream.Disposed);
+
+        stream.ReleaseGate();
+
+        // Disposing while the computation is in flight cancels it (Core's own documented contract for
+        // Dispose); the released read then hits that cancellation and the pagination task ends up faulted
+        // or cancelled rather than completed. That outcome is not what this test is about - only that the
+        // read has now truly ended, which is what lets disposal proceed.
+        _ = await Record.ExceptionAsync(() => paginationTask);
+
+        // The gated read - and with it the pagination computation - has now ended. Disposal's own background
+        // continuation (queued by the synchronous Dispose() above) is waiting on nothing else at this point,
+        // so it completes very shortly after; poll briefly rather than asserting immediately for it.
+        DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!stream.Disposed && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(stream.Disposed);
     }
 
     private static async Task<byte[]> SerializeTestPayloadAsync()
@@ -500,6 +538,37 @@ file sealed class TrackingStream : MemoryStream
     }
 
     public bool Disposed { get; private set; }
+
+    protected override void Dispose(bool disposing)
+    {
+        Disposed = true;
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>
+/// A <see cref="MemoryStream"/> whose first read blocks until <see cref="ReleaseGate"/> is called, so a test
+/// can deterministically observe a caller while it is genuinely still inside that read.
+/// </summary>
+file sealed class GatedStream(byte[] buffer) : MemoryStream(buffer)
+{
+    private readonly TaskCompletionSource _readStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public bool Disposed { get; private set; }
+
+    /// <summary>Completes once the first read has started waiting on the gate.</summary>
+    public Task ReadStarted => _readStarted.Task;
+
+    /// <summary>Lets the first (and only) gated read proceed.</summary>
+    public void ReleaseGate() => _gate.TrySetResult();
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        _readStarted.TrySetResult();
+        await _gate.Task.ConfigureAwait(false);
+        return await base.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+    }
 
     protected override void Dispose(bool disposing)
     {

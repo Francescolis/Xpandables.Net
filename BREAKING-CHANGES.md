@@ -440,7 +440,7 @@ cannot choose.
 | Before | After |
 |---|---|
 | The returned `IAsyncPagedEnumerable<T?>`'s runtime type was `AsyncPagedEnumerable<T?>`; casting to it succeeded | The runtime type is an internal wrapper that owns the stream; casting to `AsyncPagedEnumerable<T?>` throws `InvalidCastException` |
-| The caller was expected to dispose the `Stream` itself; disposing the returned sequence did not release it unless enumeration had already run to the end | Disposing the returned sequence always releases the stream (see the CHANGELOG "Fixed" entry above); disposing the `Stream` directly as well then races the wrapper's own completion of its `PipeReader` |
+| The caller was expected to dispose the `Stream` itself; disposing the returned sequence did not release it unless enumeration had already run to the end | Disposing the returned sequence always releases the stream (see CHANGELOG.md); disposing the `Stream` directly as well is safe once no read against it is in progress, but unsafe while one still is |
 
 The `PipeReader` overloads are unaffected: they never owned their reader and still return
 `AsyncPagedEnumerable<T?>` directly.
@@ -448,8 +448,8 @@ The `PipeReader` overloads are unaffected: they never owned their reader and sti
 **Why.** The `Stream` overloads create their own `PipeReader` over the stream, so - unlike the `PipeReader`
 overloads, which read a reader the caller supplied and still owns - they are the stream's only owner. Wrapping
 the result so disposing it also completes that `PipeReader` is what makes disposing the returned sequence
-release the stream even when its items are never enumerated (see the CHANGELOG "Fixed" entry above); the wrapper
-has no public type of its own, so the concrete type behind `IAsyncPagedEnumerable<T?>` changed.
+release the stream even when its items are never enumerated (see CHANGELOG.md); the wrapper has no public type
+of its own, so the concrete type behind `IAsyncPagedEnumerable<T?>` changed.
 
 **Migration.** Depend only on `IAsyncPagedEnumerable<T?>`; drop any cast to `AsyncPagedEnumerable<T?>` on a
 sequence obtained from a `Stream` overload. Dispose the returned sequence (a `using`/`await using` declaration,
