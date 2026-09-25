@@ -123,7 +123,7 @@ public sealed class ElementCollectionTests
 		copy.Add("b", "3");
 
 		Assert.NotSame(original, copy);
-		Assert.Equal(1, original.Count);
+		Assert.Single(original);
 		Assert.Equal("1", original.GetStringEntry("a"));
 		Assert.Equal("1,2", copy.GetStringEntry("a"));
 	}
@@ -180,7 +180,7 @@ public sealed class ElementCollectionTests
 
 		Assert.Equal("1,2", result.GetStringEntry("a"));
 		Assert.Equal("3", result.GetStringEntry("b"));
-		Assert.Equal(1, left.Count);
+		Assert.Single(left);
 		Assert.Equal("1", left.GetStringEntry("a"));
 		Assert.Equal(2, right.Count);
 		Assert.Equal("2", right.GetStringEntry("a"));
@@ -225,7 +225,7 @@ public sealed class ElementCollectionTests
 
 		collection.Merge(collection);
 
-		Assert.Equal(1, collection.Count);
+		Assert.Single(collection);
 		Assert.Equal("1", collection.GetStringEntry("a"));
 	}
 
@@ -339,7 +339,7 @@ public sealed class ElementCollectionTests
 
 		ElementCollection collection = ElementCollection.FromDictionary(source);
 
-		Assert.Equal(1, collection.Count);
+		Assert.Single(collection);
 		Assert.Equal("PENDING,ACTIVATED", collection.GetStringEntry("STATUS"));
 	}
 }

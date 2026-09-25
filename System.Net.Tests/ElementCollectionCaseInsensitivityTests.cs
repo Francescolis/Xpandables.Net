@@ -50,7 +50,7 @@ public sealed class ElementCollectionCaseInsensitivityTests
 		collection.Add("Status", "PENDING");
 		collection.Add("status", "ACTIVATED");
 
-		Assert.Equal(1, collection.Count);
+		Assert.Single(collection);
 		Assert.Equal("PENDING,ACTIVATED", collection["Status"]!.Values.ToString());
 	}
 
