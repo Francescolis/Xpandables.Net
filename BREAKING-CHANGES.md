@@ -40,6 +40,21 @@ early-exit comparison in `AreEqual` leaked, through its timing, how much of a gu
 them with 10.1.0; or, for values only ever checked with `AreEqual` (passwords), re-encrypt at the next successful
 check made with 10.0.x. There is no compatibility switch.
 
+### `ObjectExtensions.ChangeTypeNullable` removed
+
+| Before | After |
+|---|---|
+| `obj.ChangeTypeNullable(typeof(T), provider)` | removed |
+| `obj.ChangeTypeNullable<T>(provider)` | removed |
+
+**Why.** The method was a general-purpose conversion engine (`TypeDescriptor`, `MakeGenericType`, reflection over
+`ImmutableArray`/`ImmutableList`, reflection-based JSON) marked `RequiresUnreferencedCode` and `RequiresDynamicCode`.
+It cannot be made Native AOT safe, and every caller in the solution had already moved to a typed conversion.
+
+**Migration.** Convert with the typed API that matches the source: `int.Parse(s, CultureInfo.InvariantCulture)`,
+`Guid.Parse`, `Enum.Parse<TEnum>(s, ignoreCase: true)`, `DateOnly.Parse`, `Convert.ChangeType(value, typeof(T),
+provider)` for primitives, or `JsonSerializer.Deserialize(json, MyContext.Default.MyType)` for JSON payloads.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

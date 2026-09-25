@@ -1,8 +1,4 @@
-﻿using System.Collections;
-using System.Globalization;
-using System.Net;
-
-namespace System.Tests;
+﻿namespace System.Tests;
 
 public sealed class ObjectExtensionsTests
 {
@@ -20,143 +16,6 @@ public sealed class ObjectExtensionsTests
         object obj = "hello";
 
         Assert.False(obj.IsNull);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToInt_ReturnsInt()
-    {
-        object value = "42";
-
-        var result = value.ChangeTypeNullable(typeof(int));
-
-        Assert.Equal(42, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_NullInput_ReturnsNull()
-    {
-        object? value = null;
-
-        var result = value.ChangeTypeNullable(typeof(int));
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_DBNull_ReturnsNull()
-    {
-        object value = DBNull.Value;
-
-        var result = value.ChangeTypeNullable(typeof(string));
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_ExactType_ReturnsSame()
-    {
-        object value = "test";
-
-        var result = value.ChangeTypeNullable(typeof(string));
-
-        Assert.Same(value, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_NullableInt_ReturnsInt()
-    {
-        object value = "123";
-
-        var result = value.ChangeTypeNullable(typeof(int?));
-
-        Assert.Equal(123, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_NullConversionType_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() => ((object)"x").ChangeTypeNullable(null!));
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_Generic_StringToInt_ReturnsInt()
-    {
-        object value = "42";
-
-        var result = value.ChangeTypeNullable<int>();
-
-        Assert.Equal(42, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_Generic_NullInput_ReturnsDefault()
-    {
-        object? value = null;
-
-        var result = value.ChangeTypeNullable<int>();
-
-        Assert.Equal(0, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToGuid_ReturnsGuid()
-    {
-        var guid = Guid.NewGuid();
-        object value = guid.ToString();
-
-		Guid result = value.ChangeTypeNullable<Guid>();
-
-        Assert.Equal(guid, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToDecimal_ReturnsDecimal()
-    {
-        object value = "123.45";
-
-        var result = value.ChangeTypeNullable<decimal>(CultureInfo.InvariantCulture);
-
-        Assert.Equal(123.45m, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToDateTime_ReturnsDateTime()
-    {
-        object value = "2025-01-15";
-
-		DateTime result = value.ChangeTypeNullable<DateTime>(CultureInfo.InvariantCulture);
-
-        Assert.Equal(new DateTime(2025, 1, 15), result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToUri_ReturnsUri()
-    {
-        object value = "http://example.com";
-
-		Uri? result = value.ChangeTypeNullable<Uri>();
-
-        Assert.Equal(new Uri("http://example.com"), result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToTimeSpan_ReturnsTimeSpan()
-    {
-        object value = "01:30:00";
-
-		TimeSpan result = value.ChangeTypeNullable<TimeSpan>(CultureInfo.InvariantCulture);
-
-        Assert.Equal(new TimeSpan(1, 30, 0), result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_IntToDouble_Converts()
-    {
-        object value = 42;
-
-        var result = value.ChangeTypeNullable<double>();
-
-        Assert.Equal(42.0, result);
     }
 
     [Fact]
@@ -273,25 +132,5 @@ public sealed class ObjectExtensionsTests
     public void When_NullFunc_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() => "test".When(true, (Func<string, string>)null!));
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToEnum_ReturnsEnum()
-    {
-        object value = "InternalServerError";
-
-		HttpStatusCode result = value.ChangeTypeNullable<HttpStatusCode>();
-
-        Assert.Equal(HttpStatusCode.InternalServerError, result);
-    }
-
-    [Fact]
-    public void ChangeTypeNullable_StringToVersion_ReturnsVersion()
-    {
-        object value = "10.0.10";
-
-		Version? result = value.ChangeTypeNullable<Version>(CultureInfo.InvariantCulture);
-
-        Assert.Equal(new Version(10, 0, 10), result);
     }
 }
