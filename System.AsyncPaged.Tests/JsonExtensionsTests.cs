@@ -439,6 +439,31 @@ public sealed class JsonExtensionsTests
         Assert.Equal(3, items.Count);
     }
 
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_SynchronousDispose_ClosesTheStream()
+    {
+        using var stream = new TrackingStream(await SerializeTestPayloadAsync());
+        IAsyncPagedEnumerable<TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_jsonTypeInfo);
+
+        // Mirrors how a synchronous-only caller releases the sequence - AsyncPagedFactoryEnumerable<T>.Dispose
+        // in System.Rests does exactly this: (_inner as IDisposable)?.Dispose().
+        (sut as IDisposable)?.Dispose();
+
+        Assert.True(stream.Disposed);
+    }
+
+    [Fact]
+    public async Task DeserializeAsyncPagedEnumerable_FromStream_SynchronousDisposeThenAsyncDispose_DoesNotThrow()
+    {
+        using var stream = new TrackingStream(await SerializeTestPayloadAsync());
+        IAsyncPagedEnumerable<TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, s_jsonTypeInfo);
+
+        (sut as IDisposable)?.Dispose();
+
+        Assert.True(stream.Disposed);
+        Assert.Null(await Record.ExceptionAsync(() => sut.DisposeAsync().AsTask()));
+    }
+
     private static async Task<byte[]> SerializeTestPayloadAsync()
     {
         using var buffer = new MemoryStream();

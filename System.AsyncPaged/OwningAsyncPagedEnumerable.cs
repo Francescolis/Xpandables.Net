@@ -31,7 +31,7 @@ namespace System.Collections.Generic;
 /// <typeparam name="T">The element type of the sequence.</typeparam>
 internal sealed class OwningAsyncPagedEnumerable<T>(
 	IAsyncPagedEnumerable<T> inner,
-	PipeReader reader) : IAsyncPagedEnumerable<T>
+	PipeReader reader) : IAsyncPagedEnumerable<T>, IDisposable
 {
 	private int _disposed;
 
@@ -59,5 +59,28 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 
 		// Completing the reader releases the content stream, which the reader was created to own.
 		await reader.CompleteAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Completes the reader synchronously, releasing the stream it owns.
+	/// </summary>
+	/// <remarks>
+	/// A caller that only knows its inner sequence as <see cref="IDisposable"/> - <c>AsyncPagedFactoryEnumerable
+	/// &lt;T&gt;.Dispose</c> in System.Rests, through <c>(_inner as IDisposable)?.Dispose()</c>, is one - has no
+	/// path to <see cref="DisposeAsync"/>. The wrapped sequence is always an <c>AsyncPagedEnumerable&lt;T&gt;</c>
+	/// here, which is itself <see cref="IDisposable"/>. Idempotent with <see cref="DisposeAsync"/>: whichever
+	/// call comes first wins, the other is then a no-op.
+	/// </remarks>
+	public void Dispose()
+	{
+		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		{
+			return;
+		}
+
+		(inner as IDisposable)?.Dispose();
+
+		// Completing the reader releases the content stream, which the reader was created to own.
+		reader.Complete();
 	}
 }
