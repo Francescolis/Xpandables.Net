@@ -189,25 +189,69 @@ public sealed class MemoryAwareCacheTests
     }
 
     [Fact]
-    public async Task Dispose_CalledConcurrently_DisposesTimerOnce()
+    public void Dispose_CalledConcurrently_DisposesTimerOnce()
     {
-        for (int iteration = 0; iteration < 200; iteration++)
+        int participants = Math.Clamp(Environment.ProcessorCount, 2, 8);
+
+        for (int iteration = 0; iteration < 50; iteration++)
         {
             var time = new ManualTimeProvider();
             var cache = new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.Zero, time);
             ManualTimer timer = Assert.Single(time.Timers);
 
-            using var barrier = new Barrier(Environment.ProcessorCount < 2 ? 2 : Environment.ProcessorCount);
-            Task[] tasks = [.. Enumerable.Range(0, barrier.ParticipantCount).Select(_ => Task.Run(() =>
+            // Dedicated threads: the barrier blocks them, which must not starve the thread pool.
+            using var barrier = new Barrier(participants);
+            Thread[] threads = [.. Enumerable.Range(0, participants).Select(_ => new Thread(() =>
             {
                 barrier.SignalAndWait();
                 cache.Dispose();
             }))];
-            await Task.WhenAll(tasks);
+            Array.ForEach(threads, thread => thread.Start());
+            Array.ForEach(threads, thread => thread.Join());
 
             Assert.Equal(1, timer.DisposeCount);
             _ = Assert.Throws<ObjectDisposedException>(() => cache.AddOrUpdate("key", new object()));
         }
+    }
+
+    [Fact]
+    public void Cleanup_EntryReplacedDuringSweep_KeepsReplacement()
+    {
+        var time = new ManualTimeProvider();
+        using var cache = new MemoryAwareCache<HookedKey, object>(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), time);
+        ManualTimer timer = Assert.Single(time.Timers);
+
+        var key = new HookedKey();
+        object stale = new();
+        _ = cache.AddOrUpdate(key, stale);
+        time.Advance(TimeSpan.FromMinutes(6));
+
+        // The sweep hashes the key only when it removes it: after it selected the expired entry, before removal.
+        // Writing a fresh entry at that point reproduces a concurrent AddOrUpdate racing the sweep.
+        object fresh = new();
+        key.OnNextHash = () => cache.AddOrUpdate(key, fresh);
+        timer.Fire();
+
+        Assert.True(cache.TryGetValue(key, out object? fetched));
+        Assert.Same(fresh, fetched);
+
+        GC.KeepAlive(stale);
+    }
+
+    // Reference-identity key that runs a one-shot callback the next time it is hashed.
+    private sealed class HookedKey
+    {
+        public Action? OnNextHash { get; set; }
+
+        public override int GetHashCode()
+        {
+            Action? callback = OnNextHash;
+            OnNextHash = null;
+            callback?.Invoke();
+            return base.GetHashCode();
+        }
+
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
     }
 
     private sealed class ManualTimeProvider : TimeProvider

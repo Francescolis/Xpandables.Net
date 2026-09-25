@@ -104,7 +104,9 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 	/// <param name="key">The key of the value to retrieve or add.</param>
 	/// <param name="factory">A function that generates a new value to add to the cache if the key does not exist. The function takes the key
 	/// as a parameter and returns the value to be added.</param>
-	/// <returns>The value associated with the specified key. If the cache has been disposed, returns <see langword="null"/>.</returns>
+	/// <returns>The value associated with the specified key.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="factory"/> is <see langword="null"/>.</exception>
+	/// <exception cref="ObjectDisposedException">The cache has been disposed.</exception>
 	public TValue GetOrAdd(TKey key, Func<TKey, TValue> factory)
 	{
 		ArgumentNullException.ThrowIfNull(factory);
@@ -196,7 +198,7 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 
 		try
 		{
-			List<TKey>? keysToRemove = null;
+			List<KeyValuePair<TKey, WeakCacheEntry<TValue>>>? entriesToRemove = null;
 			DateTime utcNow = _timeProvider.GetUtcNow().UtcDateTime;
 
 			foreach (KeyValuePair<TKey, WeakCacheEntry<TValue>> kvp in _cache)
@@ -206,18 +208,22 @@ public sealed class MemoryAwareCache<TKey, TValue> : IDisposable
 				// Remove if expired or garbage collected
 				if (entry.IsExpired(_maxAge, utcNow) || !entry.TryGetValue(out _))
 				{
-					(keysToRemove ??= []).Add(kvp.Key);
+					(entriesToRemove ??= []).Add(kvp);
 				}
 			}
 
-			if (keysToRemove is null)
+			if (entriesToRemove is null)
 			{
 				return;
 			}
 
-			foreach (TKey key in keysToRemove)
+			// Remove only the entry that was inspected: a writer may have stored a fresh entry for the same key
+			// since the enumeration, and removing by key alone would delete it. The comparison is
+			// WeakCacheEntry equality (same weak reference, or the same live target), so a fresh entry wrapping
+			// the very same live value is still removed; that only costs a cache miss.
+			foreach (KeyValuePair<TKey, WeakCacheEntry<TValue>> kvp in entriesToRemove)
 			{
-				_ = _cache.TryRemove(key, out _);
+				_ = _cache.TryRemove(kvp);
 			}
 		}
 		finally
