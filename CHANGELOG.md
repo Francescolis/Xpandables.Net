@@ -114,6 +114,10 @@
   entries and stopped at its closing bracket, leaving the reader out of step (`JsonException`: "read too much or
   not enough"). Array items that are not entry objects are now skipped whole.
 
+### Xpandables.AsyncPaged — System.AsyncPaged review
+
+- **Changed** the version of Xpandables.AsyncPaged to 10.1.0.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
