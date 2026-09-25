@@ -55,6 +55,25 @@ It cannot be made Native AOT safe, and every caller in the solution had already 
 `Guid.Parse`, `Enum.Parse<TEnum>(s, ignoreCase: true)`, `DateOnly.Parse`, `Convert.ChangeType(value, typeof(T),
 provider)` for primitives, or `JsonSerializer.Deserialize(json, MyContext.Default.MyType)` for JSON payloads.
 
+### `StaticConfiguration` removed; configuration and caching packages no longer referenced
+
+| Before | After |
+|---|---|
+| `System.DependencyInjection.StaticConfiguration.Configuration` | removed |
+| Xpandables.Net depends on `Microsoft.Extensions.Configuration`, `.Configuration.Json`, `.Configuration.EnvironmentVariables`, `.Caching.Abstractions` | Xpandables.Net depends on `Microsoft.Extensions.Configuration.Abstractions` only |
+
+**Why.** `StaticConfiguration` built a process-wide `IConfiguration` from `appsettings*.json` and environment
+variables behind a static property: hidden global state, a duplicate of what the host already builds, and the only
+reason the library pulled the JSON and environment-variable configuration providers. The caching package was not
+used at all.
+
+**Migration.** Inject `IConfiguration` (registered by the generic host / `WebApplication`) instead of reading
+`StaticConfiguration.Configuration`. Outside a host, build it yourself:
+`new ConfigurationBuilder().AddJsonFile("appsettings.json", optional: true).AddEnvironmentVariables().Build()` after
+adding `Microsoft.Extensions.Configuration.Json` and `Microsoft.Extensions.Configuration.EnvironmentVariables`.
+A project that used those providers or `Microsoft.Extensions.Caching.Abstractions` only through Xpandables.Net must
+now reference the packages directly.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
