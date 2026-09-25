@@ -125,4 +125,19 @@ public sealed class ThrowExceptionExtensionsTests
 		});
 	}
 #pragma warning restore xUnit2014
+
+	[Fact]
+	public void ThrowInvalidOperationException_Func_Cancelled_IsNotWrapped() =>
+		Assert.Throws<OperationCanceledException>(() =>
+			((Func<int>)(() => throw new OperationCanceledException())).ThrowInvalidOperationException());
+
+	[Fact]
+	public async Task ThrowInvalidOperationException_TaskOfT_Cancelled_IsNotWrapped() =>
+		await Assert.ThrowsAsync<TaskCanceledException>(
+			() => Task.FromCanceled<int>(new CancellationToken(true)).ThrowInvalidOperationException());
+
+	[Fact]
+	public async Task ThrowInvalidOperationException_Task_Cancelled_IsNotWrapped() =>
+		await Assert.ThrowsAsync<TaskCanceledException>(
+			() => Task.FromCanceled(new CancellationToken(true)).ThrowInvalidOperationException());
 }

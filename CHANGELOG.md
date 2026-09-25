@@ -99,6 +99,9 @@
   `ASPNETCORE_ENVIRONMENT` set as Development and put `exception.Message` into the `Title` returned to HTTP
   clients. An unset environment is now Production, as in ASP.NET Core, and the name is compared
   case-insensitively. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `ThrowInvalidOperationException` (`Func<T>`, `Task`, `Task<T>`) wrapped `OperationCanceledException`
+  in `InvalidOperationException`, so a cancelled operation looked like a failure. Cancellation now propagates
+  unwrapped. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

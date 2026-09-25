@@ -24,8 +24,9 @@ namespace System;
 /// <remarks>These methods are useful for scenarios where consistent exception handling is required, particularly
 /// when consumers expect only InvalidOperationException to be thrown. They can be applied to synchronous delegates or
 /// asynchronous tasks to standardize error propagation. All methods throw InvalidOperationException if the underlying
-/// operation throws any exception other than InvalidOperationException. ArgumentNullException is thrown if a null
-/// delegate or task is provided.</remarks>
+/// operation throws any exception other than InvalidOperationException. Cancellation is not a failure: an
+/// OperationCanceledException (including TaskCanceledException) propagates unwrapped. ArgumentNullException is thrown
+/// if a null delegate or task is provided.</remarks>
 public static class ThrowExceptionExtensions
 {
     /// <summary>
@@ -46,7 +47,7 @@ public static class ThrowExceptionExtensions
             return func();
         }
         catch (Exception exception)
-            when (exception is not InvalidOperationException)
+            when (exception is not InvalidOperationException and not OperationCanceledException)
         {
             throw new InvalidOperationException(exception.Message, exception);
         }
@@ -74,7 +75,7 @@ public static class ThrowExceptionExtensions
                 return await task.ConfigureAwait(false);
             }
             catch (Exception exception)
-                when (exception is not InvalidOperationException)
+                when (exception is not InvalidOperationException and not OperationCanceledException)
             {
                 throw new InvalidOperationException(exception.Message, exception);
             }
@@ -102,7 +103,7 @@ public static class ThrowExceptionExtensions
                 await task.ConfigureAwait(false);
             }
             catch (Exception exception)
-                when (exception is not InvalidOperationException)
+                when (exception is not InvalidOperationException and not OperationCanceledException)
             {
                 throw new InvalidOperationException(exception.Message, exception);
             }

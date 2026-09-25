@@ -354,6 +354,18 @@ set the variable, which is the usual case in production.
 **Migration.** Set `DOTNET_ENVIRONMENT=Development` (or `ASPNETCORE_ENVIRONMENT=Development`) on machines where
 exception messages should appear in `Title`.
 
+### `ThrowInvalidOperationException` no longer wraps cancellation
+
+| Before | After |
+|---|---|
+| A cancelled task, or a `Func<T>` throwing `OperationCanceledException`, surfaced as `InvalidOperationException` | `OperationCanceledException` / `TaskCanceledException` propagates unwrapped |
+
+**Why.** Cancellation is not a failure. Wrapping it hid it from `catch (OperationCanceledException)` handlers and
+from ASP.NET Core's request-aborted handling, which then reported a cancelled request as an error.
+
+**Migration.** Code that caught `InvalidOperationException` to handle cancellation must catch
+`OperationCanceledException`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
