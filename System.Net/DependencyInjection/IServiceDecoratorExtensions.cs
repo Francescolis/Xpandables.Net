@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace Microsoft.Extensions.DependencyInjection;
@@ -30,56 +29,12 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <remarks>Decorators registered using these extensions are applied in the order of registration: the first
 /// registered decorator wraps the original service, the second wraps the first decorator, and so on. By default,
 /// decorators are registered with a transient lifetime, regardless of the lifetime of the underlying service. These
-/// methods support both type-based and delegate-based decorators, and include overloads for open generic services with
-/// marker interfaces. All methods throw <see cref="ArgumentNullException"/> if required arguments are null.</remarks>
+/// methods support both type-based and delegate-based decorators. All methods throw <see cref="ArgumentNullException"/>
+/// if required arguments are null.</remarks>
 public static class IServiceDecoratorExtensions
 {
 	/// <summary>
-	/// Ensures that the supplied (generic) <typeparamref name="TDecorator"/> 
-	/// decorator is returned, wrapping the original registered 
-	/// <typeparamref name="TService"/>, by injecting that service type into the
-	/// constructor of the supplied <typeparamref name="TDecorator"/>. Multiple 
-	/// decorators may be applied to the same <typeparamref name="TService"/>. 
-	/// By default, a new <typeparamref name="TDecorator"/> instance will be 
-	/// returned on each request (according the <see langword="Transient">
-	/// Transient</see> lifestyle), independently of the lifestyle of the
-	/// wrapped service.
-	/// <para>
-	/// Multiple decorators can be applied to the same service type. 
-	/// The order in which they are registered is the order they get applied in.
-	/// This means that the decorator that gets registered first, gets applied 
-	/// first, which means that the next registered decorator, will wrap the 
-	/// first decorator, which wraps the original service type.
-	/// </para>
-	/// </summary>
-	/// <typeparam name="TService">The service type that will be wrapped by the 
-	/// given <typeparamref name="TDecorator"/>.</typeparam>
-	/// <typeparam name="TDecorator">The decorator type that will be used to
-	/// wrap the original service type.</typeparam>
-	/// <typeparam name="TMarker">The marker type interface that must be 
-	/// implemented by the generic arguments of <typeparamref name="TService"/>
-	/// . Only used for generic decorators.</typeparam>
-	/// <param name="services">The <see cref="IServiceCollection"/> instance.</param>
-	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
-	/// <exception cref="ArgumentNullException">If the 
-	/// <paramref name="services"/> argument is <c>null</c>.</exception>
-	[RequiresDynamicCode("Calls System.Type.MakeGenericType(params Type[])")]
-	[RequiresUnreferencedCode("If some of the generic arguments are annotated (either with DynamicallyAccessedMembersAttribute, or generic constraints), trimming can't validate that the requirements of those annotations are met.")]
-	public static IServiceCollection XTryDecorate<TService, TDecorator, TMarker>(
-		this IServiceCollection services)
-		where TService : class
-		where TDecorator : class, TService
-		where TMarker : class
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		return services.XTryDecorate(
-			typeof(TService),
-			typeof(TDecorator),
-			typeof(TMarker));
-	}
-
-	/// <summary>
-	/// Ensures that the supplied (non-generic) <typeparamref name="TDecorator"/> 
+	/// Ensures that the supplied (non-generic) <typeparamref name="TDecorator"/>
 	/// decorator is returned, wrapping the original registered 
 	/// <typeparamref name="TService"/>, by injecting that service type into the
 	/// constructor of the supplied <typeparamref name="TDecorator"/>. Multiple 
@@ -290,65 +245,7 @@ public static class IServiceDecoratorExtensions
 	}
 
 	/// <summary>
-	/// Ensures that the supplied (generic) <paramref name="decoratorType"/> 
-	/// decorator is returned, wrapping the original registered 
-	/// <paramref name="serviceType"/>, by injecting that service type into the 
-	/// constructor of the supplied <paramref name="decoratorType"/>. Multiple 
-	/// decorators may be applied to the same <paramref name="serviceType"/>. By 
-	/// default, a new <paramref name="decoratorType"/> instance will be returned 
-	/// on each request (according the <see langword="Transient">Transient</see> 
-	/// lifestyle), independently of the lifestyle of the wrapped service.
-	/// <para>
-	/// Multiple decorators can be applied to the same service type. The order 
-	/// in which they are registered is the order they get applied in. This 
-	/// means that the decorator that gets registered first, gets applied first, 
-	/// which means that the next registered decorator, will wrap the first 
-	/// decorator, which wraps the original service type.
-	/// </para>
-	/// </summary>
-	/// <param name="services">The <see cref="IServiceCollection"/> instance.</param>
-	/// <param name="serviceType">The service type that will be wrapped by the 
-	/// given decorator.</param>
-	/// <param name="decoratorType">The decorator type that will be used to 
-	/// wrap the original service type.</param>
-	/// <param name="markerType">The marker type interface that must be 
-	/// implemented by the generic arguments of <paramref name="serviceType"/>
-	/// in order to be decorated.</param>
-	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
-	/// <exception cref="ArgumentNullException">If the 
-	/// <paramref name="services"/> argument is <c>null</c>.</exception>
-	/// <exception cref="ArgumentNullException">If the 
-	/// <paramref name="serviceType"/> argument is <c>null</c>.</exception>
-	/// <exception cref="ArgumentNullException">If the 
-	/// <paramref name="decoratorType"/> argument is <c>null</c>.</exception>
-	[RequiresDynamicCode("Calls Xpandables.Net.IServiceDecoratorExtensions.TryMakeGenericType(out Type, out Exception, params Type[])")]
-	[RequiresUnreferencedCode("If some of the generic arguments are annotated (either with DynamicallyAccessedMembersAttribute, or generic constraints), trimming can't validate that the requirements of those annotations are met.")]
-	public static IServiceCollection XTryDecorate(
-		this IServiceCollection services,
-		Type serviceType,
-		Type decoratorType,
-		Type markerType)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(serviceType);
-		ArgumentNullException.ThrowIfNull(decoratorType);
-		ArgumentNullException.ThrowIfNull(markerType);
-
-		if (!markerType.IsInterface)
-		{
-			throw new ArgumentException(
-				$"The {nameof(markerType)} must be an interface.");
-		}
-
-		return serviceType.GetTypeInfo().IsGenericTypeDefinition
-			&& decoratorType.GetTypeInfo().IsGenericTypeDefinition
-			? services.DecorateOpenGenerics(
-					serviceType, decoratorType, markerType)
-			: services;
-	}
-
-	/// <summary>
-	/// Ensures that the supplied (non-generic) <paramref name="decoratorType"/> 
+	/// Ensures that the supplied (non-generic) <paramref name="decoratorType"/>
 	/// decorator is returned, wrapping the original registered 
 	/// <paramref name="serviceType"/>, by injecting that service type into the 
 	/// constructor of the supplied <paramref name="decoratorType"/>. 
@@ -391,102 +288,6 @@ public static class IServiceDecoratorExtensions
 				serviceDescriptor =>
 					serviceDescriptor.DecorateDescriptor(decoratorType));
 	}
-
-	[RequiresDynamicCode("Calls Xpandables.Net.IServiceDecoratorExtensions.TryMakeGenericType(out Type, out Exception, params Type[])")]
-	[RequiresUnreferencedCode("If some of the generic arguments are annotated (either with DynamicallyAccessedMembersAttribute, or generic constraints), trimming can't validate that the requirements of those annotations are met.")]
-	internal static IServiceCollection DecorateOpenGenerics(
-	   this IServiceCollection services,
-	   Type serviceType,
-	   Type decoratorType,
-	   Type markerType)
-	{
-		IEnumerable<Type[]> arguments = services
-			.GetArgumentTypes(serviceType);
-
-		foreach (Type[] argument in arguments)
-		{
-			if (!argument.Any(markerType.IsAssignableFrom))
-			{
-				continue;
-			}
-
-			bool isService = serviceType.TryMakeGenericType(out Type? closedServiceType, out _, argument);
-			bool isDecorator = decoratorType.TryMakeGenericType(out Type? closedDecoratorType, out _, argument);
-			if (isService && isDecorator)
-			{
-				_ = services.DecorateDescriptors(
-					closedServiceType!,
-					descriptor => descriptor
-						.DecorateDescriptor(closedDecoratorType!));
-			}
-		}
-
-		return services;
-	}
-
-	[RequiresDynamicCode("Calls System.Type.MakeGenericType(params Type[])")]
-	[RequiresUnreferencedCode("If some of the generic arguments are annotated (either with DynamicallyAccessedMembersAttribute, or generic constraints), trimming can't validate that the requirements of those annotations are met.")]
-	internal static bool TryMakeGenericType(
-		this Type type,
-		[MaybeNullWhen(returnValue: false)] out Type genericType,
-		[MaybeNullWhen(returnValue: true)] out Exception typeException,
-		params Type[] typeArguments)
-	{
-		_ = type ?? throw new ArgumentNullException(nameof(type));
-
-		try
-		{
-			typeException = default;
-			genericType = type.MakeGenericType(typeArguments);
-			return true;
-		}
-		catch (Exception exception)
-			when (exception is InvalidOperationException
-							or ArgumentException
-							or NotSupportedException)
-		{
-			typeException = exception;
-			genericType = default;
-			return false;
-		}
-	}
-
-
-	internal static Type[] GetGenericParameterTypeConstraints(
-		this Type serviceType)
-		=> [.. serviceType
-			.GetGenericArguments()
-			.SelectMany(s => s.GetGenericParameterConstraints())];
-
-	internal static Type[][] GetArgumentTypes(
-		this IServiceCollection services,
-		Type serviceType)
-		=> [.. services
-			.Where(x => !x.ServiceType.IsGenericTypeDefinition
-				&& IsSameGenericType(x.ServiceType, serviceType)
-				&& !typeof(Delegate).IsAssignableFrom(x.ServiceType))
-			.Select(x => x.ServiceType.GenericTypeArguments)
-			.Distinct(new ArgumentTypeComparer())];
-
-	internal sealed class ArgumentTypeComparer : IEqualityComparer<Type[]>
-	{
-		public bool Equals(Type[]? x, Type[]? y)
-			=> (x, y) switch
-			{
-				(null, null) => true,
-				(null, _) => false,
-				(_, null) => false,
-				_ => x.SequenceEqual(y)
-			};
-
-		public int GetHashCode(Type[] obj)
-			=> obj.Aggregate(0, (current, type) => current ^ type.GetHashCode());
-	}
-
-	internal static bool IsSameGenericType(Type t1, Type t2)
-		=> t1.IsGenericType
-			&& t2.IsGenericType
-			&& t1.GetGenericTypeDefinition() == t2.GetGenericTypeDefinition();
 
 	internal static IServiceCollection DecorateDescriptors(
 		this IServiceCollection services,

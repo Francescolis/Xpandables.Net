@@ -74,6 +74,23 @@ adding `Microsoft.Extensions.Configuration.Json` and `Microsoft.Extensions.Confi
 A project that used those providers or `Microsoft.Extensions.Caching.Abstractions` only through Xpandables.Net must
 now reference the packages directly.
 
+### Open-generic `XTryDecorate` overloads removed
+
+| Before | After |
+|---|---|
+| `services.XTryDecorate<TService, TDecorator, TMarker>()` | removed |
+| `services.XTryDecorate(Type serviceType, Type decoratorType, Type markerType)` | removed |
+
+The `Type`-based and `Func`-based overloads (`XTryDecorate<TService, TDecorator>()`, `XTryDecorate(Type, Type)`,
+`XTryDecorate<TService>(Func<...>)`, `XTryDecorate(Type, Func<...>)`) are unchanged.
+
+**Why.** Decorating every closed registration of an open generic whose type arguments implement a marker interface
+requires `Type.MakeGenericType` at run time, which is not Native AOT compatible, and nothing in the solution used it.
+
+**Migration.** Decorate each closed service type explicitly, e.g.
+`services.XTryDecorate<IHandler<CreateOrder>, LoggingHandler<CreateOrder>>()`, or register the decorator in the
+source generator that produces the handler registrations.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
