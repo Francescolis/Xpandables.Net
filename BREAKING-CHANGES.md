@@ -124,6 +124,41 @@ constants, composite formatting). `DeserializeAnonymousType` required `RequiresU
 format must be migrated to ISO 8601 `yyyy-MM-dd` / `HH:mm:ss.fffffff`). Replace the other members as shown in the
 table.
 
+### HTTP status ⇄ exception mapping rewritten
+
+`HttpStatusCode.GetException(message)` now returns a specific exception only where its meaning matches, and an
+`HttpRequestException` carrying the code otherwise:
+
+| Status | Before | After |
+|---|---|---|
+| 401 | `UnauthorizedAccessException` | `AuthenticationException` |
+| 403 | `SecurityException` | `UnauthorizedAccessException` |
+| 422 | `DataException` | `InvalidDataException` |
+| 400, 404, 405, 408, 500, 501 | `ArgumentException`, `KeyNotFoundException`, `NotSupportedException`, `TimeoutException`, `InvalidOperationException`, `NotImplementedException` | unchanged |
+| every other code (e.g. 402, 407, 409, 412, 423, 429, 502, 503, 504, 507, 511, and 1xx-3xx) | `InvalidOperationException`, `IOException`, `AuthenticationException`, `VersionNotFoundException`, `SynchronizationLockException`, `WebException`, `TimeoutException`, `InsufficientMemoryException`, ... | `HttpRequestException` with `StatusCode` set to the code |
+
+`exception.GetHttpStatusCode()` changes for:
+
+| Exception | Before | After |
+|---|---|---|
+| `HttpRequestException` with a `StatusCode` | 500 | its `StatusCode` |
+| `UnauthorizedAccessException` | 401 | 403 |
+| `IOException` (other than `FileNotFoundException`/`DirectoryNotFoundException`), `DuplicateNameException` | 409 | 500 |
+| `VersionNotFoundException` | 412 | 500 |
+| `SynchronizationLockException` | 423 | 500 |
+| `WebException` | 502 | 500 |
+| `InvalidProgramException` | 503 | 500 |
+| `OperationCanceledException` / `TaskCanceledException` | 504 | 504 when `InnerException` is a `TimeoutException` (e.g. `HttpClient` timeout), otherwise 499 (non-standard "client closed request") |
+
+**Why.** The old tables mapped by loose analogy (401 → "unauthorized access", 409 → I/O error, 502 → `WebException`),
+so a status code did not survive a round trip. `code.GetException(msg).GetHttpStatusCode() == code` now holds for
+every defined 4xx and 5xx code, and `UnauthorizedAccessException` means "authenticated but not allowed" (403) while
+`AuthenticationException` means "not authenticated" (401).
+
+**Migration.** Throw `AuthenticationException` where a 401 is intended and `UnauthorizedAccessException` for 403.
+Code that caught the old exception types returned by `GetException` for unmapped codes must catch
+`HttpRequestException` and read `StatusCode`. Callers that treated cancellation as 504 must handle 499.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

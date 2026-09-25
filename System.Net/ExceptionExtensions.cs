@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
-using System.Data;
 using System.Net;
 using System.Security;
 using System.Security.Authentication;
@@ -221,9 +220,22 @@ public static class ExceptionExtensions
 		}
 	}
 
+	// Non-standard "client closed request" (nginx). HttpStatusCode has no member for it.
+	private const HttpStatusCode ClientClosedRequest = (HttpStatusCode)499;
+
 	/// <summary>
 	/// Maps the provided exception to an appropriate HTTP status code.
 	/// </summary>
+	/// <remarks>The first matching rule wins: an <see cref="HttpRequestException"/> carrying a status code returns
+	/// that code; <see cref="ArgumentException"/> (and subclasses), <see cref="ValidationException"/> and
+	/// <see cref="FormatException"/> return 400; <see cref="AuthenticationException"/> returns 401;
+	/// <see cref="UnauthorizedAccessException"/> and <see cref="SecurityException"/> return 403;
+	/// <see cref="KeyNotFoundException"/>, <see cref="FileNotFoundException"/> and
+	/// <see cref="DirectoryNotFoundException"/> return 404; <see cref="NotSupportedException"/> returns 405;
+	/// <see cref="TimeoutException"/> returns 408; <see cref="InvalidDataException"/> returns 422;
+	/// <see cref="NotImplementedException"/> returns 501; an <see cref="OperationCanceledException"/> caused by a
+	/// <see cref="TimeoutException"/> returns 504 and any other <see cref="OperationCanceledException"/> returns the
+	/// non-standard 499 (client closed request); anything else returns 500.</remarks>
 	/// <param name="exception">The exception to map to an HTTP status code.</param>
 	/// <returns>The corresponding HTTP status code.</returns>
 	public static HttpStatusCode GetHttpStatusCode(this Exception exception)
@@ -232,80 +244,17 @@ public static class ExceptionExtensions
 
 		return exception switch
 		{
-			// 400 - Bad Request (Client errors)
-			ArgumentNullException => HttpStatusCode.BadRequest,
-			ArgumentOutOfRangeException => HttpStatusCode.BadRequest,
-			ArgumentException => HttpStatusCode.BadRequest,
-			ValidationException => HttpStatusCode.BadRequest,
-			FormatException => HttpStatusCode.BadRequest,
-
-			// 401 - Unauthorized
-			UnauthorizedAccessException => HttpStatusCode.Unauthorized,
+			HttpRequestException { StatusCode: { } statusCode } => statusCode,
+			ArgumentException or ValidationException or FormatException => HttpStatusCode.BadRequest,
 			AuthenticationException => HttpStatusCode.Unauthorized,
-
-			// 403 - Forbidden
-			SecurityException => HttpStatusCode.Forbidden,
-
-			// 404 - Not Found
-			FileNotFoundException => HttpStatusCode.NotFound,
-			DirectoryNotFoundException => HttpStatusCode.NotFound,
-			KeyNotFoundException => HttpStatusCode.NotFound,
-
-			// 405 - Method Not Allowed
+			UnauthorizedAccessException or SecurityException => HttpStatusCode.Forbidden,
+			KeyNotFoundException or FileNotFoundException or DirectoryNotFoundException => HttpStatusCode.NotFound,
 			NotSupportedException => HttpStatusCode.MethodNotAllowed,
-
-			// 408 - Request Timeout
 			TimeoutException => HttpStatusCode.RequestTimeout,
-
-			// 409 - Conflict
-			IOException => HttpStatusCode.Conflict,
-			DuplicateNameException => HttpStatusCode.Conflict,
-
-			// 410 - Gone
-			// No direct .NET exception maps well to Gone
-
-			// 412 - Precondition Failed
-			VersionNotFoundException => HttpStatusCode.PreconditionFailed,
-
-			// 413 - Request Entity Too Large
-			// No direct .NET exception maps well
-
-			// 415 - Unsupported Media Type
-			// No direct .NET exception maps well
-
-			// 422 - Unprocessable Entity
-			InvalidDataException => HttpStatusCode.UnprocessableContent, // Unprocessable Entity
-
-			// 423 - Locked
-			SynchronizationLockException => HttpStatusCode.Locked, // Locked
-
-			// 428 - Precondition Required
-			// No direct .NET exception maps well
-
-			// 429 - Too Many Requests
-			// No direct .NET exception maps well
-
-			// 502 - Bad Gateway
-			WebException => HttpStatusCode.BadGateway,
-
-			// 500 - Internal Server Error (Server errors - default case)
-			NullReferenceException => HttpStatusCode.InternalServerError,
-			StackOverflowException => HttpStatusCode.InternalServerError,
-			OutOfMemoryException => HttpStatusCode.InternalServerError,
-			InvalidOperationException => HttpStatusCode.InternalServerError,
-			ApplicationException => HttpStatusCode.InternalServerError,
-
-			// 501 - Not Implemented
+			InvalidDataException => HttpStatusCode.UnprocessableContent,
 			NotImplementedException => HttpStatusCode.NotImplemented,
-
-			// 503 - Service Unavailable
-			InvalidProgramException => HttpStatusCode.ServiceUnavailable,
-
-			// 504 - Gateway Timeout
-			TaskCanceledException => HttpStatusCode.GatewayTimeout,
-			OperationCanceledException => HttpStatusCode.GatewayTimeout,
-
-			// Default case
+			OperationCanceledException { InnerException: TimeoutException } => HttpStatusCode.GatewayTimeout,
+			OperationCanceledException => ClientClosedRequest,
 			_ => HttpStatusCode.InternalServerError
 		};
 	}

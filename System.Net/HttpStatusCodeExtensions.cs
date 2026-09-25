@@ -14,9 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Data;
 using System.Net;
-using System.Security;
 using System.Security.Authentication;
 
 namespace System;
@@ -398,12 +396,16 @@ public static class HttpStatusCodeExtensions
 		};
 
 		/// <summary>
-		/// Maps the current HTTP status code to an appropriate .NET exception instance with the specified message.
+		/// Maps the current HTTP status code to a .NET exception instance with the specified message.
 		/// </summary>
-		/// <remarks>The returned exception type depends on the HTTP status code associated with the
-		/// current context. For example, a 404 Not Found status returns a KeyNotFoundException, while a 401
-		/// Unauthorized returns an UnauthorizedAccessException. For status codes not explicitly handled, an
-		/// InvalidOperationException is returned.</remarks>
+		/// <remarks>A specific exception type is returned only where its meaning matches the status code:
+		/// 400 <see cref="ArgumentException"/>, 401 <see cref="AuthenticationException"/>, 403
+		/// <see cref="UnauthorizedAccessException"/>, 404 <see cref="KeyNotFoundException"/>, 405
+		/// <see cref="NotSupportedException"/>, 408 <see cref="TimeoutException"/>, 422 <see cref="InvalidDataException"/>,
+		/// 500 <see cref="InvalidOperationException"/> and 501 <see cref="NotImplementedException"/>. Every other code
+		/// returns an <see cref="HttpRequestException"/> whose <see cref="HttpRequestException.StatusCode"/> carries the
+		/// code, so that <c>code.GetException(message).GetHttpStatusCode()</c> returns <c>code</c> for every 4xx and 5xx
+		/// code.</remarks>
 		/// <param name="message">The message to include in the created exception. Cannot be null.</param>
 		/// <param name="innerException">An optional inner exception to include as the cause of the returned exception.</param>
 		/// <returns>An exception instance corresponding to the current HTTP status code, initialized with the specified message.</returns>
@@ -413,48 +415,16 @@ public static class HttpStatusCodeExtensions
 
 			return statusCode switch
 			{
-				// 4xx Client Errors
 				HttpStatusCode.BadRequest => new ArgumentException(message, innerException),
-				HttpStatusCode.Unauthorized => new UnauthorizedAccessException(message, innerException),
-				HttpStatusCode.PaymentRequired => new InvalidOperationException(message, innerException),
-				HttpStatusCode.Forbidden => new SecurityException(message, innerException),
+				HttpStatusCode.Unauthorized => new AuthenticationException(message, innerException),
+				HttpStatusCode.Forbidden => new UnauthorizedAccessException(message, innerException),
 				HttpStatusCode.NotFound => new KeyNotFoundException(message, innerException),
 				HttpStatusCode.MethodNotAllowed => new NotSupportedException(message, innerException),
-				HttpStatusCode.NotAcceptable => new InvalidOperationException(message, innerException),
-				HttpStatusCode.ProxyAuthenticationRequired => new AuthenticationException(message, innerException),
 				HttpStatusCode.RequestTimeout => new TimeoutException(message, innerException),
-				HttpStatusCode.Conflict => new IOException(message, innerException),
-				HttpStatusCode.Gone => new InvalidOperationException(message, innerException),
-				HttpStatusCode.LengthRequired => new ArgumentException(message, innerException),
-				HttpStatusCode.PreconditionFailed => new VersionNotFoundException(message, innerException),
-				HttpStatusCode.RequestEntityTooLarge => new InvalidDataException(message, innerException),
-				HttpStatusCode.RequestUriTooLong => new UriFormatException(message, innerException),
-				HttpStatusCode.UnsupportedMediaType => new InvalidOperationException(message, innerException),
-				HttpStatusCode.RequestedRangeNotSatisfiable => new ArgumentOutOfRangeException(message: message, innerException: innerException),
-				HttpStatusCode.ExpectationFailed => new InvalidOperationException(message, innerException),
-				HttpStatusCode.UnprocessableContent => new DataException(message, innerException), // Unprocessable Entity
-				HttpStatusCode.Locked => new SynchronizationLockException(message, innerException), // Locked
-				HttpStatusCode.FailedDependency => new InvalidOperationException(message, innerException), // Failed Dependency
-				HttpStatusCode.PreconditionRequired => new InvalidOperationException(message, innerException), // Precondition Required
-				HttpStatusCode.TooManyRequests => new InvalidOperationException(message, innerException), // Too Many Requests
-				HttpStatusCode.RequestHeaderFieldsTooLarge => new InvalidOperationException(message, innerException), // Request Header Fields Too Large
-				HttpStatusCode.UnavailableForLegalReasons => new InvalidOperationException(message, innerException), // Unavailable For Legal Reasons
-
-				// 5xx Server Errors
+				HttpStatusCode.UnprocessableContent => new InvalidDataException(message, innerException),
 				HttpStatusCode.InternalServerError => new InvalidOperationException(message, innerException),
 				HttpStatusCode.NotImplemented => new NotImplementedException(message, innerException),
-				HttpStatusCode.BadGateway => new WebException(message, innerException),
-				HttpStatusCode.ServiceUnavailable => new InvalidOperationException(message, innerException),
-				HttpStatusCode.GatewayTimeout => new TimeoutException(message, innerException),
-				HttpStatusCode.HttpVersionNotSupported => new InvalidOperationException(message, innerException),
-				HttpStatusCode.VariantAlsoNegotiates => new InvalidOperationException(message, innerException), // Variant Also Negotiates
-				HttpStatusCode.InsufficientStorage => new InsufficientMemoryException(message, innerException), // Insufficient Storage
-				HttpStatusCode.LoopDetected => new InvalidOperationException(message, innerException), // Loop Detected
-				HttpStatusCode.NotExtended => new InvalidOperationException(message, innerException), // Not Extended
-				HttpStatusCode.NetworkAuthenticationRequired => new AuthenticationException(message, innerException), // Network Authentication Required
-
-				// 1xx, 2xx, 3xx and default cases
-				_ => new InvalidOperationException(message, innerException)
+				_ => new HttpRequestException(message, innerException, statusCode)
 			};
 		}
 	}

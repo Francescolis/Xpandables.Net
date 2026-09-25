@@ -1,5 +1,4 @@
 ﻿using System.Net;
-using System.Security;
 using System.Security.Authentication;
 
 namespace System.Tests;
@@ -302,101 +301,69 @@ public sealed class HttpStatusCodeExtensionsTests
         Assert.Equal(HttpStatusCode.BadRequest, result);
     }
 
-    [Fact]
-    public void GetException_BadRequest_ReturnsArgumentException()
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, typeof(ArgumentException))]
+    [InlineData(HttpStatusCode.Unauthorized, typeof(AuthenticationException))]
+    [InlineData(HttpStatusCode.Forbidden, typeof(UnauthorizedAccessException))]
+    [InlineData(HttpStatusCode.NotFound, typeof(KeyNotFoundException))]
+    [InlineData(HttpStatusCode.MethodNotAllowed, typeof(NotSupportedException))]
+    [InlineData(HttpStatusCode.RequestTimeout, typeof(TimeoutException))]
+    [InlineData(HttpStatusCode.UnprocessableContent, typeof(InvalidDataException))]
+    [InlineData(HttpStatusCode.InternalServerError, typeof(InvalidOperationException))]
+    [InlineData(HttpStatusCode.NotImplemented, typeof(NotImplementedException))]
+    public void GetException_MappedStatus_ReturnsSpecificException(HttpStatusCode code, Type expectedType)
     {
-		Exception ex = HttpStatusCode.BadRequest.GetException("bad request");
+        Exception ex = code.GetException("message");
 
-        Assert.IsType<ArgumentException>(ex);
-        Assert.Equal("bad request", ex.Message);
+        Assert.IsType(expectedType, ex);
+        Assert.Equal("message", ex.Message);
     }
 
-    [Fact]
-    public void GetException_Unauthorized_ReturnsUnauthorizedAccessException()
+    [Theory]
+    [InlineData(HttpStatusCode.PaymentRequired)]
+    [InlineData(HttpStatusCode.ProxyAuthenticationRequired)]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.PreconditionFailed)]
+    [InlineData(HttpStatusCode.Locked)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    [InlineData(HttpStatusCode.InsufficientStorage)]
+    [InlineData(HttpStatusCode.NetworkAuthenticationRequired)]
+    public void GetException_OtherStatus_ReturnsHttpRequestExceptionCarryingTheCode(HttpStatusCode code)
     {
-		Exception ex = HttpStatusCode.Unauthorized.GetException("unauthorized");
+        var inner = new InvalidOperationException("inner");
 
-        Assert.IsType<UnauthorizedAccessException>(ex);
+        Exception ex = code.GetException("message", inner);
+
+        HttpRequestException httpException = Assert.IsType<HttpRequestException>(ex);
+        Assert.Equal(code, httpException.StatusCode);
+        Assert.Equal("message", httpException.Message);
+        Assert.Same(inner, httpException.InnerException);
     }
 
-    [Fact]
-    public void GetException_Forbidden_ReturnsSecurityException()
+    public static TheoryData<HttpStatusCode> ErrorStatusCodes()
     {
-		Exception ex = HttpStatusCode.Forbidden.GetException("forbidden");
+        var data = new TheoryData<HttpStatusCode>();
+        foreach (HttpStatusCode code in Enum.GetValues<HttpStatusCode>().Distinct())
+        {
+            if ((int)code is >= 400 and <= 599)
+            {
+                data.Add(code);
+            }
+        }
 
-        Assert.IsType<SecurityException>(ex);
+        return data;
     }
 
-    [Fact]
-    public void GetException_NotFound_ReturnsKeyNotFoundException()
+    [Theory]
+    [MemberData(nameof(ErrorStatusCodes))]
+    public void GetException_ThenGetHttpStatusCode_ReturnsTheSameCode(HttpStatusCode code)
     {
-		Exception ex = HttpStatusCode.NotFound.GetException("not found");
+        HttpStatusCode roundTripped = code.GetException("message").GetHttpStatusCode();
 
-        Assert.IsType<KeyNotFoundException>(ex);
-    }
-
-    [Fact]
-    public void GetException_Conflict_ReturnsIOException()
-    {
-		Exception ex = HttpStatusCode.Conflict.GetException("conflict");
-
-        Assert.IsType<IOException>(ex);
-    }
-
-    [Fact]
-    public void GetException_InternalServerError_ReturnsInvalidOperationException()
-    {
-		Exception ex = HttpStatusCode.InternalServerError.GetException("server error");
-
-        Assert.IsType<InvalidOperationException>(ex);
-    }
-
-    [Fact]
-    public void GetException_NotImplemented_ReturnsNotImplementedException()
-    {
-		Exception ex = HttpStatusCode.NotImplemented.GetException("not implemented");
-
-        Assert.IsType<NotImplementedException>(ex);
-    }
-
-    [Fact]
-    public void GetException_BadGateway_ReturnsWebException()
-    {
-		Exception ex = HttpStatusCode.BadGateway.GetException("bad gateway");
-
-        Assert.IsType<System.Net.WebException>(ex);
-    }
-
-    [Fact]
-    public void GetException_RequestTimeout_ReturnsTimeoutException()
-    {
-		Exception ex = HttpStatusCode.RequestTimeout.GetException("timeout");
-
-        Assert.IsType<TimeoutException>(ex);
-    }
-
-    [Fact]
-    public void GetException_MethodNotAllowed_ReturnsNotSupportedException()
-    {
-		Exception ex = HttpStatusCode.MethodNotAllowed.GetException("not allowed");
-
-        Assert.IsType<NotSupportedException>(ex);
-    }
-
-    [Fact]
-    public void GetException_ProxyAuthenticationRequired_ReturnsAuthenticationException()
-    {
-		Exception ex = HttpStatusCode.ProxyAuthenticationRequired.GetException("proxy auth");
-
-        Assert.IsType<AuthenticationException>(ex);
-    }
-
-    [Fact]
-    public void GetException_GatewayTimeout_ReturnsTimeoutException()
-    {
-		Exception ex = HttpStatusCode.GatewayTimeout.GetException("gw timeout");
-
-        Assert.IsType<TimeoutException>(ex);
+        Assert.Equal(code, roundTripped);
     }
 
     [Fact]

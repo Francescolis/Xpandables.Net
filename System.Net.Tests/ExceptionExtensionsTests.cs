@@ -158,190 +158,56 @@ public sealed class ExceptionExtensionsTests
         Assert.True(entries.IsEmpty);
     }
 
-    [Fact]
-    public void GetHttpStatusCode_ArgumentNullException_ReturnsBadRequest()
+    public static TheoryData<Exception, HttpStatusCode> ExceptionToStatusCode => new()
     {
-        var ex = new ArgumentNullException("param");
+        { new HttpRequestException("m", null, HttpStatusCode.Conflict), HttpStatusCode.Conflict },
+        { new HttpRequestException("m", null, HttpStatusCode.BadGateway), HttpStatusCode.BadGateway },
+        { new HttpRequestException("m"), HttpStatusCode.InternalServerError },
+        { new ArgumentException("bad arg"), HttpStatusCode.BadRequest },
+        { new ArgumentNullException("param"), HttpStatusCode.BadRequest },
+        { new ArgumentOutOfRangeException("param"), HttpStatusCode.BadRequest },
+        { new ValidationException("invalid"), HttpStatusCode.BadRequest },
+        { new FormatException(), HttpStatusCode.BadRequest },
+        { new AuthenticationException(), HttpStatusCode.Unauthorized },
+        { new UnauthorizedAccessException(), HttpStatusCode.Forbidden },
+        { new SecurityException(), HttpStatusCode.Forbidden },
+        { new KeyNotFoundException(), HttpStatusCode.NotFound },
+        { new FileNotFoundException("file missing"), HttpStatusCode.NotFound },
+        { new DirectoryNotFoundException(), HttpStatusCode.NotFound },
+        { new NotSupportedException(), HttpStatusCode.MethodNotAllowed },
+        { new TimeoutException(), HttpStatusCode.RequestTimeout },
+        { new InvalidDataException(), HttpStatusCode.UnprocessableContent },
+        { new NotImplementedException(), HttpStatusCode.NotImplemented },
+        { new OperationCanceledException("m", new TimeoutException()), HttpStatusCode.GatewayTimeout },
+        { new TaskCanceledException("m", new TimeoutException()), HttpStatusCode.GatewayTimeout },
+        { new OperationCanceledException(), (HttpStatusCode)499 },
+        { new TaskCanceledException(), (HttpStatusCode)499 },
+        { new InvalidOperationException(), HttpStatusCode.InternalServerError },
+        { new IOException(), HttpStatusCode.InternalServerError },
+        { new SynchronizationLockException(), HttpStatusCode.InternalServerError },
+        { new InvalidProgramException(), HttpStatusCode.InternalServerError },
+        { new System.Net.WebException(), HttpStatusCode.InternalServerError },
+        { new System.Data.DuplicateNameException(), HttpStatusCode.InternalServerError },
+        { new Exception(), HttpStatusCode.InternalServerError },
+        // Review Focus 4: a domain subclass maps through its BCL base type.
+        { new OrderNotFoundException(), HttpStatusCode.NotFound },
+    };
 
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
+    private sealed class OrderNotFoundException : KeyNotFoundException;
 
-        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_ArgumentException_ReturnsBadRequest()
+    [Theory]
+    [MemberData(nameof(ExceptionToStatusCode))]
+    public void GetHttpStatusCode_MapsExceptionToStatusCode(Exception exception, HttpStatusCode expected)
     {
-        var ex = new ArgumentException("bad arg");
+        HttpStatusCode statusCode = exception.GetHttpStatusCode();
 
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_ValidationException_ReturnsBadRequest()
-    {
-        var ex = new ValidationException("invalid");
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_UnauthorizedAccessException_ReturnsUnauthorized()
-    {
-        var ex = new UnauthorizedAccessException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.Unauthorized, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_AuthenticationException_ReturnsUnauthorized()
-    {
-        var ex = new AuthenticationException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.Unauthorized, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_SecurityException_ReturnsForbidden()
-    {
-        var ex = new SecurityException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.Forbidden, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_FileNotFoundException_ReturnsNotFound()
-    {
-        var ex = new FileNotFoundException("file missing");
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.NotFound, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_KeyNotFoundException_ReturnsNotFound()
-    {
-        var ex = new KeyNotFoundException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.NotFound, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_NotSupportedException_ReturnsMethodNotAllowed()
-    {
-        var ex = new NotSupportedException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.MethodNotAllowed, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_TimeoutException_ReturnsRequestTimeout()
-    {
-        var ex = new TimeoutException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.RequestTimeout, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_IOException_ReturnsConflict()
-    {
-        var ex = new IOException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.Conflict, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_InvalidOperationException_ReturnsInternalServerError()
-    {
-        var ex = new InvalidOperationException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.InternalServerError, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_NotImplementedException_ReturnsNotImplemented()
-    {
-        var ex = new NotImplementedException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.NotImplemented, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_TaskCanceledException_ReturnsGatewayTimeout()
-    {
-        var ex = new TaskCanceledException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.GatewayTimeout, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_OperationCanceledException_ReturnsGatewayTimeout()
-    {
-        var ex = new OperationCanceledException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.GatewayTimeout, statusCode);
+        Assert.Equal(expected, statusCode);
     }
 
     [Fact]
     public void GetHttpStatusCode_NullException_ThrowsArgumentNullException()
     {
         Assert.Throws<ArgumentNullException>(() => ((Exception)null!).GetHttpStatusCode());
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_UnknownException_ReturnsInternalServerError()
-    {
-        var ex = new InvalidDataException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal((HttpStatusCode)422, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_FormatException_ReturnsBadRequest()
-    {
-        var ex = new FormatException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.BadRequest, statusCode);
-    }
-
-    [Fact]
-    public void GetHttpStatusCode_WebException_ReturnsBadGateway()
-    {
-        var ex = new System.Net.WebException();
-
-		HttpStatusCode statusCode = ex.GetHttpStatusCode();
-
-        Assert.Equal(HttpStatusCode.BadGateway, statusCode);
     }
 
     [Fact]
