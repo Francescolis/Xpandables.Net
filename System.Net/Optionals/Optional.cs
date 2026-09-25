@@ -38,10 +38,13 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	[MemberNotNullWhen(true, nameof(Value), nameof(_value))]
 	private readonly bool HasValue => _hasValue;
 
+	// A null payload is "no value": HasValue guarantees a non-null Value ([MemberNotNullWhen]), so an
+	// optional holding null would break that contract. Every factory path (Some, Map, Bind, Empty(Func),
+	// implicit conversion, JSON) goes through this constructor.
 	internal Optional(T? value)
 	{
 		_value = value;
-		_hasValue = true;
+		_hasValue = value is not null;
 	}
 
 	internal Optional(T? value, bool hasValue)
@@ -56,8 +59,8 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	/// <exception cref="InvalidOperationException">Thrown when the value is 
 	/// not present.</exception>
 	public readonly T Value =>
-		_value is T value
-			? value
+		HasValue
+			? _value
 			: throw new InvalidOperationException("Value is not present.");
 
 	/// <summary>
@@ -66,7 +69,7 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	/// <param name="defaultValue">The value to return if no value is currently stored.</param>
 	/// <returns>The stored value if present; otherwise, the value of <paramref name="defaultValue"/>.</returns>
 	public readonly T GetValueOrDefault(T defaultValue) =>
-		_value is T value ? value : defaultValue;
+		HasValue ? _value : defaultValue;
 
 	/// <summary>
 	/// Returns the stored value if it is present; otherwise, returns a value produced by the specified default value
@@ -77,7 +80,7 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	public readonly T GetValueOrDefault(Func<T> defaultValueFactory)
 	{
 		ArgumentNullException.ThrowIfNull(defaultValueFactory);
-		return _value is T value ? value : defaultValueFactory();
+		return HasValue ? _value : defaultValueFactory();
 	}
 
 	/// <summary>

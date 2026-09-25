@@ -9,6 +9,8 @@
   process with a stack overflow. They now run the action and return a success or failure `Result`.
 - **Fixed** `ElementCollection.Equals` returned `true` for two collections with different counts (`{a}` equalled
   `{a, b}`).
+- **Fixed** `Optional<T>`: a `null` payload now produces an empty optional. `Optional.Some<string?>(null)` used to
+  report a value while `Value` threw. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

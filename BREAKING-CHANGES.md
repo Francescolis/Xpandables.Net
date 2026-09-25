@@ -5,6 +5,24 @@
 Xpandables.Net and Xpandables.Generators 10.1.0 (System.Net review). Other libraries of the repository that
 depend on a changed API are listed in [docs/superpowers/pending-adjustments.md](docs/superpowers/pending-adjustments.md).
 
+### `Optional<T>` holding `null` is empty
+
+| Before | After |
+|---|---|
+| `Optional.Some<string?>(null).IsEmpty == false`, yet its `Value` threw and `GetValueOrDefault(x)` returned `x` | `Optional.Some<string?>(null).IsEmpty == true` |
+| `Map`, `Bind`, `Empty(Func<T>)` and their `Async` forms returning `null` gave a non-empty optional | they give an empty optional |
+| `FirstOrEmpty()` / `FirstOrEmptyAsync()` whose first match is `null` gave a non-empty optional | an empty optional |
+
+`Optional.Some(0)` and other value-type defaults are unchanged: not empty.
+
+**Why.** `IsNotEmpty` is annotated `[MemberNotNullWhen(true, nameof(Value))]`: the compiler promises callers a
+non-null `Value` whenever the optional is not empty. An optional holding `null` broke that promise and was
+unusable in practice (`IsNotEmpty` true, `Value` throwing). The implicit conversion from `T` and the JSON
+converter already turned `null` into an empty optional; every construction path now does.
+
+**Migration.** Code that used `Some(null)` to mean "present but null" must represent that state explicitly (a
+sentinel value or a dedicated type). Checks written as `IsNotEmpty && Value is not null` can drop the null test.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
