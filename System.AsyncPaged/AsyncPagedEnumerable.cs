@@ -104,7 +104,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <inheritdoc/>
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
-		// One read: the items and the pagination handed to the enumerator come from the same moment.
+		// One read: the items and the pagination handed to the enumerator come from the same moment. If the
+		// computation is still pending (or has not started), the enumerator starts with Pagination.Empty, as
+		// before this rewrite; it observes the real Pagination once the computation completes.
 		Task<State>? state = _core.PublishedState;
 		Pagination initial = state is { IsCompletedSuccessfully: true } ? state.Result.Pagination : Pagination.Empty;
 
@@ -123,6 +125,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
 		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
+		cancellationToken.ThrowIfCancellationRequested();
 
 		// The shared computation runs under the instance lifetime; each caller observes only its own token.
 		State state = await _core.GetStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -131,11 +134,14 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 	/// <inheritdoc/>
 	/// <remarks>Cancels the in-flight pagination computation and releases the source once that computation has
-	/// ended.</remarks>
+	/// ended. If the computation ignores cancellation, the source is released only once it eventually
+	/// does.</remarks>
 	public void Dispose() => _core.Dispose();
 
 	/// <inheritdoc/>
-	/// <remarks>Cancels the in-flight pagination computation, waits for it to end, then releases the source.</remarks>
+	/// <remarks>Cancels the in-flight pagination computation, waits for it to end, then releases the source. If
+	/// the computation ignores cancellation, the returned <see cref="ValueTask"/> does not complete until it
+	/// eventually does.</remarks>
 	public ValueTask DisposeAsync() => _core.DisposeAsync();
 
 	private static State Materialized(List<T> items) =>
@@ -233,6 +239,17 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				return winner!;
 			}
 
+			// Dispose can race this publish: it may have read _state as null (nothing to wait for) and
+			// already released the source before this exchange landed. Interlocked.Exchange (on _disposed)
+			// and this CompareExchange (on _state) are both full fences, so if Dispose's flag flip happened
+			// first, it is visible here — bail out without ever calling compute over a possibly-released
+			// source. Otherwise Dispose observes the task just published above and waits for it.
+			if (IsDisposed)
+			{
+				_ = published.TrySetException(new ObjectDisposedException(nameof(Core)));
+				return published.Task;
+			}
+
 			_ = ComputeAsync().ContinueWith(
 				static (computed, target) => ((TaskCompletionSource<State>)target!).TrySetFromTask(computed),
 				published,
@@ -259,24 +276,34 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				await inFlight.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 			}
 
-			switch (source)
+			try
 			{
-				case IAsyncDisposable asyncDisposable:
-					await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-					break;
-				case IDisposable disposable:
-					disposable.Dispose();
-					break;
-				default:
-					break;
+				switch (source)
+				{
+					case IAsyncDisposable asyncDisposable:
+						await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+						break;
+					case IDisposable disposable:
+						disposable.Dispose();
+						break;
+					default:
+						break;
+				}
 			}
-
-			if (owner is not null)
+			finally
 			{
-				await owner.DisposeAsync().ConfigureAwait(false);
+				try
+				{
+					if (owner is not null)
+					{
+						await owner.DisposeAsync().ConfigureAwait(false);
+					}
+				}
+				finally
+				{
+					_lifetime.Dispose();
+				}
 			}
-
-			_lifetime.Dispose();
 		}
 
 		public void Dispose()
@@ -308,9 +335,21 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		private void Release()
 		{
-			(source as IDisposable)?.Dispose();
-			(owner as IDisposable)?.Dispose();
-			_lifetime.Dispose();
+			try
+			{
+				(source as IDisposable)?.Dispose();
+			}
+			finally
+			{
+				try
+				{
+					(owner as IDisposable)?.Dispose();
+				}
+				finally
+				{
+					_lifetime.Dispose();
+				}
+			}
 		}
 	}
 }

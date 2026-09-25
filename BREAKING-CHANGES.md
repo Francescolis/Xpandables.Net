@@ -383,6 +383,41 @@ silently dropped it, so `photo.JPG` had no MIME type.
 or check the extension yourself if such files must stay unrecognised. Code that enumerates `Mappings` or reads
 `Mappings.Comparer` sees the same 381 entries with a case-insensitive comparer.
 
+### `AsyncPagedEnumerable<T>.WithStrategy` view disposal disposes the shared source
+
+| Before | After |
+|---|---|
+| `Create(source).WithStrategy(x)` returned a view backed by its *own*, separately materializing copy of the pagination state; disposing that view left the original instance (and the source) usable, and vice versa | The view shares the source, the computed pagination and the lifetime of the instance it was created from; disposing either one disposes the shared source once |
+| Getting the pagination of `original` after disposing only `view` (or the reverse) succeeded | throws `ObjectDisposedException` |
+
+**Why.** The old `WithStrategy` created an independent `AsyncPagedEnumerable<T>` that captured the same
+`IAsyncEnumerable<T>` source but materialized it into its *own* private field: `GetPaginationAsync` on the view and
+on the original each triggered a full enumeration, so a single-pass source (an HTTP response stream, a `PipeReader`)
+was consumed twice and the second pass threw or returned nothing. Sharing one lifetime is also what makes disposing
+"the right one" unnecessary to track: any of them releases the source for all of them.
+
+**Migration.** Dispose a `WithStrategy` view or its original only once every other view/instance derived from the
+same source is done being used; do not keep using one after disposing another. Code that disposed a view early on
+purpose to release the source while keeping the original around must instead dispose the original (or the view)
+once, after every derived instance's last use.
+
+### Enumerating a factory-less source while its pagination is pending now waits for it
+
+| Before | After |
+|---|---|
+| Calling `GetPaginationAsync()` on a source created without a pagination factory, then enumerating before that call completed, started a *second*, concurrent enumeration of the source | The enumeration waits for the in-flight materialization and yields the already-materialized items; the source is enumerated once in total |
+
+**Why.** The pagination of a factory-less `IAsyncEnumerable<T>` source is computed by materializing it
+(`ToListAsync`); the old code read and wrote an unsynchronized field for the materialized items, so an enumeration
+that started before that field was set fell through to enumerating the raw source again. For a single-pass source
+this either threw or produced no items on the second pass; for a re-enumerable source it silently ran the sequence
+(and any side effects it had) twice.
+
+**Migration.** None for a well-behaved `IAsyncEnumerable<T>` (idempotent, re-enumerable): the observable items and
+pagination are unchanged, only the extra enumeration is gone. Code that relied on the source being enumerated twice
+in this specific interleaving (an unusual thing to depend on) must trigger that second pass itself, e.g. by calling
+`GetAsyncEnumerator` again after `GetPaginationAsync` completes.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

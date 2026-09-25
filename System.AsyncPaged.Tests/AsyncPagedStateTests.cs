@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -162,6 +162,55 @@ public sealed class AsyncPagedStateTests
 	}
 
 	[Fact]
+	public async Task GetPagination_WithAPreCancelledToken_DoesNotStartTheComputation()
+	{
+		int calls = 0;
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			AsyncEnumerable.Range(0, 3),
+			_ =>
+			{
+				calls++;
+				return ValueTask.FromResult(Pagination.FromTotalCount(3));
+			});
+
+		using CancellationTokenSource cts = new();
+		cts.Cancel();
+
+		_ = await Assert.ThrowsAsync<OperationCanceledException>(() => sut.GetPaginationAsync(cts.Token));
+
+		Assert.Equal(0, calls);
+	}
+
+	[Fact]
+	public async Task DisposeAsync_SourceDisposalThrows_StillDisposesAndLeavesTheInstanceUsable()
+	{
+		var source = new ThrowingDisposeSource();
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.DisposeAsync().AsTask());
+
+		// The instance is marked disposed before the throw (owner/lifetime cleanup happens in a finally),
+		// so a second call is a silent no-op rather than a second throw.
+		await sut.DisposeAsync();
+
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => sut.GetPaginationAsync());
+	}
+
+	[Fact]
+	public async Task Dispose_SourceDisposalThrows_StillDisposesAndLeavesTheInstanceUsable()
+	{
+		var source = new ThrowingDisposeSource();
+		var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(source);
+
+		_ = Assert.Throws<InvalidOperationException>(sut.Dispose);
+
+		// Same idempotency guarantee as the async path.
+		sut.Dispose();
+
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => sut.GetPaginationAsync());
+	}
+
+	[Fact]
 	public async Task Dispose_ReleasesTheSourceAfterTheInFlightComputation()
 	{
 		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -250,5 +299,19 @@ public sealed class AsyncPagedStateTests
 			_ = Interlocked.Increment(ref _disposeCount);
 			_disposed.TrySetResult();
 		}
+	}
+
+	/// <summary>
+	/// A source whose own disposal always throws, used to pin that releasing it does not skip the rest of
+	/// <c>Core</c>'s cleanup (owner, lifetime <see cref="CancellationTokenSource"/>).
+	/// </summary>
+	private sealed class ThrowingDisposeSource : IAsyncEnumerable<int>, IAsyncDisposable, IDisposable
+	{
+		public IAsyncEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+			AsyncEnumerable.Empty<int>().GetAsyncEnumerator(cancellationToken);
+
+		public ValueTask DisposeAsync() => throw new InvalidOperationException("DisposeAsync failed.");
+
+		public void Dispose() => throw new InvalidOperationException("Dispose failed.");
 	}
 }
