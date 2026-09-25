@@ -28,7 +28,26 @@ public sealed class ServiceRegistrationGeneratorTests
 		}
 		""";
 
+	/// <summary>
+	/// The ASP.NET Core surface the generated pipeline binds to. The test project does not reference ASP.NET Core,
+	/// and the generator only needs the names to match.
+	/// </summary>
+	private const string PipelineStubs = """
+		namespace Microsoft.AspNetCore.Builder
+		{
+			public sealed class WebApplication { }
+
+			public interface IUseService
+			{
+				int Order { get; }
+				void UseServices(WebApplication application);
+				System.Threading.Tasks.Task UseServicesAsync(WebApplication application, System.Threading.CancellationToken cancellationToken = default);
+			}
+		}
+		""";
+
 	private const string RegistrationHint = "Services.Registration.g.cs";
+	private const string PipelineHint = "Services.Pipeline.g.cs";
 
 	[Fact]
 	public void Concrete_Implementer_Should_Be_Instantiated_In_Both_Overloads()
@@ -418,6 +437,104 @@ public sealed class ServiceRegistrationGeneratorTests
 		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
 		Assert.Contains("global::App.OldModule", diagnostic.GetMessage(), StringComparison.Ordinal);
 		Assert.DoesNotContain("OldModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Pipeline_Should_Instantiate_Every_IUseService_And_Sort_By_Order_At_Run_Time()
+	{
+		const string source = """
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+
+			namespace App;
+
+			public sealed class Zeta : IUseService
+			{
+				public int Order => 1;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+
+			public sealed class Alpha : IUseService
+			{
+				public int Order => 2;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(PipelineStubs, source);
+		string generated = GetSource(result, PipelineHint);
+
+		Assert.Contains("internal static class GeneratedApplicationServiceExtensions", generated, StringComparison.Ordinal);
+		Assert.Contains("UseXServicesGenerated(this global::Microsoft.AspNetCore.Builder.WebApplication application)", generated, StringComparison.Ordinal);
+		Assert.Contains("UseXServicesGeneratedAsync(this global::Microsoft.AspNetCore.Builder.WebApplication application, global::System.Threading.CancellationToken cancellationToken = default)", generated, StringComparison.Ordinal);
+		Assert.Contains("service.UseServices(application);", generated, StringComparison.Ordinal);
+		Assert.Contains("await service.UseServicesAsync(application, cancellationToken).ConfigureAwait(false);", generated, StringComparison.Ordinal);
+		// Instances are listed by name; the Order property decides the sequence at run time, with a stable sort.
+		Assert.True(
+			generated.IndexOf("new global::App.Alpha(),", StringComparison.Ordinal) < generated.IndexOf("new global::App.Zeta(),", StringComparison.Ordinal),
+			"Instances are listed in ordinal order of their fully qualified names.");
+		Assert.Contains("global::System.Linq.Enumerable.OrderBy(services, static service => service.Order)", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Results.SelectMany(r => r.GeneratedSources), s => s.HintName == RegistrationHint);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void Type_Implementing_Both_Contracts_Should_Appear_In_Both_Files()
+	{
+		const string source = """
+			using System.Composition;
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+			using Microsoft.Extensions.Configuration;
+			using Microsoft.Extensions.DependencyInjection;
+
+			namespace App;
+
+			public sealed class Module : IAddService, IUseService
+			{
+				public int Order => 0;
+				public void AddServices(IServiceCollection services) { }
+				public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, PipelineStubs, source);
+
+		Assert.Contains("new global::App.Module()).AddServices(services);", GetSource(result, RegistrationHint), StringComparison.Ordinal);
+		Assert.Contains("new global::App.Module(),", GetSource(result, PipelineHint), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void IUseService_Without_Parameterless_Constructor_Should_Report_XSR001()
+	{
+		const string source = """
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+
+			namespace App;
+
+			public sealed class Ordered(int order) : IUseService
+			{
+				public int Order => order;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(PipelineStubs, source);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
+		Assert.Contains("IUseService", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("Ordered", GetSource(result, PipelineHint), StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
 
