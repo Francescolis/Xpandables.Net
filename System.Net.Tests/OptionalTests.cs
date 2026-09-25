@@ -158,4 +158,19 @@ public sealed class OptionalTests
 		Assert.Equal("5", JsonSerializer.Serialize(Optional.Some(5), plain));
 		Assert.Equal("\"5\"", JsonSerializer.Serialize(Optional.Some(5), quoted));
 	}
+
+	[Fact]
+	public void Json_RoundTripsThroughTheSourceGeneratedContextAlone()
+	{
+		Assert.Equal("7", JsonSerializer.Serialize(Optional.Some(7), OptionalJsonContext.Default.OptionalInt32));
+
+		Optional<int> some = JsonSerializer.Deserialize("7", OptionalJsonContext.Default.OptionalInt32);
+		Assert.True(some.IsNotEmpty);
+		Assert.Equal(7, some.Value);
+
+		Assert.Equal("null", JsonSerializer.Serialize(Optional.Empty<int>(), OptionalJsonContext.Default.OptionalInt32));
+
+		Optional<int> empty = JsonSerializer.Deserialize("null", OptionalJsonContext.Default.OptionalInt32);
+		Assert.True(empty.IsEmpty);
+	}
 }

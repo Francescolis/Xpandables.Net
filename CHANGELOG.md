@@ -75,6 +75,12 @@
   supplied comparer instead of ignoring it. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** `ElementEntry`: no longer converts implicitly to `string` (call `.ToString()` or read `.Values`);
   its JSON reading and dictionary conversions were streamlined. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `OptionalJsonContext`: it never registered `OptionalJsonConverterFactory`, so serializing or
+  deserializing with the source-generated `JsonTypeInfo<T>` directly (e.g. `OptionalJsonContext.Default.OptionalInt32`,
+  the AOT-recommended pattern) fell back to `Optional<T>`'s `IEnumerable<T>` collection shape (`[7]` instead of
+  `7`) and threw `NotSupportedException` on read. The context now lists the factory in its
+  `[JsonSourceGenerationOptions(Converters = ...)]`, so it round-trips on its own, without a hand-built
+  `JsonSerializerOptions`.
 
 ## v10.0.15 - 2026-09-12
 
