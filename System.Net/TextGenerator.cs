@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Security.Cryptography;
-using System.Text;
 
 namespace System;
 
@@ -53,40 +52,14 @@ public static class TextGenerator
 	/// <returns>A random string of the specified length.</returns>  
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when the length   
 	/// is less than 1 or greater than ushort.MaxValue.</exception>  
-	/// <exception cref="ArgumentException">Thrown when the lookupCharacters   
-	/// is null or whitespace, or contains more characters than can be 
-	/// uniformly sampled with a 4-byte random value.</exception>  
+	/// <exception cref="ArgumentException">Thrown when the lookupCharacters
+	/// is null or whitespace.</exception>
 	public static string Generate(int length, string lookupCharacters)
 	{
 		ArgumentOutOfRangeException.ThrowIfLessThan(length, 1);
 		ArgumentOutOfRangeException.ThrowIfGreaterThan(length, ushort.MaxValue);
 		ArgumentException.ThrowIfNullOrWhiteSpace(lookupCharacters);
 
-		StringBuilder stringResult = new(length);
-
-		using var random = RandomNumberGenerator.Create();
-
-		int count = (int)Math.Ceiling(Math.Log(lookupCharacters.Length, 2) / 8.0);
-
-		ArgumentOutOfRangeException.ThrowIfGreaterThan(count, sizeof(uint), nameof(lookupCharacters));
-
-		int offset = BitConverter.IsLittleEndian ? 0 : sizeof(uint) - count;
-		int max = (int)(Math.Pow(2, count * 8) / lookupCharacters.Length) * lookupCharacters.Length;
-
-		byte[] uintBuffer = new byte[sizeof(uint)];
-
-		while (stringResult.Length < length)
-		{
-			random.GetBytes(uintBuffer, offset, count);
-			uint number = BitConverter.ToUInt32(uintBuffer, 0);
-
-			if (number < max)
-			{
-				_ = stringResult.Append(lookupCharacters[(int)
-					(number % lookupCharacters.Length)]);
-			}
-		}
-
-		return stringResult.ToString();
+		return RandomNumberGenerator.GetString(lookupCharacters, length);
 	}
 }

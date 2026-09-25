@@ -102,4 +102,19 @@ public sealed class TextGeneratorTests
         Assert.Equal([0xE8, 0xE7, 0xE0, 0xE0, 0xB5, 0xA3, 0xA8, 0xA7], nonAscii);
         Assert.EndsWith("/.?", TextGenerator.LookupCharacters, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Generate_DefaultLookup_AllCharactersAreFromLookupAndLengthMatches()
+    {
+        string result = TextGenerator.Generate(1000);
+
+        Assert.Equal(1000, result.Length);
+        Assert.All(result, c => Assert.Contains(c, TextGenerator.LookupCharacters));
+    }
+
+    [Fact]
+    public void Generate_SingleCharacterLookup_RepeatsThatCharacter()
+    {
+        Assert.Equal("xxxx", TextGenerator.Generate(4, "x"));
+    }
 }
