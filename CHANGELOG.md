@@ -102,6 +102,9 @@
 - **Fixed** `ThrowInvalidOperationException` (`Func<T>`, `Task`, `Task<T>`) wrapped `OperationCanceledException`
   in `InvalidOperationException`, so a cancelled operation looked like a failure. Cancellation now propagates
   unwrapped. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `ElementCollectionJsonConverter` read the items of a nested array inside the collection's array as
+  entries and stopped at its closing bracket, leaving the reader out of step (`JsonException`: "read too much or
+  not enough"). Array items that are not entry objects are now skipped whole.
 
 ## v10.0.15 - 2026-09-12
 

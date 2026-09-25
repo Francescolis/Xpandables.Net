@@ -81,6 +81,11 @@ public sealed class ElementCollectionJsonConverter : JsonConverter<ElementCollec
 			{
 				entries.Add(s_entryConverter.Read(ref reader, typeof(ElementEntry), options));
 			}
+			else
+			{
+				// Not an entry: step over it whole so a nested array cannot end this one early.
+				reader.Skip();
+			}
 		}
 
 		return ElementCollection.With(entries);

@@ -289,6 +289,17 @@ public sealed class ElementCollectionTests
 	}
 
 	[Fact]
+	public void Json_read_skips_array_items_that_are_not_entry_objects()
+	{
+		const string json = """[{"key":"a","values":["1"]},[{"key":"x","values":["y"]}],7,{"key":"b","values":["2"]}]""";
+
+		ElementCollection? restored = JsonSerializer.Deserialize(json, ElementCollectionContext.Default.ElementCollection);
+
+		Assert.NotNull(restored);
+		Assert.Equal(new[] { "a", "b" }, restored.Keys);
+	}
+
+	[Fact]
 	public void Json_null_reads_as_an_empty_collection()
 	{
 		ElementCollection? fromNull = JsonSerializer.Deserialize("null", ElementCollectionContext.Default.ElementCollection);
