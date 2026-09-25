@@ -355,6 +355,50 @@ database-backed ones run against PostgreSQL, SQL Server and SQLite.
   scalar mapping on SQLite; the event tables and outbox entity on SQLite; a request sent through `IRestClient`;
   the result middleware and endpoint validator on a `DefaultHttpContext`.
 
+### Xpandables.Data — connections
+
+- **Changed** a connection scope over a data source holds no connection between commands. Each command leases
+  one (`IDataConnectionScope.LeaseAsync` and `Lease`, which return a `DataConnectionLease`) and gives it back
+  when it completes; a query keeps its lease until its reader is disposed. The scope pins one connection while a
+  transaction is active, once `Connection`, `CreateCommand()` or `EnsureOpenAsync` is used, when it is created
+  with `pinConnection`, and for a private SQLite in-memory database. A request no longer holds a pool slot through
+  work that is not the database's, and independent commands of one scope may run concurrently (`Task.WhenAll`)
+  outside a transaction. Inside one, an overlapping command throws `InvalidOperationException` instead of a
+  provider error. The new members of `IDataConnectionScope` have default implementations.
+- **Added** `IDataConnectionFactory.DataSource`, the `DbDataSource` scopes lease from; its default
+  implementation creates connections through `CreateConnection`. `DataConnectionFactory` returns the provider's
+  (`DbProviderFactory.CreateDataSource`) and disposes it with itself; `DataConnectionScope` gains a constructor
+  over a `DbDataSource`, and `DataConnectionScopeFactory` one taking `pinConnection`.
+- **Added** `AddXDataSource(name, dialect)`, which registers a named database over the `DbDataSource` the
+  application registered under the same key (`AddNpgsqlDataSource(..., serviceKey: "main")`): a connection
+  scope per container scope, its SQL services and its unit of work, keyed by the name. `AddXDataRepository<TData>(name)`
+  registers a scoped repository on it.
+- **Changed** `AddXDataUnitOfWork` registers a scoped `IDataConnectionScope` and runs `DataUnitOfWork` on it,
+  through the new constructor `DataUnitOfWork(IDataConnectionScope, IDataSqlServiceAccessor, IDataCommandInterceptor?)`:
+  a repository injected in a request and one from `GetRepository` share the connection scope, and so its
+  transaction. A unit of work created by `DataUnitOfWorkFactory` still owns the scope it creates.
+- **Changed** repositories are registered as **Scoped** by default (they were Transient), and a singleton
+  registration throws `ArgumentException` in every overload, assembly scanning included: a singleton outlived the
+  connection scope of the request it ran on.
+- **Fixed** the total of a paged query being unknown (`TotalCount == null`) when asked while its rows were read.
+  Outside a transaction the count leases a connection of its own; on a pinned connection the enumeration counts
+  first, with the rows in one `DbBatch` when the provider supports batching (PostgreSQL, SQL Server), before
+  opening its reader otherwise.
+- **Changed** `DataConnectionScopeFactory.CreateScope` and `CreateScopeAsync` return a leasing scope;
+  `CreateOpenScope` and `CreateOpenScopeAsync` still return a scope pinned to the connection they opened.
+- **Changed** `DataConnectionFactoryProvider` keeps a factory, and the pool of its data source, across
+  configuration reloads while its connection string is unchanged (a changed one gets a new factory, as before),
+  and disposes its factories with itself. **Fixed** two connection strings differing only in case (a password)
+  sharing one factory.
+- **Measured** (`ConnectionLeaseBenchmarks`, PostgreSQL 17 in a container, 64 concurrent requests of two
+  commands each): with 20 ms of other work between the commands and a pool of 8 connections, the requests
+  complete in 47 ms instead of 248 ms. With no other work, a lease per command pays Npgsql's pool reset
+  (`DISCARD ALL`) per command instead of per request: 41 ms instead of 24 ms on a pool of 8, 13 ms instead of 11 ms
+  on a pool of 64. With `No Reset On Close=true` the lease is as fast or faster in every case (16 ms instead of
+  19 ms, 10 ms against 10 ms).
+- `AotProbe` gains the `data-leases` stage: a transaction on one pinned connection that refuses an overlapping
+  lease, and concurrent counts on leases of their own, from the provider's data source.
+
 ## v10.0.16 - 2026-09-24
 
 Security and corruption fixes. No public API is removed or changed; the behaviour changes are listed

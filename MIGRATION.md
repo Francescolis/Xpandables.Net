@@ -150,6 +150,23 @@ Register the memento types with the event types (`services.AddXEventTypes(assemb
 3. **Batch inserts** may run several statements; outside a transaction they run in one the repository opens.
 4. Nothing to change for identity inserts, null parameters, wrapped identifiers or PostgreSQL `DateTime`
    values: they now work as documented.
+5. **Connections.** Scopes lease a connection per command. Code that relies on session state across commands
+   (`SET` options, temporary tables) runs in a transaction or on a scope created with `pinConnection: true`.
+   Inside a transaction, finish reading a query (complete or dispose the enumeration) before the next command,
+   and do not run the transaction's commands with `Task.WhenAll`. With Npgsql, add `No Reset On Close=true` to
+   the connection string: otherwise every command pays the pool's `DISCARD ALL` reset, which shows on a
+   saturated pool (see the System.Data README).
+6. **Unit of work.** Register it with `AddXDataUnitOfWork()`: it runs on the request's connection scope, shared
+   with the injected repositories, so their writes join its transaction. Do not dispose that scope yourself.
+7. **Repositories** are Scoped by default; replace a `ServiceLifetime.Singleton` registration by Scoped.
+8. **Named databases.** Register the provider's data source under a key, then the database and its repositories:
+
+   ```csharp
+   services.AddNpgsqlDataSource(connectionString, serviceKey: "main");
+   services.AddXDataSource("main", SqlDialect.PostgreSql);
+   services.AddXDataRepository<Order>("main");
+   // [FromKeyedServices("main")] IDataUnitOfWork, [FromKeyedServices("main")] IDataRepository<Order>
+   ```
 
 ## Xpandables.Handlers
 
@@ -211,7 +228,8 @@ come from.
 ## Native AOT
 
 1. `DataRepository`, `DataUnitOfWork` and the event stores still map rows reflectively and remain annotated
-   `RequiresUnreferencedCode`; the SQL builders, connection scopes and scalar mapping are free of annotations.
+   `RequiresUnreferencedCode`; the SQL builders, connection scopes, leases and scalar mapping are free of
+   annotations. `AddXDataSource` and `AddXDataRepository<TData>(name)` register them, and are annotated too.
    `OutboxStore` and `AddXOutboxStore` remain annotated `RequiresDynamicCode`.
 2. In ASP.NET Core, test for `HttpValidationProblemDetails` where code tested for `ValidationProblemDetails`.
 

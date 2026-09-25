@@ -169,6 +169,37 @@ Server.
 configuration connection strings. A custom builder overriding `BuildInsertBatch` can override
 `MaxParametersPerStatement`.
 
+### System.Data: connections
+
+- A `DataConnectionScope` from `DataConnectionScopeFactory.CreateScope`, `CreateScopeAsync` or
+  `AddXDataConnectionScope` leases a connection per command: session state (`SET` options, temporary tables,
+  `sp_setapprole`) does not survive from one command to the next outside a transaction. `CreateOpenScope` and
+  `CreateOpenScopeAsync`, and a scope created over a `DbConnection`, still pin one connection.
+- Inside a transaction, a command started while another command or an open reader holds the transaction's
+  connection throws `InvalidOperationException`. On SQLite, or on SQL Server with MARS, such overlapping commands
+  used to run.
+- `IDataConnectionScope` gains `LeaseAsync` and `Lease`, and `IDataConnectionFactory` gains `DataSource`, all with
+  default implementations. A custom scope keeps working on its one connection.
+- `AddXDataUnitOfWork` registers a scoped `IDataConnectionScope`, and the unit of work no longer owns it: it is
+  the one injected repositories use, and the container disposes it. `DataUnitOfWork` gains a second constructor,
+  taking the scope: a registration by type (`AddScoped<IDataUnitOfWork, DataUnitOfWork>()`) is ambiguous once a
+  scope is registered, and `new DataUnitOfWork(null!, ...)` no longer compiles.
+- Repositories are registered as Scoped by default instead of Transient, and a singleton registration throws
+  `ArgumentException`.
+- `DataConnectionFactory` is `IDisposable` and `IAsyncDisposable` (it disposes its data source);
+  `DataConnectionFactoryProvider` no longer drops its factories on a configuration reload.
+
+**Why.** A scope held one connection from its first command to the end of the request — through rendering,
+HTTP calls, and the scheduler's whole batch — so a pool was exhausted by requests that were not using it, and
+one scope could not run two commands at once. The unit of work opened a scope of its own, so a repository
+injected in the same request was outside its transaction. A singleton repository kept the connection scope of
+the first request for the application's lifetime.
+
+**Migration.** Wrap statements that rely on session state in a transaction, or create the scope with
+`pinConnection: true` (`new DataConnectionScopeFactory(factory, pinConnection: true)`). Finish reading a query
+before the next command of the same transaction. Register the unit of work with `AddXDataUnitOfWork()`. Register
+repositories as Scoped or Transient.
+
 ### Handlers: authorization, cancellation and behaviors
 
 - A request that names `IAuthorizedRequest.PolicyName` is refused unless an `IPipelinePolicyEvaluator` is

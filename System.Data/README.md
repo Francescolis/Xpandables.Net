@@ -240,11 +240,38 @@ The repository also supports `QueryFirstAsync`, `QueryFirstOrDefaultAsync`, `Que
   conversion from it. On PostgreSQL a `DateTime` is left for Npgsql to type from its `Kind` (`timestamp` or
   `timestamptz`).
 
+## Connections
+
+A connection scope (`IDataConnectionScope`) is the database access of one unit of work. Created over a
+`DbDataSource` — the provider's pool — it holds no connection between commands: each command leases one
+(`LeaseAsync`) and gives it back when it completes, and a query keeps its lease until its reader is disposed. A
+request therefore occupies a pool slot only while a command runs, and independent commands of one scope may run
+concurrently.
+
+The scope pins one connection, lent to every command:
+
+- while a transaction is active — inside one, commands run one at a time, and a command started while another
+  command or an open reader holds the connection throws `InvalidOperationException`;
+- once `Connection`, `CreateCommand()` or `EnsureOpenAsync` is used, for code that needs session state (`SET`
+  options, temporary tables) across commands;
+- when created with `pinConnection: true` (`new DataConnectionScopeFactory(factory, pinConnection: true)`);
+- for a private SQLite in-memory database, which exists only in its connection.
+
+A paged query counts its total on a lease of its own; on a pinned connection it counts first, in one `DbBatch`
+with the rows when the provider supports batching.
+
+Npgsql resets a connection returned to its pool (`DISCARD ALL`, sent with the next command); with a lease per
+command, that reset is paid per command. On a saturated pool serving requests that do nothing but database work,
+it costs more than it did when a request held its connection throughout (41 ms instead of 24 ms for 64 requests
+of two commands on 8 connections). Add `No Reset On Close=true` to the connection string to avoid it: the library
+leaves session state on a connection only when a scope is pinned, and code that sets it there should clear it
+before the scope ends.
+
 ## Unit of Work and Transactions
 
 ```csharp
 await using IDataConnectionScope scope = scopeFactory.CreateScope();
-await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope);
+await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope, sqlServiceAccessor);
 
 await unitOfWork.BeginTransactionAsync(cancellationToken);
 try
@@ -280,6 +307,21 @@ services.AddXDataRepository<Order>();
 
 The minimum registrations are a connection factory, connection scope factory/scope, SQL service accessor, and repository. `AddXDataUnitOfWork` is required only when the application resolves `IDataUnitOfWork`.
 
+One connection scope serves a container scope (a request): the unit of work registered by `AddXDataUnitOfWork`
+runs on it, and so do the repositories injected in the request, so a transaction begun on the unit of work covers
+their commands. Repositories are Scoped by default; a singleton registration is rejected.
+
+A named database is registered over a `DbDataSource` the application registers under the same key, so the
+library takes no provider dependency:
+
+```csharp
+services.AddNpgsqlDataSource(connectionString, serviceKey: "main");
+services.AddXDataSource("main", SqlDialect.PostgreSql);
+services.AddXDataRepository<Order>("main");
+
+// Resolved with [FromKeyedServices("main")]: IDataConnectionScope, IDataUnitOfWork, IDataRepository<Order>.
+```
+
 Registrations follow one rule: a method that makes a choice (a dialect, a type) replaces the previous choice —
 the last one wins, for the connection factory as for the SQL builder — and a method that adds a default keeps
 what is already registered. Calling a method twice never registers a service twice. A repository whose
@@ -298,7 +340,9 @@ their key.
 | `AddXDataRepository<TEntity>` | Registers `IDataRepository<TEntity>` using `DataRepository<TEntity>` |
 | `AddXDataRepositoryKeyed<…>(key, …)` | The same, under a service key |
 | `AddXDataRepository<TService, TImplementation>` | Registers a custom repository implementation |
-| `AddXDataUnitOfWork` | Registers `IDataUnitOfWork` with command interception |
+| `AddXDataUnitOfWork` | Registers `IDataUnitOfWork`, on the request's connection scope, with command interception |
+| `AddXDataSource(name, dialect)` | Registers a named database over the application's keyed `DbDataSource`: its scope, SQL services and unit of work |
+| `AddXDataRepository<TEntity>(name)` | Registers a scoped repository on a named database |
 | `AddXDataCommandInterceptor<TInterceptor>` | Replaces the default command interceptor |
 
 Use the keyed overloads when the application has more than one connection or data-access configuration.
@@ -307,7 +351,7 @@ Use the keyed overloads when the application has more than one connection or dat
 
 - `DataRepository<TEntity>`
 - `DataUnitOfWork`
-- `DataConnectionScope`
+- `DataConnectionScope` and `DataConnectionLease`
 - `DataTransaction`
 - `DataQuery`, `DataQuerySource`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
 - `DataUpdater<TEntity>`
