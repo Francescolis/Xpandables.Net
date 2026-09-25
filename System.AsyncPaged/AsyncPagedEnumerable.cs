@@ -15,33 +15,25 @@
  *
 ********************************************************************************/
 
+using System.Runtime.CompilerServices;
+
 namespace System.Collections.Generic;
 
 /// <summary>
 /// Represents an asynchronous, paged enumerable over a sequence with lazy pagination metadata computation.
 /// </summary>
+/// <remarks>
+/// The pagination is computed once, by the first caller, under the lifetime of the instance, and shared by every
+/// caller and by every view returned by <see cref="WithStrategy"/>. For a source created without a pagination
+/// factory the computation materializes the source; an enumeration that starts while it is in flight waits for it
+/// and yields the materialized items, so the source is enumerated once. Requesting the pagination after an
+/// enumeration of such a source has started enumerates the source again.
+/// </remarks>
 /// <typeparam name="T">The type of elements in the sequence.</typeparam>
 public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDisposable, IDisposable
 {
-	private readonly IAsyncEnumerable<T>? _source;
-	private readonly IQueryable<T>? _queryable;
-	private readonly Func<CancellationToken, ValueTask<Pagination>> _paginationFactory;
+	private readonly Core _core;
 	private readonly PaginationStrategy _strategy;
-	private readonly CursorOptions<T>? _cursorOptions;
-
-	// Lazy materialization
-	private List<T>? _materializedItems;
-	private readonly SemaphoreSlim _materializationLock = new(1, 1);
-
-	// Lazy pagination - SemaphoreSlim double-check pattern
-	private readonly SemaphoreSlim _paginationLock = new(1, 1);
-	private Task<Pagination>? _paginationTask;
-	private Pagination _pagination;
-
-	// Scopes the shared pagination task to this instance's lifetime rather than to whichever caller
-	// happened to trigger it first.
-	private readonly CancellationTokenSource _lifetimeCts = new();
-	private int _disposed;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="AsyncPagedEnumerable{T}"/> class with an async enumerable source.
@@ -52,21 +44,22 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// </remarks>
 	/// <param name="source">The asynchronous enumerable representing the data source. Cannot be <see langword="null"/>.</param>
 	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
-	/// If null, pagination defaults to <see cref="Pagination.Empty"/>.</param>
+	/// If null, the source is materialized and its count becomes the pagination.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
+	/// <param name="owner">An optional sequence this instance owns: disposed after <paramref name="source"/>.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	internal AsyncPagedEnumerable(
 		IAsyncEnumerable<T> source,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.None)
+		PaginationStrategy strategy = PaginationStrategy.None,
+		IAsyncDisposable? owner = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		_source = source;
-		_paginationFactory = paginationFactory ?? AsyncEnumerablePaginationFactory(source);
-		_pagination = Pagination.Empty;
+		_core = paginationFactory is null
+			? new Core(source, null, async token => Materialized(await source.ToListAsync(token).ConfigureAwait(false)), true, owner)
+			: new Core(source, null, async token => new State(await paginationFactory(token).ConfigureAwait(false), null), false, owner);
 		_strategy = strategy;
-		_cursorOptions = null;
 	}
 
 	/// <summary>
@@ -78,7 +71,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// </remarks>
 	/// <param name="query">The queryable data source. Cannot be <see langword="null"/>.</param>
 	/// <param name="cursorOptions">Optional cursor metadata used to drive continuation token formatting.</param>
-	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata. 
+	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
 	/// If null, pagination will be inferred from the query.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="query"/> is null.</exception>
@@ -90,49 +83,37 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	{
 		ArgumentNullException.ThrowIfNull(query);
 
-		_queryable = query;
-		_cursorOptions = cursorOptions;
-		_paginationFactory = paginationFactory ?? QueryablePaginationFactory(query, cursorOptions);
-		_pagination = Pagination.Empty;
+		Func<CancellationToken, ValueTask<Pagination>> factory =
+			paginationFactory ?? QueryablePaginationFactory(query, cursorOptions);
+		_core = new Core(null, query, async token => new State(await factory(token).ConfigureAwait(false), null), false, null);
+		_strategy = strategy;
+	}
+
+	private AsyncPagedEnumerable(Core core, PaginationStrategy strategy)
+	{
+		_core = core;
 		_strategy = strategy;
 	}
 
 	/// <inheritdoc/>
-	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy)
-	{
-		// Return a new instance with the updated strategy but sharing the same source definition.
-		// Note: This creates a new view. If the source is an IAsyncEnumerable that cannot be iterated twice,
-		// this should be used with caution. However, for IQueryable or List-based sources, it is safe.
-
-		if (_strategy == strategy)
-		{
-			return this;
-		}
-
-		if (_source is not null)
-		{
-			return new AsyncPagedEnumerable<T>(_source, _paginationFactory, strategy);
-		}
-
-		if (_queryable is not null)
-		{
-			return new AsyncPagedEnumerable<T>(_queryable, _cursorOptions, _paginationFactory, strategy);
-		}
-
-		return this;
-	}
+	/// <remarks>The returned view shares the source, the computed pagination and the lifetime of this instance:
+	/// disposing any of them disposes the shared state once.</remarks>
+	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
+		_strategy == strategy ? this : new AsyncPagedEnumerable<T>(_core, strategy);
 
 	/// <inheritdoc/>
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
-		Pagination initial = _pagination;
+		// One read: the items and the pagination handed to the enumerator come from the same moment.
+		Task<State>? state = _core.PublishedState;
+		Pagination initial = state is { IsCompletedSuccessfully: true } ? state.Result.Pagination : Pagination.Empty;
 
-		IAsyncEnumerator<T> enumerator = (_source, _queryable) switch
+		IAsyncEnumerator<T> enumerator = _core switch
 		{
-			(not null, _) when _materializedItems is not null => _materializedItems.ToAsyncEnumerable().GetAsyncEnumerator(cancellationToken),
-			(not null, _) => _source.GetAsyncEnumerator(cancellationToken),
-			(null, not null) => _queryable.ToAsyncEnumerable().GetAsyncEnumerator(cancellationToken),
-			_ => AsyncPagedEnumerator.Empty<T>(initial)
+			{ Queryable: { } query } => query.ToAsyncEnumerable().GetAsyncEnumerator(cancellationToken),
+			{ Materializes: true } when state is { IsFaulted: false, IsCanceled: false } =>
+				EnumerateMaterializedAsync(state, cancellationToken).GetAsyncEnumerator(cancellationToken),
+			_ => _core.Source!.GetAsyncEnumerator(cancellationToken)
 		};
 
 		return AsyncPagedEnumerator.Create(enumerator, initial, _strategy, cancellationToken);
@@ -141,84 +122,34 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <inheritdoc/>
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
-		ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
 
-		// Fast path: already computed successfully. The completed task is the source of truth, not the
-		// cached struct: a task reaches IsCompletedSuccessfully before the continuation that assigns
-		// the field runs, so a concurrent caller landing in that window used to read a stale
-		// Pagination.Empty.
-		Task<Pagination>? existing = Volatile.Read(ref _paginationTask);
-		if (existing is { IsCompletedSuccessfully: true })
-		{
-			return existing.GetAwaiter().GetResult();
-		}
-
-		await _paginationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-		try
-		{
-			// Double-check inside the lock; allow retry on faulted/cancelled.
-			if (_paginationTask is null or { IsFaulted: true } or { IsCanceled: true })
-			{
-				// The shared task must not inherit the first caller's token, or that caller cancelling
-				// would hand every later caller an OperationCanceledException from a poisoned task.
-				// Callers observe their own token through the WaitAsync above and the wait below.
-				_paginationTask = _paginationFactory(_lifetimeCts.Token).AsTask();
-			}
-
-			existing = _paginationTask;
-		}
-		finally
-		{
-			_paginationLock.Release();
-		}
-
-		Pagination result = await existing.WaitAsync(cancellationToken).ConfigureAwait(false);
-		_pagination = result;
-		return result;
+		// The shared computation runs under the instance lifetime; each caller observes only its own token.
+		State state = await _core.GetStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+		return state.Pagination;
 	}
 
 	/// <inheritdoc/>
-	public void Dispose()
-	{
-		if (Interlocked.Exchange(ref _disposed, 1) != 0)
-		{
-			return;
-		}
-
-		_lifetimeCts.Cancel();
-		(_source as IDisposable)?.Dispose();
-		_materializationLock.Dispose();
-		_paginationLock.Dispose();
-		_lifetimeCts.Dispose();
-	}
+	/// <remarks>Cancels the in-flight pagination computation and releases the source once that computation has
+	/// ended.</remarks>
+	public void Dispose() => _core.Dispose();
 
 	/// <inheritdoc/>
-	public async ValueTask DisposeAsync()
+	/// <remarks>Cancels the in-flight pagination computation, waits for it to end, then releases the source.</remarks>
+	public ValueTask DisposeAsync() => _core.DisposeAsync();
+
+	private static State Materialized(List<T> items) =>
+		new(Pagination.Create(pageSize: items.Count, currentPage: items.Count > 0 ? 1 : 0, totalCount: items.Count), items);
+
+	private static async IAsyncEnumerable<T> EnumerateMaterializedAsync(
+		Task<State> state,
+		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
-		if (Interlocked.Exchange(ref _disposed, 1) != 0)
+		State completed = await state.WaitAsync(cancellationToken).ConfigureAwait(false);
+		foreach (T item in completed.Items!)
 		{
-			return;
+			yield return item;
 		}
-
-		await _lifetimeCts.CancelAsync().ConfigureAwait(false);
-
-		// The source may itself own an HTTP response or a pipe; releasing it is the whole point of
-		// making this type disposable.
-		switch (_source)
-		{
-			case IAsyncDisposable asyncDisposable:
-				await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-				break;
-			case IDisposable disposable:
-				disposable.Dispose();
-				break;
-			default:
-				break;
-		}
-
-		_materializationLock.Dispose();
-		_paginationLock.Dispose();
-		_lifetimeCts.Dispose();
 	}
 
 	private static Func<CancellationToken, ValueTask<Pagination>> QueryablePaginationFactory(
@@ -257,31 +188,131 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		};
 	}
 
-	private Func<CancellationToken, ValueTask<Pagination>> AsyncEnumerablePaginationFactory(IAsyncEnumerable<T> source)
+	// Items is set only when the source was materialized to count it.
+	private sealed record State(Pagination Pagination, List<T>? Items);
+
+	/// <summary>
+	/// The state shared by an instance and the views returned by <see cref="WithStrategy"/>.
+	/// </summary>
+	private sealed class Core(
+		IAsyncEnumerable<T>? source,
+		IQueryable<T>? queryable,
+		Func<CancellationToken, ValueTask<State>> compute,
+		bool materializes,
+		IAsyncDisposable? owner) : IAsyncDisposable, IDisposable
 	{
-		return async cancellationToken =>
+		private readonly CancellationTokenSource _lifetime = new();
+		private Task<State>? _state;
+		private int _disposed;
+
+		public IAsyncEnumerable<T>? Source => source;
+
+		public IQueryable<T>? Queryable => queryable;
+
+		public bool Materializes => materializes;
+
+		public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+		public Task<State>? PublishedState => Volatile.Read(ref _state);
+
+		public Task<State> GetStateAsync()
 		{
-			await _materializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-			try
+			Task<State>? current = Volatile.Read(ref _state);
+			if (current is { IsFaulted: false, IsCanceled: false })
 			{
-				if (_materializedItems is not null)
-				{
-					int count = _materializedItems.Count;
-					return Pagination.Create(pageSize: count, currentPage: count > 0 ? 1 : 0, totalCount: count);
-				}
-
-				_materializedItems = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
-				int totalCount = _materializedItems.Count;
-
-				return Pagination.Create(pageSize: totalCount, currentPage: totalCount > 0 ? 1 : 0, totalCount: totalCount);
+				return current;
 			}
-			finally
+
+			// Publish before computing: only the caller that wins the exchange runs the computation, so a
+			// single-pass source is consumed once. A faulted or cancelled attempt is the comparand, so the
+			// next call replaces it with a new attempt.
+			TaskCompletionSource<State> published = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			Task<State>? winner = Interlocked.CompareExchange(ref _state, published.Task, current);
+			if (!ReferenceEquals(winner, current))
 			{
-				_materializationLock.Release();
+				return winner!;
 			}
-		};
+
+			_ = ComputeAsync().ContinueWith(
+				static (computed, target) => ((TaskCompletionSource<State>)target!).TrySetFromTask(computed),
+				published,
+				CancellationToken.None,
+				TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
+
+			return published.Task;
+		}
+
+		public async ValueTask DisposeAsync()
+		{
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+
+			await _lifetime.CancelAsync().ConfigureAwait(false);
+
+			// The computation may still be enumerating the source: release nothing before it has ended. Its
+			// outcome belongs to its callers.
+			if (Volatile.Read(ref _state) is Task inFlight)
+			{
+				await inFlight.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			}
+
+			switch (source)
+			{
+				case IAsyncDisposable asyncDisposable:
+					await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+					break;
+				case IDisposable disposable:
+					disposable.Dispose();
+					break;
+				default:
+					break;
+			}
+
+			if (owner is not null)
+			{
+				await owner.DisposeAsync().ConfigureAwait(false);
+			}
+
+			_lifetime.Dispose();
+		}
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+
+			_lifetime.Cancel();
+
+			if (Volatile.Read(ref _state) is { IsCompleted: false } inFlight)
+			{
+				_ = inFlight.ContinueWith(
+					static (_, target) => ((Core)target!).Release(),
+					this,
+					CancellationToken.None,
+					TaskContinuationOptions.ExecuteSynchronously,
+					TaskScheduler.Default);
+			}
+			else
+			{
+				Release();
+			}
+		}
+
+		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
+		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
+
+		private void Release()
+		{
+			(source as IDisposable)?.Dispose();
+			(owner as IDisposable)?.Dispose();
+			_lifetime.Dispose();
+		}
 	}
-
 }
 
 /// <summary>

@@ -117,6 +117,17 @@
 ### Xpandables.AsyncPaged — System.AsyncPaged review
 
 - **Changed** the version of Xpandables.AsyncPaged to 10.1.0.
+- **Fixed** `AsyncPagedEnumerable<T>`: the pagination is computed once and published atomically (no more
+  `SemaphoreSlim` pair); `GetAsyncEnumerator` no longer reads the pagination and the materialized items without
+  synchronization. An enumeration that starts while the pagination of a factory-less `IAsyncEnumerable` source is
+  being computed now waits for it instead of enumerating the source a second time.
+- **Fixed** `AsyncPagedEnumerable<T>.WithStrategy` returned a view whose pagination materialized the source into
+  the *original* instance, so `Create(singlePass).WithStrategy(x)` followed by the pagination and an enumeration
+  consumed the source twice. Views now share the source, the pagination and the lifetime; disposing any of them
+  disposes the source once.
+- **Fixed** `AsyncPagedEnumerable<T>.DisposeAsync`/`Dispose` released the source while the pagination computation
+  could still be enumerating it. Disposal now cancels the computation, waits for it to end (`Dispose` releases as
+  its continuation), then disposes the source.
 
 ## v10.0.15 - 2026-09-12
 

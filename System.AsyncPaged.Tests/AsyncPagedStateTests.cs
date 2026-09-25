@@ -1,0 +1,254 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+namespace System.AsyncPaged.Tests;
+
+/// <summary>
+/// Pins the shared pagination state of <see cref="AsyncPagedEnumerable{T}"/>: computed once, shared by the views
+/// of <see cref="IAsyncPagedEnumerable{T}.WithStrategy"/>, and released only after the computation has ended.
+/// </summary>
+/// <remarks>
+/// Every test is ordered by <see cref="TaskCompletionSource"/> gates, never by delays.
+/// </remarks>
+public sealed class AsyncPagedStateTests
+{
+	[Fact]
+	public async Task GetPagination_ConcurrentCallers_EnumerateTheSourceOnce()
+	{
+		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		var source = new GatedSource([1, 2, 3], gate.Task);
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+		Task<Pagination>[] callers = [.. Enumerable.Range(0, 32).Select(_ => Task.Run(() => sut.GetPaginationAsync()))];
+		await source.Started;
+		gate.SetResult();
+
+		Pagination[] results = await Task.WhenAll(callers);
+
+		Assert.All(results, result => Assert.Equal(3, result.TotalCount));
+		Assert.Equal(1, source.Enumerations);
+	}
+
+	[Fact]
+	public async Task GetPagination_ThenEnumerate_EnumeratesTheSourceOnce()
+	{
+		var source = new GatedSource([1, 2, 3]);
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+		Pagination pagination = await sut.GetPaginationAsync();
+		List<int> items = await ReadAllAsync(sut);
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.Equal([1, 2, 3], items);
+		Assert.Equal(1, source.Enumerations);
+	}
+
+	[Fact]
+	public async Task Enumerate_WhilePaginationIsPending_EnumeratesTheSourceOnce()
+	{
+		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		var source = new GatedSource([1, 2, 3], gate.Task);
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
+
+		Task<Pagination> pagination = sut.GetPaginationAsync();
+		await source.Started;
+
+		// The materialization holds the source's first MoveNextAsync: the enumeration starts while it is pending.
+		Task<List<int>> items = ReadAllAsync(sut);
+		gate.SetResult();
+
+		Assert.Equal([1, 2, 3], await items);
+		Assert.Equal(3, (await pagination).TotalCount);
+		Assert.Equal(1, source.Enumerations);
+	}
+
+	[Fact]
+	public async Task WithStrategy_View_SharesTheMaterializedItems()
+	{
+		var source = new GatedSource([1, 2, 3]);
+		IAsyncPagedEnumerable<int> view = AsyncPagedEnumerable.Create(source).WithStrategy(PaginationStrategy.ItemAware);
+
+		Pagination pagination = await view.GetPaginationAsync();
+		List<int> items = await ReadAllAsync(view);
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.Equal([1, 2, 3], items);
+		Assert.Equal(1, source.Enumerations);
+	}
+
+	[Fact]
+	public async Task WithStrategy_DisposingTheViewAndTheOriginal_DisposesTheSourceOnce()
+	{
+		var source = new GatedSource([1]);
+		IAsyncPagedEnumerable<int> original = AsyncPagedEnumerable.Create(source);
+		IAsyncPagedEnumerable<int> view = original.WithStrategy(PaginationStrategy.PageAware);
+
+		await view.DisposeAsync();
+		await original.DisposeAsync();
+
+		Assert.Equal(1, source.DisposeCount);
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => original.GetPaginationAsync());
+	}
+
+	[Fact]
+	public async Task GetPagination_AfterAFaultedAttempt_Recomputes()
+	{
+		int calls = 0;
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			AsyncEnumerable.Range(0, 3),
+			_ =>
+			{
+				if (++calls == 1)
+				{
+					throw new InvalidOperationException("first attempt");
+				}
+
+				return ValueTask.FromResult(Pagination.FromTotalCount(3));
+			});
+
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetPaginationAsync());
+		Pagination second = await sut.GetPaginationAsync();
+
+		Assert.Equal(3, second.TotalCount);
+		Assert.Equal(2, calls);
+	}
+
+	[Fact]
+	public async Task DisposeAsync_CancelsThenWaitsForTheInFlightComputation()
+	{
+		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		CancellationToken factoryToken = default;
+		var source = new GatedSource([1, 2, 3]);
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			source,
+			async token =>
+			{
+				factoryToken = token;
+				started.SetResult();
+
+				// Ignores the token on purpose: the computation outlives the cancellation request.
+				await gate.Task;
+				return Pagination.FromTotalCount(3);
+			});
+
+		Task<Pagination> pagination = sut.GetPaginationAsync();
+		await started.Task;
+
+		ValueTask disposal = sut.DisposeAsync();
+
+		Assert.True(factoryToken.IsCancellationRequested);
+		Assert.False(disposal.IsCompleted);
+		Assert.Equal(0, source.DisposeCount);
+
+		gate.SetResult();
+		await disposal;
+
+		Assert.Equal(1, source.DisposeCount);
+		Assert.Null(await Record.ExceptionAsync(() => pagination));
+	}
+
+	[Fact]
+	public async Task Dispose_ReleasesTheSourceAfterTheInFlightComputation()
+	{
+		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		CancellationToken factoryToken = default;
+		var source = new GatedSource([1, 2, 3]);
+		var sut = (AsyncPagedEnumerable<int>)AsyncPagedEnumerable.Create(
+			source,
+			async token =>
+			{
+				factoryToken = token;
+				started.SetResult();
+				await gate.Task;
+				return Pagination.FromTotalCount(3);
+			});
+
+		Task<Pagination> pagination = sut.GetPaginationAsync();
+		await started.Task;
+
+		sut.Dispose();
+
+		Assert.True(factoryToken.IsCancellationRequested);
+		Assert.Equal(0, source.DisposeCount);
+
+		gate.SetResult();
+		await source.Disposed.WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.Equal(1, source.DisposeCount);
+		Assert.Null(await Record.ExceptionAsync(() => pagination));
+	}
+
+	private static async Task<List<int>> ReadAllAsync(IAsyncPagedEnumerable<int> source)
+	{
+		List<int> items = [];
+		await foreach (int item in source)
+		{
+			items.Add(item);
+		}
+
+		return items;
+	}
+
+	/// <summary>
+	/// Counts its enumerations and disposals; when given a gate, every enumeration waits on it (ignoring the
+	/// token) before yielding its first item.
+	/// </summary>
+	private sealed class GatedSource(int[] items, Task? gate = null) : IAsyncEnumerable<int>, IAsyncDisposable, IDisposable
+	{
+		private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		private int _enumerations;
+		private int _disposeCount;
+
+		public int Enumerations => Volatile.Read(ref _enumerations);
+
+		public int DisposeCount => Volatile.Read(ref _disposeCount);
+
+		public Task Started => _started.Task;
+
+		public Task Disposed => _disposed.Task;
+
+		public async IAsyncEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+		{
+			_ = Interlocked.Increment(ref _enumerations);
+			_started.TrySetResult();
+
+			if (gate is not null)
+			{
+				await gate;
+			}
+
+			foreach (int item in items)
+			{
+				yield return item;
+			}
+		}
+
+		public ValueTask DisposeAsync()
+		{
+			Dispose();
+			return default;
+		}
+
+		public void Dispose()
+		{
+			_ = Interlocked.Increment(ref _disposeCount);
+			_disposed.TrySetResult();
+		}
+	}
+}
