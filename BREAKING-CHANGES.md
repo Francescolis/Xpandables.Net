@@ -111,18 +111,15 @@ source generator that produces the handler registrations.
 | Before | After |
 |---|---|
 | `DateOnlyJsonConverter`, `NullableDateOnlyJsonConverter`, `TimeOnlyJsonConverter`, `NullableTimeOnlyJsonConverter` | nothing: System.Text.Json serializes `DateOnly`/`TimeOnly` (and their nullable forms) natively as ISO 8601 |
-| `MemoryAwareCache<TKey, TValue>`, `WeakCacheEntry<T>` | `IMemoryCache` (`Microsoft.Extensions.Caching.Memory`) or `HybridCache` (`Microsoft.Extensions.Caching.Hybrid`) |
-| `MimeTypes.Mappings`, `MimeTypes.GetMimeType(path)` | `System.Net.Mime.MediaTypeNames` constants; ASP.NET Core `FileExtensionContentTypeProvider.TryGetContentType(path, out type)` for extension lookup |
-| `"...".StringFormat(culture, args...)`, `"...".StringFormat(args...)` (12 overloads) | `string.Format(culture, format, args)`, interpolated strings, `string.Create(CultureInfo.InvariantCulture, $"...")`, or `CompositeFormat.Parse(format)` for a hot template reused many times |
 | `json.DeserializeAnonymousType(sample, options)` | `JsonSerializer.Deserialize(json, MyContext.Default.MyType)` with a named type in a `JsonSerializerContext` |
 
-**Why.** Each of these re-implements something .NET 10 ships (JSON date/time support, memory caches, media-type
-constants, composite formatting). `DeserializeAnonymousType` required `RequiresUnreferencedCode` and
+**Why.** The converters re-implement what .NET 10 ships (System.Text.Json's native `DateOnly`/`TimeOnly`
+support). `DeserializeAnonymousType` required `RequiresUnreferencedCode` and
 `RequiresDynamicCode`: an anonymous type cannot have source-generated JSON metadata, so it can never be AOT safe.
 
 **Migration.** Remove the converter registrations (a value written by the removed converters in a non-ISO culture
-format must be migrated to ISO 8601 `yyyy-MM-dd` / `HH:mm:ss.fffffff`). Replace the other members as shown in the
-table.
+format must be migrated to ISO 8601 `yyyy-MM-dd` / `HH:mm:ss.fffffff`). Replace `DeserializeAnonymousType` as shown
+in the table.
 
 ### HTTP status ⇄ exception mapping rewritten
 

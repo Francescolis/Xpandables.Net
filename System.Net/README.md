@@ -536,6 +536,50 @@ application project.
 
 ---
 
+## 🧰 Utilities
+
+### MIME types
+
+```csharp
+string? type = MimeTypes.GetMimeType("reports/2026.pdf");      // "application/pdf"
+
+// Allocation-free lookup on a span
+if (MimeTypes.TryGetMimeType(path.AsSpan(), out string? mimeType)) { /* ... */ }
+```
+
+`MimeTypes.Mappings` is the read-only extension → MIME type table. Extensions are matched case-sensitively
+(`".PDF"` is not found); a path without an extension returns `null`.
+
+### Weak-reference cache
+
+`MemoryAwareCache<TKey, TValue>` holds its values through `WeakReference<T>` (`WeakCacheEntry<T>`), so a value no
+longer referenced elsewhere can be garbage collected. A timer removes collected entries and entries older than
+`maxAge` (measured from insertion) every `cleanupInterval`; `TimeSpan.Zero` disables the cleanup.
+
+```csharp
+using var cache = new MemoryAwareCache<string, Template>(
+    cleanupInterval: TimeSpan.FromMinutes(1),
+    maxAge: TimeSpan.FromMinutes(30));
+
+Template template = cache.GetOrAdd("invoice", key => LoadTemplate(key));
+
+// Tests: pass a TimeProvider to control the timer and the entry ages
+using var testCache = new MemoryAwareCache<string, Template>(
+    TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30), fakeTimeProvider);
+```
+
+### String formatting
+
+```csharp
+string a = "Total: {0:N2}".StringFormat(CultureInfo.GetCultureInfo("de-DE"), 1234.5); // "Total: 1.234,50"
+string b = "{0}-{1}".StringFormat(1.5, 2);                                            // invariant culture: "1.5-2"
+```
+
+For a template formatted many times, parse it once with `CompositeFormat.Parse` and call
+`string.Format(provider, compositeFormat, args)`.
+
+---
+
 ## 🧹 Disposable Base Class
 
 ```csharp
@@ -591,7 +635,7 @@ public partial class ResultJsonContext : JsonSerializerContext { }
 |-----------|-------|
 | `System.Results` | `Result`, `Result<TValue>`, `ResultException`, `ResultJsonContext` |
 | `System.Collections` | `ElementCollection`, `ElementEntry`, `ElementCollectionContext`, `ElementEntryContext` |
-| `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser`, `CacheTypeAttribute`, `CacheTypeResolver`, `ICacheTypeResolver` |
+| `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser`, `CacheTypeAttribute`, `CacheTypeResolver`, `ICacheTypeResolver`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `WeakCacheEntry<T>`, `StringExtensions` |
 
 ---
 

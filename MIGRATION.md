@@ -11,9 +11,6 @@
 | `ConcurrentElementCollection` | `ElementCollection` (thread-safe) |
 | `ChangeTypeNullable` | `T.Parse` / `T.TryParse` through `IParsable<T>` / `ISpanParsable<T>`, or `JsonSerializer` with a `JsonTypeInfo<T>` |
 | `StaticConfiguration` | Build `IConfiguration` in the host (`WebApplication.CreateBuilder`, `Host.CreateApplicationBuilder`) |
-| `MemoryAwareCache`, `WeakCacheEntry` | `IMemoryCache` / `HybridCache` (Microsoft.Extensions.Caching.*) |
-| `MimeTypes` | `System.Net.Mime.MediaTypeNames` (constants); `FileExtensionContentTypeProvider` (ASP.NET Core) for extension lookup |
-| `StringFormat(...)` | `string.Format`, interpolated strings, `string.Create(culture, $"...")`, `CompositeFormat` for reused templates |
 | `DateOnlyJsonConverter`, `TimeOnlyJsonConverter` (+ nullable variants) | Nothing: System.Text.Json handles `DateOnly` / `TimeOnly` natively (ISO 8601) |
 | Open-generic `XTryDecorate<TService, TDecorator, TMarker>` / `XTryDecorate(Type, Type, Type)` | Closed-type `XTryDecorate<TService, TDecorator>` per service |
 | `GetException` / `GetHttpStatusCode` mappings | See BREAKING-CHANGES.md 10.1.0: unmatched codes now use `HttpRequestException(message, inner, statusCode)` |

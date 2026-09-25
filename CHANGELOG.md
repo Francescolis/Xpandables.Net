@@ -41,8 +41,13 @@
 - **Changed** `HttpStatusCode` extensions to use named status codes throughout and dropped duplicated or obsolete
   members (`IsTooManyRequestsOfficial` — use `IsTooManyRequests`).
 - **Removed** helpers that duplicate the BCL: `DateOnlyJsonConverter`/`TimeOnlyJsonConverter` (+ nullable
-  variants), `MemoryAwareCache`, `WeakCacheEntry`, `MimeTypes`, the `StringFormat` extension overloads,
-  `DeserializeAnonymousType`, and `QueryableEmpty<T>`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+  variants), `DeserializeAnonymousType`, and `QueryableEmpty<T>`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `MimeTypes.TryGetMimeType(ReadOnlySpan<char>, out string?)`, an allocation-free lookup;
+  `GetMimeType(string)` now delegates to it with unchanged results (the lookup stays case-sensitive).
+- **Added** a `MemoryAwareCache<TKey, TValue>(cleanupInterval, maxAge, TimeProvider)` constructor: the cleanup timer
+  and entry ages come from the `TimeProvider`. The existing constructor uses `TimeProvider.System`.
+- **Fixed** `MemoryAwareCache.Dispose()`: two concurrent calls could both run the disposal. The first call now wins
+  atomically; later calls return immediately.
 - **Changed** random text generation to use `RandomNumberGenerator.GetString` instead of a hand-rolled loop.
 - **Changed** `HttpStatusCode.GetException(message)` / `Exception.GetHttpStatusCode()` so every 4xx/5xx status
   code round-trips (`code.GetException(m).GetHttpStatusCode() == code`); unmapped codes now produce an
