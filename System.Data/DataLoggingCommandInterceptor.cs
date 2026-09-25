@@ -30,19 +30,21 @@ namespace System.Data;
 /// This interceptor is registered automatically by <c>AddXDataCommandInterceptor()</c>.
 /// It logs command execution at the following levels:
 /// <list type="bullet">
-/// <item><see cref="LogLevel.Debug"/> � before execution (SQL text and parameter names).</item>
-/// <item><see cref="LogLevel.Information"/> � after successful execution (duration and row count).</item>
-/// <item><see cref="LogLevel.Warning"/> � after successful execution that exceeds
+/// <item><see cref="LogLevel.Debug"/> — before execution (SQL text and parameter names).</item>
+/// <item><see cref="DataCommandInterceptorOptions.ExecutedLogLevel"/> (<see cref="LogLevel.Debug"/> by default) — after
+/// successful execution (duration and row count).</item>
+/// <item><see cref="LogLevel.Warning"/> — after successful execution that exceeds
 /// <see cref="DataCommandInterceptorOptions.SlowCommandThreshold"/>.</item>
-/// <item><see cref="LogLevel.Error"/> � when execution fails (duration and exception).</item>
+/// <item><see cref="LogLevel.Error"/> — when execution fails (duration and exception).</item>
 /// </list>
 /// </para>
 /// <para>
 /// Configure behavior via <see cref="DataCommandInterceptorOptions"/>:
 /// <list type="bullet">
-/// <item><see cref="DataCommandInterceptorOptions.EnableSensitiveDataLogging"/> � include parameter values in logs.</item>
-/// <item><see cref="DataCommandInterceptorOptions.CategoryName"/> � custom log category.</item>
-/// <item><see cref="DataCommandInterceptorOptions.SlowCommandThreshold"/> � slow command warning threshold.</item>
+/// <item><see cref="DataCommandInterceptorOptions.EnableSensitiveDataLogging"/> — include parameter values in logs.</item>
+/// <item><see cref="DataCommandInterceptorOptions.CategoryName"/> — custom log category.</item>
+/// <item><see cref="DataCommandInterceptorOptions.SlowCommandThreshold"/> — slow command warning threshold.</item>
+/// <item><see cref="DataCommandInterceptorOptions.ExecutedLogLevel"/> — the level of the successful execution log.</item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -99,6 +101,11 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 		if (_options.SlowCommandThreshold.HasValue &&
 			duration > _options.SlowCommandThreshold.Value)
 		{
+			if (!_logger.IsEnabled(LogLevel.Warning))
+			{
+				return ValueTask.CompletedTask;
+			}
+
 			LogCommandExecutedSlow(
 				_logger,
 				context.OperationType,
@@ -108,10 +115,11 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 				_options.SlowCommandThreshold.Value.TotalMilliseconds,
 				context.CommandText);
 		}
-		else
+		else if (_logger.IsEnabled(_options.ExecutedLogLevel))
 		{
 			LogCommandExecuted(
 				_logger,
+				_options.ExecutedLogLevel,
 				context.OperationType,
 				context.EntityTypeName,
 				duration.TotalMilliseconds,
@@ -188,7 +196,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 	[LoggerMessage(
 		EventId = 1,
 		Level = LogLevel.Debug,
-		Message = "Executing {OperationType} [{EntityTypeName}] � Parameters: [{Parameters}]\n{CommandText}")]
+		Message = "Executing {OperationType} [{EntityTypeName}] — Parameters: [{Parameters}]\n{CommandText}")]
 	private static partial void LogCommandExecuting(
 		ILogger logger,
 		DataCommandOperationType operationType,
@@ -198,10 +206,10 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 
 	[LoggerMessage(
 		EventId = 2,
-		Level = LogLevel.Information,
-		Message = "Executed {OperationType} [{EntityTypeName}] in {DurationMs:F1}ms � {RowsAffected} row(s) affected\n{CommandText}")]
+		Message= "Executed {OperationType} [{EntityTypeName}] in {DurationMs:F1}ms — {RowsAffected} row(s) affected\n{CommandText}")]
 	private static partial void LogCommandExecuted(
 		ILogger logger,
+		LogLevel level,
 		DataCommandOperationType operationType,
 		string? entityTypeName,
 		double durationMs,
@@ -211,7 +219,7 @@ public sealed partial class DataLoggingCommandInterceptor : DataCommandIntercept
 	[LoggerMessage(
 		EventId = 3,
 		Level = LogLevel.Warning,
-		Message = "Slow command {OperationType} [{EntityTypeName}] in {DurationMs:F1}ms (threshold: {ThresholdMs:F0}ms) � {RowsAffected} row(s) affected\n{CommandText}")]
+		Message = "Slow command {OperationType} [{EntityTypeName}] in {DurationMs:F1}ms (threshold: {ThresholdMs:F0}ms) — {RowsAffected} row(s) affected\n{CommandText}")]
 	private static partial void LogCommandExecutedSlow(
 		ILogger logger,
 		DataCommandOperationType operationType,

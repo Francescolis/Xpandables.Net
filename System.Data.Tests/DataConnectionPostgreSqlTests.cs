@@ -148,6 +148,31 @@ public sealed class DataConnectionPostgreSqlTests(PostgreSqlDataFixture database
 		Assert.Contains("LIMIT", batch, StringComparison.OrdinalIgnoreCase);
 	}
 
+	[Fact]
+	public async Task ACompiledQuery_TakesASetOfAnySizeAsOneArray()
+	{
+		CompiledDataQuery<LeaseItem, int[], LeaseItem> byIds = DataQuery.Compile<LeaseItem, int[], LeaseItem>(args =>
+			DataQuery.For<LeaseItem>().Where(i => args.Value.Contains(i.Id)).OrderBy(i => i.Id).Select(i => i));
+
+		await using DataConnectionScope scope = new(database.DataSource, SqlDialect.PostgreSql);
+		await using DataRepository<LeaseItem> repository = CreateRepository(scope);
+
+		List<string> two = [];
+		await foreach (LeaseItem item in repository.QueryAsync(byIds.Bind([2, 4])))
+		{
+			two.Add(item.Name);
+		}
+
+		List<string> none = [];
+		await foreach (LeaseItem item in repository.QueryAsync(byIds.Bind([])))
+		{
+			none.Add(item.Name);
+		}
+
+		Assert.Equal(["item-1", "item-3"], two);
+		Assert.Empty(none);
+	}
+
 	private sealed class RecordingInterceptor : DataCommandInterceptor
 	{
 		public ConcurrentQueue<string> Commands { get; } = new();

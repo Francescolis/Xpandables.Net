@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reflection;
 using System.Text;
 
 namespace System.Data;
@@ -151,7 +150,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		if (skip is not null || take is not null)
 		{
 			// OFFSET/FETCH requires an ORDER BY clause in Oracle
-			if (!sql.ToString().Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
+			if (!ContainsIgnoreCase(sql, "ORDER BY"))
 			{
 				sql.Append(" ORDER BY NULL");
 			}
@@ -177,53 +176,14 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentNullException.ThrowIfNull(data);
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
-		PropertyInfo identityProperty = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)
+		InsertShape shape = GetInsertShape<TData>();
+		string identityColumn = shape.IdentityColumn
 			?? throw new InvalidOperationException("No identity property found on data.");
 
-		string columnKey = columnMappings.TryGetValue(identityProperty.Name, out ColumnBinding? mappedColumn)
-			? mappedColumn.Name
-			: identityProperty.Name;
-
-		Type type = typeof(TData);
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(data);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
+		var parameters = new List<SqlParameter>(shape.Count + 1);
+		BindInsertValues(shape, data, parameters);
 
 		string returnParamName = NextParameterName(parameters);
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(columnKey)} INTO {ParameterPrefix}{returnParamName}");
 
 		// An output parameter, typed: the key comes back through it (RETURNING … INTO), not as a result set.
 		// It was added as an untyped input, so the insert returned nothing and every InsertAsync<TIdentity>
@@ -237,7 +197,9 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 			Size = typeof(TIdentity) == typeof(string) ? 4_000 : 0
 		});
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(
+			$"INSERT INTO {shape.TableName} ({shape.ColumnList}) VALUES ({shape.FirstRowValues}) RETURNING {QuoteIdentifier(identityColumn)} INTO {ParameterPrefix}{returnParamName}",
+			parameters);
 	}
 
 	/// <inheritdoc />
@@ -249,7 +211,7 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentNullException.ThrowIfNull(entities);
 
-		var entityList = entities.ToList();
+		var entityList = entities as IReadOnlyList<TEntity> ?? entities.ToList();
 		if (entityList.Count == 0)
 		{
 			return SqlQueryResult.Empty;
@@ -260,31 +222,13 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 			return BuildInsert(entityList[0]);
 		}
 
-		var parameters = new List<SqlParameter>();
+		InsertShape shape = GetInsertShape<TEntity>();
+		var parameters = new List<SqlParameter>(shape.Count * entityList.Count);
 		var sql = new StringBuilder("INSERT ALL");
-
-		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
-		Type type = typeof(TEntity);
-
-		var properties = columnMappings
-			.Select(m => (Mapping: m, Property: type.GetProperty(m.Key)))
-			.Where(p => p.Property?.CanRead == true && !IsDatabaseGeneratedIdentity(p.Property))
-			.ToList();
-
-		string columns = string.Join(", ", properties.Select(p => QuoteIdentifier(p.Mapping.Value.Name)));
 
 		foreach (TEntity entity in entityList)
 		{
-			var values = new List<string>(properties.Count);
-			foreach ((KeyValuePair<string, ColumnBinding> mapping, PropertyInfo? property) in properties)
-			{
-				string paramName = NextParameterName(parameters);
-				values.Add($"{ParameterPrefix}{paramName}");
-				parameters.Add(CreateSqlParameter(paramName, property!.GetValue(entity), mapping.Value));
-			}
-
-			sql.Append(CultureInfo.InvariantCulture, $" INTO {tableName} ({columns}) VALUES ({string.Join(", ", values)})");
+			sql.Append(CultureInfo.InvariantCulture, $" INTO {shape.TableName} ({shape.ColumnList}) VALUES ({RenderInsertValues(shape, entity, parameters)})");
 		}
 
 		sql.Append(" SELECT 1 FROM DUAL");

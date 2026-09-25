@@ -63,14 +63,23 @@ public sealed class DataCommandInterceptorOptions
 
 	/// <summary>
 	/// Gets or sets the duration threshold beyond which a command is logged at
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> instead of
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>.
+	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> instead of <see cref="ExecutedLogLevel"/>.
 	/// </summary>
 	/// <remarks>
-	/// When <see langword="null"/> (default), all successful commands are logged at
-	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>.
+	/// When <see langword="null"/> (default), all successful commands are logged at <see cref="ExecutedLogLevel"/>.
 	/// When set, commands exceeding this threshold are logged at
 	/// <see cref="Microsoft.Extensions.Logging.LogLevel.Warning"/> to help identify slow queries.
 	/// </remarks>
 	public TimeSpan? SlowCommandThreshold { get; set; }
+
+	/// <summary>
+	/// Gets or sets the level of the log written after a successful command: its duration and the rows it
+	/// affected. Defaults to <see cref="Microsoft.Extensions.Logging.LogLevel.Debug"/>.
+	/// </summary>
+	/// <remarks>
+	/// One entry per command is noise at <see cref="Microsoft.Extensions.Logging.LogLevel.Information"/>, the
+	/// level most applications keep: it was the level before 10.1. A command slower than
+	/// <see cref="SlowCommandThreshold"/> is logged as a warning whatever this level.
+	/// </remarks>
+	public Microsoft.Extensions.Logging.LogLevel ExecutedLogLevel { get; set; } = Microsoft.Extensions.Logging.LogLevel.Debug;
 }

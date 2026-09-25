@@ -17,6 +17,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace System.Data;
@@ -65,9 +66,10 @@ public interface IBoundDataQuery<TData, TResult> : IDataQuery<TData, TResult>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
 /// <remarks>
 /// <para>
-/// The SQL is produced lazily the first time the query meets a builder, then reused for the
-/// lifetime of that builder. A builder is normally a singleton, so in practice the translation
-/// runs once per process and per dialect.
+/// The SQL is produced the first time the query meets a builder — the SELECT and the COUNT together, from one
+/// translation — then reused for the lifetime of that builder. A builder is normally a singleton, so in practice
+/// the translation runs once per process and per dialect. An UPDATE whose updater sets only constant values is
+/// translated once per set of updated properties; the values are bound per execution.
 /// </para>
 /// <para>
 /// Everything in the template that is not an argument slot is fixed at compile time: a captured
@@ -126,8 +128,6 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 
 	internal SqlQueryResult BindUpdate(IDataSqlBuilder builder, DataUpdater<TData> updater, object?[] arguments)
 	{
-		// An updater carries its own values, so the statement cannot be cached; it is still bound
-		// here so that argument slots in the predicate resolve.
 		ArgumentNullException.ThrowIfNull(builder);
 		ArgumentNullException.ThrowIfNull(updater);
 		if (Template is not IDataQuery<TData, TData> identity)
@@ -135,7 +135,65 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 			throw new InvalidOperationException("Only a query projecting the entity itself can drive an UPDATE.");
 		}
 
+		// An updater of constant values has one parameter per update, first, in order: the statement of its set of
+		// properties is translated once, and only those parameters are made from this updater's values. A computed
+		// value is an expression of its own, translated with the statement every time.
+		if (builder is DataSqlBuilderBase updates && UpdateShape.Of(updater) is { } shape)
+		{
+			SqlQueryResult template = GetPlan(builder).GetUpdate(shape, () => builder.BuildUpdate(identity, updater));
+			SqlParameter[] parameters = [.. template.Parameters];
+			for (int i = 0; i < updater.Updates.Count; i++)
+			{
+				parameters[i] = updates.CreateUpdateParameter(updater.Updates[i], parameters[i].Name);
+			}
+
+			return Bind(new SqlQueryResult(template.Sql, parameters), arguments);
+		}
+
 		return Bind(Plan.CheckArity(builder.BuildUpdate(identity, updater), _arity), arguments);
+	}
+
+	/// <summary>The properties an updater of constant values sets, in order: the key of its cached statement.</summary>
+	private sealed class UpdateShape : IEquatable<UpdateShape>
+	{
+		private readonly MemberInfo[] _members;
+		private readonly int _hash;
+
+		private UpdateShape(MemberInfo[] members)
+		{
+			_members = members;
+			var hash = new HashCode();
+			foreach (MemberInfo member in members)
+			{
+				hash.Add(member);
+			}
+
+			_hash = hash.ToHashCode();
+		}
+
+		public static UpdateShape? Of(DataUpdater<TData> updater)
+		{
+			var members = new MemberInfo[updater.Updates.Count];
+			for (int i = 0; i < members.Length; i++)
+			{
+				IDataPropertyUpdate<TData> update = updater.Updates[i];
+				if (!update.IsConstant || update.PropertyExpression.Body is not MemberExpression { Member: var member })
+				{
+					return null;
+				}
+
+				members[i] = member;
+			}
+
+			return new UpdateShape(members);
+		}
+
+		public bool Equals(UpdateShape? other) =>
+			other is not null && other._hash == _hash && other._members.AsSpan().SequenceEqual(_members);
+
+		public override bool Equals(object? obj) => Equals(obj as UpdateShape);
+
+		public override int GetHashCode() => _hash;
 	}
 
 	/// <summary>
@@ -164,12 +222,20 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 				? arguments[parameter.ArgumentIndex]
 				: parameter.ArgumentTransform(arguments);
 
-			bound[i] = parameter with
-			{
-				Value = value,
-				ArgumentIndex = -1,
-				ArgumentTransform = null
-			};
+			bound[i] = parameter.Kind is SqlParameterKind.Array
+				// A set bound as one array parameter (PostgreSQL): its elements, whatever the argument's collection.
+				? parameter with
+				{
+					Values = value is System.Collections.IEnumerable elements and not string ? [.. elements.Cast<object?>()] : [],
+					ArgumentIndex = -1,
+					ArgumentTransform = null
+				}
+				: parameter with
+				{
+					Value = value,
+					ArgumentIndex = -1,
+					ArgumentTransform = null
+				};
 		}
 
 		return new SqlQueryResult(template.Sql, bound);
@@ -192,28 +258,51 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 	/// for instance — can alter what every later execution reuses.
 	/// </para>
 	/// </remarks>
-	private sealed class Plan(IDataSqlBuilder builder, IDataQuery<TData, TResult> template, int arity)
+	private sealed class Plan
 	{
-		private Statement? _select;
-		private Statement? _count;
+		private readonly IDataSqlBuilder _builder;
+		private readonly IDataQuery<TData, TResult> _template;
+		private readonly int _arity;
+		private readonly Statement _select;
+		private readonly Statement _count;
+		private readonly BoundedCache<UpdateShape, Statement> _updates = new(capacity: 64);
 		private Statement? _delete;
 
-		public SqlQueryResult Select =>
-			(Volatile.Read(ref _select) ?? Publish(ref _select, builder.BuildSelect(template))).Result;
+		// The SELECT and the COUNT are built together, from one translation, when the plan is created: there is no
+		// statement left to build on a later execution.
+		public Plan(IDataSqlBuilder builder, IDataQuery<TData, TResult> template, int arity)
+		{
+			_builder = builder;
+			_template = template;
+			_arity = arity;
 
-		public SqlQueryResult Count =>
-			(Volatile.Read(ref _count) ?? Publish(ref _count, builder.BuildCount(template))).Result;
+			SqlPagedQueryResult statements = builder.BuildSelectAndCount(template);
+			_select = Freeze(statements.Select, arity);
+			_count = Freeze(statements.Count, arity);
+		}
+
+		public SqlQueryResult Select => _select.Result;
+
+		public SqlQueryResult Count => _count.Result;
+
+		public SqlQueryResult GetUpdate(UpdateShape shape, Func<SqlQueryResult> build) =>
+			_updates.GetOrAdd(shape, _ => Freeze(build(), _arity)).Result;
 
 		public SqlQueryResult Delete =>
-			(Volatile.Read(ref _delete) ?? Publish(ref _delete, template is IDataQuery<TData, TData> identity
-				? builder.BuildDelete(identity)
+			(Volatile.Read(ref _delete) ?? Publish(ref _delete, _template is IDataQuery<TData, TData> identity
+				? _builder.BuildDelete(identity)
 				: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE."))).Result;
 
 		private Statement Publish(ref Statement? field, SqlQueryResult built)
 		{
-			SqlQueryResult checkedResult = CheckArity(built, arity);
-			var statement = new Statement(new SqlQueryResult(checkedResult.Sql, Freeze(checkedResult.Parameters)));
+			Statement statement = Freeze(built, _arity);
 			return Interlocked.CompareExchange(ref field, statement, null) ?? statement;
+		}
+
+		private static Statement Freeze(SqlQueryResult built, int arity)
+		{
+			SqlQueryResult checkedResult = CheckArity(built, arity);
+			return new Statement(new SqlQueryResult(checkedResult.Sql, Freeze(checkedResult.Parameters)));
 		}
 
 		private static ReadOnlyCollection<SqlParameter> Freeze(IReadOnlyList<SqlParameter> parameters)

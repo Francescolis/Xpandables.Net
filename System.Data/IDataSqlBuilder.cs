@@ -21,6 +21,13 @@ using System.Diagnostics.CodeAnalysis;
 namespace System.Data;
 
 /// <summary>
+/// The SELECT of a query and the COUNT of all its rows — the statements of a paged query.
+/// </summary>
+/// <param name="Select">The SELECT statement, with its paging.</param>
+/// <param name="Count">The statement counting the rows the query matches, without paging.</param>
+public readonly record struct SqlPagedQueryResult(SqlQueryResult Select, SqlQueryResult Count);
+
+/// <summary>
 /// Represents the result of building a SQL query, containing the SQL text and parameters.
 /// </summary>
 /// <param name="Sql">The generated SQL query text.</param>
@@ -430,6 +437,21 @@ public interface IDataSqlBuilder
 	SqlQueryResult BuildCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class;
+
+	/// <summary>
+	/// Builds the SELECT of a query and the COUNT of all its rows: the statements of a paged query.
+	/// </summary>
+	/// <remarks>This default implementation, for builders written before it existed, builds each with
+	/// <see cref="BuildSelect{TEntity, TResult}(IDataQuery{TEntity, TResult})"/> and
+	/// <see cref="BuildCount{TEntity, TResult}(IDataQuery{TEntity, TResult})"/>.</remarks>
+	/// <typeparam name="TEntity">The entity type to query.</typeparam>
+	/// <typeparam name="TResult">The result type after projection.</typeparam>
+	/// <param name="query">The query.</param>
+	/// <returns>The SELECT and the COUNT statements.</returns>
+	SqlPagedQueryResult BuildSelectAndCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query)
+		where TEntity : class =>
+		new(BuildSelect(query), BuildCount(query));
 
 	/// <summary>
 	/// Builds an INSERT statement for a single entity.

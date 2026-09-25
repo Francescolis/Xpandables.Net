@@ -53,6 +53,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, string>> _columnMappingsCache = new();
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, ColumnBinding>> _columnBindingsCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
+	private readonly ConcurrentDictionary<Type, InsertShape> _insertShapes = new();
 
 	/// <summary>
 	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
@@ -355,11 +356,51 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected internal string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		List<SqlParameter> parameters)
+		where TEntity : class =>
+		BuildSelectInto(query, parameters, count: null);
+
+	/// <inheritdoc />
+	/// <remarks>The query is translated once: the COUNT is the SELECT's <c>FROM</c>, joins, <c>WHERE</c>,
+	/// <c>GROUP BY</c> and <c>HAVING</c>, with their parameters. A builder that overrides
+	/// <see cref="BuildSelect{TEntity, TResult}(IDataQuery{TEntity, TResult})"/> or
+	/// <see cref="BuildCount{TEntity, TResult}(IDataQuery{TEntity, TResult})"/> overrides this too.</remarks>
+	public virtual SqlPagedQueryResult BuildSelectAndCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(query);
+
+		var parameters = new List<SqlParameter>();
+		var count = new CountFragment();
+		string select = BuildSelectInto(query, parameters, count);
+
+		string countSql = count.RequiresSubquery
+			? $"SELECT COUNT(*) FROM (SELECT 1\nFROM {count.Sql}) AS CountQuery"
+			: $"SELECT COUNT(*)\nFROM {count.Sql}";
+
+		return new SqlPagedQueryResult(
+			new SqlQueryResult(select, parameters),
+			new SqlQueryResult(countSql, parameters.GetRange(count.ParameterStart, count.ParameterEnd - count.ParameterStart)));
+	}
+
+	/// <summary>The part of a SELECT a COUNT of its rows shares, captured while the SELECT is translated.</summary>
+	private sealed class CountFragment
+	{
+		public string Sql { get; set; } = string.Empty;
+		public int ParameterStart { get; set; }
+		public int ParameterEnd { get; set; }
+		public bool RequiresSubquery { get; set; }
+	}
+
+	private string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query,
+		List<SqlParameter> parameters,
+		CountFragment? count)
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(parameters);
-		var sql = new StringBuilder();
+		StringBuilder sql = SqlStringBuilderCache.Acquire();
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
@@ -386,6 +427,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		sql.Append(FormatColumnList(columns));
 		sql.Append("\nFROM ");
+
+		int fragmentStart = sql.Length;
+		int fragmentParameterStart = parameters.Count;
+
 		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
 
 		AppendJoins(sql, query.Joins, bindings, parameters);
@@ -421,6 +466,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(havingClause);
 		}
 
+		if (count is not null)
+		{
+			count.Sql = sql.ToString(fragmentStart, sql.Length - fragmentStart);
+			count.ParameterStart = fragmentParameterStart;
+			count.ParameterEnd = parameters.Count;
+			count.RequiresSubquery = query.GroupBy.Count > 0 || query.IsDistinct;
+		}
+
 		// ORDER BY
 		if (query.OrderBy.Count > 0)
 		{
@@ -437,7 +490,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			query.Skip is int skip ? RenderPagingValue(skip, parameters, out _) : null,
 			!limitBeforeColumns && (query.Take ?? query.Top) is int take ? RenderPagingValue(take, parameters, out _) : null);
 
-		return sql.ToString();
+		return SqlStringBuilderCache.GetStringAndRelease(sql);
 	}
 
 	/// <inheritdoc />
@@ -448,7 +501,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		ArgumentNullException.ThrowIfNull(query);
 
 		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
+		StringBuilder sql = SqlStringBuilderCache.Acquire();
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
@@ -502,7 +555,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(") AS CountQuery");
 		}
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(SqlStringBuilderCache.GetStringAndRelease(sql), parameters);
 	}
 
 	/// <inheritdoc />
@@ -512,46 +565,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(entity);
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
+		InsertShape shape = GetInsertShape<TEntity>();
+		var parameters = new List<SqlParameter>(shape.Count);
+		BindInsertValues(shape, entity, parameters);
 
-		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
-		Type type = typeof(TEntity);
-
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(entity);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append(')');
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(shape.InsertSql, parameters);
 	}
 
 	/// <inheritdoc/>
@@ -572,52 +590,16 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				"generated key (for example RETURNING, LAST_INSERT_ID, or an OUTPUT parameter).");
 		}
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
-		PropertyInfo identityProperty = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)
+		InsertShape shape = GetInsertShape<TData>();
+		string identityColumn = shape.IdentityColumn
 			?? throw new InvalidOperationException("No identity property found on data.");
-		string columnKey = columnMappings[identityProperty.Name].Name;
 
-		Type type = typeof(TData);
+		var parameters = new List<SqlParameter>(shape.Count);
+		BindInsertValues(shape, data, parameters);
 
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(data);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(CultureInfo.InvariantCulture, $") OUTPUT INSERTED.{QuoteIdentifier(columnKey)}");
-		sql.Append(" VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append("); ");
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(
+			$"INSERT INTO {shape.TableName} ({shape.ColumnList}) OUTPUT INSERTED.{QuoteIdentifier(identityColumn)} VALUES ({shape.FirstRowValues}); ",
+			parameters);
 	}
 
 	/// <summary>
@@ -641,9 +623,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return [];
 		}
 
-		Type type = typeof(TEntity);
-		int columnCount = GetColumnBindingsForType(type)
-			.Count(m => type.GetProperty(m.Key) is { CanRead: true } property && !IsDatabaseGeneratedIdentity(property));
+		int columnCount = GetInsertShape<TEntity>().Count;
 
 		int rowsPerStatement = Math.Max(1, MaxParametersPerStatement / Math.Max(1, columnCount));
 
@@ -675,7 +655,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(entities);
 
-		var entityList = entities.ToList();
+		var entityList = entities as IReadOnlyList<TEntity> ?? entities.ToList();
 		if (entityList.Count == 0)
 		{
 			return SqlQueryResult.Empty;
@@ -686,45 +666,222 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return BuildInsert(entityList[0]);
 		}
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
-		Type type = typeof(TEntity);
-
-		// Get property info once
-		var properties = columnMappings
-			.Select(m => (Mapping: m, Property: type.GetProperty(m.Key)))
-			.Where(p => p.Property?.CanRead == true && !IsDatabaseGeneratedIdentity(p.Property))
-			.ToList();
-
-		IEnumerable<string> columns = properties.Select(p => QuoteIdentifier(p.Mapping.Value.Name));
+		InsertShape shape = GetInsertShape<TEntity>();
+		var parameters = new List<SqlParameter>(shape.Count * entityList.Count);
+		StringBuilder sql = SqlStringBuilderCache.Acquire();
 
 		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
+		sql.Append(shape.TableName);
 		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
+		sql.Append(shape.ColumnList);
 		sql.Append(") VALUES ");
 
-		var valuesClauses = new List<string>();
-		foreach (TEntity? entity in entityList)
+		for (int i = 0; i < entityList.Count; i++)
 		{
-			var values = new List<string>();
-			foreach ((KeyValuePair<string, ColumnBinding> mapping, PropertyInfo? property) in properties)
+			if (i > 0)
 			{
-				object? value = property!.GetValue(entity);
-				string paramName = NextParameterName(parameters);
-
-				values.Add($"{ParameterPrefix}{paramName}");
-				parameters.Add(CreateSqlParameter(paramName, value, mapping.Value));
+				sql.Append(", ");
 			}
-			valuesClauses.Add($"({string.Join(", ", values)})");
+
+			sql.Append('(');
+			sql.Append(RenderInsertValues(shape, entityList[i], parameters));
+			sql.Append(')');
 		}
 
-		sql.Append(string.Join(", ", valuesClauses));
+		return new SqlQueryResult(SqlStringBuilderCache.GetStringAndRelease(sql), parameters);
+	}
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+	/// <summary>
+	/// Returns what an insert of <typeparamref name="TEntity"/> writes: the table, the columns of every mapped,
+	/// readable property the database does not generate (<see cref="IsDatabaseGeneratedIdentity"/>), a compiled
+	/// getter for each, and the identity column. Resolved once per type and builder.
+	/// </summary>
+	/// <typeparam name="TEntity">The entity type.</typeparam>
+	/// <returns>The insert shape of <typeparamref name="TEntity"/>.</returns>
+	protected InsertShape GetInsertShape<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+		where TEntity : class
+	{
+		// Built outside the cache's factory: a lambda would lose the annotation of TEntity (IL2091).
+		if (_insertShapes.TryGetValue(typeof(TEntity), out InsertShape? shape))
+		{
+			return shape;
+		}
+
+		return _insertShapes.GetOrAdd(typeof(TEntity), BuildInsertShape<TEntity>());
+	}
+
+	private InsertShape BuildInsertShape<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+		where TEntity : class
+	{
+		Type type = typeof(TEntity);
+		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(type);
+		var columns = new List<ColumnBinding>();
+		var getters = new List<Func<object, object?>>();
+		string? identityColumn = null;
+
+		foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+		{
+			if (identityColumn is null && IsDatabaseGeneratedIdentity(property))
+			{
+				identityColumn = columnMappings.TryGetValue(property.Name, out ColumnBinding? identity) ? identity.Name : property.Name;
+			}
+		}
+
+		foreach ((string propertyName, ColumnBinding column) in columnMappings)
+		{
+			PropertyInfo? property = type.GetProperty(propertyName);
+			if (property is null || !property.CanRead || IsDatabaseGeneratedIdentity(property))
+			{
+				continue;
+			}
+
+			columns.Add(column);
+			getters.Add(CompileGetter(property));
+		}
+
+		string[] names = new string[columns.Count];
+		for (int i = 0; i < names.Length; i++)
+		{
+			names[i] = NextParameterName(i);
+		}
+
+		string columnList = string.Join(", ", columns.Select(column => QuoteIdentifier(column.Name)));
+		string firstRowValues = string.Join(", ", names.Select(name => ParameterPrefix + name));
+		string tableName = GetTableName<TEntity>();
+
+		return new InsertShape(
+			tableName,
+			columnList,
+			firstRowValues,
+			$"INSERT INTO {tableName} ({columnList}) VALUES ({firstRowValues})",
+			[.. columns],
+			[.. getters],
+			names,
+			identityColumn);
+
+		static Func<object, object?> CompileGetter(PropertyInfo property)
+		{
+			ParameterExpression entity = Expression.Parameter(typeof(object), "entity");
+			return Expression.Lambda<Func<object, object?>>(
+					Expression.Convert(Expression.Property(Expression.Convert(entity, property.DeclaringType!), property), typeof(object)),
+					entity)
+				.Compile();
+		}
+	}
+
+	/// <summary>
+	/// Adds the insert parameters of <paramref name="entity"/> to <paramref name="parameters"/>, named from its
+	/// current count: those of <see cref="InsertShape.FirstRowValues"/> when the list is empty.
+	/// </summary>
+	/// <param name="shape">The insert shape of the entity type.</param>
+	/// <param name="entity">The entity whose values are bound.</param>
+	/// <param name="parameters">The statement's parameters.</param>
+	protected void BindInsertValues(InsertShape shape, object entity, List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(shape);
+		ArgumentNullException.ThrowIfNull(entity);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		bool first = parameters.Count == 0;
+		for (int i = 0; i < shape.Count; i++)
+		{
+			string name = first ? shape.ParameterNames[i] : NextParameterName(parameters);
+			parameters.Add(CreateSqlParameter(name, shape.Getters[i](entity), shape.Columns[i]));
+		}
+	}
+
+	/// <summary>
+	/// Adds the insert parameters of <paramref name="entity"/> to <paramref name="parameters"/> and returns their
+	/// placeholders, comma-separated: one row of a multi-row insert.
+	/// </summary>
+	/// <param name="shape">The insert shape of the entity type.</param>
+	/// <param name="entity">The entity whose values are bound.</param>
+	/// <param name="parameters">The statement's parameters.</param>
+	/// <returns>The row's placeholders.</returns>
+	protected string RenderInsertValues(InsertShape shape, object entity, List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(shape);
+		ArgumentNullException.ThrowIfNull(parameters);
+
+		int start = parameters.Count;
+		BindInsertValues(shape, entity, parameters);
+
+		var values = new StringBuilder(shape.Count * 6);
+		for (int i = start; i < parameters.Count; i++)
+		{
+			if (i > start)
+			{
+				values.Append(", ");
+			}
+
+			values.Append(ParameterPrefix).Append(parameters[i].Name);
+		}
+
+		return values.ToString();
+	}
+
+	/// <summary>
+	/// What an insert of one entity type writes, resolved once: see <see cref="GetInsertShape{TEntity}"/>.
+	/// </summary>
+	protected sealed class InsertShape
+	{
+		internal InsertShape(
+			string tableName,
+			string columnList,
+			string firstRowValues,
+			string insertSql,
+			ColumnBinding[] columns,
+			Func<object, object?>[] getters,
+			string[] parameterNames,
+			string? identityColumn)
+		{
+			TableName = tableName;
+			ColumnList = columnList;
+			FirstRowValues = firstRowValues;
+			InsertSql = insertSql;
+			Columns = columns;
+			Getters = getters;
+			ParameterNames = parameterNames;
+			IdentityColumn = identityColumn;
+		}
+
+		/// <summary>Gets the quoted table name.</summary>
+		public string TableName { get; }
+
+		/// <summary>Gets the quoted names of the inserted columns, comma-separated.</summary>
+		public string ColumnList { get; }
+
+		/// <summary>Gets the placeholders of a statement's first row, comma-separated (<c>@p0, @p1</c>).</summary>
+		public string FirstRowValues { get; }
+
+		/// <summary>Gets the single-row <c>INSERT</c> statement.</summary>
+		public string InsertSql { get; }
+
+		/// <summary>Gets the name of the column the database generates, unquoted, or <see langword="null"/>.</summary>
+		public string? IdentityColumn { get; }
+
+		/// <summary>Gets the number of inserted columns.</summary>
+		public int Count => Columns.Length;
+
+		internal ColumnBinding[] Columns { get; }
+
+		internal Func<object, object?>[] Getters { get; }
+
+		internal string[] ParameterNames { get; }
+	}
+
+	/// <summary>
+	/// The parameter of a constant update, as <see cref="BuildSetClause{TEntity}"/> makes it: for a compiled query,
+	/// whose UPDATE statement is translated once per set of updated properties.
+	/// </summary>
+	internal SqlParameter CreateUpdateParameter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+		IDataPropertyUpdate<TEntity> update,
+		string name)
+		where TEntity : class
+	{
+		var member = (MemberExpression)update.PropertyExpression.Body;
+		ColumnBinding column = GetColumnBindingsForType(typeof(TEntity))[member.Member.Name];
+		return CreateSqlParameter(name, ExtractConstantValue(update.ValueExpression), column);
 	}
 
 	/// <inheritdoc />
@@ -747,7 +904,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
+		StringBuilder sql = SqlStringBuilderCache.Acquire();
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
@@ -776,7 +933,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 		}
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(SqlStringBuilderCache.GetStringAndRelease(sql), parameters);
 	}
 
 	/// <inheritdoc />
@@ -792,7 +949,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
+		StringBuilder sql = SqlStringBuilderCache.Acquire();
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
@@ -812,7 +969,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			}
 		}
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(SqlStringBuilderCache.GetStringAndRelease(sql), parameters);
 	}
 
 	/// <summary>
@@ -1206,10 +1363,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters,
 		SelectorEvaluation evaluation)
 	{
-		// Client-side evaluation: select all mapped columns and let the mapper apply the projection.
+		// Client-side evaluation: select the mapped columns the selector reads and let the mapper apply the
+		// projection.
 		if (evaluation == SelectorEvaluation.Client)
 		{
-			return BuildAllColumns(bindings);
+			return BuildClientColumns(selector, bindings);
 		}
 
 		// Server-side evaluation: translate the selector to SQL column projections.
@@ -1278,20 +1436,81 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>
-	/// Builds a SELECT column list containing all mapped columns from all table bindings.
-	/// Used for client-side selector evaluation.
+	/// Builds the SELECT column list of a client-side selector: for each entity, the columns of the properties the
+	/// selector reads, or all its mapped columns when it uses the entity as a whole, reads none of its properties,
+	/// or the entity cannot be created without its constructor's columns.
 	/// </summary>
-	private string BuildAllColumns(IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
+	private string BuildClientColumns(LambdaExpression selector, IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
 	{
+		Dictionary<ParameterExpression, HashSet<string>?> used = ClientColumnUsage.Collect(selector);
 		var columns = new List<string>();
-		foreach (TableBinding binding in bindings.Values)
+
+		foreach ((ParameterExpression parameter, TableBinding binding) in bindings)
 		{
-			foreach (ColumnBinding column in binding.Columns.Values)
+			bool narrow = used.TryGetValue(parameter, out HashSet<string>? members)
+				&& members is { Count: > 0 }
+				&& HasParameterlessConstructor(binding.EntityType)
+				// A computed or unmapped property reads other properties the SQL would then leave out.
+				&& members.All(binding.Columns.ContainsKey);
+
+			foreach ((string property, ColumnBinding column) in binding.Columns)
 			{
-				columns.Add($"{binding.Alias}.{QuoteIdentifier(column.Name)}");
+				if (!narrow || members!.Contains(property))
+				{
+					columns.Add($"{binding.Alias}.{QuoteIdentifier(column.Name)}");
+				}
 			}
 		}
+
 		return string.Join(", ", columns);
+	}
+
+	/// <summary>
+	/// Whether the mapper creates <paramref name="type"/> without constructor arguments, and so needs none of its
+	/// columns but those the selector reads.
+	/// </summary>
+	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetConstructor",
+		Justification = "It only decides whether the column list may be narrowed. If the trimmer removed the " +
+			"parameterless constructor, the answer is false and every column is selected, which is always correct.")]
+	private static bool HasParameterlessConstructor(Type type) =>
+		type.IsValueType || type.GetConstructor(Type.EmptyTypes) is not null;
+
+	/// <summary>
+	/// The members of each selector parameter a selector reads: <see langword="null"/> for a parameter used as a
+	/// whole (passed to a method, returned, compared), whose every column is needed.
+	/// </summary>
+	private sealed class ClientColumnUsage : ExpressionVisitor
+	{
+		private readonly Dictionary<ParameterExpression, HashSet<string>?> _used = [];
+
+		public static Dictionary<ParameterExpression, HashSet<string>?> Collect(LambdaExpression selector)
+		{
+			var usage = new ClientColumnUsage();
+			_ = usage.Visit(selector.Body);
+			return usage._used;
+		}
+
+		protected override Expression VisitMember(MemberExpression node)
+		{
+			if (node.Expression is ParameterExpression parameter)
+			{
+				if (!_used.TryGetValue(parameter, out HashSet<string>? members))
+				{
+					_used[parameter] = members = new HashSet<string>(StringComparer.Ordinal);
+				}
+
+				_ = members?.Add(node.Member.Name);
+				return node;
+			}
+
+			return base.VisitMember(node);
+		}
+
+		protected override Expression VisitParameter(ParameterExpression node)
+		{
+			_used[node] = null;
+			return node;
+		}
 	}
 
 	private static string FormatColumnList(string columns)
@@ -2370,14 +2589,24 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		string column = TranslateExpression(unwrappedItem, bindings, parameters);
 		ColumnBinding? targetColumn = TryGetColumnBinding(unwrappedItem, bindings);
+		Type elementType = Nullable.GetUnderlyingType(unwrappedItem.Type) ?? unwrappedItem.Type;
+
+		// The whole set is a compiled-query argument: its values are known at execution only. An array reaches
+		// MemoryExtensions.Contains through its implicit conversion to a span.
+		Expression setExpr = collectionExpr is MethodCallExpression spanConversion && IsReadOnlySpanImplicitConversion(spanConversion)
+			? spanConversion.Arguments[0]
+			: collectionExpr;
+		if (DataQueryArgs.TryGetSlot(setExpr, out int slot, out _))
+		{
+			return TranslateInArgumentSlot(column, slot, elementType, targetColumn, parameters);
+		}
+
 		IReadOnlyList<object?> values = ExtractCollectionValues(collectionExpr);
 
 		if (values.Count == 0)
 		{
 			return "(1 = 0)";
 		}
-
-		Type elementType = Nullable.GetUnderlyingType(unwrappedItem.Type) ?? unwrappedItem.Type;
 
 		return TranslateInCollection(column, values, elementType, targetColumn, tableTypeName, requireProviderBinding, parameters);
 	}
@@ -2882,6 +3111,29 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>
+	/// Translates a set membership whose set is a compiled-query argument (<c>args.Ids.Contains(e.Id)</c>). The
+	/// statement is translated before the values are known, so the set must be one parameter whatever its size.
+	/// </summary>
+	/// <remarks>This default refuses it: an <c>IN</c> list's text depends on how many values there are. The
+	/// PostgreSQL builder binds the set as an array (<c>= ANY(@p)</c>).</remarks>
+	/// <param name="column">The translated column being tested.</param>
+	/// <param name="slot">The argument slot holding the set.</param>
+	/// <param name="elementType">The CLR type of the set's elements.</param>
+	/// <param name="targetColumn">The column binding of the tested member, if known.</param>
+	/// <param name="parameters">The parameter list being accumulated for the current statement.</param>
+	/// <returns>The SQL predicate.</returns>
+	protected virtual string TranslateInArgumentSlot(
+		string column,
+		int slot,
+		Type elementType,
+		ColumnBinding? targetColumn,
+		List<SqlParameter> parameters) =>
+		throw new NotSupportedException(
+			"A compiled-query argument cannot supply the collection of an IN clause on " + Dialect + ": the SQL text " +
+			"depends on how many values there are. Build the query with the values, or query per value. PostgreSQL " +
+			"binds such a set as one array parameter.");
+
+	/// <summary>
 	/// Extracts values from a constant enumerable expression for IN clause usage.
 	/// </summary>
 	protected virtual IReadOnlyList<object?> ExtractCollectionValues(Expression expression)
@@ -3176,6 +3428,34 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			or StringComparison.InvariantCultureIgnoreCase;
 
 	/// <summary>
+	/// Whether <paramref name="sql"/> contains <paramref name="value"/>, ignoring case, without materialising the text.
+	/// </summary>
+	/// <param name="sql">The statement being built.</param>
+	/// <param name="value">The text to look for.</param>
+	/// <returns><see langword="true"/> when the text is found.</returns>
+	protected static bool ContainsIgnoreCase(StringBuilder sql, string value)
+	{
+		ArgumentNullException.ThrowIfNull(sql);
+		ArgumentException.ThrowIfNullOrEmpty(value);
+
+		for (int start = 0; start <= sql.Length - value.Length; start++)
+		{
+			int i = 0;
+			while (i < value.Length && char.ToUpperInvariant(sql[start + i]) == char.ToUpperInvariant(value[i]))
+			{
+				i++;
+			}
+
+			if (i == value.Length)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>
 	/// Gets the next parameter name for the statement being built.
 	/// </summary>
 	/// <remarks>
@@ -3189,6 +3469,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected static string NextParameterName(List<SqlParameter> parameters)
 	{
 		ArgumentNullException.ThrowIfNull(parameters);
-		return $"p{parameters.Count}";
+		return NextParameterName(parameters.Count);
 	}
+
+	private static string NextParameterName(int index) =>
+		index < CachedParameterNames.Length ? CachedParameterNames[index] : $"p{index}";
+
+	private static readonly string[] CachedParameterNames = [.. Enumerable.Range(0, 64).Select(static i => $"p{i}")];
 }

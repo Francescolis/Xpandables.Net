@@ -74,7 +74,8 @@ public sealed class DataSqlBuilderOptions
 	/// </summary>
 	/// <remarks>
 	/// Defaults to <see langword="true"/>. Set to <see langword="false"/> to always emit inline
-	/// <c>IN</c> lists, batched at the dialect's limit.
+	/// <c>IN</c> lists, batched at the dialect's limit. PostgreSQL ignores it: a set is always one array
+	/// parameter there (<c>= ANY(@p)</c>).
 	/// </remarks>
 	public bool UseCollectionParameters { get; set; } = true;
 
@@ -84,7 +85,8 @@ public sealed class DataSqlBuilderOptions
 	/// </summary>
 	/// <remarks>
 	/// Below the threshold the set is always expanded into an inline <c>IN</c> list, which avoids
-	/// requiring a user-defined table type for the common small case.
+	/// requiring a user-defined table type for the common small case. PostgreSQL ignores it: a set is always
+	/// one array parameter there, whatever its size.
 	/// </remarks>
 	public int CollectionParameterThreshold { get; set; } = 200;
 

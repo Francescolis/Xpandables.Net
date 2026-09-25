@@ -114,11 +114,11 @@ Comparisons involving a nullable column are then expanded to be null-aware. Colu
 
 ### Large `IN` Sets
 
-A set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, PostgreSQL and MySQL 10000). Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
+On PostgreSQL a set is always one array parameter, `col = ANY(@p0)`, whatever its size: the statement's text does not depend on the number of values, and a compiled query can take the set as an argument (`args.Ids.Contains(e.Id)`).
+
+On the other dialects a set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, MySQL 10000). Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
 
 Above `CollectionParameterThreshold` (200 by default), a set can instead be bound as a single parameter:
-
-- **PostgreSQL** binds a native array and emits `col = ANY(@p0)`. This needs no schema changes, so the automatic path works out of the box.
 - **SQL Server** binds a table-valued parameter and emits `col IN (SELECT * FROM @p0)`. This requires a user-defined table type that already exists in the database, bound to one column type — so it is opt-in, either per call site with `SqlFunctions.InTable` or per element type:
 
   ```sql
@@ -134,11 +134,11 @@ Above `CollectionParameterThreshold` (200 by default), a set can instead be boun
   Without a registered type the set degrades to chunked `IN` lists rather than emitting SQL that would fail at execution.
 - **MySQL, Oracle and SQLite** have no equivalent. They always use chunked `IN` lists, and throw `NotSupportedException` only for an explicit `SqlFunctions.InTable` or `InArray` call.
 
-Set `UseCollectionParameters = false` to disable the provider-binding path entirely.
+Set `UseCollectionParameters = false` to disable the provider-binding path entirely. Neither option applies to PostgreSQL.
 
 ### Compiled Queries
 
-Translating a query to SQL costs a few microseconds per call, and a client-side selector costs a `Compile()` per reader — hundreds of microseconds. On a hot path, compile the query once and bind its arguments at execution time:
+Translating a query to SQL costs a few microseconds per call. A client-side selector is compiled once per structure — a query rebuilt per call with new captured values reuses it — and its SQL reads only the columns it uses. On a hot path, compile the query once and bind its arguments at execution time:
 
 ```csharp
 public sealed record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize) : IDataQueryArgs;
@@ -162,11 +162,11 @@ The factory runs once. Inside it, a read of a property of the argument type is e
 ```csharp
 DataQuery.Compile<Product, decimal, ProductDto>(args =>
     DataQuery.For<Product>().Where(p => p.Price > args.Value).Select(p => new ProductDto(p.Id, p.Name, p.Price)));
-``` The SQL is produced the first time the query meets a `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up.
+``` The SQL is produced the first time the query meets a `IDataSqlBuilder` — the SELECT and the COUNT from one translation — and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up. An UPDATE whose updater sets constant values is translated once per set of updated properties.
 
 `Bind(...)` returns an `IBoundDataQuery<TData, TResult>` accepted by every repository method, so `QuerySingleAsync`, `QueryPagedAsync`, `DeleteAsync` and `UpdateAsync` work too. The extension methods `QueryAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync` and `CountAsync` take the compiled query and its arguments directly.
 
-A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Contains`/`StartsWith`/`EndsWith` patterns (wildcards are escaped at bind time), enums against text columns. An `int` slot can also be passed to `Skip`, `Take`, `Top` and `Page`, which then emit `OFFSET @p ROWS` / `LIMIT @p` / `TOP (@p)` instead of a literal; `Page(args.PageIndex, args.PageSize)` binds the offset as `index * size`, so both values must be arguments (or both literals). It cannot supply the set of an `IN` clause — the SQL text depends on the number of values — and a `null` argument is sent as `NULL`, which `=` never matches. An unbound placeholder that reaches a command throws rather than running with a missing value.
+A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Contains`/`StartsWith`/`EndsWith` patterns (wildcards are escaped at bind time), enums against text columns. An `int` slot can also be passed to `Skip`, `Take`, `Top` and `Page`, which then emit `OFFSET @p ROWS` / `LIMIT @p` / `TOP (@p)` instead of a literal; `Page(args.PageIndex, args.PageSize)` binds the offset as `index * size`, so both values must be arguments (or both literals). It cannot supply the set of an `IN` clause except on PostgreSQL, where the set is one array parameter — elsewhere the SQL text depends on the number of values — and a `null` argumentis sent as `NULL`, which `=` never matches. An unbound placeholder that reaches a command throws rather than running with a missing value.
 
 Outside an expression an `int` slot evaluates to a reserved negative marker (`DataQueryArgs.PagingMarker`), which is how `Skip(args.Value)` is recognised; `compiled.Template.Skip` shows that marker, while a bound query reports the real value.
 
@@ -344,6 +344,10 @@ their key.
 | `AddXDataSource(name, dialect)` | Registers a named database over the application's keyed `DbDataSource`: its scope, SQL services and unit of work |
 | `AddXDataRepository<TEntity>(name)` | Registers a scoped repository on a named database |
 | `AddXDataCommandInterceptor<TInterceptor>` | Replaces the default command interceptor |
+
+The default interceptor logs each command before it runs at `Debug`, after it succeeds at
+`DataCommandInterceptorOptions.ExecutedLogLevel` (`Debug` by default), as a warning past `SlowCommandThreshold`,
+and as an error when it fails.
 
 Use the keyed overloads when the application has more than one connection or data-access configuration.
 

@@ -171,7 +171,7 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 		if (skip is not null)
 		{
 			// OFFSET/FETCH requires an ORDER BY clause
-			if (!sql.ToString().Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
+			if (!ContainsIgnoreCase(sql, "ORDER BY"))
 			{
 				sql.Append(" ORDER BY (SELECT NULL)");
 			}

@@ -72,4 +72,38 @@ public interface IDataSqlMapper
 		IDataQuery<TData, TResult> query,
 		DbDataReader reader)
 		where TData : class;
+
+	/// <summary>
+	/// Resolves, once for the result set of <paramref name="reader"/>, how each of its rows becomes a
+	/// <typeparamref name="TResult"/> according to <paramref name="query"/>, and returns that mapping.
+	/// </summary>
+	/// <remarks>Call it after opening the reader and use the returned function for every row of the current result
+	/// set: the per-row work is the materialisation alone. This default implementation, for mappers written before
+	/// it existed, maps each row with <see cref="MapToResult{TData, TResult}(IDataQuery{TData, TResult}, DbDataReader)"/>.</remarks>
+	/// <typeparam name="TData">The type of the data that the query operates on.</typeparam>
+	/// <typeparam name="TResult">The type of the result produced for each row.</typeparam>
+	/// <param name="query">The data query that defines how to map the rows.</param>
+	/// <param name="reader">The open reader, on the result set to map.</param>
+	/// <returns>A function mapping the reader's current row.</returns>
+	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
+	Func<DbDataReader, TResult> CreateMaterializer<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+		IDataQuery<TData, TResult> query,
+		DbDataReader reader)
+		where TData : class =>
+		row => MapToResult(query, row);
+
+	/// <summary>
+	/// Resolves, once for the result set of <paramref name="reader"/>, how each of its rows becomes a
+	/// <typeparamref name="TResult"/>, and returns that mapping.
+	/// </summary>
+	/// <remarks>The counterpart of <see cref="MapToResult{TResult}(DbDataReader)"/>, as
+	/// <see cref="CreateMaterializer{TData, TResult}(IDataQuery{TData, TResult}, DbDataReader)"/> is of the query
+	/// overload.</remarks>
+	/// <typeparam name="TResult">The type of the result produced for each row.</typeparam>
+	/// <param name="reader">The open reader, on the result set to map.</param>
+	/// <returns>A function mapping the reader's current row.</returns>
+	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
+	Func<DbDataReader, TResult> CreateMaterializer<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+		DbDataReader reader) =>
+		MapToResult<TResult>;
 }

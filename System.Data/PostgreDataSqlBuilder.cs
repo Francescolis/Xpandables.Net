@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reflection;
 using System.Text;
 
 namespace System.Data;
@@ -149,10 +148,12 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	/// <inheritdoc />
 	/// <remarks>
 	/// <para>
-	/// PostgreSQL is the only dialect where the automatic threshold works with no schema changes: an
-	/// array is a wire-level construct rather than a database object, so <c>= ANY(@p)</c> needs no DDL.
-	/// A <see cref="SqlFunctions.InTable{T}"/> call is honoured the same way — the table type name is
-	/// meaningless here, but binding an array achieves the same result, so it is not an error.
+	/// A set is always bound as one array parameter, <c>= ANY(@p)</c>, whatever its size and whatever
+	/// <see cref="DataSqlBuilderOptions.UseCollectionParameters"/> and
+	/// <see cref="DataSqlBuilderOptions.CollectionParameterThreshold"/> say: an array is a wire-level construct
+	/// rather than a database object, so it needs no DDL, and the statement's text no longer depends on the size
+	/// of the set — one prepared plan serves every size. A <see cref="SqlFunctions.InTable{T}"/> call is honoured
+	/// the same way: the table type name is meaningless here, but binding an array achieves the same result.
 	/// </para>
 	/// <para>
 	/// A <c>NULL</c> element behaves per SQL: <c>x = ANY(ARRAY[1, NULL])</c> yields <c>NULL</c> rather
@@ -171,14 +172,28 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 		ArgumentNullException.ThrowIfNull(values);
 		ArgumentNullException.ThrowIfNull(parameters);
 
-		bool useArray = requireProviderBinding
-			|| (Options.UseCollectionParameters && values.Count >= Options.CollectionParameterThreshold);
-
-		if (!useArray)
+		string paramName= NextParameterName(parameters);
+		parameters.Add(new SqlParameter
 		{
-			return base.TranslateInCollection(
-				column, values, elementType, targetColumn, tableTypeName: null, requireProviderBinding: false, parameters);
-		}
+			Name = paramName,
+			Kind = SqlParameterKind.Array,
+			ElementType = elementType,
+			Values = values
+		});
+
+		return $"({column} = ANY({ParameterPrefix}{paramName}))";
+	}
+
+	/// <inheritdoc />
+	/// <remarks>The set is bound as one array parameter, filled from the argument at execution.</remarks>
+	protected override string TranslateInArgumentSlot(
+		string column,
+		int slot,
+		Type elementType,
+		ColumnBinding? targetColumn,
+		List<SqlParameter> parameters)
+	{
+		ArgumentNullException.ThrowIfNull(parameters);
 
 		string paramName = NextParameterName(parameters);
 		parameters.Add(new SqlParameter
@@ -186,7 +201,8 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 			Name = paramName,
 			Kind = SqlParameterKind.Array,
 			ElementType = elementType,
-			Values = values
+			Values = [],
+			ArgumentIndex = slot,
 		});
 
 		return $"({column} = ANY({ParameterPrefix}{paramName}))";
@@ -222,55 +238,16 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentNullException.ThrowIfNull(data);
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
-
-		PropertyInfo identityProperty = typeof(TData)
-			.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)
+		InsertShape shape = GetInsertShape<TData>();
+		string identityColumn = shape.IdentityColumn
 			?? throw new InvalidOperationException("No identity property found on data.");
 
-		string identityColumnName = columnMappings.TryGetValue(identityProperty.Name, out ColumnBinding? mapped)
-			? mapped.Name
-			: identityProperty.Name;
+		var parameters = new List<SqlParameter>(shape.Count + 1);
+		BindInsertValues(shape, data, parameters);
 
-		Type type = typeof(TData);
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(data);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(identityColumnName)}; ");
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return new SqlQueryResult(
+			$"INSERT INTO {shape.TableName} ({shape.ColumnList}) VALUES ({shape.FirstRowValues}) RETURNING {QuoteIdentifier(identityColumn)}; ",
+			parameters);
 	}
 
 	/// <summary>

@@ -148,14 +148,17 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			DbCommand command = lease.CreateCommand(queryResult);
 			await using (command.ConfigureAwait(false))
 			{
-				DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
+				// A query of at most one row lets the provider stop after it.
+				CommandBehavior behavior = query.Top == 1 || query.Take == 1 ? CommandBehavior.SingleRow : CommandBehavior.Default;
+				DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken, behavior)
 					.ConfigureAwait(false);
 
 				await using (reader.ConfigureAwait(false))
 				{
+					Func<DbDataReader, TResult> materialize = _sqlMapper.CreateMaterializer(query, reader);
 					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 					{
-						yield return _sqlMapper.MapToResult(query, reader);
+						yield return materialize(reader);
 					}
 				}
 			}
@@ -186,7 +189,11 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		SqlQueryResult selectResult = BuildSelect(query);
+		// The SELECT and the COUNT from one translation of the query.
+		SqlPagedQueryResult statements = query is IBoundDataQuery<TData, TResult> bound
+			? new SqlPagedQueryResult(bound.BuildSelect(_sqlBuilder), bound.BuildCount(_sqlBuilder))
+			: _sqlBuilder.BuildSelectAndCount(query);
+		SqlQueryResult selectResult = statements.Select;
 
 		// The total read by the enumeration on a pinned connection; -1 until then.
 		long countedWithRows = -1;
@@ -215,7 +222,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					command = lease.CreateCommand(selectResult);
 					reader = await ExecuteReaderInterceptedAsync(command, selectContext, token).ConfigureAwait(false);
 				}
-				else if (CreateCountAndSelectBatch(lease, BuildCount(query), selectResult) is { } countAndSelect)
+				else if (CreateCountAndSelectBatch(lease, statements.Count, selectResult) is { } countAndSelect)
 				{
 					batch = countAndSelect.Batch;
 					reader = await ExecuteReaderInterceptedAsync(batch, countAndSelect.Context, token).ConfigureAwait(false);
@@ -228,16 +235,17 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 				}
 				else
 				{
-					_ = Interlocked.Exchange(ref countedWithRows, await CountAsync(lease, query, token).ConfigureAwait(false));
+					_ = Interlocked.Exchange(ref countedWithRows, await CountAsync(lease, statements.Count, token).ConfigureAwait(false));
 					command = lease.CreateCommand(selectResult);
 					reader = await ExecuteReaderInterceptedAsync(command, selectContext, token).ConfigureAwait(false);
 				}
 
 				try
 				{
+					Func<DbDataReader, TResult> materialize = _sqlMapper.CreateMaterializer(query, reader);
 					while (await reader.ReadAsync(token).ConfigureAwait(false))
 					{
-						yield return _sqlMapper.MapToResult(query, reader);
+						yield return materialize(reader);
 					}
 				}
 				finally
@@ -267,7 +275,15 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					: pageSize > 0 ? 1 : 0;
 
 				long counted = Interlocked.Read(ref countedWithRows);
-				long count = counted >= 0 ? counted : await CountAsync(query, ct).ConfigureAwait(false);
+				long count = counted;
+				if (count < 0)
+				{
+					DataConnectionLease countLease = await ConnectionScope.LeaseAsync(ct).ConfigureAwait(false);
+					await using (countLease.ConfigureAwait(false))
+					{
+						count = await CountAsync(countLease, statements.Count, ct).ConfigureAwait(false);
+					}
+				}
 
 				// A table larger than int.MaxValue rows must not throw from inside a pagination
 				// factory; clamp as the queryable factory does.
@@ -345,7 +361,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		TResult? first = default;
 		int count = 0;
 
-		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(LimitTo(query, 2), cancellationToken).ConfigureAwait(false))
 		{
 			count++;
 			if (count == 1)
@@ -374,7 +390,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		TResult? first = default;
 		int count = 0;
 
-		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(LimitTo(query, 2), cancellationToken).ConfigureAwait(false))
 		{
 			count++;
 			if (count == 1)
@@ -398,7 +414,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(LimitTo(query, 1), cancellationToken).ConfigureAwait(false))
 		{
 			return result;
 		}
@@ -414,7 +430,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		await foreach (TResult? result in QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult? result in QueryAsync(LimitTo(query, 1), cancellationToken).ConfigureAwait(false))
 		{
 			return result;
 		}
@@ -433,17 +449,16 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
 		await using (lease.ConfigureAwait(false))
 		{
-			return await CountAsync(lease, query, cancellationToken).ConfigureAwait(false);
+			return await CountAsync(lease, BuildCount(query), cancellationToken).ConfigureAwait(false);
 		}
 	}
 
-	private async Task<long> CountAsync<TResult>(
+	private async Task<long> CountAsync(
 		DataConnectionLease lease,
-		IDataQuery<TData, TResult> query,
+		SqlQueryResult queryResult,
 		CancellationToken cancellationToken)
 	{
-		SqlQueryResult queryResult = BuildCount(query);
-		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
+		var context= new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
 
 		DbCommand command = lease.CreateCommand(queryResult);
 		await using (command.ConfigureAwait(false))
@@ -483,9 +498,10 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 				await using (reader.ConfigureAwait(false))
 				{
+					Func<DbDataReader, TResult> materialize = _sqlMapper.CreateMaterializer<TResult>(reader);
 					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 					{
-						yield return _sqlMapper.MapToResult<TResult>(reader);
+						yield return materialize(reader);
 					}
 				}
 			}
@@ -549,9 +565,10 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 				await using (reader.ConfigureAwait(false))
 				{
+					Func<DbDataReader, TResult> materialize = _sqlMapper.CreateMaterializer(query, reader);
 					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 					{
-						yield return _sqlMapper.MapToResult(query, reader);
+						yield return materialize(reader);
 					}
 				}
 			}
@@ -769,6 +786,14 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	}
 
 	/// <summary>
+	/// <paramref name="query"/> limited to <paramref name="rows"/> rows in its SQL, for <c>First</c> (one) and
+	/// <c>Single</c> (two, to detect a second): a query built with <see cref="DataQuery"/> gets a
+	/// <c>Take</c>, unless it already takes no more. A compiled or custom query is run as it is.
+	/// </summary>
+	private static IDataQuery<TData, TResult> LimitTo<TResult>(IDataQuery<TData, TResult> query, int rows) =>
+		query is DataQuery<TData, TResult> data ? data.LimitedTo(rows) : query;
+
+	/// <summary>
 	/// A compiled query already holds its SQL for this builder; anything else is translated now.
 	/// </summary>
 	private SqlQueryResult BuildSelect<TResult>(IDataQuery<TData, TResult> query) =>
@@ -807,14 +832,15 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	private async ValueTask<Common.DbDataReader> ExecuteReaderInterceptedAsync(
 		Common.DbCommand command,
 		DataCommandContext context,
-		CancellationToken cancellationToken)
+		CancellationToken cancellationToken,
+		CommandBehavior behavior = CommandBehavior.Default)
 	{
 		await _interceptor.CommandExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		long startTimestamp = Stopwatch.GetTimestamp();
 		try
 		{
-			DbDataReader reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+			DbDataReader reader = await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false);
 			TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
 			await _interceptor.CommandExecutedAsync(context, duration, null, cancellationToken).ConfigureAwait(false);
 			return reader;

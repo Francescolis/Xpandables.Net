@@ -34,6 +34,23 @@ namespace System.Data;
 internal static class SqlParameterBinder
 {
 	private static readonly ConcurrentDictionary<Type, Func<object, object>?> _unwrapperCache = new();
+	private static readonly ConcurrentDictionary<Type, Type?> _unwrappedTypes = new();
+
+	/// <summary>
+	/// Compiles a call to the static conversion <paramref name="method"/> over a boxed argument: a delegate call per
+	/// value instead of a <see cref="MethodBase.Invoke(object?, object?[])"/>.
+	/// </summary>
+	internal static Func<object, object> CompileConversion(MethodInfo method)
+	{
+		System.Linq.Expressions.ParameterExpression value = System.Linq.Expressions.Expression.Parameter(typeof(object), "value");
+		System.Linq.Expressions.Expression call = System.Linq.Expressions.Expression.Call(
+			method,
+			System.Linq.Expressions.Expression.Convert(value, method.GetParameters()[0].ParameterType));
+
+		return System.Linq.Expressions.Expression
+			.Lambda<Func<object, object>>(System.Linq.Expressions.Expression.Convert(call, typeof(object)), value)
+			.Compile();
+	}
 
 	/// <summary>
 	/// Adds a parameter to <paramref name="command"/> for each entry in <paramref name="parameters"/>,
@@ -353,9 +370,12 @@ internal static class SqlParameterBinder
 	/// The ADO.NET type a value of <paramref name="type"/> is sent as: itself when compatible, the underlying
 	/// integer type for an enum, the target of a wrapper's implicit conversion (a strongly-typed identifier).
 	/// </summary>
+	private static Type? UnwrapType(Type type) =>
+		_unwrappedTypes.GetOrAdd(type, static type => FindUnwrappedType(type));
+
 	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetMethods",
 		Justification = "Same as BuildUnwrapper: the declared type of a mapped property; a trimmed conversion leaves the type to the provider.")]
-	private static Type? UnwrapType(Type type)
+	private static Type? FindUnwrappedType(Type type)
 	{
 		type = Nullable.GetUnderlyingType(type) ?? type;
 
@@ -445,7 +465,7 @@ internal static class SqlParameterBinder
 				&& paramType == type
 				&& IsAdoNetCompatible(method.ReturnType))
 			{
-				return v => method.Invoke(null, [v])!;
+				return CompileConversion(method);
 			}
 		}
 

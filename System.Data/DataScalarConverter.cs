@@ -174,13 +174,13 @@ internal static class DataScalarConverter
 		if (WrapperConversions.GetOrAdd(target, FindWrapperConversion) is { } conversion)
 		{
 			object inner = conversion.Source.IsInstanceOfType(value) ? value : ConvertToType(value, conversion.Source);
-			return conversion.Method.Invoke(null, [inner])!;
+			return conversion.Convert(inner);
 		}
 
 		throw Incompatible(value, target);
 	}
 
-	private sealed record WrapperConversion(Type Source, System.Reflection.MethodInfo Method);
+	private sealed record WrapperConversion(Type Source, Func<object, object> Convert);
 
 	private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, WrapperConversion?> WrapperConversions = new();
 
@@ -208,12 +208,12 @@ internal static class DataScalarConverter
 
 			if (method.Name == "op_Implicit")
 			{
-				return new WrapperConversion(Nullable.GetUnderlyingType(source) ?? source, method);
+				return new WrapperConversion(Nullable.GetUnderlyingType(source) ?? source, SqlParameterBinder.CompileConversion(method));
 			}
 
 			if (method.Name == "op_Explicit")
 			{
-				explicitConversion ??= new WrapperConversion(Nullable.GetUnderlyingType(source) ?? source, method);
+				explicitConversion ??= new WrapperConversion(Nullable.GetUnderlyingType(source) ?? source, SqlParameterBinder.CompileConversion(method));
 			}
 		}
 
