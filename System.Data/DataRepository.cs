@@ -37,6 +37,11 @@ namespace System.Data;
 /// All operations are executed immediately against the database. For transactional
 /// operations, use the repository within an <see cref="IDataUnitOfWork"/> with an active transaction.
 /// </para>
+/// <para>
+/// Each command leases its connection from the scope (<see cref="IDataConnectionScope.LeaseAsync"/>) and gives it
+/// back when it completes; a query holds its lease until its enumeration ends or is disposed. Outside a
+/// transaction the repository's methods may therefore run concurrently.
+/// </para>
 /// </remarks>
 /// <typeparam name="TData">The data type.</typeparam>
 /// <remarks>
@@ -136,23 +141,36 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		SqlQueryResult queryResult = BuildSelect(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		// The lease is held until the reader is disposed: the rows stream from its connection.
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
-				.ConfigureAwait(false);
-
-			await using (reader.ConfigureAwait(false))
+			DbCommand command = lease.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
 			{
-				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+				DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
+					.ConfigureAwait(false);
+
+				await using (reader.ConfigureAwait(false))
 				{
-					yield return _sqlMapper.MapToResult(query, reader);
+					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+					{
+						yield return _sqlMapper.MapToResult(query, reader);
+					}
 				}
 			}
 		}
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>
+	/// <para>The total is counted when the pagination is asked for. Outside a transaction the count leases a
+	/// connection of its own, so it is known even while the rows stream.</para>
+	/// <para>On a pinned connection — inside a transaction, or a scope pinned for its lifetime — a second command
+	/// cannot run while the reader holds it, so the enumeration counts first: with the rows in one
+	/// <see cref="DbBatch"/> when the provider supports batching, otherwise just before opening the reader. The
+	/// pagination then reports that count.</para>
+	/// </remarks>
 	// TResult here is annotated PublicProperties | PublicParameterlessConstructor, while the mapper asks
 	// additionally for PublicConstructors. The gap is deliberate: widening this public virtual method's
 	// annotation would tighten the requirement on every caller and overrider. It is only reachable when a
@@ -161,12 +179,6 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	[SuppressMessage("Trimming", "IL2091:Target generic argument does not satisfy 'DynamicallyAccessedMembersAttribute' in target method or type. The generic parameter of the source method or type does not have matching annotations.",
 		Justification = "TResult is expected to have public properties and a parameterless constructor for mapping; " +
 			"constructor-based projection is covered by the mapper's own RequiresUnreferencedCode annotation.")]
-	[SuppressMessage(
-		"Reliability",
-		"CA2000:Dispose objects before losing scope",
-		Justification = "The gate's lifetime is the returned sequence's, which has no disposal hook reaching " +
-			"here. SemaphoreSlim allocates no unmanaged resource unless AvailableWaitHandle is read, which it " +
-			"is not, so collection is sufficient.")]
 	public virtual IAsyncPagedEnumerable<TResult> QueryPagedAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(
 		IDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
@@ -176,13 +188,8 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 		SqlQueryResult selectResult = BuildSelect(query);
 
-		// The item reader and the COUNT are two commands on one connection. Without MARS a provider
-		// cannot run them at once, so opening the reader while the count is in flight (or vice versa)
-		// either throws or invalidates the reader. This gate keeps them apart; it is never held
-		// across the enumeration itself, so a consumer that asks for pagination mid-stream cannot
-		// deadlock against its own loop.
-		SemaphoreSlim commandGate = new(1, 1);
-		bool readerOpen = false;
+		// The total read by the enumeration on a pinned connection; -1 until then.
+		long countedWithRows = -1;
 
 		async IAsyncEnumerable<TResult> ReadPagedAsync(
 			CancellationToken outer,
@@ -196,41 +203,56 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 			var selectContext = new DataCommandContext(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
 
-			await commandGate.WaitAsync(token).ConfigureAwait(false);
-			try
+			DataConnectionLease lease = await ConnectionScope.LeaseAsync(token).ConfigureAwait(false);
+			await using (lease.ConfigureAwait(false))
 			{
-				readerOpen = true;
-			}
-			finally
-			{
-				_ = commandGate.Release();
-			}
+				DbCommand? command = null;
+				DbBatch? batch = null;
+				DbDataReader reader;
 
-			try
-			{
-				DbCommand command = ConnectionScope.CreateCommand(selectResult);
-				await using (command.ConfigureAwait(false))
+				if (!lease.IsPinned)
 				{
-					DbDataReader reader = await ExecuteReaderInterceptedAsync(command, selectContext, token).ConfigureAwait(false);
-					await using (reader.ConfigureAwait(false))
-					{
-						while (await reader.ReadAsync(token).ConfigureAwait(false))
-						{
-							yield return _sqlMapper.MapToResult(query, reader);
-						}
-					}
+					command = lease.CreateCommand(selectResult);
+					reader = await ExecuteReaderInterceptedAsync(command, selectContext, token).ConfigureAwait(false);
 				}
-			}
-			finally
-			{
-				await commandGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+				else if (CreateCountAndSelectBatch(lease, BuildCount(query), selectResult) is { } countAndSelect)
+				{
+					batch = countAndSelect.Batch;
+					reader = await ExecuteReaderInterceptedAsync(batch, countAndSelect.Context, token).ConfigureAwait(false);
+
+					long total = await reader.ReadAsync(token).ConfigureAwait(false)
+						? Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture)
+						: 0;
+					_ = Interlocked.Exchange(ref countedWithRows, total);
+					_ = await reader.NextResultAsync(token).ConfigureAwait(false);
+				}
+				else
+				{
+					_ = Interlocked.Exchange(ref countedWithRows, await CountAsync(lease, query, token).ConfigureAwait(false));
+					command = lease.CreateCommand(selectResult);
+					reader = await ExecuteReaderInterceptedAsync(command, selectContext, token).ConfigureAwait(false);
+				}
+
 				try
 				{
-					readerOpen = false;
+					while (await reader.ReadAsync(token).ConfigureAwait(false))
+					{
+						yield return _sqlMapper.MapToResult(query, reader);
+					}
 				}
 				finally
 				{
-					_ = commandGate.Release();
+					await reader.DisposeAsync().ConfigureAwait(false);
+
+					if (command is not null)
+					{
+						await command.DisposeAsync().ConfigureAwait(false);
+					}
+
+					if (batch is not null)
+					{
+						await batch.DisposeAsync().ConfigureAwait(false);
+					}
 				}
 			}
 		}
@@ -244,41 +266,72 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					? (query.Skip.Value / pageSize) + 1
 					: pageSize > 0 ? 1 : 0;
 
-				await commandGate.WaitAsync(ct).ConfigureAwait(false);
-				try
+				long counted = Interlocked.Read(ref countedWithRows);
+				long count = counted >= 0 ? counted : await CountAsync(query, ct).ConfigureAwait(false);
+
+				// A table larger than int.MaxValue rows must not throw from inside a pagination
+				// factory; clamp as the queryable factory does.
+				int totalCount = count switch
 				{
-					if (readerOpen)
-					{
-						// A reader is streaming on the only connection. Reporting an unknown total is
-						// the honest answer here — Pagination models it, and the alternative is a
-						// provider-level failure or a silently invalidated reader.
-						return Pagination.Create(
-							pageSize: pageSize,
-							currentPage: currentPage,
-							totalCount: null);
-					}
+					< 0 => 0,
+					> int.MaxValue => int.MaxValue,
+					_ => (int)count
+				};
 
-					long count = await CountAsync(query, ct).ConfigureAwait(false);
-
-					// A table larger than int.MaxValue rows must not throw from inside a pagination
-					// factory; clamp as the queryable factory does.
-					int totalCount = count switch
-					{
-						< 0 => 0,
-						> int.MaxValue => int.MaxValue,
-						_ => (int)count
-					};
-
-					return Pagination.Create(
-						pageSize: pageSize > 0 ? pageSize : totalCount,
-						currentPage: pageSize > 0 ? currentPage : (totalCount > 0 ? 1 : 0),
-						totalCount: totalCount);
-				}
-				finally
-				{
-					_ = commandGate.Release();
-				}
+				return Pagination.Create(
+					pageSize: pageSize > 0 ? pageSize : totalCount,
+					currentPage: pageSize > 0 ? currentPage : (totalCount > 0 ? 1 : 0),
+					totalCount: totalCount);
 			});
+	}
+
+	/// <summary>
+	/// The COUNT and the SELECT of a paged query as one batch on <paramref name="lease"/>, or <see langword="null"/>
+	/// when its provider cannot batch them.
+	/// </summary>
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The batch is returned to the caller, which disposes it; it is disposed here on the paths that do not return it.")]
+	private static (DbBatch Batch, DataCommandContext Context)? CreateCountAndSelectBatch(
+		DataConnectionLease lease,
+		SqlQueryResult countResult,
+		SqlQueryResult selectResult)
+	{
+		if (!lease.Connection.CanCreateBatch)
+		{
+			return null;
+		}
+
+		DbBatch batch = lease.Connection.CreateBatch();
+		try
+		{
+			batch.Transaction = lease.Transaction;
+
+			foreach (SqlQueryResult statement in (ReadOnlySpan<SqlQueryResult>)[countResult, selectResult])
+			{
+				DbBatchCommand batchCommand = batch.CreateBatchCommand();
+				if (!batchCommand.CanCreateParameter && statement.Parameters.Count > 0)
+				{
+					batch.Dispose();
+					return null;
+				}
+
+				batchCommand.CommandText = statement.Sql;
+				SqlParameterBinder.Apply(batchCommand, statement.Parameters, lease.Dialect);
+				batch.BatchCommands.Add(batchCommand);
+			}
+
+			var context = new DataCommandContext(
+				countResult.Sql + ";" + Environment.NewLine + selectResult.Sql,
+				selectResult.Parameters,
+				DataCommandOperationType.Reader,
+				_entityTypeName);
+
+			return (batch, context);
+		}
+		catch
+		{
+			batch.Dispose();
+			throw;
+		}
 	}
 
 	/// <inheritdoc />
@@ -377,10 +430,22 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
+		{
+			return await CountAsync(lease, query, cancellationToken).ConfigureAwait(false);
+		}
+	}
+
+	private async Task<long> CountAsync<TResult>(
+		DataConnectionLease lease,
+		IDataQuery<TData, TResult> query,
+		CancellationToken cancellationToken)
+	{
 		SqlQueryResult queryResult = BuildCount(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
+		DbCommand command = lease.CreateCommand(queryResult);
 		await using (command.ConfigureAwait(false))
 		{
 			object? result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
@@ -406,18 +471,22 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-
-		await using (command.ConfigureAwait(false))
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
-				.ConfigureAwait(false);
+			(DbCommand command, DataCommandContext context) = PrepareRawCommand(lease, sql, parameters, DataCommandOperationType.Reader);
 
-			await using (reader.ConfigureAwait(false))
+			await using (command.ConfigureAwait(false))
 			{
-				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+				DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
+					.ConfigureAwait(false);
+
+				await using (reader.ConfigureAwait(false))
 				{
-					yield return _sqlMapper.MapToResult<TResult>(reader);
+					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+					{
+						yield return _sqlMapper.MapToResult<TResult>(reader);
+					}
 				}
 			}
 		}
@@ -434,18 +503,22 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 		ArgumentNullException.ThrowIfNull(mapper);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-
-		await using (command.ConfigureAwait(false))
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
-				.ConfigureAwait(false);
+			(DbCommand command, DataCommandContext context) = PrepareRawCommand(lease, sql, parameters, DataCommandOperationType.Reader);
 
-			await using (reader.ConfigureAwait(false))
+			await using (command.ConfigureAwait(false))
 			{
-				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+				DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
+					.ConfigureAwait(false);
+
+				await using (reader.ConfigureAwait(false))
 				{
-					yield return mapper(reader);
+					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+					{
+						yield return mapper(reader);
+					}
 				}
 			}
 		}
@@ -464,18 +537,22 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 		DataQuery<TData, TResult> query = DataQuery.For<TData>().Select(selector);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-
-		await using (command.ConfigureAwait(false))
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
-				.ConfigureAwait(false);
+			(DbCommand command, DataCommandContext context) = PrepareRawCommand(lease, sql, parameters, DataCommandOperationType.Reader);
 
-			await using (reader.ConfigureAwait(false))
+			await using (command.ConfigureAwait(false))
 			{
-				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+				DbDataReader reader = await ExecuteReaderInterceptedAsync(command, context, cancellationToken)
+					.ConfigureAwait(false);
+
+				await using (reader.ConfigureAwait(false))
 				{
-					yield return _sqlMapper.MapToResult(query, reader);
+					while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+					{
+						yield return _sqlMapper.MapToResult(query, reader);
+					}
 				}
 			}
 		}
@@ -490,11 +567,15 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.NonQuery);
-
-		await using (command.ConfigureAwait(false))
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			(DbCommand command, DataCommandContext context) = PrepareRawCommand(lease, sql, parameters, DataCommandOperationType.NonQuery);
+
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
 		}
 	}
 
@@ -509,11 +590,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		SqlQueryResult queryResult = _sqlBuilder.BuildInsert(data);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
-		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-		}
+		return await ExecuteNonQueryAsync(queryResult, context, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
@@ -580,10 +657,22 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	{
 		var context = new DataCommandContext(statement.Sql, statement.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(statement);
-		await using (command.ConfigureAwait(false))
+		return await ExecuteNonQueryAsync(statement, context, cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task<int> ExecuteNonQueryAsync(
+		SqlQueryResult queryResult,
+		DataCommandContext context,
+		CancellationToken cancellationToken)
+	{
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			DbCommand command = lease.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
+			{
+				return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+			}
 		}
 	}
 
@@ -614,26 +703,30 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			outputName is null ? DataCommandOperationType.Scalar : DataCommandOperationType.NonQuery,
 			_entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
+		object? result;
+		DataConnectionLease lease = await ConnectionScope.LeaseAsync(cancellationToken).ConfigureAwait(false);
+		await using (lease.ConfigureAwait(false))
 		{
-			object? result;
-			if (outputName is null)
+			DbCommand command = lease.CreateCommand(queryResult);
+			await using (command.ConfigureAwait(false))
 			{
-				result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				if (outputName is null)
+				{
+					result = await ExecuteScalarInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				}
+				else
+				{
+					_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+					result = command.Parameters[outputName].Value;
+				}
 			}
-			else
-			{
-				_ = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-				result = command.Parameters[outputName].Value;
-			}
-
-			// Converted, not unboxed: providers widen (SQLite returns a long for an int key, Oracle a decimal).
-			return result is null or DBNull
-				? throw new InvalidOperationException(
-					$"The insert of '{_entityTypeName}' returned no generated key.")
-				: DataScalarConverter.Convert<TIdentity>(result);
 		}
+
+		// Converted, not unboxed: providers widen (SQLite returns a long for an int key, Oracle a decimal).
+		return result is null or DBNull
+			? throw new InvalidOperationException(
+				$"The insert of '{_entityTypeName}' returned no generated key.")
+			: DataScalarConverter.Convert<TIdentity>(result);
 	}
 
 	/// <inheritdoc />
@@ -656,11 +749,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			: _sqlBuilder.BuildUpdate(query, updater);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
-		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-		}
+		return await ExecuteNonQueryAsync(queryResult, context, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc />
@@ -676,11 +765,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			: _sqlBuilder.BuildDelete(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
-		DbCommand command = ConnectionScope.CreateCommand(queryResult);
-		await using (command.ConfigureAwait(false))
-		{
-			return await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
-		}
+		return await ExecuteNonQueryAsync(queryResult, context, cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -696,12 +781,34 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			? bound.BuildCount(_sqlBuilder)
 			: _sqlBuilder.BuildCount(query);
 
+	private async ValueTask<DbDataReader> ExecuteReaderInterceptedAsync(
+		DbBatch batch,
+		DataCommandContext context,
+		CancellationToken cancellationToken)
+	{
+		await _interceptor.CommandExecutingAsync(context, cancellationToken).ConfigureAwait(false);
+
+		long startTimestamp = Stopwatch.GetTimestamp();
+		try
+		{
+			DbDataReader reader = await batch.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+			TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
+			await _interceptor.CommandExecutedAsync(context, duration, null, cancellationToken).ConfigureAwait(false);
+			return reader;
+		}
+		catch (Exception ex)
+		{
+			TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
+			await _interceptor.CommandFailedAsync(context, duration, ex, cancellationToken).ConfigureAwait(false);
+			throw;
+		}
+	}
+
 	private async ValueTask<Common.DbDataReader> ExecuteReaderInterceptedAsync(
 		Common.DbCommand command,
 		DataCommandContext context,
 		CancellationToken cancellationToken)
 	{
-		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 		await _interceptor.CommandExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		long startTimestamp = Stopwatch.GetTimestamp();
@@ -725,13 +832,12 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		DataCommandContext context,
 		CancellationToken cancellationToken)
 	{
-		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 		await _interceptor.CommandExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		long startTimestamp = Stopwatch.GetTimestamp();
 		try
 		{
-			object? result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+			object? result= await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
 			TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
 			await _interceptor.CommandExecutedAsync(context, duration, null, cancellationToken).ConfigureAwait(false);
 			return result;
@@ -749,13 +855,12 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		DataCommandContext context,
 		CancellationToken cancellationToken)
 	{
-		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 		await _interceptor.CommandExecutingAsync(context, cancellationToken).ConfigureAwait(false);
 
 		long startTimestamp = Stopwatch.GetTimestamp();
 		try
 		{
-			int rowsAffected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+			int rowsAffected= await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 			TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
 			await _interceptor.CommandExecutedAsync(context, duration, rowsAffected, cancellationToken).ConfigureAwait(false);
 			return rowsAffected;
@@ -769,20 +874,22 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 	}
 
 	/// <summary>
-	/// Materialises the parameters, creates the command for a raw SQL statement, and binds them to it.
+	/// Materialises the parameters, creates the command for a raw SQL statement on the lease, and binds them to it.
 	/// </summary>
+	/// <param name="lease">The lease the command runs on.</param>
 	/// <param name="sql">The raw SQL to execute.</param>
 	/// <param name="parameters">The parameters to bind, if any.</param>
 	/// <param name="operationType">The operation the interceptor should be told about.</param>
 	/// <returns>The prepared command and the context describing it.</returns>
 	private (DbCommand Command, DataCommandContext Context) PrepareRawCommand(
+		DataConnectionLease lease,
 		string sql,
 		IEnumerable<SqlParameter>? parameters,
 		DataCommandOperationType operationType)
 	{
 		IReadOnlyList<SqlParameter> paramList = parameters as IReadOnlyList<SqlParameter> ?? [.. parameters ?? []];
 
-		DbCommand command = ConnectionScope.CreateCommand();
+		DbCommand command = lease.CreateCommand();
 		command.CommandText = sql;
 		ApplyParameters(command, paramList);
 

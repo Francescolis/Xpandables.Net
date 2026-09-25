@@ -19,20 +19,26 @@ using System.Data.Common;
 namespace System.Data;
 
 /// <summary>
-/// Represents a scoped database connection that manages the connection lifecycle and optional transaction.
+/// Represents the database access of one unit of work: the connections its commands run on, and its optional
+/// transaction.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This interface follows the scope pattern similar to <c>IServiceScope</c>, providing automatic 
-/// disposal of the connection and any active transaction when the scope is disposed.
+/// Commands take their connection with <see cref="LeaseAsync"/> and give it back by disposing the lease. The
+/// default implementation, <see cref="DataConnectionScope"/>, leases a pooled connection per command, so the scope
+/// holds none between commands and independent commands may run concurrently. It pins one connection — every
+/// lease then lends that connection — while a transaction is active, once <see cref="Connection"/>,
+/// <see cref="CreateCommand()"/> or <see cref="EnsureOpenAsync"/> has been used, and for a database that lives in
+/// its connection (a private SQLite in-memory database).
 /// </para>
 /// <para>
-/// The scope ensures that:
-/// <list type="bullet">
-/// <item>The connection is opened when first accessed</item>
-/// <item>Transactions are properly committed or rolled back</item>
-/// <item>Resources are released when the scope is disposed</item>
-/// </list>
+/// Inside a transaction the scope runs one command at a time: a lease requested while another lease of the
+/// transaction's connection is still held (a command in flight, or a reader not yet disposed) throws
+/// <see cref="InvalidOperationException"/>.
+/// </para>
+/// <para>
+/// Disposing the scope disposes its active transaction, rolling it back if it was not committed, and its pinned
+/// connection.
 /// </para>
 /// </remarks>
 /// <example>
@@ -48,11 +54,12 @@ namespace System.Data;
 public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 {
 	/// <summary>
-	/// Gets the database connection managed by this scope.
+	/// Gets the connection the scope is pinned to, pinning it first if it was not.
 	/// </summary>
 	/// <remarks>
-	/// The connection is opened when the scope is created. Do not dispose this connection 
-	/// directly; it will be disposed when the scope is disposed.
+	/// For code that needs one connection across commands — session state such as <c>SET</c> options or temporary
+	/// tables. The connection may still be closed; <see cref="EnsureOpenAsync"/> opens it. Do not dispose it; it is
+	/// disposed with the scope. Commands that do not need it should use <see cref="LeaseAsync"/>.
 	/// </remarks>
 	DbConnection Connection { get; }
 
@@ -104,8 +111,8 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// Ensures the database connection is open, opening it asynchronously if needed.
 	/// </summary>
 	/// <remarks>
-	/// This method is idempotent — calling it on an already-open connection is a no-op.
-	/// Implementations should be thread-safe for concurrent callers.
+	/// Opens <see cref="Connection"/>, pinning the scope. This method is idempotent — calling it on an already-open
+	/// connection is a no-op. Implementations should be thread-safe for concurrent callers.
 	/// </remarks>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>A value task that completes when the connection is open.</returns>
@@ -152,14 +159,54 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	}
 
 	/// <summary>
-	/// Creates a database command associated with this scope's connection and transaction.
+	/// Leases an open connection for one command, or for one reader until it is disposed.
 	/// </summary>
+	/// <remarks>
+	/// <para>Dispose the lease as soon as the command, or the reader, is done: that is what gives the connection
+	/// back. Commands created by the lease carry the scope's current transaction.</para>
+	/// <para>This default implementation, for scopes that hold one connection for their lifetime, opens
+	/// <see cref="Connection"/> and lends it; disposing the lease leaves it open.</para>
+	/// </remarks>
+	/// <param name="cancellationToken">A token to cancel the operation.</param>
+	/// <returns>The lease of an open connection.</returns>
+	/// <exception cref="InvalidOperationException">Thrown when a transaction is active and its connection is still
+	/// leased.</exception>
+	async ValueTask<DataConnectionLease> LeaseAsync(CancellationToken cancellationToken = default)
+	{
+		await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+		return new DataConnectionLease(Connection, Dialect, ActiveDbTransaction(CurrentTransaction));
+	}
+
+	/// <summary>
+	/// Leases an open connection for one command, or for one reader until it is disposed.
+	/// </summary>
+	/// <remarks>The synchronous counterpart of <see cref="LeaseAsync"/>, with the same rules.</remarks>
+	/// <returns>The lease of an open connection.</returns>
+	/// <exception cref="InvalidOperationException">Thrown when a transaction is active and its connection is still
+	/// leased.</exception>
+	DataConnectionLease Lease()
+	{
+		EnsureOpen();
+		return new DataConnectionLease(Connection, Dialect, ActiveDbTransaction(CurrentTransaction));
+	}
+
+	private static DbTransaction? ActiveDbTransaction(IDataTransaction? transaction) =>
+		transaction is { IsCompleted: false } active ? active.DbTransaction : null;
+
+	/// <summary>
+	/// Creates a database command on the scope's pinned <see cref="Connection"/>, in its current transaction.
+	/// </summary>
+	/// <remarks>Pins the scope, as <see cref="Connection"/> does. The command does not open the connection; call
+	/// <see cref="EnsureOpenAsync"/> first. Prefer a command from <see cref="LeaseAsync"/>.</remarks>
 	/// <returns>A new <see cref="DbCommand"/> configured with the connection and current transaction.</returns>
 	DbCommand CreateCommand();
 
 	/// <summary>
-	/// Creates a database command using the information provided by the specified SQL query result.
+	/// Creates a database command on the scope's pinned <see cref="Connection"/>, in its current transaction, with
+	/// the text and parameters of the specified SQL query result.
 	/// </summary>
+	/// <remarks>Pins the scope, as <see cref="CreateCommand()"/> does. Prefer a command from
+	/// <see cref="LeaseAsync"/>.</remarks>
 	/// <param name="queryResult">The SQL query result that contains the necessary information to construct the database command. Cannot be null.</param>
 	/// <returns>A <see cref="DbCommand"/> instance that represents the command to be executed against the database.</returns>
 	DbCommand CreateCommand(SqlQueryResult queryResult);

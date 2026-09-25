@@ -1,4 +1,4 @@
-﻿/*******************************************************************************
+﻿﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -19,33 +19,48 @@ using System.Data.Common;
 namespace System.Data;
 
 /// <summary>
-/// Provides a default implementation of <see cref="IDataConnectionScopeFactory"/> that creates 
+/// Provides a default implementation of <see cref="IDataConnectionScopeFactory"/> that creates
 /// <see cref="DataConnectionScope"/> instances using an <see cref="IDataConnectionFactory"/>.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="CreateScopeAsync"/> opens the connection eagerly for backward compatibility.
-/// <see cref="CreateScope"/> creates a scope with a <strong>closed</strong> connection that
-/// opens lazily on first use via <see cref="IDataConnectionScope.EnsureOpenAsync"/>,
-/// avoiding synchronous thread-pool blocking during connection establishment.
+/// <see cref="CreateScope"/> and <see cref="CreateScopeAsync"/> create a scope that leases a connection per command
+/// from the factory's <see cref="IDataConnectionFactory.DataSource"/> (pinning one only for a transaction, or for
+/// the scope's lifetime when the factory was created with <c>pinConnection</c>). <see cref="CreateOpenScope"/> and
+/// <see cref="CreateOpenScopeAsync"/> open a connection first and create a scope pinned to it.
 /// </para>
 /// </remarks>
-/// <param name="connectionFactory">The factory used to create database connections.</param>
-/// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
-public sealed class DataConnectionScopeFactory(IDataConnectionFactory connectionFactory) : IDataConnectionScopeFactory
+public sealed class DataConnectionScopeFactory : IDataConnectionScopeFactory
 {
-	private readonly IDataConnectionFactory _connectionFactory = connectionFactory
-		?? throw new ArgumentNullException(nameof(connectionFactory));
+	private readonly IDataConnectionFactory _connectionFactory;
+	private readonly bool _pinConnection;
+
+	/// <summary>
+	/// Initializes a factory whose scopes lease a connection per command.
+	/// </summary>
+	/// <param name="connectionFactory">The factory used to create database connections.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
+	public DataConnectionScopeFactory(IDataConnectionFactory connectionFactory)
+		: this(connectionFactory, pinConnection: false)
+	{
+	}
+
+	/// <summary>
+	/// Initializes a factory whose scopes lease a connection per command, or keep one for their lifetime.
+	/// </summary>
+	/// <param name="connectionFactory">The factory used to create database connections.</param>
+	/// <param name="pinConnection"><see langword="true"/> to run every command of a scope on one connection, for
+	/// session state (<c>SET</c> options, temporary tables) that must outlive a command.</param>
+	/// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
+	public DataConnectionScopeFactory(IDataConnectionFactory connectionFactory, bool pinConnection)
+	{
+		_connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
+		_pinConnection = pinConnection;
+	}
 
 	/// <inheritdoc />
-	public async Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default)
-	{
-		DbConnection connection = await _connectionFactory
-			.CreateConnectionAsync(cancellationToken)
-			.ConfigureAwait(false);
-
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
-	}
+	public Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default) =>
+		Task.FromResult(CreateScope());
 
 	/// <inheritdoc/>
 	public async Task<IDataConnectionScope> CreateOpenScopeAsync(CancellationToken cancellationToken = default)
@@ -58,21 +73,10 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 	}
 
 	/// <inheritdoc />
-	/// <remarks>
-	/// Creates a scope with a closed connection. The connection will be opened
-	/// asynchronously on first use via <see cref="IDataConnectionScope.EnsureOpenAsync"/>.
-	/// This avoids blocking a thread-pool thread during connection establishment.
-	/// </remarks>
-	public IDataConnectionScope CreateScope()
-	{
-		DbConnection connection = _connectionFactory.CreateConnection();
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
-	}
+	public IDataConnectionScope CreateScope() =>
+		new DataConnectionScope(_connectionFactory.DataSource, _connectionFactory.Dialect, _pinConnection);
 
 	/// <inheritdoc />
-	public IDataConnectionScope CreateOpenScope()
-	{
-		DbConnection connection = _connectionFactory.CreateOpenConnection();
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
-	}
+	public IDataConnectionScope CreateOpenScope() =>
+		new DataConnectionScope(_connectionFactory.CreateOpenConnection(), _connectionFactory.Dialect);
 }

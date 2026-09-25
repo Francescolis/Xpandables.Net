@@ -25,10 +25,22 @@ namespace System.Data;
 /// Implementations of this interface should use <see cref="DbProviderFactories"/> to create
 /// connections based on the registered provider. The factory is responsible for creating
 /// connections but not for managing their lifecycle - that responsibility belongs to
-/// <see cref="IDataConnectionScope"/>.
+/// <see cref="IDataConnectionScope"/>, which leases them from <see cref="DataSource"/>.
 /// </remarks>
 public interface IDataConnectionFactory
 {
+	/// <summary>
+	/// Gets the data source the connection scopes lease their connections from.
+	/// </summary>
+	/// <remarks>
+	/// <para>The same instance on every call. <see cref="DataConnectionFactory"/> returns the provider's own
+	/// (<see cref="DbProviderFactory.CreateDataSource(string)"/>: a pooled <c>NpgsqlDataSource</c> for Npgsql, for
+	/// instance), and disposes it with itself.</para>
+	/// <para>This default implementation, for factories written before data sources existed, returns a data source
+	/// whose connections come from <see cref="CreateConnection"/>.</para>
+	/// </remarks>
+	DbDataSource DataSource => DataConnectionFactoryDataSource.For(this);
+
 	/// <summary>
 	/// Gets the invariant name of the database provider.
 	/// </summary>

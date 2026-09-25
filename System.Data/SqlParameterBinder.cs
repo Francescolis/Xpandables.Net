@@ -45,7 +45,29 @@ internal static class SqlParameterBinder
 	public static void Apply(DbCommand command, IReadOnlyList<SqlParameter> parameters, SqlDialect dialect)
 	{
 		ArgumentNullException.ThrowIfNull(command);
+		Apply(command.Parameters, command.CreateParameter, parameters, dialect);
+	}
 
+	/// <summary>
+	/// Adds a parameter to <paramref name="command"/> for each entry in <paramref name="parameters"/>, as
+	/// <see cref="Apply(DbCommand, IReadOnlyList{SqlParameter}, SqlDialect)"/> does for a command.
+	/// </summary>
+	/// <param name="command">The batch command to add parameters to. Its provider must be able to create them
+	/// (<see cref="DbBatchCommand.CanCreateParameter"/>).</param>
+	/// <param name="parameters">The parameters to bind.</param>
+	/// <param name="dialect">The dialect that decides how a CLR type maps to a <see cref="DbType"/>.</param>
+	public static void Apply(DbBatchCommand command, IReadOnlyList<SqlParameter> parameters, SqlDialect dialect)
+	{
+		ArgumentNullException.ThrowIfNull(command);
+		Apply(command.Parameters, command.CreateParameter, parameters, dialect);
+	}
+
+	private static void Apply(
+		DbParameterCollection target,
+		Func<DbParameter> createParameter,
+		IReadOnlyList<SqlParameter> parameters,
+		SqlDialect dialect)
+	{
 		if (parameters.Count == 0)
 		{
 			return;
@@ -62,7 +84,7 @@ internal static class SqlParameterBinder
 					"and has no value. Bind the compiled query with its arguments before executing it.");
 			}
 
-			DbParameter dbParam = command.CreateParameter();
+			DbParameter dbParam = createParameter();
 			dbParam.ParameterName = param.Name;
 
 			// Apply direction (Input, Output, InputOutput, ReturnValue)
@@ -75,7 +97,7 @@ internal static class SqlParameterBinder
 				// rewrites the internal metatype — and would defeat Npgsql's array inference, which
 				// only runs when nothing has been set.
 				ApplyCollection(dbParam, param);
-				command.Parameters.Add(dbParam);
+				target.Add(dbParam);
 				continue;
 			}
 
@@ -115,7 +137,7 @@ internal static class SqlParameterBinder
 				dbParam.Scale = param.Scale;
 			}
 
-			command.Parameters.Add(dbParam);
+			target.Add(dbParam);
 		}
 	}
 

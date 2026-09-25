@@ -20,7 +20,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Primitives;
 
 namespace System.Data;
 
@@ -28,13 +27,14 @@ namespace System.Data;
 /// Provides a factory for creating database connection instances based on configuration settings.
 /// </summary>
 /// <remarks>This class manages a collection of database connection factories, allowing retrieval based on
-/// connection string names and provider invariant names. It automatically clears the factory cache when the
-/// configuration changes, ensuring that the latest settings are used.</remarks>
+/// connection string names and provider invariant names. The connection string is read from the configuration on
+/// every call, and factories are cached by provider and connection string: a changed connection string gets a new
+/// factory, an unchanged one keeps its factory — and the connection pool of its <see cref="DbDataSource"/> — across
+/// configuration reloads. Disposing the provider disposes the factories, and so their data sources.</remarks>
 public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvider, IDisposable
 {
 	private readonly IConfiguration _configuration;
-	private readonly ConcurrentDictionary<string, IDataConnectionFactory> _factories;
-	private readonly IDisposable _reloadSubscription;
+	private readonly ConcurrentDictionary<string, DataConnectionFactory> _factories;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="DataConnectionFactoryProvider"/> class.
@@ -43,11 +43,9 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 	public DataConnectionFactoryProvider(IConfiguration configuration)
 	{
 		_configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-		_factories = new ConcurrentDictionary<string, IDataConnectionFactory>(StringComparer.OrdinalIgnoreCase);
-
-		_reloadSubscription = ChangeToken.OnChange(
-			() => _configuration.GetReloadToken(),
-			() => _factories.Clear());
+		// Ordinal: two connection strings differing only in case (a password, a file name on Linux) are two
+		// databases, and must not share a factory.
+		_factories = new ConcurrentDictionary<string, DataConnectionFactory>(StringComparer.Ordinal);
 	}
 
 	/// <inheritdoc />
@@ -123,7 +121,18 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 	}
 
 	/// <inheritdoc />
-	public void Dispose() => _reloadSubscription.Dispose();
+	// ponytail: the factory of a connection string that a reload replaced stays cached, and its data source alive,
+	// until the provider is disposed — scopes created before the reload may still lease from it. Bounded by the
+	// number of distinct connection strings the application ever reads; evict with reference counting if that grows.
+	public void Dispose()
+	{
+		foreach (DataConnectionFactory factory in _factories.Values)
+		{
+			factory.Dispose();
+		}
+
+		_factories.Clear();
+	}
 
 	private static string ResolveProviderInvariantName(string connectionString, string? providerInvariantName)
 	{

@@ -23,9 +23,11 @@ namespace System.Data;
 /// database connections using <see cref="DbProviderFactories"/>.
 /// </summary>
 /// <remarks>
-/// This factory uses the registered <see cref="DbProviderFactory"/> to create connections.
-/// Ensure the provider is registered before using this factory by calling 
-/// <c>DbProviderFactories.RegisterFactory</c>.
+/// <para>This factory uses the registered <see cref="DbProviderFactory"/> to create connections.
+/// Ensure the provider is registered before using this factory by calling
+/// <c>DbProviderFactories.RegisterFactory</c>.</para>
+/// <para>Its <see cref="DataSource"/> is the provider's (<see cref="DbProviderFactory.CreateDataSource(string)"/>),
+/// created on first use and disposed with the factory.</para>
 /// </remarks>
 /// <param name="providerInvariantName">The invariant name of the database provider
 /// (e.g., <see cref="DbProviders.MsSqlServer.InvariantName"/>).</param>
@@ -35,9 +37,12 @@ namespace System.Data;
 /// Thrown when <paramref name="providerInvariantName"/> or <paramref name="connectionString"/> is null or empty.
 /// </exception>
 public sealed class DataConnectionFactory(string providerInvariantName, string connectionString, SqlDialect dialect)
-	: IDataConnectionFactory
+	: IDataConnectionFactory, IDisposable, IAsyncDisposable
 {
 	private readonly DbProviderFactory _providerFactory = DbProviders.GetFactory(providerInvariantName);
+	private readonly Lock _dataSourceLock = new();
+	private DbDataSource? _dataSource;
+	private int _disposed;
 
 	/// <summary>
 	/// Initializes a factory whose dialect is inferred from <paramref name="providerInvariantName"/>.
@@ -76,6 +81,57 @@ public sealed class DataConnectionFactory(string providerInvariantName, string c
 
 	/// <inheritdoc />
 	public SqlDialect Dialect { get; } = dialect;
+
+	/// <inheritdoc />
+	/// <exception cref="ObjectDisposedException">Thrown when the factory has been disposed.</exception>
+	public DbDataSource DataSource
+	{
+		get
+		{
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+			if (Volatile.Read(ref _dataSource) is { } dataSource)
+			{
+				return dataSource;
+			}
+
+			// Under a lock: a provider data source owns a connection pool, and a second one created by a racing
+			// caller would never be disposed.
+			lock (_dataSourceLock)
+			{
+				return _dataSource ??= _providerFactory.CreateDataSource(ConnectionString);
+			}
+		}
+	}
+
+	/// <summary>Disposes the data source, closing the connections of its pool.</summary>
+	public void Dispose()
+	{
+		if (Interlocked.Exchange(ref _disposed, 1) == 0)
+		{
+			TakeDataSource()?.Dispose();
+		}
+	}
+
+	/// <summary>Disposes the data source, closing the connections of its pool.</summary>
+	/// <returns>A task that completes when the data source is disposed.</returns>
+	public async ValueTask DisposeAsync()
+	{
+		if (Interlocked.Exchange(ref _disposed, 1) == 0 && TakeDataSource() is { } dataSource)
+		{
+			await dataSource.DisposeAsync().ConfigureAwait(false);
+		}
+	}
+
+	private DbDataSource? TakeDataSource()
+	{
+		lock (_dataSourceLock)
+		{
+			DbDataSource? dataSource = _dataSource;
+			_dataSource = null;
+			return dataSource;
+		}
+	}
 
 	/// <inheritdoc />
 	public DbConnection CreateConnection()
