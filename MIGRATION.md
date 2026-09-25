@@ -159,7 +159,12 @@ Register the memento types with the event types (`services.AddXEventTypes(assemb
 6. **Unit of work.** Register it with `AddXDataUnitOfWork()`: it runs on the request's connection scope, shared
    with the injected repositories, so their writes join its transaction. Do not dispose that scope yourself.
 7. **Repositories** are Scoped by default; replace a `ServiceLifetime.Singleton` registration by Scoped.
-8. **Named databases.** Register the provider's data source under a key, then the database and its repositories:
+8. **Logs.** A successful command is logged at `Debug`; set
+   `services.Configure<DataCommandInterceptorOptions>(o => o.ExecutedLogLevel = LogLevel.Information)` to keep
+   the previous level.
+9. **Joined predicates.** Under native AOT, write predicates over several joined entities as one lambda
+   (`Where<A, B>((e, a, b) => ...)`) rather than `Where<A>(...)` then `Where<B>(...)`.
+10. **Named databases.**Register the provider's data source under a key, then the database and its repositories:
 
    ```csharp
    services.AddNpgsqlDataSource(connectionString, serviceKey: "main");
@@ -230,7 +235,7 @@ come from.
 1. `DataRepository`, `DataUnitOfWork` and the event stores still map rows reflectively and remain annotated
    `RequiresUnreferencedCode`; the SQL builders, connection scopes, leases and scalar mapping are free of
    annotations. `AddXDataSource` and `AddXDataRepository<TData>(name)` register them, and are annotated too.
-   `OutboxStore` and `AddXOutboxStore` remain annotated `RequiresDynamicCode`.
+   `OutboxStore` and its registrations no longer require dynamic code.
 2. In ASP.NET Core, test for `HttpValidationProblemDetails` where code tested for `ValidationProblemDetails`.
 
 ---

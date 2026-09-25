@@ -200,6 +200,30 @@ the first request for the application's lifetime.
 before the next command of the same transaction. Register the unit of work with `AddXDataUnitOfWork()`. Register
 repositories as Scoped or Transient.
 
+### System.Data: mapping and SQL
+
+- A successful command is logged at `Debug` by default (`DataCommandInterceptorOptions.ExecutedLogLevel`); it was
+  `Information`.
+- On PostgreSQL a set is always `= ANY(@p)`, one array parameter; `UseCollectionParameters` and
+  `CollectionParameterThreshold` no longer apply there.
+- The SQL of a client-side selector selects only the columns it reads (for an entity created without constructor
+  arguments): a custom `IDataSqlMapper` receives only those.
+- A null column read into a non-nullable constructor parameter gives it its default instead of throwing.
+- Under native AOT, predicates over two different joined entities combined by two calls throw
+  `NotSupportedException`; write them as one lambda.
+- `QueryFirst*` and `QuerySingle*` add a limit (`LIMIT`, `TOP`, `FETCH FIRST`) to a query built with `DataQuery`.
+- A builder that overrides `BuildSelect` or `BuildCount` overrides `BuildSelectAndCount` too; one that overrides
+  `BuildSetClause` sees a compiled query's constant UPDATE translated once per set of properties.
+
+**Why.** Logging every command at `Information` buried everything else; an `IN` list's text changed with the size
+of the set, so PostgreSQL planned it again for every size; reading every column for a selector that uses two
+wasted the transfer; the null argument threw from inside a compiled factory; the combination of predicates built a
+delegate type at run time, which native AOT cannot.
+
+**Migration.** Set `ExecutedLogLevel = LogLevel.Information` to keep the previous logs. Write predicates over
+several joined entities as one lambda (`Where<A, B>`). Override `BuildSelectAndCount` in a builder overriding
+`BuildSelect` or `BuildCount`.
+
 ### Handlers: authorization, cancellation and behaviors
 
 - A request that names `IAuthorizedRequest.PolicyName` is refused unless an `IPipelinePolicyEvaluator` is

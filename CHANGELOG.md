@@ -399,6 +399,53 @@ database-backed ones run against PostgreSQL, SQL Server and SQLite.
 - `AotProbe` gains the `data-leases` stage: a transaction on one pinned connection that refuses an overlapping
   lease, and concurrent counts on leases of their own, from the provider's data source.
 
+### Xpandables.Data — mapping and SQL
+
+- **Changed** the joined `Where`, `OrWhere` and `WhereNot` overloads no longer require dynamic code: predicates are
+  combined into a lambda of the delegate type of the predicate naming every joined entity. Predicates over two
+  different joined entities (`Where<A>` then `Where<B>`) still combine where dynamic code is supported, and throw
+  `NotSupportedException` naming the one-lambda form (`Where<A, B>`) under native AOT.
+- **Changed** a row is materialised by a plan compiled once per result type and result-set shape, shared by every
+  reader of that shape: value columns of the member's type are read with the reader's typed getter (no boxing),
+  references once, and no dictionary or column name is looked up per row. `IDataSqlMapper.CreateMaterializer`
+  resolves the plan once per reader, which the repository now does; its default implementation maps row by row.
+  The mapper's caches are bounded.
+- **Changed** a client-side selector is compiled once per structure: selectors that differ only in the values they
+  capture — a query rebuilt per call — share one compiled delegate. Its SQL selects only the columns the selector
+  reads, when the entity is created without constructor arguments.
+- **Changed** wrapper types (strongly-typed identifiers) are converted through a compiled delegate, reading and
+  writing, instead of `MethodInfo.Invoke` per value.
+- **Changed** a null column read into a non-nullable constructor parameter gives it its default; it threw
+  `NullReferenceException`.
+- **Changed** an INSERT's table, columns, getters and statement are resolved once per entity type and builder
+  (`DataSqlBuilderBase.GetInsertShape`), instead of `GetProperty`, `GetCustomAttribute` and `GetValue` per call.
+- **Added** `IDataSqlBuilder.BuildSelectAndCount` (`SqlPagedQueryResult`): the SELECT and COUNT of a paged query
+  from one translation. `QueryPagedAsync` and compiled queries use it; a compiled query builds both when it first
+  meets a builder.
+- **Changed** a compiled query's UPDATE whose updater sets constant values is translated once per set of updated
+  properties; each execution binds its values.
+- **Changed** PostgreSQL always binds a set as one array parameter (`= ANY(@p)`), whatever its size:
+  `UseCollectionParameters` and `CollectionParameterThreshold` no longer apply to it. **Added** a compiled query may
+  take the set as an argument on PostgreSQL (`args.Ids.Contains(e.Id)`); the other dialects still refuse it.
+- **Changed** `QueryFirstAsync` and `QueryFirstOrDefaultAsync` read one row in their SQL, `QuerySingleAsync` and
+  `QuerySingleOrDefaultAsync` two; a query limited to one row runs with `CommandBehavior.SingleRow`.
+- **Added** `DataCommandInterceptorOptions.ExecutedLogLevel`. **Changed** a successful command is logged at `Debug` by
+  default (it was `Information`); a slow one stays a warning, and nothing is formatted at a level the logger does
+  not write. **Fixed** the interceptor's messages, whose dashes were replacement characters.
+- **Changed** the SQL builders reuse one `StringBuilder` per thread.
+- **Measured** (`RepositoryBenchmarks`, over `FakeDataSource`, whose reader boxes as providers do; before → after,
+  same session): 1 000 entities 194 → 64 µs and 195 → 67 KB; a server projection 155 → 57 µs; a client projection
+  in a query rebuilt per call 565 → 102 µs; a page of 20 with its total 179 → 67 µs; an `IN` over 10 values
+  92 → 40 µs; an insert 3.2 → 1.1 µs and 4.2 → 1.6 KB. The per-row `MapToResult` of 100 entities: 18.1 → 10.8 µs
+  on a provider reader, 32.6 → 28.8 µs on a `DataTableReader`.
+- `AotProbe` gains the `data-joins` stage: the outbox claim's filter over a joined row, and the refused
+  combination of predicates over two different joined entities, in the native binary.
+
+### Xpandables.Events — native AOT, continued
+
+- **Changed** `[RequiresDynamicCode]` removed from `OutboxStore`, `AddXOutboxStore` and `AddXAllEventStores`: the
+  claim's filter over a joined row no longer builds a delegate type at run time.
+
 ## v10.0.16 - 2026-09-24
 
 Security and corruption fixes. No public API is removed or changed; the behaviour changes are listed
