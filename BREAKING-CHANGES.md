@@ -488,10 +488,13 @@ to completion against a pipe nobody reads.
 derived from one and released with `Dispose()` leaked it (an HTTP response, a `PipeReader`).
 
 **Migration.** None for code that already disposes asynchronously. A source implementing both interfaces now
-sees `DisposeAsync()` instead of `Dispose()` from a synchronous `Dispose()`, so both must release it. A source whose
-`DisposeAsync()` throws synchronously (a compiler-generated async iterator disposed while a `MoveNextAsync` is in flight throws
-`NotSupportedException`) now makes `Dispose()` throw, as `DisposeAsync()` already did; do not dispose a sequence
-while it is being enumerated.
+sees `DisposeAsync()` instead of `Dispose()` from a synchronous `Dispose()`, so both must release it. When that
+`DisposeAsync()` completes asynchronously, `Dispose()` returns before the source is released and cannot throw its
+failure; await `DisposeAsync()` on the derived sequence when the release must be complete or its failure observed.
+A source whose `DisposeAsync()` throws synchronously (a compiler-generated async iterator disposed while a
+`MoveNextAsync` is in flight throws `NotSupportedException`) now makes `Dispose()` throw, as `DisposeAsync()` already
+did, when the rest of the release also completes synchronously; do not dispose a sequence while it is being
+enumerated.
 
 ## 10.0.15
 
