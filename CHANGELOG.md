@@ -181,6 +181,13 @@
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Added** the paged-operator drift test (System.Generators.Tests): it fails when
   `System.AsyncPaged/System.Linq/Generated/` is out of date; `XPANDABLES_REGENERATE=1` rewrites it.
+- **Changed** paged `Take`, `Skip`, `TakeLast`, `SkipLast`, `Take(Range)` and `Chunk` are generated from
+  `System.Linq.AsyncEnumerable`: a negative count gives an empty sequence (`Take`, `TakeLast`) or the source itself
+  (`Skip`, `SkipLast`) instead of throwing, and `Take(Range)` stops exactly at the end index and streams ranges
+  counted from the end. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** paged operator results now forward disposal: disposing a result disposes the paged source it wraps,
+  once (sequences passed as `second`/`inner` are not disposed). Two results built on one source share it. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

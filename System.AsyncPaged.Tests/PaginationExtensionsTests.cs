@@ -24,13 +24,6 @@ public sealed class PaginationExtensionsTests
     }
 
     [Fact]
-    public void Take_NegativeCount_ThrowsArgumentOutOfRange()
-    {
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
-        Assert.Throws<ArgumentOutOfRangeException>(() => source.Take(-1));
-    }
-
-    [Fact]
     public async Task Take_ZeroCount_ReturnsEmpty()
     {
 		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
@@ -65,13 +58,6 @@ public sealed class PaginationExtensionsTests
     {
         IAsyncPagedEnumerable<int> source = null!;
         Assert.Throws<ArgumentNullException>(() => source.Skip(3));
-    }
-
-    [Fact]
-    public void Skip_NegativeCount_ThrowsArgumentOutOfRange()
-    {
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
-        Assert.Throws<ArgumentOutOfRangeException>(() => source.Skip(-1));
     }
 
     [Fact]
@@ -158,13 +144,6 @@ public sealed class PaginationExtensionsTests
     }
 
     [Fact]
-    public void TakeLast_NegativeCount_ThrowsArgumentOutOfRange()
-    {
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
-        Assert.Throws<ArgumentOutOfRangeException>(() => source.TakeLast(-1));
-    }
-
-    [Fact]
     public async Task TakeLast_ZeroCount_ReturnsEmpty()
     {
 		IAsyncPagedEnumerable<int> source = new[] { 1, 2, 3 }.ToAsyncEnumerable().ToAsyncPagedEnumerable();
@@ -182,13 +161,6 @@ public sealed class PaginationExtensionsTests
 
 		List<int> items = await skipped.ToListAsync();
         Assert.Equal([1, 2, 3], items);
-    }
-
-    [Fact]
-    public void SkipLast_NegativeCount_ThrowsArgumentOutOfRange()
-    {
-		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable();
-        Assert.Throws<ArgumentOutOfRangeException>(() => source.SkipLast(-1));
     }
 
     [Fact]

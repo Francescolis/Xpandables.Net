@@ -531,6 +531,42 @@ Binary compatible: code compiled against 10.0.x keeps calling the BCL method unt
 paged ordered interface does not derive from it): use `var` or `IOrderedAsyncPagedEnumerable<T>`, or call
 `AsyncEnumerable.OrderBy(paged, …)` explicitly to keep the BCL type.
 
+### Paged `Take`, `Skip`, `TakeLast`, `SkipLast` accept negative counts; `Take(Range)` streams
+
+| Before | After |
+|---|---|
+| `paged.Take(-1)` and `paged.TakeLast(-1)` threw `ArgumentOutOfRangeException` (`count`) at the call | an empty sequence; the source is never enumerated |
+| `paged.Skip(-1)` and `paged.SkipLast(-1)` threw `ArgumentOutOfRangeException` | `paged` itself is returned (same instance, strategy and disposal), as for `Skip(0)` |
+| `paged.Take(1..3)` pulled one element past index 3 before stopping | stops after the third element |
+| `paged.Take(..^1)` (any range with an index from the end) buffered the whole source before the first element | streams, holding at most `n` elements for `^n` |
+| `paged.Take(^0..^0)`, `paged.Take(^1..^3)` enumerated the whole source to yield nothing | empty without enumerating the source |
+
+**Why.** These operators are now produced from `System.Linq.AsyncEnumerable` (generated overloads, see the
+System.AsyncPaged README). The BCL treats a negative count as zero, and the same call must behave the same on a
+paged and on a plain `IAsyncEnumerable<T>`. The range changes remove extra pulls (one more database row) and
+unbounded buffering.
+
+**Migration.** Code that relied on the exception must validate the count itself
+(`ArgumentOutOfRangeException.ThrowIfNegative(count)`) before calling the operator.
+
+### Paged operator results dispose their source (disposal forwarding and fan-out)
+
+| Before | After |
+|---|---|
+| disposing the result of a paged operator (`paged.Take(…)`, `paged.Where(…)`, …) disposed only its own iterator; the paged source stayed undisposed | disposing the result disposes its paged source, exactly once however often it is disposed; a chain disposes down to the root |
+| sequences passed as `second`, `inner` or `third` were not disposed | unchanged: they are never disposed, as in the BCL |
+| `var a = p.Where(…); var b = p.Select(…); await a.DisposeAsync();` left `p`, and so `b`, usable | disposing `a` disposes `p`, so `b` is broken (fan-out) |
+
+`Skip(0)`, `SkipLast(0)` and negative `Skip`/`SkipLast` counts return the source itself, so disposing their result
+disposes the source directly.
+
+**Why.** The contract of `IAsyncPagedEnumerable<T>` says wrappers must forward disposal; operator results broke it
+and leaked the root (an HTTP response, a `PipeReader`, a database reader). Every derived paged sequence is now built
+with one internal helper that owns its source (spec 3.5).
+
+**Migration.** When several results share one paged source, do not dispose each branch: dispose the source once,
+after every branch is done, or give each branch its own source.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
