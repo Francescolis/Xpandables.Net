@@ -11,3 +11,7 @@ XDQ003 | Usage | Error | int property cannot carry a paging marker
 XSR001 | Usage | Warning | Service type has no accessible parameterless constructor
 XCT001 | Usage | Error | Duplicate cache type name
 XCT002 | Usage | Error | Cache type name is empty
+XPG001 | Usage | Error | Paged counterpart missing
+XPG002 | Usage | Error | Owning class must be partial
+XPG003 | Usage | Error | Required type not found
+XPG004 | Usage | Error | Operator claimed twice

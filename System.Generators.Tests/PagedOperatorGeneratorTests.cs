@@ -1,0 +1,230 @@
+﻿namespace System.Generators.Tests;
+
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Xunit;
+
+/// <summary>
+/// Covers <see cref="PagedOperatorGenerator"/> over stub compilations: a small <c>AsyncEnumerable</c> stands in for
+/// the BCL, so each test controls exactly which operators exist and which are written by hand.
+/// </summary>
+public sealed class PagedOperatorGeneratorTests
+{
+	/// <summary>The paged surface and the helpers generated code binds to (System.AsyncPaged in production).</summary>
+	private const string PagedStubs = """
+		#nullable enable
+		namespace System.Collections.Generic
+		{
+			public interface IAsyncPagedEnumerable<out T> : IAsyncEnumerable<T> { }
+			public interface IOrderedAsyncPagedEnumerable<out T> : IAsyncPagedEnumerable<T> { }
+		}
+
+		namespace System.Linq
+		{
+			[System.AttributeUsage(System.AttributeTargets.Class)]
+			internal sealed class OwnsPagedOperatorsAttribute(params string[] names) : System.Attribute
+			{
+				public string[] Names { get; } = names;
+			}
+
+			internal static class PagedOperators
+			{
+				internal static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Wrap<TSource, TResult>(
+					System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+					System.Collections.Generic.IAsyncEnumerable<TResult> result) => throw null!;
+
+				internal static System.Collections.Generic.IOrderedAsyncPagedEnumerable<T> WrapOrdered<T>(
+					System.Collections.Generic.IAsyncPagedEnumerable<T> source,
+					IOrderedAsyncEnumerable<T> ordered) => throw null!;
+			}
+		}
+		""";
+
+	/// <summary>A BCL stand-in covering every shape the emitter must reproduce.</summary>
+	private const string BclStubs = """
+		#nullable enable
+		using System.Collections.Generic;
+		using System.Threading;
+		using System.Threading.Tasks;
+
+		namespace System.Linq
+		{
+			public interface IOrderedAsyncEnumerable<out TElement> : IAsyncEnumerable<TElement>
+			{
+				IOrderedAsyncEnumerable<TElement> CreateOrderedAsyncEnumerable<TKey>(Func<TElement, TKey> keySelector, IComparer<TKey>? comparer, bool descending);
+			}
+
+			public static class AsyncEnumerable
+			{
+				public static IAsyncEnumerable<TSource> Where<TSource>(this IAsyncEnumerable<TSource> source, Func<TSource, bool> predicate) => throw null!;
+				public static IAsyncEnumerable<TSource> Take<TSource>(this IAsyncEnumerable<TSource> source, int count) => throw null!;
+				public static IAsyncEnumerable<TResult> Cast<TResult>(this IAsyncEnumerable<object?> source) => throw null!;
+				public static IAsyncEnumerable<TSource?> DefaultIfEmpty<TSource>(this IAsyncEnumerable<TSource> source) => throw null!;
+				public static IAsyncEnumerable<(TFirst First, TSecond Second)> Zip<TFirst, TSecond>(this IAsyncEnumerable<TFirst> first, IAsyncEnumerable<TSecond> second) => throw null!;
+				public static IAsyncEnumerable<TSource> Pad<TSource>(this IAsyncEnumerable<TSource> source, int count = 3, string label = "x", StringComparison mode = StringComparison.Ordinal, params TSource[] values) => throw null!;
+				public static IAsyncEnumerable<KeyValuePair<TKey, int>> CountBy<TSource, TKey>(this IAsyncEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TKey>> keySelector, IEqualityComparer<TKey>? keyComparer = null) where TKey : notnull => throw null!;
+				public static IOrderedAsyncEnumerable<TSource> OrderBy<TSource, TKey>(this IAsyncEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer = null) => throw null!;
+				public static IOrderedAsyncEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer = null) => throw null!;
+				public static IAsyncEnumerable<TSource> Shuffle<TSource>(this IAsyncEnumerable<TSource> source) => throw null!;
+				public static ValueTask<int> CountAsync<TSource>(this IAsyncEnumerable<TSource> source, CancellationToken cancellationToken = default) => throw null!;
+			}
+		}
+		""";
+
+	/// <summary>The owning classes; ThenBy (an ordered receiver, never generatable) is written by hand.</summary>
+	private const string Owners = """
+		#nullable enable
+		using System.Collections.Generic;
+
+		namespace System.Linq
+		{
+			[OwnsPagedOperators("Where", "Take", "Cast", "DefaultIfEmpty", "Zip", "Pad", "CountBy")]
+			public static partial class SetExtensions
+			{
+			}
+
+			[OwnsPagedOperators("OrderBy", "ThenBy")]
+			public static partial class OrderingExtensions
+			{
+				public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer) => throw null!;
+			}
+		}
+		""";
+
+	private const string OwnersWithoutThenBy = """
+		namespace System.Linq
+		{
+			[OwnsPagedOperators("Where", "Take", "Cast", "DefaultIfEmpty", "Zip", "Pad", "CountBy")]
+			public static partial class SetExtensions
+			{
+			}
+
+			[OwnsPagedOperators("OrderBy", "ThenBy")]
+			public static partial class OrderingExtensions
+			{
+			}
+		}
+		""";
+
+	[Fact]
+	public void CompleteSurface_ReportsNoDiagnostic()
+	{
+		(GeneratorDriverRunResult result, _) = Run(PagedStubs, BclStubs, Owners);
+
+		Assert.Empty(result.Diagnostics);
+	}
+
+	[Fact]
+	public void OrderedReceiverWithoutHandWrittenOverload_ReportsXPG001AtTheOwner()
+	{
+		(GeneratorDriverRunResult result, _) = Run(PagedStubs, BclStubs, OwnersWithoutThenBy);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("XPG001", diagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+		Assert.Equal(
+			"AsyncEnumerable.ThenBy<TSource, TKey>(IOrderedAsyncEnumerable<TSource>, Func<TSource, TKey>, IComparer<TKey>?) returns a sequence but has no paged overload and cannot be generated: its receiver is IOrderedAsyncEnumerable<T>, which IOrderedAsyncPagedEnumerable<T> does not implement. Declare it by hand in System.AsyncPaged/System.Linq.",
+			diagnostic.GetMessage(CultureInfo.InvariantCulture));
+		Assert.Equal("Owners.cs", diagnostic.Location.GetLineSpan().Path);
+		Assert.Equal(7, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Fact]
+	public void NonPartialOwner_ReportsXPG002()
+	{
+		string owners = Owners.Replace("public static partial class SetExtensions", "public static class SetExtensions", StringComparison.Ordinal);
+
+		(GeneratorDriverRunResult result, _) = Run(PagedStubs, BclStubs, owners);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("XPG002", diagnostic.Id);
+		Assert.Equal(
+			"'SetExtensions' owns 'Where, Take, Cast, DefaultIfEmpty, Zip, Pad, CountBy' but is not partial; mark it partial",
+			diagnostic.GetMessage(CultureInfo.InvariantCulture));
+		Assert.Equal("Owners.cs", diagnostic.Location.GetLineSpan().Path);
+	}
+
+	[Fact]
+	public void MissingAsyncEnumerable_ReportsXPG003()
+	{
+		(GeneratorDriverRunResult result, _) = Run(PagedStubs, Owners);
+
+		Assert.Contains(result.Diagnostics, static d =>
+			d.Id == "XPG003"
+			&& d.GetMessage(CultureInfo.InvariantCulture) == "'System.Linq.AsyncEnumerable' was not found in the compilation; paged operators cannot be generated"
+			&& d.Location == Location.None);
+	}
+
+	[Fact]
+	public void MissingOwnerAttribute_ReportsXPG003()
+	{
+		string paged = PagedStubs.Replace("OwnsPagedOperatorsAttribute", "SomethingElseAttribute", StringComparison.Ordinal);
+
+		(GeneratorDriverRunResult result, _) = Run(paged, BclStubs);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("XPG003", diagnostic.Id);
+		Assert.Contains("'System.Linq.OwnsPagedOperatorsAttribute' was not found", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NameClaimedByTwoClasses_ReportsXPG004()
+	{
+		const string second = """
+			namespace System.Linq
+			{
+				[OwnsPagedOperators("Where")]
+				public static partial class PaginationExtensions
+				{
+				}
+			}
+			""";
+
+		(GeneratorDriverRunResult result, _) = Run(PagedStubs, BclStubs, Owners, second);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("XPG004", diagnostic.Id);
+		Assert.Equal("'Where' is claimed by both 'PaginationExtensions' and 'SetExtensions'", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+	}
+
+	private static (GeneratorDriverRunResult Result, Compilation Output) Run(params string[] sources)
+	{
+		CSharpParseOptions parseOptions = new CSharpParseOptions(LanguageVersion.Latest, DocumentationMode.Diagnose);
+
+		var compilation = CSharpCompilation.Create(
+			"Xpandables.AsyncPaged",
+			sources.Select((s, i) => CSharpSyntaxTree.ParseText(s, parseOptions, path: s.Contains("class SetExtensions", StringComparison.Ordinal) ? "Owners.cs" : $"Source{i}.cs")),
+			GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+		GeneratorDriver driver = CSharpGeneratorDriver
+			.Create([new PagedOperatorGenerator().AsSourceGenerator()], parseOptions: parseOptions)
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+
+		return (driver.GetRunResult(), output);
+	}
+
+	/// <summary>
+	/// The core library only: <c>IAsyncEnumerable&lt;T&gt;</c> and the delegate, comparer and tuple types live there,
+	/// while the real <c>System.Linq.AsyncEnumerable</c> assembly is left out so the stub is the only BCL surface.
+	/// </summary>
+	private static MetadataReference[] GetReferences()
+	{
+		var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { typeof(object).Assembly.Location };
+		foreach (string name in new[] { "netstandard", "System.Runtime" })
+		{
+			paths.Add(Assembly.Load(name).Location);
+		}
+
+		return [.. paths.Select(static p => MetadataReference.CreateFromFile(p))];
+	}
+}
