@@ -201,6 +201,9 @@
 - **Changed** paged `ExceptBy`, `IntersectBy`, `UnionBy` are generated from `System.Linq.AsyncEnumerable`: BCL
   parameter names (`first`, `second`), receiver validated first, `ExceptBy` enumerates `first` before `second`.
   See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `GroupBy` (8 overloads) is generated from `System.Linq.AsyncEnumerable`: a `null` key forms its
+  own group instead of throwing, groupings are the BCL's read-only groupings, and `where TKey : notnull` is gone.
+  See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

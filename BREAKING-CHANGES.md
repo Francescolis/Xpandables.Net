@@ -635,6 +635,24 @@ Output is unchanged.
 
 **Migration.** Binary compatible. Replace `other:` with `second:` and a named receiver `source:` with `first:`.
 
+### Paged `GroupBy`: `null` keys form a group; groupings are the BCL's read-only groupings
+
+| | Before | After |
+|---|---|---|
+| key selector returning `null` (sync) | `InvalidOperationException("Key selector returned null …")` | the `null` key forms its own group |
+| key selector returning `null` (async overloads) | `ArgumentNullException` (`key`) | the `null` key forms its own group |
+| grouping objects | a private `record` (value equality over key and list reference), not an `IList<T>` | the BCL grouping: reference equality, implements a read-only `IList<T>` (mutation throws `NotSupportedException`) |
+| `resultSelector` input | a mutable `List<TSource>` | the read-only grouping |
+| both `source` and `keySelector` null (`GroupBy(keySelector, elementSelector, resultSelector)`) | `ParamName == "keySelector"` | `"source"` |
+| `where TKey : notnull` on the 8 comparer/async overloads | present | removed (the three one-selector overloads keep it for now) |
+
+**Why.** The eight overloads are generated from `System.Linq.AsyncEnumerable`; the three shorter overloads forward to
+them, so every paged `GroupBy` behaves like the BCL.
+
+**Migration.** Code catching the exceptions to detect a `null` key must test for the `null` group instead. Code
+that mutated the list handed to `resultSelector`, or compared groupings by value, must copy the elements
+(`items.ToList()`) first.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
