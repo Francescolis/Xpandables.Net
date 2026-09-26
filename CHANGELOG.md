@@ -150,6 +150,10 @@
   resumed inside that value and read its own property names — including a nested `items` — as if they were
   top-level. Such a value now also rewinds to its property name and waits for the whole value, as `pagination`
   already did.
+- **Fixed** `JsonSerializer.SerializeAsyncPaged`: the batch flushes of `FlushStrategy` only advanced the
+  `PipeWriter` (`Utf8JsonWriter.FlushAsync` does not flush the pipe), so nothing reached the stream or the HTTP
+  response before the last item and the whole payload was buffered in memory. Each batch now flushes the pipe;
+  the cadence (`FlushStrategy`) is unchanged.
 
 ## v10.0.15 - 2026-09-12
 

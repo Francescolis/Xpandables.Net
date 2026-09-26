@@ -459,6 +459,22 @@ sequence obtained from a `Stream` overload. Dispose the returned sequence (a `us
 or a synchronous `Dispose()` where only that is available) instead of disposing the `Stream` yourself; the
 sequence now owns the stream and disposing it is what releases it.
 
+### `JsonSerializer.SerializeAsyncPaged` now flushes the pipe on every `FlushStrategy` batch
+
+| Before | After |
+|---|---|
+| Each `FlushStrategy` batch (200/100/50/25 items, or 32 KB pending) called only `Utf8JsonWriter.FlushAsync`, which advances the `PipeWriter` but does not make the bytes readable; the whole payload stayed buffered until the final flush | Each batch also calls `PipeWriter.FlushAsync`, so its bytes reach the underlying stream, socket, or HTTP response as soon as the batch is written |
+
+**Why.** `Utf8JsonWriter.FlushAsync` over a `PipeWriter` only calls `Advance`; nothing becomes observable to a
+reader on the other end of the pipe until `PipeWriter.FlushAsync` runs. The batch cadence `FlushStrategy` computes
+is meant to be observable by streaming clients (progressive rendering, chunked HTTP responses); without this fix it
+never was, and the entire serialized payload was held in memory until the last item.
+
+**Migration.** None for callers of the public serialization APIs; the wire format and `FlushStrategy` cadence are
+unchanged. A caller composing directly on the underlying `PipeWriter`/stream now sees data arrive in batches
+instead of all at once at the end, and a failure partway through a stream-based host (for example
+`AspNetCore.AsyncPaged`) can leave a response already started; see `docs/superpowers/pending-adjustments.md`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

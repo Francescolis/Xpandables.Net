@@ -227,17 +227,7 @@ public static class JsonSerializerExtensions
 
 			if (hasItem)
 			{
-				cancellationToken.ThrowIfCancellationRequested();
-
-				JsonSerializer.Serialize(writer, enumerator.Current, jsonTypeInfo);
-				itemCount++;
-
-				if (flushStrategy.ShouldFlush(itemCount, writer.BytesPending))
-				{
-					await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
-				}
-
-				while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+				do
 				{
 					cancellationToken.ThrowIfCancellationRequested();
 
@@ -246,15 +236,15 @@ public static class JsonSerializerExtensions
 
 					if (flushStrategy.ShouldFlush(itemCount, writer.BytesPending))
 					{
-						await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+						await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
 					}
 				}
+				while (await enumerator.MoveNextAsync().ConfigureAwait(false));
 			}
 
 			writer.WriteEndArray();
 			writer.WriteEndObject();
-			await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
-			await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+			await FlushToPipeAsync(writer, pipeWriter, cancellationToken).ConfigureAwait(false);
 		}
 		finally
 		{
@@ -265,6 +255,18 @@ public static class JsonSerializerExtensions
 
 
 
+
+	// Utf8JsonWriter.FlushAsync over a PipeWriter only advances the pipe (verified on .NET 10): the bytes become
+	// readable - and reach the stream or the network - on PipeWriter.FlushAsync. Every flush point needs both,
+	// or a batch flush buffers the whole response until the end.
+	private static async ValueTask FlushToPipeAsync(
+		Utf8JsonWriter writer,
+		PipeWriter pipeWriter,
+		CancellationToken cancellationToken)
+	{
+		await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+		await pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+	}
 
 	/// <summary>
 	/// Provides adaptive flushing strategy based on dataset size and memory pressure.

@@ -139,6 +139,45 @@ public sealed class PagedJsonRoundTripTests
 
         Assert.Equal([7, 8, 9], items);
     }
+
+    /// <summary>
+    /// <see cref="Utf8JsonWriter.FlushAsync"/> over a <see cref="PipeWriter"/> only advances the pipe; data becomes
+    /// readable (and reaches the network or the stream) on <see cref="PipeWriter.FlushAsync"/>. A batch flush that
+    /// stops at the JSON writer buffers the whole response until the end.
+    /// </summary>
+    [Fact]
+    public async Task SerializeAsyncPaged_FlushesEachBatchToThePipe()
+    {
+        var pipe = new Pipe();
+        bool firstBatchReadable = false;
+
+        IEnumerable<int> Items()
+        {
+            for (int i = 0; i < 201; i++)
+            {
+                if (i == 200)
+                {
+                    // 201 items make batches of 200 (FlushStrategy): the first batch was flushed before
+                    // item 201 is requested.
+                    firstBatchReadable = pipe.Reader.TryRead(out ReadResult read);
+                    if (firstBatchReadable)
+                    {
+                        pipe.Reader.AdvanceTo(read.Buffer.Start);
+                    }
+                }
+
+                yield return i;
+            }
+        }
+
+        IAsyncPagedEnumerable<int> source = AsyncPagedEnumerable.Create(
+            Items().ToAsyncEnumerable(),
+            _ => ValueTask.FromResult(Pagination.FromTotalCount(201)));
+
+        await JsonSerializer.SerializeAsyncPaged(pipe.Writer, source, PagedIntContext.Default.Int32);
+
+        Assert.True(firstBatchReadable);
+    }
 }
 
 [JsonSerializable(typeof(int))]
