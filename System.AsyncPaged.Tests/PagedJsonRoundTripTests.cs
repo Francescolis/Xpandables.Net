@@ -178,6 +178,50 @@ public sealed class PagedJsonRoundTripTests
 
         Assert.True(firstBatchReadable);
     }
+
+    /// <summary>
+    /// A batch flush's <see cref="FlushResult"/> tells the writer whether the reader on the other end of the pipe
+    /// is still there. When the reader completes mid-stream (a client that disconnects), serialization must stop
+    /// feeding the dead pipe instead of enumerating the whole source and completing normally rather than throwing.
+    /// </summary>
+    [Fact]
+    public async Task SerializeAsyncPaged_WhenReaderCompletesMidStream_StopsEnumeratingWithoutThrowing()
+    {
+        var pipe = new Pipe();
+        int moveNextCalls = 0;
+
+        IEnumerable<int> Items()
+        {
+            for (int i = 0; i < 2_001; i++)
+            {
+                moveNextCalls++;
+
+                if (i == 200)
+                {
+                    // Pagination.TotalCount below (999) makes batches of 200 (FlushStrategy): the first batch was
+                    // flushed before item 201 is requested. Read it, then abandon the pipe exactly like a client
+                    // that disconnects mid-stream.
+                    if (pipe.Reader.TryRead(out ReadResult read))
+                    {
+                        pipe.Reader.AdvanceTo(read.Buffer.End);
+                    }
+
+                    pipe.Reader.Complete();
+                }
+
+                yield return i;
+            }
+        }
+
+        IAsyncPagedEnumerable<int> source = AsyncPagedEnumerable.Create(
+            Items().ToAsyncEnumerable(),
+            _ => ValueTask.FromResult(Pagination.FromTotalCount(999)));
+
+        await JsonSerializer.SerializeAsyncPaged(pipe.Writer, source, PagedIntContext.Default.Int32);
+
+        // The next batch boundary (item 400) sees the completed reader and stops: nowhere near all 2,001 items.
+        Assert.True(moveNextCalls < 2_001);
+    }
 }
 
 [JsonSerializable(typeof(int))]

@@ -153,7 +153,9 @@
 - **Fixed** `JsonSerializer.SerializeAsyncPaged`: the batch flushes of `FlushStrategy` only advanced the
   `PipeWriter` (`Utf8JsonWriter.FlushAsync` does not flush the pipe), so nothing reached the stream or the HTTP
   response before the last item and the whole payload was buffered in memory. Each batch now flushes the pipe;
-  the cadence (`FlushStrategy`) is unchanged.
+  the cadence (`FlushStrategy`) is unchanged. Each batch flush also checks the resulting `FlushResult`: if the
+  reader on the other end has completed or canceled, serialization stops enumerating the source instead of
+  producing the rest of the payload into a dead pipe.
 
 ## v10.0.15 - 2026-09-12
 

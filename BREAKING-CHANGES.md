@@ -474,6 +474,9 @@ never was, and the entire serialized payload was held in memory until the last i
 unchanged. A caller composing directly on the underlying `PipeWriter`/stream now sees data arrive in batches
 instead of all at once at the end, and a failure partway through a stream-based host (for example
 `AspNetCore.AsyncPaged`) can leave a response already started; see `docs/superpowers/pending-adjustments.md`.
+Each batch flush also inspects its `FlushResult`, so a reader that completes or cancels mid-stream (a
+disconnected client) now stops the serialization from enumerating the rest of the source instead of running it
+to completion against a pipe nobody reads.
 
 ## 10.0.15
 
