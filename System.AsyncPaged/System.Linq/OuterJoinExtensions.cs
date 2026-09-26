@@ -32,7 +32,8 @@ namespace System.Linq;
 /// by the inner sequence, so the retained metadata describes the source, not the produced count.
 /// </para>
 /// </remarks>
-public static class OuterJoinExtensions
+[OwnsPagedOperators("LeftJoin", "RightJoin")]
+public static partial class OuterJoinExtensions
 {
 	#region LeftJoin
 

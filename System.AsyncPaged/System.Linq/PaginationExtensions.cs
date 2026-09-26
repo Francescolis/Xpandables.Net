@@ -23,7 +23,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides pagination and filtering extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class PaginationExtensions
+[OwnsPagedOperators("Chunk", "Skip", "SkipLast", "SkipWhile", "Take", "TakeLast", "TakeWhile", "Where")]
+public static partial class PaginationExtensions
 {
 	#region Take / Skip
 

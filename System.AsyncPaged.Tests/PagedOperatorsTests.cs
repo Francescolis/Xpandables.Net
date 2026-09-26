@@ -400,6 +400,21 @@ public sealed class PagedOperatorsTests
 		}
 	}
 
+	[Fact]
+	public void OwnerAttribute_ExistsButIsNeverEmittedOnTheOwningClasses()
+	{
+		Type? attribute = typeof(AsyncPagedEnumerable).Assembly.GetType("System.Linq.OwnsPagedOperatorsAttribute");
+		Type[] owners =
+		[
+			typeof(AggregationExtensions), typeof(GroupingExtensions), typeof(JoinExtensions), typeof(OuterJoinExtensions),
+			typeof(OrderingExtensions), typeof(PaginationExtensions), typeof(ProjectionExtensions), typeof(SetByExtensions),
+			typeof(SetExtensions), typeof(TransformationExtensions),
+		];
+
+		Assert.NotNull(attribute);
+		Assert.All(owners, owner => Assert.DoesNotContain(owner.GetCustomAttributesData(), a => a.AttributeType == attribute));
+	}
+
 	// An IAsyncDisposable-only result sequence whose disposal the test scripts.
 	private sealed class DisposalProbe<T> : IAsyncEnumerable<T>, IAsyncDisposable
 	{

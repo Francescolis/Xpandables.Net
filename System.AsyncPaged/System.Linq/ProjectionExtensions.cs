@@ -24,7 +24,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides projection extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class ProjectionExtensions
+[OwnsPagedOperators("Select")]
+public static partial class ProjectionExtensions
 {
 	#region Select / Projection
 

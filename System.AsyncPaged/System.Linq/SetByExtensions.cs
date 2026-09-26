@@ -35,7 +35,8 @@ namespace System.Linq;
 /// when an accurate post-filter count is required.
 /// </para>
 /// </remarks>
-public static class SetByExtensions
+[OwnsPagedOperators("ExceptBy", "IntersectBy", "UnionBy")]
+public static partial class SetByExtensions
 {
 	#region ExceptBy
 

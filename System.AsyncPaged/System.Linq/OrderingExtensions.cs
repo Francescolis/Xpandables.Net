@@ -23,7 +23,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides ordering extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class OrderingExtensions
+[OwnsPagedOperators("Order", "OrderDescending", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "Reverse")]
+public static partial class OrderingExtensions
 {
 	#region OrderBy / OrderByDescending
 

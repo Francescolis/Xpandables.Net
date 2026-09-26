@@ -24,7 +24,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides join extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class JoinExtensions
+[OwnsPagedOperators("GroupJoin", "Join")]
+public static partial class JoinExtensions
 {
 	#region Join
 

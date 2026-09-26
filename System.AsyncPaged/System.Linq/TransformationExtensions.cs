@@ -23,7 +23,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides transformation extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class TransformationExtensions
+[OwnsPagedOperators("SelectMany")]
+public static partial class TransformationExtensions
 {
 	#region SelectMany / Flatten
 	/// <summary>

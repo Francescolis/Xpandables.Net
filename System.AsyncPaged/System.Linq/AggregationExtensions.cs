@@ -33,7 +33,8 @@ namespace System.Linq;
 /// so the retained metadata describes the source sequence and no longer matches the produced count.
 /// </para>
 /// </remarks>
-public static class AggregationExtensions
+[OwnsPagedOperators("AggregateBy", "CountBy", "Index", "Shuffle")]
+public static partial class AggregationExtensions
 {
 	#region CountBy
 

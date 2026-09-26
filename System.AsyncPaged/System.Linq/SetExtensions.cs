@@ -23,7 +23,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides set operation and joining extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class SetExtensions
+[OwnsPagedOperators("Append", "Cast", "Concat", "DefaultIfEmpty", "Distinct", "DistinctBy", "Except", "Intersect", "OfType", "Prepend", "Union", "Zip")]
+public static partial class SetExtensions
 {
 	#region Union / Intersect / Except
 

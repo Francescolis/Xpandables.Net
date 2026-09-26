@@ -24,7 +24,8 @@ namespace System.Linq;
 /// <summary>
 /// Provides grouping extension methods for <see cref="IAsyncPagedEnumerable{TSource}"/>.
 /// </summary>
-public static class GroupingExtensions
+[OwnsPagedOperators("GroupBy")]
+public static partial class GroupingExtensions
 {
 	#region GroupBy
 
