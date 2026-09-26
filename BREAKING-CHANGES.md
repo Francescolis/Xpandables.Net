@@ -756,6 +756,34 @@ now go through `IComparer<TValue>` (`Comparer<TValue>.Default` unless one is giv
 **Migration.** Code that relied on the exception must filter the `null` values first, or pass a comparer that
 orders them as needed.
 
+### Paged LINQ operators: parameter renames (named arguments)
+
+Every paged overload now carries the parameter names of its `System.Linq.AsyncEnumerable` counterpart. Positional
+calls are unaffected; a named argument or a static call naming a parameter must use the new name. The entries
+above give the per-family details; this table collects every rename.
+
+| Operator | Old name | New name |
+|---|---|---|
+| `Select` (asynchronous selector) | `selectorAsync` | `selector` |
+| `SelectMany` (one selector, sync/indexed/asynchronous/`IAsyncEnumerable`) | `collectionSelector`, `asyncCollectionSelector`, type parameter `TCollection` | `selector`, type parameter `TResult` |
+| `SelectMany` (`IAsyncEnumerable` collection selector with a result selector) | `asyncCollectionSelector` | `collectionSelector` |
+| `Concat`, `Union`, `Intersect`, `Except` | receiver `source`, `other` | receiver `first`, `second` |
+| `Zip` ×4 | receiver `source`, `other`, type parameters `TSource`, `TOther` | `first`, `second`, `TFirst`, `TSecond` |
+| `ExceptBy`, `IntersectBy`, `UnionBy` | receiver `source`, `other` | receiver `first`, `second` |
+| `Join`, `GroupJoin` (comparer and asynchronous overloads) | receiver `source`, type parameter `TSource` | receiver `outer`, type parameter `TOuter` |
+| `LeftJoin`, `RightJoin` | receiver `source`, type parameter `TSource` | receiver `outer`, type parameter `TOuter` |
+| `CountBy` ×2, `AggregateBy` ×4 | `comparer` | `keyComparer` |
+| `Order`, `OrderDescending` (comparer overloads) | type parameter `TSource` | type parameter `T` |
+| `WithManualPagination`, `WithPageAwarePagination`, `WithItemAwarePagination` | receiver `enumerable` | receiver `source` |
+
+The hidden EXTRA overloads (`Union`/`Intersect`/`Except(source, other)`, the comparer-less `Join`/`GroupJoin`, and
+the `WithNoStrategy`/`WithPerPageStrategy`/`WithPerItemStrategy` aliases) keep their old names.
+
+**Why.** A named argument with the BCL name used to bind the BCL overload and silently drop the pagination; with the
+same names, it binds the paged overload.
+
+**Migration.** Binary compatible. Rename the named arguments as in the table.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
