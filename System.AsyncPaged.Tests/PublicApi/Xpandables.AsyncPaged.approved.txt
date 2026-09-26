@@ -1,0 +1,423 @@
+﻿namespace System.Collections.Generic
+{
+    public static class AsyncPagedEnumerable
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<T>>> factory, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Collections.Generic.IAsyncEnumerable<T> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>>? paginationFactory = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>>? paginationFactory = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Empty<T>(System.Collections.Generic.Pagination? pagination = default) { }
+    }
+    public sealed class AsyncPagedEnumerable<T> : System.Collections.Generic.IAsyncEnumerable<T>, System.Collections.Generic.IAsyncPagedEnumerable<T>, System.IAsyncDisposable, System.IDisposable
+    {
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public System.Collections.Generic.IAsyncPagedEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.Pagination> GetPaginationAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Collections.Generic.IAsyncPagedEnumerable<T> WithStrategy(System.Collections.Generic.PaginationStrategy strategy) { }
+    }
+    public static class AsyncPagedEnumerator
+    {
+        public static System.Collections.Generic.AsyncPagedEnumerator<T> Create<T>(System.Collections.Generic.IAsyncEnumerator<T> sourceEnumerator, System.Collections.Generic.Pagination? pagination = default, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Collections.Generic.AsyncPagedEnumerator<T> Empty<T>(System.Collections.Generic.Pagination? pagination = default) { }
+    }
+    public sealed class AsyncPagedEnumerator<T> : System.Collections.Generic.IAsyncEnumerator<T>, System.Collections.Generic.IAsyncPagedEnumerator<T>, System.IAsyncDisposable
+    {
+        public T Current { get; }
+        public System.Collections.Generic.Pagination& Pagination { get; }
+        public System.Collections.Generic.PaginationStrategy Strategy { get; }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public System.Threading.Tasks.ValueTask<bool> MoveNextAsync() { }
+    }
+    public sealed class AsyncPagedFactoryEnumerable<T> : System.Collections.Generic.IAsyncEnumerable<T>, System.Collections.Generic.IAsyncPagedEnumerable<T>, System.IAsyncDisposable, System.IDisposable
+    {
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public System.Collections.Generic.IAsyncPagedEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<System.Collections.Generic.Pagination> GetPaginationAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Collections.Generic.IAsyncPagedEnumerable<T> WithStrategy(System.Collections.Generic.PaginationStrategy strategy) { }
+    }
+    public enum CursorDirection
+    {
+        Forward = 0,
+        Backward = 1,
+    }
+    public static class CursorOptions
+    {
+        public static System.Collections.Generic.CursorOptions<TSource> Create<TSource, TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector, System.Collections.Generic.CursorDirection direction = 0, bool isInclusive = false, System.Func<TCursor?, string?>? formatter = null, System.Func<string?, TCursor?>? parser = null) { }
+        public static System.Collections.Generic.CursorOptionsBuilder<TSource> For<TSource>() { }
+    }
+    public readonly struct CursorOptionsBuilder<TSource> : System.IEquatable<System.Collections.Generic.CursorOptionsBuilder<TSource>>
+    {
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithKey<TCursor>(System.Linq.Expressions.Expression<System.Func<TSource, TCursor>> selector) { }
+    }
+    public readonly struct CursorOptionsBuilder<TSource, TCursor> : System.IEquatable<System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor>>
+    {
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Backward() { }
+        public System.Collections.Generic.CursorOptions<TSource> Build() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Forward() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> Inclusive() { }
+        public System.Collections.Generic.CursorOptions<TSource> ToCursorOptions() { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithAppliedToken(object? token) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithDirection(System.Collections.Generic.CursorDirection direction) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithFormatter(System.Func<TCursor?, string?> formatter) { }
+        public System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> WithParser(System.Func<string?, TCursor?> parser) { }
+        public static System.Collections.Generic.CursorOptions<TSource> op_Implicit(System.Collections.Generic.CursorOptionsBuilder<TSource, TCursor> builder) { }
+    }
+    public sealed class CursorOptions<TSource> : System.IEquatable<System.Collections.Generic.CursorOptions<TSource>>
+    {
+        public CursorOptions() { }
+        public object? AppliedToken { get; init; }
+        public required System.Type CursorType { get; init; }
+        public System.Collections.Generic.CursorDirection Direction { get; init; }
+        public bool IsInclusive { get; init; }
+        public required System.Linq.Expressions.LambdaExpression KeySelector { get; init; }
+        public required System.Func<object?, string?> TokenFormatter { get; init; }
+        public required System.Func<string?, object?> TokenParser { get; init; }
+        public string? FormatAppliedToken() { }
+        public string? FormatToken(object? token) { }
+        public object? ParseToken(string? token) { }
+    }
+    public static class IAsyncEnumerableExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, System.Collections.Generic.Pagination pagination) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, int totalCount) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>> paginationFactory, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Collections.Generic.PaginationStrategy strategy = 0, System.Collections.Generic.CursorOptions<TSource>? cursorOptions = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this System.Linq.IQueryable<TSource> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>> paginationFactory, System.Collections.Generic.PaginationStrategy strategy = 0, System.Collections.Generic.CursorOptions<TSource>? cursorOptions = null) { }
+    }
+    public static class IAsyncPagedEnumerableExtensions
+    {
+        public static System.Type get_ArgumentType<T>(System.Collections.Generic.IAsyncPagedEnumerable<T> source)
+            where T :  notnull { }
+        extension<T>(System.Collections.Generic.IAsyncPagedEnumerable<T> source)
+        {
+            public System.Type ArgumentType { get; }
+        }
+    }
+    public static class IAsyncPagedEnumerableStrategyExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> WithItemAwarePagination<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> enumerable) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> WithManualPagination<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> enumerable) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> WithNoStrategy<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> enumerable) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> WithPageAwarePagination<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> enumerable) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> WithPerItemStrategy<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> enumerable) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> WithPerPageStrategy<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> enumerable) { }
+    }
+    public interface IAsyncPagedEnumerable<out T> : System.Collections.Generic.IAsyncEnumerable<T>, System.IAsyncDisposable
+    {
+        System.Collections.Generic.IAsyncPagedEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Collections.Generic.Pagination> GetPaginationAsync(System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncPagedEnumerable<T> WithStrategy(System.Collections.Generic.PaginationStrategy strategy);
+    }
+    public interface IAsyncPagedEnumerator<out T> : System.Collections.Generic.IAsyncEnumerator<T>, System.IAsyncDisposable
+    {
+        System.Collections.Generic.Pagination& Pagination { get; }
+        System.Collections.Generic.PaginationStrategy Strategy { get; }
+    }
+    public interface IOrderedAsyncPagedEnumerable<out TElement> : System.Collections.Generic.IAsyncEnumerable<TElement>, System.Collections.Generic.IAsyncPagedEnumerable<TElement>, System.IAsyncDisposable
+    {
+        System.Collections.Generic.IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(System.Func<TElement, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer, bool descending);
+    }
+    public readonly struct Pagination : System.IEquatable<System.Collections.Generic.Pagination>
+    {
+        public required string? ContinuationToken { get; init; }
+        public required int CurrentPage { get; init; }
+        [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "ContinuationToken")]
+        [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(true, "ContinuationToken")]
+        public bool HasContinuation { get; }
+        public bool HasNextPage { get; }
+        public bool HasPreviousPage { get; }
+        public bool IsFirstPage { get; }
+        public bool IsLastPage { get; }
+        public bool IsPaginated { get; }
+        [System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "TotalCount")]
+        [get: System.Diagnostics.CodeAnalysis.MemberNotNullWhen(false, "TotalCount")]
+        public bool IsUnknown { get; }
+        public required int PageSize { get; init; }
+        public int Skip { get; }
+        public int Take { get; }
+        public required int? TotalCount { get; init; }
+        public int? TotalPages { get; }
+        public static System.Collections.Generic.Pagination Empty { get; }
+        public System.Collections.Generic.Pagination NextPage(string? continuationToken = null) { }
+        public System.Collections.Generic.Pagination PreviousPage() { }
+        public System.Collections.Generic.Pagination WithTotalCount(int totalCount) { }
+        public static System.Collections.Generic.Pagination Create(int pageSize, int currentPage, string? continuationToken = null, int? totalCount = default) { }
+        public static System.Collections.Generic.Pagination FromTotalCount(int totalCount) { }
+    }
+    [System.Text.Json.Serialization.JsonSerializable(typeof(System.Collections.Generic.Pagination))]
+    [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNameCaseInsensitive=true)]
+    public class PaginationJsonContext : System.Text.Json.Serialization.JsonSerializerContext, System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver
+    {
+        public PaginationJsonContext() { }
+        public PaginationJsonContext(System.Text.Json.JsonSerializerOptions options) { }
+        public System.Text.Json.Serialization.Metadata.JsonTypeInfo<bool> Boolean { get; }
+        protected override System.Text.Json.JsonSerializerOptions? GeneratedSerializerOptions { get; }
+        public System.Text.Json.Serialization.Metadata.JsonTypeInfo<int> Int32 { get; }
+        public System.Text.Json.Serialization.Metadata.JsonTypeInfo<int?> NullableInt32 { get; }
+        public System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.Pagination> Pagination { get; }
+        public System.Text.Json.Serialization.Metadata.JsonTypeInfo<string> String { get; }
+        public static System.Collections.Generic.PaginationJsonContext Default { get; }
+        public override System.Text.Json.Serialization.Metadata.JsonTypeInfo? GetTypeInfo(System.Type type) { }
+    }
+    public enum PaginationStrategy
+    {
+        Manual = 0,
+        PageAware = 1,
+        ItemAware = 2,
+        None = 0,
+        PerPage = 1,
+        PerItem = 2,
+    }
+    public static class QueryPaginationNormalizer
+    {
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Skip",
+                "Take"})]
+        public static System.ValueTuple<int?, int?> ExtractSkipTake<T>(System.Linq.IQueryable<T> queryable) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Queryable",
+                "Skip",
+                "Take"})]
+        public static System.ValueTuple<System.Linq.IQueryable<T>, int?, int?> Normalize<T>(System.Linq.IQueryable<T> queryable) { }
+        public static System.Linq.IQueryable<T> RemoveSkipTake<T>(System.Linq.IQueryable<T> queryable) { }
+    }
+}
+namespace System.Linq
+{
+    public static class AggregationExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Collections.Generic.KeyValuePair<TKey, TAccumulate>> AggregateBy<TSource, TKey, TAccumulate>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Func<TKey, TAccumulate> seedSelector, System.Func<TAccumulate, TSource, TAccumulate> func, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Collections.Generic.KeyValuePair<TKey, TAccumulate>> AggregateBy<TSource, TKey, TAccumulate>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, TAccumulate seed, System.Func<TAccumulate, TSource, TAccumulate> func, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Collections.Generic.KeyValuePair<TKey, TAccumulate>> AggregateBy<TSource, TKey, TAccumulate>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Func<TKey, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TAccumulate>> seedSelector, System.Func<TAccumulate, TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TAccumulate>> func, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Collections.Generic.KeyValuePair<TKey, TAccumulate>> AggregateBy<TSource, TKey, TAccumulate>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, TAccumulate seed, System.Func<TAccumulate, TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TAccumulate>> func, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Collections.Generic.KeyValuePair<TKey, int>> CountBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Collections.Generic.KeyValuePair<TKey, int>> CountBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Index",
+                "Item"})]
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.ValueTuple<int, TSource>> Index<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Shuffle<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+    }
+    public static class GroupingExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Linq.IGrouping<TKey, TSource>> GroupBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Linq.IGrouping<TKey, TSource>> GroupBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Linq.IGrouping<TKey, TSource>> GroupBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Linq.IGrouping<TKey, TElement>> GroupBy<TSource, TKey, TElement>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Func<TSource, TElement> elementSelector)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupBy<TSource, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Func<TKey, System.Collections.Generic.IEnumerable<TSource>, TResult> resultSelector)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Linq.IGrouping<TKey, TElement>> GroupBy<TSource, TKey, TElement>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Func<TSource, TElement> elementSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupBy<TSource, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Func<TKey, System.Collections.Generic.IEnumerable<TSource>, TResult> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.Linq.IGrouping<TKey, TElement>> GroupBy<TSource, TKey, TElement>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TElement>> elementSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupBy<TSource, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Func<TKey, System.Collections.Generic.IEnumerable<TSource>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupBy<TSource, TKey, TElement, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Func<TSource, TElement> elementSelector, System.Func<TKey, System.Collections.Generic.IEnumerable<TElement>, TResult> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupBy<TSource, TKey, TElement, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TElement>> elementSelector, System.Func<TKey, System.Collections.Generic.IEnumerable<TElement>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+    }
+    public static class JoinExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, TKey> outerKeySelector, System.Func<TInner, TKey> innerKeySelector, System.Func<TSource, System.Collections.Generic.IEnumerable<TInner>, TResult> resultSelector)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, TKey> outerKeySelector, System.Func<TInner, TKey> innerKeySelector, System.Func<TSource, System.Collections.Generic.IEnumerable<TInner>, TResult> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> GroupJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> outerKeySelector, System.Func<TInner, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> innerKeySelector, System.Func<TSource, System.Collections.Generic.IEnumerable<TInner>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Join<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, TKey> outerKeySelector, System.Func<TInner, TKey> innerKeySelector, System.Func<TSource, TInner, TResult> resultSelector)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Join<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, TKey> outerKeySelector, System.Func<TInner, TKey> innerKeySelector, System.Func<TSource, TInner, TResult> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Join<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> outerKeySelector, System.Func<TInner, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> innerKeySelector, System.Func<TSource, TInner, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+    }
+    public static class MaterializationExtensions
+    {
+        public static System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int pageSize, int currentPage = 1, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<TSource>> PrecomputePaginationAsync<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<TSource>> ToMaterializedAsyncPagedEnumerableAsync<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<TSource>> ToMaterializedAsyncPagedEnumerableAsync<TSource>(this System.Collections.Generic.IAsyncEnumerable<TSource> source, int pageSize, int currentPage = 1, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public static class OrderingExtensions
+    {
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> Order<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> Order<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IComparer<TSource>? comparer) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> OrderDescending<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> OrderDescending<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IComparer<TSource>? comparer) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Reverse<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector) { }
+        public static System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this System.Collections.Generic.IOrderedAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IComparer<TKey>? comparer) { }
+    }
+    public static class OuterJoinExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> LeftJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, TKey> outerKeySelector, System.Func<TInner, TKey> innerKeySelector, System.Func<TSource, TInner?, TResult> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> LeftJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> outerKeySelector, System.Func<TInner, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> innerKeySelector, System.Func<TSource, TInner?, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> RightJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, TKey> outerKeySelector, System.Func<TInner, TKey> innerKeySelector, System.Func<TSource?, TInner, TResult> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> RightJoin<TSource, TInner, TKey, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TInner> inner, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> outerKeySelector, System.Func<TInner, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> innerKeySelector, System.Func<TSource?, TInner, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null)
+            where TKey :  notnull { }
+    }
+    public static class PaginationExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource[]> Chunk<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int size) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Skip<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int count) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipLast<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int count) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, bool> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, bool> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Take<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Range range) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Take<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int count) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeLast<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int count) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, bool> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, bool> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, bool> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, bool> predicate) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<bool>> predicate) { }
+    }
+    public static class ProjectionExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TResult> selector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> selectorAsync) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, TResult> selector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Select<TSource, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> selector) { }
+    }
+    public static class SetByExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ExceptBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TKey> other, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> ExceptBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TKey> other, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> IntersectBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TKey> other, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> IntersectBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TKey> other, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> UnionBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> UnionBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+    }
+    public static class SetExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Append<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, TSource element) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Cast<TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<object?> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Concat<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource?> DefaultIfEmpty<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource?> DefaultIfEmpty<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, TSource? defaultValue) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Distinct<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Distinct<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IEqualityComparer<TSource>? comparer) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TKey> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TKey>> keySelector, System.Collections.Generic.IEqualityComparer<TKey>? comparer = null) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Except<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Except<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other, System.Collections.Generic.IEqualityComparer<TSource>? comparer) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Intersect<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Intersect<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other, System.Collections.Generic.IEqualityComparer<TSource>? comparer) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> OfType<TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<object?> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Prepend<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, TSource element) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Union<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Union<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSource> other, System.Collections.Generic.IEqualityComparer<TSource>? comparer) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "First",
+                "Second"})]
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.ValueTuple<TSource, TOther>> Zip<TSource, TOther>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TOther> other) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Zip<TSource, TOther, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TOther> other, System.Func<TSource, TOther, TResult> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Zip<TSource, TOther, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TOther> other, System.Func<TSource, TOther, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector) { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "First",
+                "Second",
+                "Third"})]
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.ValueTuple<TSource, TSecond, TThird>> Zip<TSource, TSecond, TThird>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Collections.Generic.IAsyncEnumerable<TSecond> second, System.Collections.Generic.IAsyncEnumerable<TThird> third) { }
+    }
+    public static class TransformationExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TCollection> SelectMany<TSource, TCollection>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Collections.Generic.IAsyncEnumerable<TCollection>> asyncCollectionSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TCollection> SelectMany<TSource, TCollection>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Collections.Generic.IEnumerable<TCollection>> collectionSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TCollection> SelectMany<TSource, TCollection>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<TCollection>>> collectionSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TCollection> SelectMany<TSource, TCollection>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Collections.Generic.IAsyncEnumerable<TCollection>> collectionSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TCollection> SelectMany<TSource, TCollection>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Collections.Generic.IEnumerable<TCollection>> collectionSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TCollection> SelectMany<TSource, TCollection>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<TCollection>>> collectionSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Collections.Generic.IAsyncEnumerable<TCollection>> asyncCollectionSelector, System.Func<TSource, TCollection, TResult> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Collections.Generic.IAsyncEnumerable<TCollection>> collectionSelector, System.Func<TSource, TCollection, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Collections.Generic.IEnumerable<TCollection>> collectionSelector, System.Func<TSource, TCollection, TResult> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<TCollection>>> collectionSelector, System.Func<TSource, TCollection, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Collections.Generic.IAsyncEnumerable<TCollection>> collectionSelector, System.Func<TSource, TCollection, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Collections.Generic.IEnumerable<TCollection>> collectionSelector, System.Func<TSource, TCollection, TResult> resultSelector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, int, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<TCollection>>> collectionSelector, System.Func<TSource, TCollection, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResult>> resultSelector) { }
+    }
+    public static class WindowingExtensions
+    {
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "Previous",
+                "Current"})]
+        public static System.Collections.Generic.IAsyncPagedEnumerable<System.ValueTuple<TSource, TSource>> Pairwise<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TResult> Pairwise<TSource, TResult>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TSource, TResult> selector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource> Scan<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, System.Func<TSource, TSource, TSource> func) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TAccumulate> Scan<TSource, TAccumulate>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, TAccumulate seed, System.Func<TAccumulate, TSource, TAccumulate> func) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TSource[]> Window<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<double> WindowedAverage<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize, System.Func<TSource, double> selector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue> WindowedMax<TSource, TValue>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize, System.Func<TSource, TValue> selector)
+            where TValue : System.IComparable<TValue> { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue> WindowedMin<TSource, TValue>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize, System.Func<TSource, TValue> selector)
+            where TValue : System.IComparable<TValue> { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<double> WindowedSum<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize, System.Func<TSource, double> selector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<int> WindowedSum<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize, System.Func<TSource, int> selector) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<long> WindowedSum<TSource>(this System.Collections.Generic.IAsyncPagedEnumerable<TSource> source, int windowSize, System.Func<TSource, long> selector) { }
+    }
+}
+namespace System.Net.Http.Json
+{
+    public static class HttpContentExtensions
+    {
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.JsonSerializerContext context, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this System.Net.Http.HttpContent content, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}
+namespace System.Text.Json
+{
+    public static class JsonDeserializerExtensions
+    {
+        extension(System.Text.Json.JsonSerializer)
+        {
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Stream utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Collections.Generic.IAsyncPagedEnumerable<TValue?> DeserializeAsyncPagedEnumerable<TValue>(System.IO.Pipelines.PipeReader utf8Json, bool topLevelValues, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Collections.Generic.PaginationStrategy strategy = 0, System.Threading.CancellationToken cancellationToken = default) { }
+        }
+    }
+    public static class JsonSerializerExtensions
+    {
+        extension(System.Text.Json.JsonSerializer)
+        {
+            public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Pipelines.PipeWriter utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Stream utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TValue> jsonTypeInfo, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Pipelines.PipeWriter utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.JsonSerializerContext context, System.Threading.CancellationToken cancellationToken = default) { }
+            public static System.Threading.Tasks.Task SerializeAsyncPaged<TValue>(System.IO.Stream utf8Json, System.Collections.Generic.IAsyncPagedEnumerable<TValue> pagedEnumerable, System.Text.Json.Serialization.JsonSerializerContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        }
+    }
+}
+// Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):
