@@ -515,6 +515,22 @@ the asynchronous-key `ThenBy` overloads need.
 keys never tie: make it total (valid for every element). Code that counts key-selector or comparer calls, or depends on the operand order a comparer
 receives, must expect the BCL pattern (each key computed once per element; comparisons on the cached keys).
 
+### `OrderBy` / `OrderByDescending` with an asynchronous key stay paged
+
+| Before | After |
+|---|---|
+| `paged.OrderBy((x, ct) => …)` bound `AsyncEnumerable.OrderBy` and returned `IOrderedAsyncEnumerable<T>`: the pagination was lost | it binds the new paged overload and returns `IOrderedAsyncPagedEnumerable<T>`, with the source's pagination |
+| `paged.OrderByDescending((x, ct) => …)`: same | same |
+
+Binary compatible: code compiled against 10.0.x keeps calling the BCL method until it is recompiled.
+
+**Why.** The four asynchronous-key ordering overloads of `System.Linq.AsyncEnumerable` had no paged counterpart
+(spec 3.4); without them a paged chain silently degraded to a plain `IAsyncEnumerable<T>`.
+
+**Migration.** Source that assigns the result to an explicit `IOrderedAsyncEnumerable<T>` no longer compiles (the
+paged ordered interface does not derive from it): use `var` or `IOrderedAsyncPagedEnumerable<T>`, or call
+`AsyncEnumerable.OrderBy(paged, …)` explicitly to keep the BCL type.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

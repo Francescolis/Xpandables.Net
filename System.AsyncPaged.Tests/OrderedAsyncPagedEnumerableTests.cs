@@ -248,6 +248,44 @@ public sealed class OrderedAsyncPagedEnumerableTests
         Assert.Throws<NotSupportedException>(() => thirdParty.ThenByDescending((x, ct) => ValueTask.FromResult(x)));
     }
 
+    [Fact]
+    public async Task OrderBy_AsyncKey_ReturnsAnOrderedPagedSequence()
+    {
+        var source = new TrackingPagedSource<int>(Items);
+
+        IOrderedAsyncPagedEnumerable<int> ordered = source.OrderBy((x, ct) => ValueTask.FromResult(x));
+
+        Assert.Equal([1, 3, 4, 5, 7, 9], await ordered.ToListAsync());
+        Assert.Equal(Items.Length, (await ordered.GetPaginationAsync()).TotalCount);
+    }
+
+    [Fact]
+    public async Task OrderByDescending_AsyncKey_ReturnsAnOrderedPagedSequence()
+    {
+        IOrderedAsyncPagedEnumerable<int> ordered = Paged(Items).OrderByDescending((x, ct) => ValueTask.FromResult(x));
+
+        Assert.Equal([9, 7, 5, 4, 3, 1], await ordered.ToListAsync());
+    }
+
+    [Fact]
+    public async Task OrderBy_AsyncKey_ThenByAsyncAndSync_KeepsPaginationAndOrdering()
+    {
+        (int Group, int Rank, string Name)[] items =
+            [(2, 1, "d"), (1, 2, "b"), (1, 1, "a2"), (2, 1, "c"), (1, 1, "a1")];
+        var source = new TrackingPagedSource<(int Group, int Rank, string Name)>(items);
+
+        IOrderedAsyncPagedEnumerable<(int Group, int Rank, string Name)> ordered = source
+            .OrderBy((x, ct) => ValueTask.FromResult(x.Group))
+            .ThenBy((x, ct) => ValueTask.FromResult(x.Rank))
+            .ThenByDescending(x => x.Name, StringComparer.Ordinal);
+
+        Assert.Equal(["a2", "a1", "b", "d", "c"], await ordered.Select(x => x.Name).ToListAsync());
+        Assert.Equal(items.Length, (await ordered.GetPaginationAsync()).TotalCount);
+
+        await ordered.DisposeAsync();
+        Assert.Equal(1, source.DisposeCount);
+    }
+
     /// <summary>An implementation of the public ordered interface that is not a BCL ordered sequence.</summary>
     private sealed class ThirdPartyOrdered : IOrderedAsyncPagedEnumerable<int>
     {

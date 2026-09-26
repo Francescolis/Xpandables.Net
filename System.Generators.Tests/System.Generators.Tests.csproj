@@ -31,4 +31,24 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!--
+    The paged-operator drift test (PagedOperatorGeneratorTests) reads the System.AsyncPaged sources from disk. The
+    directory is baked into the test assembly rather than derived from CallerFilePath, which PathMap and
+    deterministic builds rewrite.
+  -->
+  <ItemGroup>
+    <AssemblyMetadata Include="AsyncPagedSourceDir" Value="$(MSBuildThisFileDirectory)..\System.AsyncPaged\" />
+  </ItemGroup>
+
+  <!--
+    System.AsyncPaged declares a JsonSerializerContext, so the drift test also runs the System.Text.Json source
+    generator. Its path is only known once the targeting pack is resolved.
+  -->
+  <Target Name="AddSystemTextJsonGeneratorPath" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveTargetingPackAssets">
+    <ItemGroup>
+      <_SystemTextJsonGenerator Include="@(Analyzer)" Condition="'%(Filename)' == 'System.Text.Json.SourceGeneration'" />
+      <AssemblyMetadata Include="SystemTextJsonGeneratorPath" Value="%(_SystemTextJsonGenerator.FullPath)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
