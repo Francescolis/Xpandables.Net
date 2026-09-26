@@ -207,6 +207,8 @@
 - **Changed** paged `Join` and `GroupJoin` (4 overloads) are generated from `System.Linq.AsyncEnumerable`: receiver
   `outer`, optional comparer, `outer` enumerated first, `null` keys never match. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `LeftJoin` and `RightJoin` are generated from `System.Linq.AsyncEnumerable`: receiver `outer`,
+  BCL enumeration order, `null` keys never match. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

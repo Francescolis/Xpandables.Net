@@ -673,6 +673,23 @@ semantics as the BCL (fewer queries when `outer` is empty).
 **Migration.** Binary compatible. A named receiver `source:` becomes `outer:`. Code relying on the exception for a
 `null` key must filter or test for it explicitly; code mutating the `GroupJoin` inner list must copy it.
 
+### Paged `LeftJoin`, `RightJoin`: BCL names, enumeration order and `null` keys
+
+| | Before | After |
+|---|---|---|
+| receiver / type parameter | `source`, `TSource` | `outer`, `TOuter` |
+| `where TKey : notnull` | present | removed |
+| `LeftJoin` enumeration order | `inner` enumerated completely before the first `outer` element | the first `outer` element is pulled first; an empty `outer` never enumerates `inner` |
+| `RightJoin` enumeration order | `outer` (the paged receiver) enumerated completely before the first `inner` element | the first `inner` element is pulled first; an empty `inner` never enumerates `outer` |
+| `null` keys | throw | never match: `LeftJoin` yields `(outer, default)`, `RightJoin` yields `(default, inner)` |
+| `ArgumentNullException.ParamName` for the receiver | `source` | `outer` |
+
+**Why.** Generated from `System.Linq.AsyncEnumerable`, so a paged outer join returns the same rows, in the same
+side-effect order, as the BCL.
+
+**Migration.** Binary compatible. A named receiver `source:` becomes `outer:`. Code relying on the exception for a
+`null` key must handle the unmatched row instead.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
