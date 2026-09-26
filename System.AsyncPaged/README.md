@@ -123,7 +123,8 @@ IOrderedAsyncPagedEnumerable<Order> byCustomer = source
 `OrderBy`, `OrderByDescending`, `Order` and `OrderDescending` (sync or async keys) return
 `IOrderedAsyncPagedEnumerable<T>`, which is what makes `ThenBy`/`ThenByDescending` available. Ordering is the BCL's:
 stable, every key computed once per element — including `ThenBy`'s key, which runs for every element and not only
-to break ties. The ordered sequence keeps the source's pagination strategy along the chain.
+to break ties. An ordering result uses `PaginationStrategy.Manual`; a strategy set on the ordered sequence (with
+`WithStrategy` or a `With*Pagination` method) is kept through `ThenBy`/`ThenByDescending`.
 
 > **Note:** ordering, `Reverse`, `Shuffle` and `RightJoin` buffer the whole sequence before yielding; `Take(Range)`
 > counted from the end keeps a bounded look-ahead.
@@ -143,7 +144,8 @@ the source query, not the items this operator yields:
 | Driven by another sequence | `RightJoin` | unrelated |
 
 With two sequences (`Concat`, `Union`, `Zip`, joins) only the receiver's pagination is used. Results use
-`PaginationStrategy.Manual`, except the ordered sequence and `Skip(0)`/`SkipLast(0)` (which return the source itself).
+`PaginationStrategy.Manual`, except `Skip(0)`/`SkipLast(0)` (which return the source itself) and `ThenBy`, which keeps
+the strategy of the ordered sequence it refines.
 When the count of what an operator yields matters, materialize: `await sequence.MaterializeAsync()` reports
 `Pagination.FromTotalCount(itemCount)`.
 

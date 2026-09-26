@@ -520,6 +520,60 @@ public sealed class JsonExtensionsTests
 
         Assert.Equal("The type 'System.Guid' is not registered in the provided JsonSerializerContext.", ex.Message);
     }
+
+	[Fact]
+	public void DeserializeAsyncPagedEnumerable_FromStream_SyncDisposeWhoseStreamFailsToClose_IsNotReportedAsUnobserved()
+	{
+		var failure = new IOException("stream close boom");
+		List<UnobservedTaskExceptionEventArgs> unobserved = [];
+		EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+		{
+			if (e.Exception.InnerExceptions.Contains(failure))
+			{
+				unobserved.Add(e);
+				e.SetObserved();
+			}
+		};
+
+		TaskScheduler.UnobservedTaskException += handler;
+		try
+		{
+			DisposeOverAStreamThatFailsToClose(failure);
+
+			for (int i = 0; i < 3; i++)
+			{
+				GC.Collect();
+				GC.WaitForPendingFinalizers();
+			}
+		}
+		finally
+		{
+			TaskScheduler.UnobservedTaskException -= handler;
+		}
+
+		// Dispose() completes the reader in the background; a failure closing the stream faulted a task nobody
+		// held, which reported it to UnobservedTaskException once collected.
+		Assert.Empty(unobserved);
+	}
+
+	// Not inlined, so nothing in the calling frame keeps the background disposal task reachable.
+	[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+	private static void DisposeOverAStreamThatFailsToClose(Exception failure)
+	{
+		var stream = new FailingCloseStream("{\"pagination\":{},\"items\":[1]}"u8.ToArray(), failure);
+		IAsyncPagedEnumerable<int> sequence = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, TestItemJsonContext.Default.Int32);
+
+		((IDisposable)sequence).Dispose();
+	}
+
+	private sealed class FailingCloseStream(byte[] buffer, Exception failure) : MemoryStream(buffer)
+	{
+		protected override void Dispose(bool disposing)
+		{
+			base.Dispose(disposing);
+			throw failure;
+		}
+	}
 }
 
 file sealed class FaultingAsyncEnumerable<T> : IAsyncEnumerable<T>

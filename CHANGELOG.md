@@ -169,7 +169,7 @@
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Added** `ThenBy` and `ThenByDescending` with an asynchronous key
   (`Func<TSource, CancellationToken, ValueTask<TKey>>`, optional `IComparer<TKey>`) on
-  `IOrderedAsyncPagedEnumerable<T>`. They keep the source's pagination and strategy; before, such a call did not
+  `IOrderedAsyncPagedEnumerable<T>`. They keep the ordered sequence's pagination and strategy; before, such a call did not
   compile.
 - **Added** `PagedOperatorGenerator` to Xpandables.Generators: a repository tool that writes the paged overload of
   every `System.Linq.AsyncEnumerable` operator not written by hand into
@@ -251,6 +251,9 @@
 - **Tests** the paged surface is guarded per overload: every deferred `System.Linq.AsyncEnumerable` overload must
   have a paged counterpart with the same CLR shape (the four async ordering gaps would now fail), and a public-API
   snapshot (PublicApiGenerator, test-only) pins the library's API, including the members hidden from IntelliSense.
+- **Fixed** a synchronous `Dispose()` of a sequence returned by the `Stream` overloads of
+  `JsonSerializer.DeserializeAsyncPagedEnumerable` left a faulted background task unobserved when closing the stream
+  failed, so the failure surfaced as `TaskScheduler.UnobservedTaskException`; the task is now marked observed.
 
 ## v10.0.15 - 2026-09-12
 

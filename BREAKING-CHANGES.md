@@ -644,7 +644,7 @@ Output is unchanged.
 | grouping objects | a private `record` (value equality over key and list reference), not an `IList<T>` | the BCL grouping: reference equality, implements a read-only `IList<T>` (mutation throws `NotSupportedException`) |
 | `resultSelector` input | a mutable `List<TSource>` | the read-only grouping |
 | both `source` and `keySelector` null (`GroupBy(keySelector, elementSelector, resultSelector)`) | `ParamName == "keySelector"` | `"source"` |
-| `where TKey : notnull` on the 8 comparer/async overloads | present | removed (the three one-selector overloads keep it for now) |
+| `where TKey : notnull` on the 8 comparer/async overloads | present | removed (the three one-selector overloads dropped it too) |
 
 **Why.** The eight overloads are generated from `System.Linq.AsyncEnumerable`; the three shorter overloads forward to
 them, so every paged `GroupBy` behaves like the BCL.

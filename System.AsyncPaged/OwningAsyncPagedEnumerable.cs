@@ -65,8 +65,8 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 	/// completion runs as a background task nothing here awaits: a failure disposing the inner sequence is
 	/// recorded on that sequence's own shared <c>Core</c>, so a sibling view's <see cref="DisposeAsync"/> - one
 	/// that is still concurrently waiting on that same disposal - may observe it there, but this caller never
-	/// does; a failure completing this wrapper's own reader is not recorded anywhere and is never observed by
-	/// anyone. A <see cref="DisposeAsync"/> call made on this same instance after this one has already run does
+	/// does; a failure completing this wrapper's own reader is not recorded anywhere. The background task is marked
+	/// observed, so neither failure is reported to <see cref="TaskScheduler.UnobservedTaskException"/>. A <see cref="DisposeAsync"/> call made on this same instance after this one has already run does
 	/// not wait for that background completion either: the idempotency guard above short-circuits it to an
 	/// already-completed <see cref="ValueTask"/>.</para>
 	/// </remarks>
@@ -86,7 +86,13 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 		// source. Running it as a background continuation - rather than duplicating that wait here - keeps
 		// Dispose itself non-blocking, matching Core.Dispose's own "releases once the computation ends, does
 		// not wait for it" contract.
-		_ = DisposeCoreAsync().AsTask();
+		// Nothing awaits this task, so a failure would surface only as UnobservedTaskException once it is
+		// collected; reading Exception marks it observed, as Core does for its own background release.
+		_ = DisposeCoreAsync().AsTask().ContinueWith(
+			static task => _ = task.Exception,
+			CancellationToken.None,
+			TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+			TaskScheduler.Default);
 	}
 
 	private async ValueTask DisposeCoreAsync()
