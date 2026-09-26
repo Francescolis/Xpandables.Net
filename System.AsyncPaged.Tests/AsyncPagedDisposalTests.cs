@@ -253,7 +253,10 @@ public sealed class AsyncPagedDisposalTests
     [Fact]
     public async Task Dispose_TokenCallbackThrows_LaterDisposeAsyncStillCompletes()
     {
-        var source = new TrackingAsyncEnumerable<int>([1]);
+        // The synchronous Release path only disposes a source through IDisposable (it cannot await an
+        // IAsyncDisposable one), so DisposeCount == 1 below is only meaningful with a source that implements
+        // that - unlike TrackingAsyncEnumerable, which is IAsyncDisposable-only.
+        var source = new TrackingSyncDisposableAsyncEnumerable<int>([1]);
         IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
             source,
             token =>
@@ -268,9 +271,10 @@ public sealed class AsyncPagedDisposalTests
         // throws, wraps every callback failure into one AggregateException once they have all run - the
         // token itself still ends up cancelled. Before the fix, the shared disposal TaskCompletionSource
         // was never completed when Cancel() itself threw this way, so it - and every later call joining
-        // it - hung forever.
+        // it - hung forever. A second fix made Dispose() still perform the release (RULING: skipping it
+        // would leak the source) instead of bailing out before it, and only then rethrow.
         _ = Assert.Throws<AggregateException>(() => ((IDisposable)sut).Dispose());
-        Assert.False(source.Disposed);
+        Assert.Equal(1, source.DisposeCount);
 
         // A later call, after that first (failed) disposal has already completed, is an idempotent no-op
         // per .NET's Dispose guideline - it must not hang, and must not keep rethrowing that failure.

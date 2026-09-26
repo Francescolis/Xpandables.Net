@@ -403,6 +403,12 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			owned.TrySetResult();
 		}
 
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Design",
+			"CA1031:Do not catch general exception types",
+			Justification = "Rethrown below, after the release this method still has to run or schedule - " +
+				"not directly in the catch, so the release is never skipped just because Cancel() itself " +
+				"threw.")]
 		public void Dispose()
 		{
 			TaskCompletionSource? owned = BeginDisposal(out _);
@@ -411,23 +417,21 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				return;
 			}
 
+			Exception? cancelException = null;
 			try
 			{
 				_lifetime.Cancel();
 			}
 			catch (Exception exception)
 			{
-				// A registered token callback that throws makes Cancel itself throw (an AggregateException),
-				// even though the token did transition to cancelled first. Without this, "owned" would never
-				// complete and every later Dispose/DisposeAsync call - on this instance or another view - would
-				// wait on it forever.
-				owned.TrySetException(exception);
-
-				// This exception already reaches the caller through the synchronous rethrow below; nothing
-				// else ever awaits or reads "owned"'s task in this path, so without this the GC would
-				// eventually report it as an unobserved task exception.
-				_ = owned.Task.Exception;
-				throw;
+				// A registered token callback that throws makes Cancel itself throw (an AggregateException)
+				// only after every callback has run, so the token still ends up genuinely cancelled and the
+				// release below must still happen - skipping it would leak the source/owner/lifetime.
+				// Capturing rather than handling it here also keeps "owned" open a little longer: completing
+				// it before the release below has actually run (or, for an in-flight computation, before it
+				// has even been scheduled to) would let a concurrent joiner see disposal as "done" while the
+				// resource is still not released - exactly the race Core's join exists to prevent.
+				cancelException = exception;
 			}
 
 			if (Volatile.Read(ref _state) is { IsCompleted: false } inFlight)
@@ -435,17 +439,23 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				_ = inFlight.ContinueWith(
 					static (_, target) =>
 					{
-						(Core core, TaskCompletionSource disposal) = ((Core, TaskCompletionSource))target!;
-						core.Release(disposal, observeIfThrows: false);
+						(Core core, TaskCompletionSource disposal, Exception? pending) =
+							((Core, TaskCompletionSource, Exception?))target!;
+						core.Release(disposal, observeIfThrows: false, pending);
 					},
-					(this, owned),
+					(this, owned, cancelException),
 					CancellationToken.None,
 					TaskContinuationOptions.ExecuteSynchronously,
 					TaskScheduler.Default);
 			}
 			else
 			{
-				Release(owned, observeIfThrows: true);
+				Release(owned, observeIfThrows: true, cancelException);
+			}
+
+			if (cancelException is not null)
+			{
+				throw cancelException;
 			}
 		}
 
@@ -462,7 +472,15 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		/// may still be about to await <paramref name="owned"/> for real, and awaiting it - not this flag -
 		/// is what marks it observed for that caller.
 		/// </param>
-		private void Release(TaskCompletionSource owned, bool observeIfThrows)
+		/// <param name="pending">
+		/// An exception <see cref="Dispose"/> already caught from a failing <see cref="CancellationTokenSource.Cancel()"/>
+		/// and will rethrow to its own caller once this call returns (immediately, for the synchronous path;
+		/// later, once this method itself is reached from the background continuation). When set, it - not a
+		/// failure from this method's own cleanup work - is what completes <paramref name="owned"/>, so a
+		/// joiner observes the exact same failure <see cref="Dispose"/> itself reports; this method's own
+		/// cleanup work still always runs in full regardless of <paramref name="pending"/>.
+		/// </param>
+		private void Release(TaskCompletionSource owned, bool observeIfThrows, Exception? pending = null)
 		{
 			try
 			{
@@ -484,13 +502,33 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 			catch (Exception exception)
 			{
-				owned.TrySetException(exception);
+				// A pending exception always wins: it is what Dispose() rethrows to its own direct caller (or
+				// already has, for the background-continuation path), so it is what a joiner needs to see too.
+				// This method's own exception is not separately surfaced in that case - the cleanup above still
+				// ran in full regardless, via its own nested try/finally, before either exception is reported.
+				owned.TrySetException(pending ?? exception);
 				if (observeIfThrows)
 				{
 					_ = owned.Task.Exception;
 				}
 
-				throw;
+				if (pending is null)
+				{
+					throw;
+				}
+
+				return;
+			}
+
+			if (pending is not null)
+			{
+				owned.TrySetException(pending);
+				if (observeIfThrows)
+				{
+					_ = owned.Task.Exception;
+				}
+
+				return;
 			}
 
 			owned.TrySetResult();
