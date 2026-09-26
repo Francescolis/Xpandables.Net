@@ -212,6 +212,10 @@
 - **Changed** paged `CountBy`, `AggregateBy`, `Index` and `Shuffle` are generated from
   `System.Linq.AsyncEnumerable`: the comparer parameter is `keyComparer`, a `null` key in sync `AggregateBy`
   throws `ArgumentNullException`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `Order`, `OrderDescending`, `OrderBy`, `OrderByDescending` (sync) and `Reverse` are generated
+  from `System.Linq.AsyncEnumerable`; `Order`/`OrderDescending` use the BCL type-parameter name `T`, and the sync
+  `ThenBy`/`ThenByDescending(keySelector, comparer)` take `comparer = null`. The paged LINQ surface now mirrors all
+  93 BCL overloads: 89 generated into `System.Linq/Generated/`, the 4 `ThenBy`/`ThenByDescending` hand-written.
 
 ## v10.0.15 - 2026-09-12
 
