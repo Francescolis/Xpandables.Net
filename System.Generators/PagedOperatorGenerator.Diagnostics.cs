@@ -57,6 +57,7 @@ public sealed partial class PagedOperatorGenerator
 		"XPG001" => _missingCounterpart,
 		"XPG002" => _ownerNotPartial,
 		"XPG003" => _requiredTypeMissing,
-		_ => _claimedTwice,
+		"XPG004" => _claimedTwice,
+		_ => throw new ArgumentOutOfRangeException(nameof(id)),
 	};
 }

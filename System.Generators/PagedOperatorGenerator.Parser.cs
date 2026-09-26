@@ -36,7 +36,13 @@ public sealed partial class PagedOperatorGenerator
 	private readonly struct EquatableArray<T>(ImmutableArray<T> items) : IEquatable<EquatableArray<T>>
 		where T : IEquatable<T>
 	{
-		public ImmutableArray<T> Items { get; } = items.IsDefault ? [] : items;
+		private readonly ImmutableArray<T> _items = items.IsDefault ? [] : items;
+
+		/// <summary>
+		/// Never default, even for <c>default(EquatableArray&lt;T&gt;)</c>: a primary-constructor field
+		/// initializer does not run when the struct itself is default-initialized, so the getter re-checks.
+		/// </summary>
+		public ImmutableArray<T> Items => _items.IsDefault ? [] : _items;
 
 		public static bool operator ==(EquatableArray<T> left, EquatableArray<T> right) => left.Equals(right);
 
@@ -340,14 +346,20 @@ public sealed partial class PagedOperatorGenerator
 			ITypeParameterSymbol parameter => (parameter.TypeParameterKind == TypeParameterKind.Method ? "!!" : "!") + parameter.Ordinal,
 			IArrayTypeSymbol array => Normalize(array.ElementType) + "[" + new string(',', array.Rank - 1) + "]",
 			IPointerTypeSymbol pointer => Normalize(pointer.PointedAtType) + "*",
-			INamedTypeSymbol named => MetadataName(named.OriginalDefinition)
+			INamedTypeSymbol named => MetadataName(named)
 				+ (named.TypeArguments.Length == 0 ? string.Empty : "<" + string.Join(",", named.TypeArguments.Select(Normalize)) + ">"),
 			_ => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 		};
 
+		/// <summary>
+		/// The namespace- or containing-type-qualified name of <paramref name="type"/>, without its own type
+		/// arguments. A nested type's containing type is normalized recursively with its own (actual, not original
+		/// definition) type arguments, so <c>Outer&lt;int&gt;.Inner</c> and <c>Outer&lt;string&gt;.Inner</c> key
+		/// differently.
+		/// </summary>
 		private static string MetadataName(INamedTypeSymbol type) =>
 			type.ContainingType is { } containing
-				? MetadataName(containing) + "+" + type.MetadataName
+				? Normalize(containing) + "+" + type.MetadataName
 				: (type.ContainingNamespace is null || type.ContainingNamespace.IsGlobalNamespace ? string.Empty : type.ContainingNamespace.ToDisplayString() + ".") + type.MetadataName;
 
 		private static OperatorSpec Describe(

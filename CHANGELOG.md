@@ -171,6 +171,10 @@
   (`Func<TSource, CancellationToken, ValueTask<TKey>>`, optional `IComparer<TKey>`) on
   `IOrderedAsyncPagedEnumerable<T>`. They keep the source's pagination and strategy; before, such a call did not
   compile.
+- **Added** `PagedOperatorGenerator` to Xpandables.Generators: a repository tool that writes the paged overload of
+  every `System.Linq.AsyncEnumerable` operator not written by hand into
+  `System.AsyncPaged/System.Linq/Generated/`. It is not registered with `[Generator]`: it never runs in a
+  consumer's build, only in the System.Generators.Tests drift test. Diagnostics XPG001–XPG004.
 
 ## v10.0.15 - 2026-09-12
 
