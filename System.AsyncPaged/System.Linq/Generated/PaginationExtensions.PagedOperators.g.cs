@@ -29,6 +29,38 @@ public static partial class PaginationExtensions
 		global::System.Linq.PagedOperators.Wrap(source,
 			global::System.Linq.AsyncEnumerable.SkipLast<TSource>(source, count));
 
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.SkipWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, bool})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, bool> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.SkipWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.SkipWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, int, bool})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, int, bool> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.SkipWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.SkipWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask{bool}})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<bool>> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.SkipWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.SkipWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, int, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask{bool}})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> SkipWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, int, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<bool>> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.SkipWhile<TSource>(source, predicate));
+
 	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.Take{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, int)"/>
 	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
 	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> Take<TSource>(
@@ -52,4 +84,68 @@ public static partial class PaginationExtensions
 		int count) =>
 		global::System.Linq.PagedOperators.Wrap(source,
 			global::System.Linq.AsyncEnumerable.TakeLast<TSource>(source, count));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.TakeWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, bool})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, bool> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.TakeWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.TakeWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, int, bool})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, int, bool> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.TakeWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.TakeWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask{bool}})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<bool>> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.TakeWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.TakeWhile{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, int, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask{bool}})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> TakeWhile<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, int, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<bool>> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.TakeWhile<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.Where{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, bool})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, bool> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.Where<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.Where{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, int, bool})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, int, bool> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.Where<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.Where{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask{bool}})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<bool>> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.Where<TSource>(source, predicate));
+
+	/// <inheritdoc cref="global::System.Linq.AsyncEnumerable.Where{TSource}(global::System.Collections.Generic.IAsyncEnumerable{TSource}, global::System.Func{TSource, int, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask{bool}})"/>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</remarks>
+	public static global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> Where<TSource>(
+		this global::System.Collections.Generic.IAsyncPagedEnumerable<TSource> source,
+		global::System.Func<TSource, int, global::System.Threading.CancellationToken, global::System.Threading.Tasks.ValueTask<bool>> predicate) =>
+		global::System.Linq.PagedOperators.Wrap(source,
+			global::System.Linq.AsyncEnumerable.Where<TSource>(source, predicate));
 }

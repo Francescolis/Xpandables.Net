@@ -188,6 +188,9 @@
 - **Fixed** paged operator results now forward disposal: disposing a result disposes the paged source it wraps,
   once (sequences passed as `second`/`inner` are not disposed). Two results built on one source share it. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `Where`, `TakeWhile`, `SkipWhile` (sync, indexed, cancellation-aware) and `Select` are
+  generated from `System.Linq.AsyncEnumerable`; the asynchronous `Select` parameter `selectorAsync` is renamed
+  `selector`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

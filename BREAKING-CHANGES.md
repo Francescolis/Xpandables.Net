@@ -567,6 +567,20 @@ with one internal helper that owns its source (spec 3.5).
 **Migration.** When several results share one paged source, do not dispose each branch: dispose the source once,
 after every branch is done, or give each branch its own source.
 
+### Paged `Select` with an asynchronous selector: parameter `selectorAsync` renamed `selector`
+
+| Overload | Before | After |
+|---|---|---|
+| `Select<TSource, TResult>(this IAsyncPagedEnumerable<TSource>, Func<TSource, CancellationToken, ValueTask<TResult>>)` | `selectorAsync` | `selector` |
+
+`ArgumentNullException.ParamName` for a null selector changes accordingly. `Where`, `TakeWhile`, `SkipWhile` and
+the other `Select` overloads keep their names; they are now generated from `System.Linq.AsyncEnumerable`.
+
+**Why.** The paged overloads carry the BCL parameter names, so a named argument binds the paged overload instead of
+silently degrading the call to `AsyncEnumerable.Select` (which returns a plain `IAsyncEnumerable<T>`).
+
+**Migration.** Binary compatible. Source using `selectorAsync:` as a named argument: write `selector:`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
