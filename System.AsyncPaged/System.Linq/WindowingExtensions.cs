@@ -175,6 +175,102 @@ public static class WindowingExtensions
 		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, (item, _) => new ValueTask<double>(selector(item)), average: true));
 	}
 
+	/// <summary>
+	/// Computes a windowed sum over the sequence using the specified window size and a cancellation-aware asynchronous value selector.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="windowSize">The size of the sliding window.</param>
+	/// <param name="selector">An asynchronous function to extract a numeric value from each element; it receives the enumeration's cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the sum of values in the current window.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
+	/// enumeration, like <c>Enumerable.Sum</c>.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<int> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<int>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
+
+		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: false));
+	}
+
+	/// <summary>
+	/// Computes a windowed sum over the sequence using the specified window size and a cancellation-aware asynchronous value selector for <see cref="long"/> values.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="windowSize">The size of the sliding window.</param>
+	/// <param name="selector">An asynchronous function to extract a numeric value from each element; it receives the enumeration's cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the sum of values in the current window.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The running sum uses checked arithmetic: an overflow throws <see cref="OverflowException"/> during
+	/// enumeration, like <c>Enumerable.Sum</c>.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<long> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<long>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
+
+		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: false));
+	}
+
+	/// <summary>
+	/// Computes a windowed sum over the sequence using the specified window size and a cancellation-aware asynchronous value selector for <see cref="double"/> values.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="windowSize">The size of the sliding window.</param>
+	/// <param name="selector">An asynchronous function to extract a numeric value from each element; it receives the enumeration's cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the sum of values in the current window.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The sum slides: each step subtracts the leaving value and adds the entering one, so floating-point
+	/// rounding errors accumulate over long sequences instead of being recomputed per window.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<double> WindowedSum<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<double>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
+
+		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: false));
+	}
+
+	/// <summary>
+	/// Computes a windowed average over the sequence using the specified window size and a cancellation-aware asynchronous value selector.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="windowSize">The size of the sliding window.</param>
+	/// <param name="selector">An asynchronous function to extract a numeric value from each element; it receives the enumeration's cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the average of values in the current window.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The average is the sliding sum divided by <paramref name="windowSize"/>; the sliding sum accumulates
+	/// floating-point rounding errors over long sequences.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<double> WindowedAverage<TSource>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<double>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
+
+		return PagedOperators.Wrap(source, WindowedSumIterator(source, windowSize, selector, average: true));
+	}
+
 	private static async IAsyncEnumerable<TValue> WindowedSumIterator<TSource, TValue>(
 		IAsyncPagedEnumerable<TSource> source,
 		int windowSize,
@@ -308,6 +404,58 @@ public static class WindowingExtensions
 			source, windowSize, (item, _) => new ValueTask<TValue>(selector(item)), comparer ?? Comparer<TValue>.Default, maximum: true));
 	}
 
+	/// <summary>
+	/// Computes a windowed minimum over the sequence using the specified window size, a cancellation-aware asynchronous value selector and a comparer.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements in the source sequence.</typeparam>
+	/// <typeparam name="TValue">The type of the value returned by the selector.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="windowSize">The size of the sliding window.</param>
+	/// <param name="selector">An asynchronous function to extract a value from each element; it receives the enumeration's cancellation token.</param>
+	/// <param name="comparer">The comparer for the values; <see langword="null"/> uses <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the minimum of values in the current window.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
+	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<TValue> WindowedMin<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<TValue>> selector, IComparer<TValue>? comparer = null)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
+
+		return PagedOperators.Wrap(source, WindowedExtremumIterator(source, windowSize, selector, comparer ?? Comparer<TValue>.Default, maximum: false));
+	}
+
+	/// <summary>
+	/// Computes a windowed maximum over the sequence using the specified window size, a cancellation-aware asynchronous value selector and a comparer.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements in the source sequence.</typeparam>
+	/// <typeparam name="TValue">The type of the value returned by the selector.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="windowSize">The size of the sliding window.</param>
+	/// <param name="selector">An asynchronous function to extract a value from each element; it receives the enumeration's cancellation token.</param>
+	/// <param name="comparer">The comparer for the values; <see langword="null"/> uses <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> where each element is the maximum of values in the current window.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="windowSize"/> is less than 1.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Runs in O(n) time with a monotonic deque held in a ring buffer of <paramref name="windowSize"/> slots,
+	/// allocated once per enumeration. Among values the comparer finds equal, the most recent one is returned.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<TValue> WindowedMax<TSource, TValue>(this IAsyncPagedEnumerable<TSource> source, int windowSize, Func<TSource, CancellationToken, ValueTask<TValue>> selector, IComparer<TValue>? comparer = null)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+		ArgumentOutOfRangeException.ThrowIfLessThan(windowSize, 1);
+
+		return PagedOperators.Wrap(source, WindowedExtremumIterator(source, windowSize, selector, comparer ?? Comparer<TValue>.Default, maximum: true));
+	}
+
 	private static async IAsyncEnumerable<TValue> WindowedExtremumIterator<TSource, TValue>(
 		IAsyncPagedEnumerable<TSource> source,
 		int windowSize,
@@ -410,6 +558,27 @@ public static class WindowingExtensions
 			source, (previous, current, _) => new ValueTask<TResult>(selector(previous, current))));
 	}
 
+	/// <summary>
+	/// Applies a cancellation-aware asynchronous function to each pair of consecutive elements and returns the results.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements in the source sequence.</typeparam>
+	/// <typeparam name="TResult">The type of the result elements.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="selector">An asynchronous function to apply to each pair of consecutive elements (previous, current); it receives the enumeration's cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TResult}"/> where each element is the result of applying the selector to consecutive pairs.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>A source of n elements yields n - 1 results.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<TResult> Pairwise<TSource, TResult>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, CancellationToken, ValueTask<TResult>> selector)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(selector);
+
+		return PagedOperators.Wrap(source, PairwiseIterator(source, selector));
+	}
+
 	private static async IAsyncEnumerable<TResult> PairwiseIterator<TSource, TResult>(
 		IAsyncPagedEnumerable<TSource> source,
 		Func<TSource, TSource, CancellationToken, ValueTask<TResult>> selector,
@@ -492,6 +661,26 @@ public static class WindowingExtensions
 
 		return PagedOperators.Wrap(source, ScanIterator(
 			source, (accumulator, item, _) => new ValueTask<TSource>(func(accumulator, item))));
+	}
+
+	/// <summary>
+	/// Returns a sequence containing the progressive application of a cancellation-aware asynchronous accumulator function, starting with the first element.
+	/// </summary>
+	/// <typeparam name="TSource">The type of the elements in the source sequence.</typeparam>
+	/// <param name="source">The source sequence.</param>
+	/// <param name="func">An asynchronous accumulator function invoked with the running value and the next element; it receives the enumeration's cancellation token.</param>
+	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> containing the running accumulator values.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or func is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>The first element is emitted as is; a source of n elements yields n values.</para>
+	/// </remarks>
+	public static IAsyncPagedEnumerable<TSource> Scan<TSource>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TSource, CancellationToken, ValueTask<TSource>> func)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(func);
+
+		return PagedOperators.Wrap(source, ScanIterator(source, func));
 	}
 
 	private static async IAsyncEnumerable<TSource> ScanIterator<TSource>(

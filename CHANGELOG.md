@@ -240,6 +240,11 @@
   `Pairwise`, `Scan`) did not dispose their source when disposed. Their documentation now states the pagination they
   forward, the checked overflow of the `int`/`long` sums, the rounding drift of the sliding `double` sum, and that
   `Scan(seed, func)` emits the seed first.
+- **Added** cancellation-aware asynchronous overloads of the windowing operators: `WindowedSum` (`int`, `long`,
+  `double`) and `WindowedAverage` with `Func<TSource, CancellationToken, ValueTask<…>>`, `WindowedMin`/`WindowedMax`
+  with `Func<TSource, CancellationToken, ValueTask<TValue>>` and an optional comparer, `Pairwise` with
+  `Func<TSource, TSource, CancellationToken, ValueTask<TResult>>` and `Scan` with
+  `Func<TSource, TSource, CancellationToken, ValueTask<TSource>>`. The selector receives the enumeration's token.
 
 ## v10.0.15 - 2026-09-12
 
