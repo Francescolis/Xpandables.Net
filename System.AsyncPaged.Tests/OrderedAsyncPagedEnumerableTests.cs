@@ -144,6 +144,129 @@ public sealed class OrderedAsyncPagedEnumerableTests
         Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
     }
 
+    [Fact]
+    public async Task ThenBy_AsyncKey_RefinesThePrimaryKeyAndStaysPaged()
+    {
+        var source = new TrackingPagedSource<(string Last, string First)>(
+            [("B", "c"), ("A", "b"), ("B", "a"), ("A", "a")]);
+
+        IOrderedAsyncPagedEnumerable<(string Last, string First)> ordered = source
+            .OrderBy(p => p.Last, StringComparer.Ordinal)
+            .ThenBy((p, ct) => ValueTask.FromResult(p.First), StringComparer.Ordinal);
+
+        Assert.Equal([("A", "a"), ("A", "b"), ("B", "a"), ("B", "c")], await ordered.ToListAsync());
+        Assert.Equal(4, (await ordered.GetPaginationAsync()).TotalCount);
+    }
+
+    [Fact]
+    public async Task ThenByDescending_AsyncKey_RefinesThePrimaryKey()
+    {
+        var source = new TrackingPagedSource<(string Last, string First)>(
+            [("B", "c"), ("A", "b"), ("B", "a"), ("A", "a")]);
+
+        IOrderedAsyncPagedEnumerable<(string Last, string First)> ordered = source
+            .OrderBy(p => p.Last, StringComparer.Ordinal)
+            .ThenByDescending((p, ct) => ValueTask.FromResult(p.First), StringComparer.Ordinal);
+
+        Assert.Equal([("A", "b"), ("A", "a"), ("B", "c"), ("B", "a")], await ordered.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ThenBy_MixedSyncAndAsyncKeys_StayStable()
+    {
+        (int Group, int Rank, string Name)[] items =
+            [(2, 1, "d"), (1, 2, "b"), (1, 1, "a2"), (2, 1, "c"), (1, 1, "a1")];
+
+        List<string> names = await new TrackingPagedSource<(int Group, int Rank, string Name)>(items)
+            .OrderBy(x => x.Group)
+            .ThenBy((x, ct) => ValueTask.FromResult(x.Rank))
+            .ThenByDescending(x => x.Rank)
+            .Select(x => x.Name)
+            .ToListAsync();
+
+        // Equal (Group, Rank) pairs keep their source order: "a2" before "a1", "d" before "c".
+        Assert.Equal(["a2", "a1", "b", "d", "c"], names);
+    }
+
+    [Fact]
+    public async Task ThenBy_AsyncKey_KeepsTheStrategy()
+    {
+        var ordered = (IOrderedAsyncPagedEnumerable<int>)Paged(Items).OrderBy(x => x)
+            .WithStrategy(PaginationStrategy.ItemAware);
+
+        await using IAsyncPagedEnumerator<int> enumerator = ordered
+            .ThenBy((x, ct) => ValueTask.FromResult(x))
+            .GetAsyncEnumerator();
+
+        Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
+    }
+
+    [Fact]
+    public async Task ThenBy_AsyncKey_ReceivesTheEnumerationToken()
+    {
+        using var cts = new CancellationTokenSource();
+        var seen = new List<CancellationToken>();
+
+        await foreach (int _ in Paged(Items).OrderBy(x => x)
+            .ThenBy((x, ct) => { seen.Add(ct); return ValueTask.FromResult(x); })
+            .WithCancellation(cts.Token))
+        {
+        }
+
+        Assert.Equal(Items.Length, seen.Count);
+        Assert.All(seen, ct => Assert.Equal(cts.Token, ct));
+    }
+
+    [Fact]
+    public async Task ThenBy_AsyncKey_DisposalReachesTheRootSource()
+    {
+        var source = new TrackingPagedSource<int>([2, 1]);
+
+        IOrderedAsyncPagedEnumerable<int> ordered = source.OrderBy(x => x).ThenBy((x, ct) => ValueTask.FromResult(-x));
+        await ordered.DisposeAsync();
+
+        Assert.Equal(1, source.DisposeCount);
+    }
+
+    [Fact]
+    public void ThenBy_AsyncKey_NullKeySelector_ThrowsArgumentNull()
+    {
+        IOrderedAsyncPagedEnumerable<int> ordered = Paged(Items).OrderBy(x => x);
+        Func<int, CancellationToken, ValueTask<int>> keySelector = null!;
+
+        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => ordered.ThenBy(keySelector));
+
+        Assert.Equal("keySelector", exception.ParamName);
+    }
+
+    [Fact]
+    public void ThenBy_AsyncKey_ThirdPartyOrderedSequence_ThrowsNotSupported()
+    {
+        IOrderedAsyncPagedEnumerable<int> thirdParty = new ThirdPartyOrdered();
+
+        Assert.Throws<NotSupportedException>(() => thirdParty.ThenBy((x, ct) => ValueTask.FromResult(x)));
+        Assert.Throws<NotSupportedException>(() => thirdParty.ThenByDescending((x, ct) => ValueTask.FromResult(x)));
+    }
+
+    /// <summary>An implementation of the public ordered interface that is not a BCL ordered sequence.</summary>
+    private sealed class ThirdPartyOrdered : IOrderedAsyncPagedEnumerable<int>
+    {
+        public IOrderedAsyncPagedEnumerable<int> CreateOrderedEnumerable<TKey>(
+            Func<int, TKey> keySelector,
+            IComparer<TKey>? comparer,
+            bool descending) => this;
+
+        public IAsyncPagedEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            AsyncPagedEnumerator.Empty<int>();
+
+        public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Pagination.Empty);
+
+        public IAsyncPagedEnumerable<int> WithStrategy(PaginationStrategy strategy) => this;
+
+        public ValueTask DisposeAsync() => default;
+    }
+
     private sealed class CountingComparer : IComparer<int>
     {
         public List<(int X, int Y)> Calls { get; } = [];

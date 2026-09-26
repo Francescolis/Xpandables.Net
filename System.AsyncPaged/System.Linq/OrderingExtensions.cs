@@ -187,6 +187,68 @@ public static class OrderingExtensions
 		return source.CreateOrderedEnumerable(keySelector, comparer, descending: true);
 	}
 
+	/// <summary>
+	/// Performs a subsequent ascending ordering of the elements of an already ordered paged sequence according to
+	/// a key computed asynchronously.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="keySelector">An asynchronous function to extract a key from an element.</param>
+	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <exception cref="NotSupportedException">Thrown when <paramref name="source"/> does not also implement
+	/// <see cref="IOrderedAsyncEnumerable{TElement}"/> (a third-party implementation); every sequence returned by
+	/// this library does.</exception>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not
+	/// the items this operator yields.</remarks>
+	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TKey>> keySelector, IComparer<TKey>? comparer = null) =>
+		ThenByAsyncKey(source, keySelector, comparer, descending: false);
+
+	/// <summary>
+	/// Performs a subsequent descending ordering of the elements of an already ordered paged sequence according to
+	/// a key computed asynchronously.
+	/// </summary>
+	/// <typeparam name="TSource">Source element type.</typeparam>
+	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
+	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="keySelector">An asynchronous function to extract a key from an element.</param>
+	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <exception cref="NotSupportedException">Thrown when <paramref name="source"/> does not also implement
+	/// <see cref="IOrderedAsyncEnumerable{TElement}"/> (a third-party implementation); every sequence returned by
+	/// this library does.</exception>
+	/// <remarks>The returned sequence exposes the source's pagination unchanged. It describes the source query, not
+	/// the items this operator yields.</remarks>
+	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, CancellationToken, ValueTask<TKey>> keySelector, IComparer<TKey>? comparer = null) =>
+		ThenByAsyncKey(source, keySelector, comparer, descending: true);
+
+	private static IOrderedAsyncPagedEnumerable<TSource> ThenByAsyncKey<TSource, TKey>(
+		IOrderedAsyncPagedEnumerable<TSource> source,
+		Func<TSource, CancellationToken, ValueTask<TKey>> keySelector,
+		IComparer<TKey>? comparer,
+		bool descending)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(keySelector);
+
+		if (source is not IOrderedAsyncEnumerable<TSource> ordered)
+		{
+			throw new NotSupportedException(
+				$"'{source.GetType()}' does not implement IOrderedAsyncEnumerable<T>, which an asynchronous ThenBy key requires.");
+		}
+
+		// The BCL delegates to ordered.CreateOrderedAsyncEnumerable, so for this library's ordered type the result
+		// is already paged and keeps the root source and the strategy, like the synchronous ThenBy.
+		IOrderedAsyncEnumerable<TSource> result = descending
+			? AsyncEnumerable.ThenByDescending(ordered, keySelector, comparer)
+			: AsyncEnumerable.ThenBy(ordered, keySelector, comparer);
+
+		return result as IOrderedAsyncPagedEnumerable<TSource> ?? PagedOperators.WrapOrdered(source, result);
+	}
+
 	#endregion
 
 	#region Reverse
