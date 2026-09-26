@@ -738,6 +738,24 @@ IntelliSense (still callable).
 (`IAsyncPagedEnumerableStrategyExtensions.WithManualPagination(enumerable: p)`) changes to `source: p`. Prefer the
 three `With*Pagination` methods to the hidden aliases.
 
+### `WindowedMin` and `WindowedMax` accept `null` values (Xpandables.AsyncPaged)
+
+| Before | After |
+|---|---|
+| `Paged("b", null, "a").WindowedMin(2, s => s)` threw `NullReferenceException` | yields `[null, null]` |
+| `WindowedMax(2, s => s)` on the same source threw | yields `["b", "a"]` |
+
+The existing `where TValue : IComparable<TValue>` overloads now forward to new
+`(…, IComparer<TValue>? comparer = null)` overloads without the constraint. Among values the comparer finds equal,
+the most recent is returned, as before.
+
+**Why.** The constrained overloads called `CompareTo` on the stored value, so a `null` value crashed. Comparisons
+now go through `IComparer<TValue>` (`Comparer<TValue>.Default` unless one is given), as `Enumerable.Min`/`Max` do;
+`Comparer<T>.Default` orders `null` before every other value.
+
+**Migration.** Code that relied on the exception must filter the `null` values first, or pass a comparer that
+orders them as needed.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

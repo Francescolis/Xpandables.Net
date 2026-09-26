@@ -231,6 +231,15 @@
 - **Changed** the documentation of `ArgumentType` (what it is for, and that it reports the call site's `T`) and of
   `QueryPaginationNormalizer.ExtractSkipTake`/`RemoveSkipTake` (which Skip/Take calls they see, including the ones in
   subqueries).
+- **Fixed** `WindowedMin`/`WindowedMax` allocated one linked-list node per element and threw
+  `NullReferenceException` on `null` values: the monotonic deque is a ring buffer allocated once per enumeration and
+  compares through `IComparer<TValue>`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `WindowedMin`/`WindowedMax(source, windowSize, selector, IComparer<TValue>? comparer = null)`, without the
+  `IComparable<TValue>` constraint.
+- **Fixed** the windowing operators (`Window`, `WindowedSum`, `WindowedAverage`, `WindowedMin`, `WindowedMax`,
+  `Pairwise`, `Scan`) did not dispose their source when disposed. Their documentation now states the pagination they
+  forward, the checked overflow of the `int`/`long` sums, the rounding drift of the sliding `double` sum, and that
+  `Scan(seed, func)` emits the seed first.
 
 ## v10.0.15 - 2026-09-12
 
