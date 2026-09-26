@@ -363,3 +363,6 @@ MigrationBackup/
 FodyWeavers.xsd
 /System.Net.Async/AsyncPagedEnumerable.SelectExtensions.cs
 /Xpandables.Api/Xpandables.Api.csproj
+
+# Public-API snapshot output written on a mismatch (System.AsyncPaged.Tests/PublicApiSnapshotTests.cs)
+System.AsyncPaged.Tests/PublicApi/*.received.txt
