@@ -282,6 +282,30 @@ public sealed class AsyncPagedDisposalTests
     }
 
     [Fact]
+    public async Task DisposeAsync_TokenCallbackThrows_SourceStillReleased()
+    {
+        var source = new TrackingAsyncEnumerable<int>([1]);
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+            source,
+            token =>
+            {
+                _ = token.Register(() => throw new InvalidOperationException("token callback boom"));
+                return ValueTask.FromResult(Pagination.FromTotalCount(1));
+            });
+
+        _ = await sut.GetPaginationAsync();
+
+        // CancellationTokenSource.CancelAsync() runs every registered callback and, when one throws, faults
+        // its returned Task with an AggregateException once they have all run - the token itself still ends
+        // up cancelled. RunDisposeCoreAsync must still await the in-flight computation and release the
+        // source (RULING: skipping it would leak the source, same reasoning as Dispose()'s own Cancel()
+        // failure) instead of bailing out before it, and only then fault the shared disposal
+        // TaskCompletionSource.
+        _ = await Assert.ThrowsAsync<AggregateException>(() => sut.DisposeAsync().AsTask());
+        Assert.Equal(1, source.DisposeCount);
+    }
+
+    [Fact]
     public async Task DisposeAsync_FailureAwaitedAndCaught_DoesNotReportAnUnobservedTaskException()
     {
         List<UnobservedTaskExceptionEventArgs> unobserved = [];
@@ -368,6 +392,93 @@ public sealed class AsyncPagedDisposalTests
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() => first);
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() => second);
         Assert.Equal(1, source.DisposeAttempts);
+    }
+
+    [Fact]
+    public async Task Dispose_BackgroundReleaseFailureObservedByAJoiner_DoesNotReportAnUnobservedTaskException()
+    {
+        List<UnobservedTaskExceptionEventArgs> unobserved = [];
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            unobserved.Add(e);
+            e.SetObserved();
+        };
+
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var source = new ThrowingDisposeSyncEnumerable<int>([1], new InvalidOperationException("release boom"));
+
+            IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+                source,
+                async token =>
+                {
+                    started.TrySetResult();
+                    await gate.Task.ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    return Pagination.FromTotalCount(1);
+                });
+            IAsyncPagedEnumerable<int> view = sut.WithStrategy(PaginationStrategy.PageAware);
+
+            Task<Pagination> pagination = sut.GetPaginationAsync();
+            await started.Task;
+
+            // Sync Dispose(): the computation is genuinely in flight, so this schedules the background
+            // continuation - probe F's target - instead of running Release() inline.
+            ((IDisposable)sut).Dispose();
+
+            // A concurrent joiner via the other view's DisposeAsync, so the release's own failure IS
+            // observed by someone - the scenario probe F specifically called out ("even when a joiner
+            // caught the failure").
+            Task viewDisposeAsync = view.DisposeAsync().AsTask();
+
+            gate.SetResult();
+            _ = await Record.ExceptionAsync(() => pagination);
+
+            _ = await Assert.ThrowsAsync<InvalidOperationException>(() => viewDisposeAsync);
+            Assert.Equal(1, source.DisposeAttempts);
+
+            for (int i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        // Best-effort, as DisposeAsync_FailureAwaitedAndCaught_DoesNotReportAnUnobservedTaskException above
+        // already notes: not fully deterministic, but a real regression signal for the fix - the background
+        // ContinueWith continuation now always completes successfully (Release's own exception is caught
+        // and swallowed inside it, already recorded on the shared TaskCompletionSource beforehand and
+        // properly observed above through the joiner's own await), so there is no second,
+        // always-discarded-while-faulted Task left for the GC to ever report here.
+        Assert.Empty(unobserved);
+    }
+
+    private sealed class ThrowingDisposeSyncEnumerable<T>(T[] items, Exception exception) : IAsyncEnumerable<T>, IDisposable
+    {
+        public int DisposeAttempts { get; private set; }
+
+        public async IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            foreach (T item in items)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return item;
+            }
+        }
+
+        public void Dispose()
+        {
+            DisposeAttempts++;
+            throw exception;
+        }
     }
 
     private sealed class FaultingAsyncEnumerable<T>(T[] items, Exception exception) : IAsyncEnumerable<T>, IAsyncDisposable

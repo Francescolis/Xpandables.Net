@@ -389,15 +389,15 @@ or check the extension yourself if such files must stay unrecognised. Code that 
 |---|---|
 | `Create(source).WithStrategy(x)` returned a view backed by its *own*, separately materializing copy of the pagination state; disposing that view left the original instance not marked disposed (the shared source was disposed by each), and vice versa | The view shares the source, the computed pagination and the lifetime of the instance it was created from; disposing either one disposes the shared source once |
 | Getting the pagination of `original` after disposing only `view` (or the reverse) succeeded | throws `ObjectDisposedException` |
-| `original.DisposeAsync()` and `view.DisposeAsync()` (or `Dispose()`) called concurrently each ran their own, independent release | Only the first call releases the source; a concurrent second call awaits that same release instead of returning early, and observes its outcome - including any exception it throws. A call made after the release has already ended, on either instance, is always a no-op (even if that release failed), matching plain `Dispose()`/`DisposeAsync()` idempotency |
+| `original.DisposeAsync()` and `view.DisposeAsync()` (or `Dispose()`) called concurrently each ran their own, independent release | Only the first call releases the source. A concurrent `DisposeAsync()` call now awaits that same release and observes its outcome - including any exception it throws - instead of racing it with a second, independent release; a concurrent synchronous `Dispose()` call still just returns immediately without waiting, as it always did, but no longer starts that second release either. A call made after the release has already ended, through either method, is always a no-op (even if that release failed), matching plain `Dispose()`/`DisposeAsync()` idempotency |
 
 **Why.** The old `WithStrategy` created an independent `AsyncPagedEnumerable<T>` that captured the same
 `IAsyncEnumerable<T>` source but materialized it into its *own* private field: `GetPaginationAsync` on the view and
 on the original each triggered a full enumeration, so a single-pass source (an HTTP response stream, a `PipeReader`)
 was consumed twice and the second pass threw or returned nothing. Sharing one lifetime is also what makes disposing
-"the right one" unnecessary to track: any of them releases the source for all of them; sharing the disposal itself
-- not just the source - is what stops a concurrent second call from racing the first one's release instead of
-joining it.
+"the right one" unnecessary to track: any of them releases the source for all of them. Sharing the disposal itself,
+not just the source, is what stops a concurrent `DisposeAsync()` call from racing the first one's release instead
+of joining it.
 
 **Migration.** Dispose a `WithStrategy` view or its original only once every other view/instance derived from the
 same source is done being used; do not keep using one after disposing another. Code that disposed a view early on
