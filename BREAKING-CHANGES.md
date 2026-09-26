@@ -599,6 +599,28 @@ paged overload, and the same exception as the BCL (confirmed with the library ow
 the table; code catching `InvalidOperationException` from a null inner collection must catch
 `NullReferenceException` (better: never return `null`, return an empty collection).
 
+### Paged `Concat`, `Union`, `Intersect`, `Except`, `Zip`: BCL parameter names; `Except` pulls `first` first
+
+| Overload | Before | After |
+|---|---|---|
+| `Concat`, `Union`, `Intersect`, `Except` (with comparer) | receiver `source`, `other` | receiver `first`, `second` |
+| `Union`, `Intersect`, `Except`, `Distinct`, `DistinctBy` (with comparer) | `comparer` required | `comparer = null` |
+| `Zip` ×4 | receiver `source`, `other`, type parameters `TSource`, `TOther` | `first`, `second`, `TFirst`, `TSecond` |
+| `DefaultIfEmpty(TSource? defaultValue)` → `IAsyncPagedEnumerable<TSource?>` | nullable annotations | `DefaultIfEmpty(TSource defaultValue)` → `IAsyncPagedEnumerable<TSource>` (same CLR signature) |
+| `ArgumentNullException.ParamName` | `source`, `other` | `first`, `second` |
+| `paged.Except(second)` enumeration order | `second` enumerated completely before the first element of `paged` was pulled | the first element of `paged` is pulled first; an empty `paged` never enumerates `second` |
+
+Output is unchanged. The one-argument `Union/Intersect/Except(source, other)`, `Distinct(source)` and
+`DistinctBy(source, keySelector)` overloads keep their signatures and now forward to the aligned ones.
+
+**Why.** These overloads are generated from `System.Linq.AsyncEnumerable`: a named argument (`second:`) now binds
+the paged overload instead of degrading the call to the BCL, and `Except` has the BCL's side-effect order (fewer
+queries when `first` is empty).
+
+**Migration.** Binary compatible. Replace `other:` with `second:`; static-call syntax naming the receiver
+(`SetExtensions.Concat(source: …)`) becomes `first:`. Code relying on `second` being enumerated before `first` must
+enumerate it explicitly.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

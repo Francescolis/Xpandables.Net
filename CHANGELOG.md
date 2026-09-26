@@ -194,6 +194,10 @@
 - **Changed** paged `SelectMany` (13 overloads) is generated from `System.Linq.AsyncEnumerable`: BCL parameter
   names (`selector`, `collectionSelector`) and a `NullReferenceException` for a `null` inner collection. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `Concat`, `Union`, `Intersect`, `Except`, `Zip`, `Distinct`, `DistinctBy`, `DefaultIfEmpty`,
+  `Cast`, `OfType`, `Prepend`, `Append` are generated from `System.Linq.AsyncEnumerable`: BCL parameter names
+  (`first`, `second`), optional comparers, and `Except` enumerates `first` before `second`. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
