@@ -49,15 +49,8 @@ public static class OrderingExtensions
 	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
-	public static IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
-	{
-		ArgumentNullException.ThrowIfNull(source);
-		ArgumentNullException.ThrowIfNull(keySelector);
-
-		return new OrderedAsyncPagedEnumerable<TSource>(
-			source,
-			OrderedAsyncPagedEnumerable<TSource>.CreateKeyComparison(keySelector, comparer, descending: false));
-	}
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer) =>
+		PagedOperators.WrapOrdered(source, AsyncEnumerable.OrderBy(source, keySelector, comparer));
 
 	/// <summary>
 	/// Sorts the elements of the asynchronous paged sequence in descending order according to a key.
@@ -81,15 +74,8 @@ public static class OrderingExtensions
 	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
-	public static IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer)
-	{
-		ArgumentNullException.ThrowIfNull(source);
-		ArgumentNullException.ThrowIfNull(keySelector);
-
-		return new OrderedAsyncPagedEnumerable<TSource>(
-			source,
-			OrderedAsyncPagedEnumerable<TSource>.CreateKeyComparison(keySelector, comparer, descending: true));
-	}
+	public static IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer) =>
+		PagedOperators.WrapOrdered(source, AsyncEnumerable.OrderByDescending(source, keySelector, comparer));
 
 	#endregion
 

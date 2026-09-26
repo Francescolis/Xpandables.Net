@@ -163,6 +163,10 @@
   `DisposeAsync()` call. `Dispose()` throws a release failure only when the whole release completes synchronously;
   otherwise the failure goes to those `DisposeAsync()` callers. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `Order`, `OrderDescending`, `OrderBy`, `OrderByDescending`, `ThenBy` and `ThenByDescending`:
+  the ordered paged sequence wraps the BCL `IOrderedAsyncEnumerable<T>`. Keys are computed once per element and a
+  `ThenBy` key is evaluated for every element; the output order is unchanged. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

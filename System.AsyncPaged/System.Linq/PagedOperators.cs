@@ -54,4 +54,12 @@ internal static class PagedOperators
 			owner: source);
 	}
 
+	/// <summary>
+	/// Wraps an ordered <see cref="AsyncEnumerable"/> result as an ordered paged sequence rooted at
+	/// <paramref name="source"/>.
+	/// </summary>
+	internal static IOrderedAsyncPagedEnumerable<T> WrapOrdered<T>(
+		IAsyncPagedEnumerable<T> source,
+		IOrderedAsyncEnumerable<T> ordered) =>
+		new OrderedAsyncPagedEnumerable<T>(source, ordered, PaginationStrategy.Manual);
 }

@@ -15,135 +15,87 @@
  *
 ********************************************************************************/
 
-using System.Runtime.CompilerServices;
-
 namespace System.Collections.Generic;
 
 /// <summary>
-/// Buffers a paged sequence and yields it sorted by an ordered chain of keys, preserving the
-/// source pagination metadata.
+/// An ordered paged sequence: a BCL <see cref="IOrderedAsyncEnumerable{TElement}"/> over a paged source, carrying
+/// that source's pagination and forwarding its disposal.
 /// </summary>
 /// <remarks>
-/// Each <c>ThenBy</c> appends a key rather than re-sorting, so a chain of N keys still performs a
-/// single sort. The sort is stable: the source index breaks ties that every key considers equal,
-/// which is what makes a subordinate key refine — rather than replace — the ordering before it.
+/// Sorting is delegated to <see cref="AsyncEnumerable"/>: each key is computed once per element, the sort is
+/// stable, and every subordinate key is evaluated for every element, exactly as in the BCL. Subordinate keys, sync
+/// or async, keep the root source and the strategy along the chain.
 /// </remarks>
 /// <typeparam name="TElement">The element type of the sequence.</typeparam>
-internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPagedEnumerable<TElement>
+internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPagedEnumerable<TElement>, IOrderedAsyncEnumerable<TElement>
 {
-    private readonly IAsyncPagedEnumerable<TElement> _source;
-    private readonly Comparison<TElement>[] _keys;
-    private readonly PaginationStrategy _strategy;
+	private readonly IAsyncPagedEnumerable<TElement> _source;
+	private readonly IOrderedAsyncEnumerable<TElement> _ordered;
+	private readonly PaginationStrategy _strategy;
 
-    internal OrderedAsyncPagedEnumerable(
-        IAsyncPagedEnumerable<TElement> source,
-        Comparison<TElement> primaryKey,
-        PaginationStrategy strategy = PaginationStrategy.Manual)
-        : this(source, [primaryKey], strategy)
-    {
-    }
+	internal OrderedAsyncPagedEnumerable(
+		IAsyncPagedEnumerable<TElement> source,
+		IOrderedAsyncEnumerable<TElement> ordered,
+		PaginationStrategy strategy)
+	{
+		_source = source;
+		_ordered = ordered;
+		_strategy = strategy;
+	}
 
-    private OrderedAsyncPagedEnumerable(
-        IAsyncPagedEnumerable<TElement> source,
-        Comparison<TElement>[] keys,
-        PaginationStrategy strategy)
-    {
-        _source = source;
-        _keys = keys;
-        _strategy = strategy;
-    }
+	/// <inheritdoc/>
+	public IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(
+		Func<TElement, TKey> keySelector,
+		IComparer<TKey>? comparer,
+		bool descending) =>
+		ThenBy(keySelector, comparer, descending);
 
-    /// <summary>
-    /// Builds the comparison for a single sort key.
-    /// </summary>
-    /// <remarks>
-    /// Descending is expressed by swapping the operands rather than negating the result, so that a
-    /// comparer returning <see cref="int.MinValue"/> cannot overflow when negated.
-    /// </remarks>
-    internal static Comparison<TElement> CreateKeyComparison<TKey>(
-        Func<TElement, TKey> keySelector,
-        IComparer<TKey>? comparer,
-        bool descending)
-    {
-        IComparer<TKey> effective = comparer ?? Comparer<TKey>.Default;
+	/// <inheritdoc/>
+	IOrderedAsyncEnumerable<TElement> IOrderedAsyncEnumerable<TElement>.CreateOrderedAsyncEnumerable<TKey>(
+		Func<TElement, TKey> keySelector,
+		IComparer<TKey>? comparer,
+		bool descending) =>
+		ThenBy(keySelector, comparer, descending);
 
-        return descending
-            ? (x, y) => effective.Compare(keySelector(y), keySelector(x))
-            : (x, y) => effective.Compare(keySelector(x), keySelector(y));
-    }
+	/// <inheritdoc/>
+	IOrderedAsyncEnumerable<TElement> IOrderedAsyncEnumerable<TElement>.CreateOrderedAsyncEnumerable<TKey>(
+		Func<TElement, CancellationToken, ValueTask<TKey>> keySelector,
+		IComparer<TKey>? comparer,
+		bool descending)
+	{
+		ArgumentNullException.ThrowIfNull(keySelector);
 
-    /// <inheritdoc/>
-    public IOrderedAsyncPagedEnumerable<TElement> CreateOrderedEnumerable<TKey>(
-        Func<TElement, TKey> keySelector,
-        IComparer<TKey>? comparer,
-        bool descending)
-    {
-        ArgumentNullException.ThrowIfNull(keySelector);
+		return new OrderedAsyncPagedEnumerable<TElement>(
+			_source,
+			_ordered.CreateOrderedAsyncEnumerable(keySelector, comparer, descending),
+			_strategy);
+	}
 
-        return new OrderedAsyncPagedEnumerable<TElement>(
-            _source,
-            [.. _keys, CreateKeyComparison(keySelector, comparer, descending)],
-            _strategy);
-    }
+	/// <inheritdoc/>
+	public IAsyncPagedEnumerator<TElement> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+		AsyncPagedEnumerator.Create(_ordered.GetAsyncEnumerator(cancellationToken), Pagination.Empty, _strategy, cancellationToken);
 
-    /// <inheritdoc/>
-    public IAsyncPagedEnumerator<TElement> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-        Build().GetAsyncEnumerator(cancellationToken);
+	/// <inheritdoc/>
+	public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
+		_source.GetPaginationAsync(cancellationToken);
 
-    /// <inheritdoc/>
-    public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
-        _source.GetPaginationAsync(cancellationToken);
+	/// <inheritdoc/>
+	public IAsyncPagedEnumerable<TElement> WithStrategy(PaginationStrategy strategy) =>
+		strategy == _strategy ? this : new OrderedAsyncPagedEnumerable<TElement>(_source, _ordered, strategy);
 
-    /// <inheritdoc/>
-    public IAsyncPagedEnumerable<TElement> WithStrategy(PaginationStrategy strategy) =>
-        strategy == _strategy ? this : new OrderedAsyncPagedEnumerable<TElement>(_source, _keys, strategy);
+	/// <inheritdoc/>
+	public ValueTask DisposeAsync() => _source.DisposeAsync();
 
-    /// <inheritdoc/>
-    public ValueTask DisposeAsync() => _source.DisposeAsync();
+	private OrderedAsyncPagedEnumerable<TElement> ThenBy<TKey>(
+		Func<TElement, TKey> keySelector,
+		IComparer<TKey>? comparer,
+		bool descending)
+	{
+		ArgumentNullException.ThrowIfNull(keySelector);
 
-    private IAsyncPagedEnumerable<TElement> Build() =>
-        AsyncPagedEnumerable.Create(
-            Sorted(),
-            ct => new ValueTask<Pagination>(_source.GetPaginationAsync(ct)),
-            _strategy);
-
-    private async IAsyncEnumerable<TElement> Sorted([EnumeratorCancellation] CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-
-        var buffer = new List<TElement>();
-        await foreach (TElement item in _source.WithCancellation(ct).ConfigureAwait(false))
-        {
-            buffer.Add(item);
-        }
-
-        TElement[] items = [.. buffer];
-        int[] order = new int[items.Length];
-        for (int i = 0; i < order.Length; i++)
-        {
-            order[i] = i;
-        }
-
-        Comparison<TElement>[] keys = _keys;
-        Array.Sort(order, (left, right) =>
-        {
-            foreach (Comparison<TElement> key in keys)
-            {
-                int result = key(items[left], items[right]);
-                if (result != 0)
-                {
-                    return result;
-                }
-            }
-
-            // Ties fall back to source position, which is what makes the sort stable.
-            return left.CompareTo(right);
-        });
-
-        foreach (int index in order)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return items[index];
-        }
-    }
+		return new OrderedAsyncPagedEnumerable<TElement>(
+			_source,
+			_ordered.CreateOrderedAsyncEnumerable(keySelector, comparer, descending),
+			_strategy);
+	}
 }

@@ -496,6 +496,25 @@ A source whose `DisposeAsync()` throws synchronously (a compiler-generated async
 did, when the rest of the release also completes synchronously; do not dispose a sequence while it is being
 enumerated.
 
+### Paged ordering evaluates keys like `System.Linq.AsyncEnumerable` (`Order`, `OrderBy`, `ThenBy` and their descending forms)
+
+| Before | After |
+|---|---|
+| `OrderBy`/`OrderByDescending` called the key selector on every comparison (22 calls for 6 elements) | once per element, in element order, before sorting |
+| `ThenBy`/`ThenByDescending` evaluated the subordinate key only to break ties of the keys before it | for every element, like `AsyncEnumerable.ThenBy` |
+| `OrderDescending` and descending keys called the comparer with swapped operands (`Compare(y, x)`) | `Compare(x, y)`, the result negated, in the BCL's call order |
+| a private index sort over `Comparison<T>` delegates | the ordered paged sequence wraps the BCL `IOrderedAsyncEnumerable<T>` (and implements it) |
+
+Output order is unchanged: both sorts are stable and use the same comparers.
+
+**Why.** The paged ordering operators are aligned with `System.Linq.AsyncEnumerable` (spec B6–B11). Delegating to
+the BCL removes a second sort engine and makes the ordered paged sequence an `IOrderedAsyncEnumerable<T>`, which
+the asynchronous-key `ThenBy` overloads need.
+
+**Migration.** A subordinate key selector can now be called on any element, including elements whose preceding
+keys never tie: make it total (valid for every element). Code that counts key-selector or comparer calls, or depends on the operand order a comparer
+receives, must expect the BCL pattern (each key computed once per element; comparisons on the cached keys).
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
