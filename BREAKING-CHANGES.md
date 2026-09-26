@@ -690,6 +690,22 @@ side-effect order, as the BCL.
 **Migration.** Binary compatible. A named receiver `source:` becomes `outer:`. Code relying on the exception for a
 `null` key must handle the unmatched row instead.
 
+### Paged `CountBy`, `AggregateBy`: parameter `comparer` renamed `keyComparer`; `null` key exception type
+
+| | Before | After |
+|---|---|---|
+| `CountBy` ×2, `AggregateBy` ×4 comparer parameter | `comparer` | `keyComparer` |
+| sync `AggregateBy` with a key selector returning `null` | `InvalidOperationException` | `ArgumentNullException` (`ParamName == "key"`), as the async overloads already did |
+| both `source` and `keySelector` null (sync `CountBy`, `AggregateBy`) | `ParamName == "keySelector"` | `"source"` |
+
+`Index` and `Shuffle` are unchanged (now generated).
+
+**Why.** Generated from `System.Linq.AsyncEnumerable`: `keyComparer:` binds the paged overload instead of degrading
+the call to the BCL, and the exceptions match the BCL.
+
+**Migration.** Binary compatible. Replace the named argument `comparer:` with `keyComparer:` on `CountBy` and
+`AggregateBy`; catch `ArgumentNullException` instead of `InvalidOperationException` for a `null` key.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

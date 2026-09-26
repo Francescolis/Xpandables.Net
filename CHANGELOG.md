@@ -209,6 +209,9 @@
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** paged `LeftJoin` and `RightJoin` are generated from `System.Linq.AsyncEnumerable`: receiver `outer`,
   BCL enumeration order, `null` keys never match. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `CountBy`, `AggregateBy`, `Index` and `Shuffle` are generated from
+  `System.Linq.AsyncEnumerable`: the comparer parameter is `keyComparer`, a `null` key in sync `AggregateBy`
+  throws `ArgumentNullException`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
