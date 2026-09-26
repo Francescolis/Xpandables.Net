@@ -117,7 +117,7 @@
 ### Xpandables.AsyncPaged — System.AsyncPaged review
 
 - **Changed** the version of Xpandables.AsyncPaged to 10.1.0.
-- **Fixed** `AsyncPagedEnumerable<T>`: the pagination is computed once and published atomically (no more
+- **Fixed** `AsyncPagedEnumerable<T>`: `GetPaginationAsync` computes the pagination once and publishes it atomically (no more
   `SemaphoreSlim` pair); `GetAsyncEnumerator` no longer reads the pagination and the materialized items without
   synchronization. An enumeration that starts while the pagination of a factory-less `IAsyncEnumerable` source is
   being computed now waits for it instead of enumerating the source a second time.
@@ -245,6 +245,12 @@
   with `Func<TSource, CancellationToken, ValueTask<TValue>>` and an optional comparer, `Pairwise` with
   `Func<TSource, TSource, CancellationToken, ValueTask<TResult>>` and `Scan` with
   `Func<TSource, TSource, CancellationToken, ValueTask<TSource>>`. The selector receives the enumeration's token.
+- **Changed** the `JsonSerializerContext` overloads of the paged JSON APIs (`SerializeAsyncPaged`,
+  `ReadFromJsonAsAsyncPagedEnumerable`) resolve the `JsonTypeInfo<T>` through one helper, so a type missing from the
+  context throws the same exception with the same message on every path.
+- **Tests** the paged surface is guarded per overload: every deferred `System.Linq.AsyncEnumerable` overload must
+  have a paged counterpart with the same CLR shape (the four async ordering gaps would now fail), and a public-API
+  snapshot (PublicApiGenerator, test-only) pins the library's API, including the members hidden from IntelliSense.
 
 ## v10.0.15 - 2026-09-12
 

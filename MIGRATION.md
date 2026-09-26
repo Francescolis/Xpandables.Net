@@ -34,6 +34,36 @@ pending in other libraries of this repository.
 
 ---
 
+## Migrating to Xpandables.AsyncPaged 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| Named arguments with the old parameter names no longer compile: `other:` (set operations, `*By`, `Zip`, `Concat`), `comparer:` on `AggregateBy`/`CountBy`, `selectorAsync:`, `collectionSelector:`/`asyncCollectionSelector:` on `SelectMany`, a receiver named `source:` on `Concat`/`Except`/`Intersect`/`Union`/`*By`/`Zip`/`Join`/`GroupJoin`/`LeftJoin`/`RightJoin` | Use the `System.Linq.AsyncEnumerable` names: `second:`, `keyComparer:`, `selector:`, `first:`/`outer:` (see the rename table in BREAKING-CHANGES.md) |
+| `ArgumentNullException.ParamName` was `source`, `other`, `selectorAsync`, …; key selectors were validated before the source | `ParamName` is the BCL name (`first`, `second`, `outer`, `selector`, …) and the source is validated first; update code or tests that inspect it |
+| `Take`/`TakeLast` with a negative count threw `ArgumentOutOfRangeException`; `Skip`/`SkipLast` threw too | `Take`/`TakeLast(-n)` yield an empty sequence, `Skip`/`SkipLast(-n)` return the source; validate the count yourself where a negative value is a bug |
+| Ordering called key selectors and comparers about 2·n·log n times; `ThenBy`'s key ran only to break ties | Each key runs once per element, `ThenBy`'s for every element: make secondary keys total (no throwing on elements that never tie) and free of side effects |
+| `Except`/`ExceptBy` enumerated `second` first; `Join`/`GroupJoin`/`LeftJoin` enumerated `inner` first; `RightJoin` enumerated the paged source first | The receiver (for `RightJoin`: `inner`) is pulled first, and an empty one never enumerates the other sequence: do not rely on the other sequence being enumerated |
+| `GroupBy` threw on a `null` key; the join operators threw on `null` keys | A `null` key forms its own group; `null` keys never match (`GroupJoin`: empty group, `LeftJoin`: `(outer, default)`, `RightJoin`: `(default, inner)`); filter `null` keys first if you relied on the exception |
+| Synchronous `AggregateBy` with a `null` key threw `InvalidOperationException` | Catch `ArgumentNullException` (`ParamName` `"key"`) |
+| `GroupBy` groups were records (value equality) over a mutable `List<T>`, also passed to `resultSelector` | Groups use reference equality and are read-only (`NotSupportedException` on mutation): copy with `[.. group]` before mutating, compare keys and contents explicitly |
+| A `SelectMany` selector returning `null` threw `InvalidOperationException` | It throws `NullReferenceException`: return an empty collection instead of `null` |
+| `Take(Range)` with a from-end index buffered the whole source; `1..3` pulled one element too many | Streams with a bounded look-ahead; nothing to change unless you counted source pulls |
+| `paged.OrderBy(async (x, ct) => …)` returned `IOrderedAsyncEnumerable<T>` (it bound the BCL) | Returns `IOrderedAsyncPagedEnumerable<T>`: type the variable `var` or `IOrderedAsyncPagedEnumerable<T>` |
+| Operator results never disposed their paged source | Disposing a result disposes its source: when several results share one source, dispose the source once after every branch is done, not each branch |
+| `MaterializeAsync()` reported `PageSize` = item count and `CurrentPage` 1 | Reports `Pagination.FromTotalCount(count)` (`PageSize` and `CurrentPage` 0): read `TotalCount`, or call `MaterializeAsync(pageSize, currentPage)` to describe a page |
+| `WindowedMin`/`WindowedMax` threw `NullReferenceException` on `null` values | `null` is the smallest value (`Comparer<T>.Default`); filter nulls or pass an `IComparer<TValue>` |
+| `AsyncPagedEnumerable.Create(query, null)` / `Create(query, null, null)` compiled | Ambiguous (CS0121) since the async-count overload exists: write `Create(query, cursorOptions: null)` or drop the argument |
+| `WithManualPagination(enumerable: p)` (also `WithPageAwarePagination`, `WithItemAwarePagination`) | The receiver is named `source`; the aliases `WithNoStrategy`/`WithPerPageStrategy`/`WithPerItemStrategy` still work but are hidden — prefer the three `With*Pagination` methods |
+| Disposing a `WithStrategy` view left the shared source alive | A view and its original share one source: disposing either disposes it, so dispose only once every view derived from it is done |
+| Enumerating a factory-less source while its pagination was being computed read the source twice | Enumeration waits for the pending pagination and both see the same single pass; nothing to change for a well-behaved `IAsyncEnumerable<T>` |
+| The `Stream` overloads of `JsonSerializer.DeserializeAsyncPagedEnumerable` returned an `AsyncPagedEnumerable<T?>` that did not own the stream | They return an owning `IAsyncPagedEnumerable<T?>` that disposes the stream with the sequence: depend on the interface, drop casts to the concrete type, and do not dispose the stream before the sequence |
+| `JsonSerializer.SerializeAsyncPaged` only advanced the pipe at each `FlushStrategy` batch, so nothing reached the reader before the end | It flushes the pipe at every batch and stops when the reader completes; nothing to change for callers of the public APIs |
+| `Dispose()` of a derived sequence did not release a source that is only `IAsyncDisposable` | It never blocks: it releases the source through `DisposeAsync()` and returns; `await DisposeAsync()` when the release must be complete or its failure observed |
+
+See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) 10.1.0 for the rationale of each row.
+
+---
+
 This guide documents breaking changes introduced in version 2.0 of Xpandables.Net, which includes comprehensive architectural enhancements to the Result pattern, REST response handling, and ADO.NET repository infrastructure.
 
 ## Overview of Changes

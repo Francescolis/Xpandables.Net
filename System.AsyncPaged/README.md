@@ -43,7 +43,7 @@ while (await enumerator.MoveNextAsync())
 }
 
 // Access pagination state
-var pagination = paged.Pagination;
+Pagination pagination = await paged.GetPaginationAsync();
 Console.WriteLine($"Page {pagination.CurrentPage} ({pagination.TotalCount} items)");
 
 // Use extension methods
@@ -69,10 +69,14 @@ var perItem = PaginationStrategy.PerItem;    // same as ItemAware
 
 The library provides LINQ operators in the `System.Linq` namespace for `IAsyncPagedEnumerable<T>`.
 
-They **use the same names as `System.Linq.AsyncEnumerable`** and win overload resolution because
-`IAsyncPagedEnumerable<T>` is the more derived receiver. A chain therefore stays paged without any
-special syntax — the return type remains `IAsyncPagedEnumerable<T>` and the pagination metadata flows
-through every step:
+### Aligned with `System.Linq.AsyncEnumerable`
+
+Every deferred operator of `System.Linq.AsyncEnumerable` (.NET 10) has a paged overload with **the same signature**
+— names, parameter names, defaults, nullability — with the receiver and the return type made paged, and **the same
+behaviour**: argument validation, `ParamName`, exceptions, enumeration order, laziness, `null` keys. 89 of them are
+generated from the BCL surface (see System.Generators' README, "Paged operators"); `ThenBy`/`ThenByDescending` are
+written by hand. A few older overloads that duplicate one of them (for example `Distinct()` or the comparer-less
+`GroupBy`) are kept for binary compatibility, hidden from IntelliSense, and forward to it.
 
 ```csharp
 using System.Linq;
@@ -89,41 +93,74 @@ IAsyncPagedEnumerable<string> report = source
 Pagination pagination = await report.GetPaginationAsync();
 ```
 
-Deferred operators covering the full `AsyncEnumerable` surface:
+**Why the paged overload is chosen.** The paged classes live in `System.Linq`, like `AsyncEnumerable`, so one
+`using System.Linq;` brings both into the same candidate set. A paged overload is the BCL signature with a more
+derived receiver, so C# overload resolution prefers it — no cast, no ambiguity. It is not chosen when you call
+`AsyncEnumerable.Where(paged, …)` statically, when the receiver's static type is `IAsyncEnumerable<T>`, or when a
+closer extension (your own namespace, a `using static`) wins first.
 
 | Category | Operators |
 | --- | --- |
 | Filtering / projection | `Where`, `Select`, `SelectMany`, `Cast`, `OfType`, `Index` |
 | Partitioning | `Take` (count and `Range`), `Skip`, `TakeLast`, `SkipLast`, `TakeWhile`, `SkipWhile`, `Chunk` |
-| Ordering | `Order`, `OrderDescending`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`, `Reverse`, `Shuffle` |
+| Ordering | `Order`, `OrderDescending`, `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending` (sync and async keys), `Reverse`, `Shuffle` |
 | Set operations | `Distinct`, `DistinctBy`, `Union`, `UnionBy`, `Intersect`, `IntersectBy`, `Except`, `ExceptBy`, `Concat`, `Append`, `Prepend`, `DefaultIfEmpty`, `Zip` |
 | Joins | `Join`, `GroupJoin`, `LeftJoin`, `RightJoin` |
 | Grouping / aggregation | `GroupBy`, `CountBy`, `AggregateBy` |
-| Windowing (no BCL equivalent) | `Window`, `WindowedSum`, `WindowedAverage`, `WindowedMin`, `WindowedMax`, `Pairwise`, `Scan` |
-
-Each operator provides the same overloads as its BCL counterpart, including the cancellation-aware
-asynchronous selector forms:
+| Windowing (no BCL equivalent) | `Window`, `WindowedSum`, `WindowedAverage`, `WindowedMin`, `WindowedMax` (optional `IComparer<T>`), `Pairwise`, `Scan` — each with a cancellation-aware `(item, cancellationToken) => ValueTask<…>` form except `Window` and `Scan(seed, func)` |
 
 ```csharp
 IAsyncPagedEnumerable<Customer> enriched = source
     .Select(async (Order o, CancellationToken ct) => await LoadCustomerAsync(o.CustomerId, ct));
+
+IOrderedAsyncPagedEnumerable<Order> byCustomer = source
+    .OrderBy(async (o, ct) => await LoadRegionAsync(o.CustomerId, ct))
+    .ThenBy(o => o.CreatedOn);
 ```
 
 ### Ordering and `ThenBy`
 
-`OrderBy` and `OrderByDescending` return `IOrderedAsyncPagedEnumerable<T>`, which is what makes
-`ThenBy`/`ThenByDescending` available. All keys are applied in a **single stable sort**, so a
-subordinate key refines the ordering before it rather than replacing it:
+`OrderBy`, `OrderByDescending`, `Order` and `OrderDescending` (sync or async keys) return
+`IOrderedAsyncPagedEnumerable<T>`, which is what makes `ThenBy`/`ThenByDescending` available. Ordering is the BCL's:
+stable, every key computed once per element — including `ThenBy`'s key, which runs for every element and not only
+to break ties. The ordered sequence keeps the source's pagination strategy along the chain.
+
+> **Note:** ordering, `Reverse`, `Shuffle` and `RightJoin` buffer the whole sequence before yielding; `Take(Range)`
+> counted from the end keeps a bounded look-ahead.
+
+### Pagination through operators
+
+Operators never recompute pagination. The returned sequence exposes the source's pagination unchanged. It describes
+the source query, not the items this operator yields:
+
+| Family | Operators | Items yielded vs forwarded `TotalCount` |
+| --- | --- | --- |
+| Count-preserving (1:1) | `Select`, `Cast`, `Index`, `Reverse`, ordering, `Shuffle`, `Scan(func)`, `GroupJoin` | consistent |
+| Filtering | `Where`, `OfType`, `TakeWhile`, `SkipWhile`, `Take`, `Skip`, `TakeLast`, `SkipLast`, `Distinct(By)`, `Except(By)`, `Intersect(By)` | fewer: `TotalCount` overstates |
+| Shortened by construction | `Zip` (shorter input), `Pairwise` (n−1), `Window`/`Windowed*` (n−w+1) | fewer |
+| Growing | `Concat`, `Union(By)`, `Prepend`, `Append`, `SelectMany`, `Scan(seed, func)` (n+1), `DefaultIfEmpty` | more: `TotalCount` understates |
+| Re-shaped | `Chunk`, `GroupBy`, `CountBy`, `AggregateBy`, `Join`, `LeftJoin` | counts source items, not groups or rows |
+| Driven by another sequence | `RightJoin` | unrelated |
+
+With two sequences (`Concat`, `Union`, `Zip`, joins) only the receiver's pagination is used. Results use
+`PaginationStrategy.Manual`, except the ordered sequence and `Skip(0)`/`SkipLast(0)` (which return the source itself).
+When the count of what an operator yields matters, materialize: `await sequence.MaterializeAsync()` reports
+`Pagination.FromTotalCount(itemCount)`.
+
+### Disposal
+
+`IAsyncPagedEnumerable<T>` is `IAsyncDisposable`. Every operator result disposes its paged receiver when it is
+disposed (once, however many times you call it), so disposing the end of a chain releases the root — an HTTP
+response, a `PipeReader`, a database reader. The other sequences of an operator (`second`, `inner`, …) are not
+disposed, as in the BCL. Consequently, two results built from one source share it:
 
 ```csharp
-IOrderedAsyncPagedEnumerable<Person> ordered = people
-    .OrderBy(p => p.LastName)
-    .ThenBy(p => p.FirstName)
-    .ThenByDescending(p => p.Age);
+var cheap = orders.Where(o => o.Total < 10);
+var dear = orders.Where(o => o.Total > 1000);
+await cheap.DisposeAsync();   // disposes `orders`: `dear` can no longer be enumerated
 ```
 
-> **Note:** ordering, `Reverse`, `Shuffle`, `RightJoin` and a `Take(Range)` counted from the end
-> buffer the whole sequence before yielding.
+Dispose the source (or the last result) once you are done with every branch.
 
 Terminal operators return a scalar, so there is no pagination to preserve and the BCL versions are
 used directly:
@@ -193,15 +230,29 @@ var options = CursorOptions<Order>
 
 ## 🏗️ IQueryable Integration
 
+`AsyncPagedEnumerable.Create(query, …)` removes `Skip`/`Take` from the query to count the total, and reads the page
+from them. Pass an asynchronous count delegate so the count does not block a thread on a database provider; it
+receives the query without `Skip`/`Take`:
+
 ```csharp
 using System.Collections.Generic;
+using Microsoft.EntityFrameworkCore;
 
-// Normalize query pagination with total count
-IQueryable<Order> query = dbContext.Orders.Where(o => o.Status == "Active");
-var (pagination, items) = await query.ToAsyncPagedEnumerableAsync(
-    pagination: Pagination.Create(pageSize: 20, currentPage: 1));
-// Automatically computes total count
+IQueryable<Order> query = dbContext.Orders
+    .Where(o => o.Status == "Active")
+    .OrderBy(o => o.Id)
+    .Skip(40)
+    .Take(20);
+
+IAsyncPagedEnumerable<Order> page = AsyncPagedEnumerable.Create(
+    query,
+    (countQuery, ct) => new ValueTask<long>(countQuery.LongCountAsync(ct)));
+
+Pagination pagination = await page.GetPaginationAsync(); // PageSize 20, CurrentPage 3, TotalCount = all active orders
 ```
+
+`AsyncPagedEnumerable.Create(query)` without the delegate counts with `LongCount()`, which blocks the calling thread
+on a database provider.
 
 ---
 
