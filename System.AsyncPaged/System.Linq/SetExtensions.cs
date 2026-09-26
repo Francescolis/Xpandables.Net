@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.ComponentModel;
+
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.Linq;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
@@ -34,33 +36,62 @@ public static partial class SetExtensions
 	/// <param name="other">The second sequence whose distinct elements form the union.</param>
 	/// <returns>An async paged enumerable that contains the elements from both input sequences, excluding duplicates.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>Union(first, second, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> Union<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
-		return source.Union(other, EqualityComparer<TSource>.Default);
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(other);
+
+		return source.Union(other, comparer: null);
 	}
 
 	/// <summary>
 	/// Produces the set intersection of two sequences by using the default equality comparer.
 	/// </summary>
-	/// <param name="source"></param>
+	/// <typeparam name="TSource">The type of the elements of the input sequences.</typeparam>
+	/// <param name="source">The first sequence.</param>
 	/// <param name="other">A sequence whose distinct elements that also appear in the first sequence will be returned.</param>
 	/// <returns>An async paged enumerable that contains the elements that form the set intersection of two sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>Intersect(first, second, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> Intersect<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
-		return source.Intersect(other, EqualityComparer<TSource>.Default);
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(other);
+
+		return source.Intersect(other, comparer: null);
 	}
 
 	/// <summary>
 	/// Produces the set difference of two sequences by using the default equality comparer.
 	/// </summary>
-	/// <param name="source"></param>
+	/// <typeparam name="TSource">The type of the elements of the input sequences.</typeparam>
+	/// <param name="source">The first sequence.</param>
 	/// <param name="other">A sequence whose elements that also occur in the first sequence will cause those elements to be removed from the returned sequence.</param>
 	/// <returns>An async paged enumerable that contains the set difference of the elements of two sequences.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>Except(first, second, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> Except<TSource>(this IAsyncPagedEnumerable<TSource> source, IAsyncEnumerable<TSource> other)
 	{
-		return source.Except(other, EqualityComparer<TSource>.Default);
+		ArgumentNullException.ThrowIfNull(source);
+		ArgumentNullException.ThrowIfNull(other);
+
+		return source.Except(other, comparer: null);
 	}
 
 	#endregion
@@ -68,50 +99,38 @@ public static partial class SetExtensions
 	#region Distinct
 
 	/// <summary>
-	/// Returns distinct elements from the asynchronous paged sequence using the default equality comparer to compare values.
+	/// Returns distinct elements from the asynchronous paged sequence by using the default equality comparer.
 	/// </summary>
+	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains distinct elements from the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <remarks>
-	/// <para>
-	/// <b>Warning:</b> This operation buffers seen elements in a <see cref="HashSet{T}"/>,
-	/// which may consume significant memory for large sequences with many distinct values.
-	/// </para>
-	/// <para>
-	/// <b>Pagination Note:</b> The original pagination metadata is preserved, but may not accurately
-	/// reflect the filtered result count. Use MaterializationExtensions.MaterializeAsync
-	/// if accurate post-filter pagination is required.
-	/// </para>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>Distinct(source, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> Distinct<TSource>(this IAsyncPagedEnumerable<TSource> source)
-	{
-		return source.Distinct(EqualityComparer<TSource>.Default);
-	}
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public static IAsyncPagedEnumerable<TSource> Distinct<TSource>(this IAsyncPagedEnumerable<TSource> source) =>
+		source.Distinct(comparer: null);
 
 	/// <summary>
-	/// Returns distinct elements from the asynchronous paged sequence using a specified key selector function.
+	/// Returns distinct elements from the asynchronous paged sequence according to a key selector, by using the default equality comparer.
 	/// </summary>
 	/// <typeparam name="TSource">The type of the elements of the source sequence.</typeparam>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
-	/// <param name="source"></param>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract the key for each element.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{TSource}"/> that contains distinct elements from the source sequence.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
-	/// <para>
-	/// <b>Warning:</b> This operation buffers seen keys in a <see cref="HashSet{T}"/>,
-	/// which may consume significant memory for large sequences with many distinct keys.
-	/// </para>
-	/// <para>
-	/// <b>Pagination Note:</b> The original pagination metadata is preserved, but may not accurately
-	/// reflect the filtered result count. Use MaterializationExtensions.MaterializeAsync
-	/// if accurate post-filter pagination is required.
-	/// </para>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>DistinctBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
-	public static IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector)
-	{
-		return source.DistinctBy(keySelector, EqualityComparer<TKey>.Default);
-	}
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	public static IAsyncPagedEnumerable<TSource> DistinctBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
+		source.DistinctBy(keySelector, comparer: null);
 
 	#endregion
 }

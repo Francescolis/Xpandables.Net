@@ -216,6 +216,12 @@
   from `System.Linq.AsyncEnumerable`; `Order`/`OrderDescending` use the BCL type-parameter name `T`, and the sync
   `ThenBy`/`ThenByDescending(keySelector, comparer)` take `comparer = null`. The paged LINQ surface now mirrors all
   93 BCL overloads: 89 generated into `System.Linq/Generated/`, the 4 `ThenBy`/`ThenByDescending` hand-written.
+- **Changed** the 19 overloads that duplicate a BCL-mirroring overload — `Distinct()`, `DistinctBy(keySelector)`,
+  `Union`/`Intersect`/`Except(source, other)`, the three comparer-less `GroupBy`, `Join`, `GroupJoin`, the
+  comparer-less `Order`/`OrderDescending`/`OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending` and the
+  `Func<T, ValueTask<bool>>` `Where`/`TakeWhile`/`SkipWhile` — are hidden from IntelliSense
+  (`[EditorBrowsable(Never)]`) and forward to the aligned overloads, so they behave exactly like them. `GroupBy`,
+  `Join` and `GroupJoin` no longer constrain `TKey : notnull`. Nothing is removed.
 
 ## v10.0.15 - 2026-09-12
 

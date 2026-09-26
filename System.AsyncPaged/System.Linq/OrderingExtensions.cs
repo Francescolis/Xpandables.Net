@@ -15,6 +15,8 @@
  *
 ********************************************************************************/
 
+using System.ComponentModel;
+
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.Linq;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
@@ -36,6 +38,12 @@ public static partial class OrderingExtensions
 	/// <param name="keySelector">A function to extract a key from an element.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>OrderBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IOrderedAsyncPagedEnumerable<TSource> OrderBy<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
 		source.OrderBy(keySelector, comparer: null);
 
@@ -48,6 +56,12 @@ public static partial class OrderingExtensions
 	/// <param name="keySelector">A function to extract a key from an element.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>OrderByDescending(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IOrderedAsyncPagedEnumerable<TSource> OrderByDescending<TSource, TKey>(this IAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
 		source.OrderByDescending(keySelector, comparer: null);
 
@@ -56,22 +70,34 @@ public static partial class OrderingExtensions
 	#region Order / OrderDescending
 
 	/// <summary>
-	/// Sorts the elements of the asynchronous paged sequence in ascending order using the default comparer.
+	/// Sorts the elements of the asynchronous paged sequence in ascending order.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>Order(source, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IOrderedAsyncPagedEnumerable<TSource> Order<TSource>(this IAsyncPagedEnumerable<TSource> source) =>
 		source.Order(comparer: null);
 
 	/// <summary>
-	/// Sorts the elements of the asynchronous paged sequence in descending order using the default comparer.
+	/// Sorts the elements of the asynchronous paged sequence in descending order.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>OrderDescending(source, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IOrderedAsyncPagedEnumerable<TSource> OrderDescending<TSource>(this IAsyncPagedEnumerable<TSource> source) =>
 		source.OrderDescending(comparer: null);
 
@@ -80,14 +106,20 @@ public static partial class OrderingExtensions
 	#region ThenBy / ThenByDescending
 
 	/// <summary>
-	/// Performs a subsequent ascending ordering of the elements of an already ordered paged sequence.
+	/// Performs a subsequent ordering of the elements in ascending order according to a key.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
-	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="source">The ordered asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract a key from an element.</param>
-	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>ThenBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
 		source.ThenBy(keySelector, comparer: null);
 
@@ -101,6 +133,9 @@ public static partial class OrderingExtensions
 	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// </remarks>
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenBy<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -110,14 +145,20 @@ public static partial class OrderingExtensions
 	}
 
 	/// <summary>
-	/// Performs a subsequent descending ordering of the elements of an already ordered paged sequence.
+	/// Performs a subsequent ordering of the elements in descending order according to a key.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <typeparam name="TKey">The type of the key returned by the key selector function.</typeparam>
-	/// <param name="source">An ordered asynchronous paged sequence.</param>
+	/// <param name="source">The ordered asynchronous paged sequence.</param>
 	/// <param name="keySelector">A function to extract a key from an element.</param>
-	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
+	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> whose elements are sorted in descending order according to a key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <c>ThenByDescending(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
+	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector) =>
 		source.ThenByDescending(keySelector, comparer: null);
 
@@ -131,6 +172,9 @@ public static partial class OrderingExtensions
 	/// <param name="comparer">A comparer to compare keys, or <see langword="null"/> for <see cref="Comparer{T}.Default"/>.</param>
 	/// <returns>An <see cref="IOrderedAsyncPagedEnumerable{TSource}"/> sorted by the additional key.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
+	/// <remarks>
+	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
+	/// </remarks>
 	public static IOrderedAsyncPagedEnumerable<TSource> ThenByDescending<TSource, TKey>(this IOrderedAsyncPagedEnumerable<TSource> source, Func<TSource, TKey> keySelector, IComparer<TKey>? comparer = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);
