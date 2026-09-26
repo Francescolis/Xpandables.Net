@@ -653,6 +653,26 @@ them, so every paged `GroupBy` behaves like the BCL.
 that mutated the list handed to `resultSelector`, or compared groupings by value, must copy the elements
 (`items.ToList()`) first.
 
+### Paged `Join`, `GroupJoin`: BCL names; `outer` is pulled first; `null` keys never match
+
+| | Before | After |
+|---|---|---|
+| receiver / type parameter | `source`, `TSource` | `outer`, `TOuter` |
+| `comparer` (sync overloads) | required | `= null` |
+| `where TKey : notnull` (4 overloads) | present | removed |
+| enumeration order | `inner` enumerated completely before the first `outer` element | the first `outer` element is pulled first; an empty `outer` never enumerates `inner` |
+| `null` keys | `InvalidOperationException` (sync) / `ArgumentNullException` (async) | never match: `Join` skips the element, `GroupJoin` passes an empty group |
+| `GroupJoin` `resultSelector` input | a mutable `List<TInner>` | the BCL grouping (read-only; `Add` throws `NotSupportedException`) |
+| `ArgumentNullException.ParamName` for the receiver | `source` | `outer` |
+
+The five-argument `Join`/`GroupJoin` overloads keep their signatures and forward to these.
+
+**Why.** Generated from `System.Linq.AsyncEnumerable`: same results, same side-effect order and same null-key
+semantics as the BCL (fewer queries when `outer` is empty).
+
+**Migration.** Binary compatible. A named receiver `source:` becomes `outer:`. Code relying on the exception for a
+`null` key must filter or test for it explicitly; code mutating the `GroupJoin` inner list must copy it.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

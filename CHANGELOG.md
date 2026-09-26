@@ -204,6 +204,9 @@
 - **Changed** paged `GroupBy` (8 overloads) is generated from `System.Linq.AsyncEnumerable`: a `null` key forms its
   own group instead of throwing, groupings are the BCL's read-only groupings, and `where TKey : notnull` is gone.
   See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `Join` and `GroupJoin` (4 overloads) are generated from `System.Linq.AsyncEnumerable`: receiver
+  `outer`, optional comparer, `outer` enumerated first, `null` keys never match. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
