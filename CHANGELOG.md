@@ -158,7 +158,8 @@
   producing the rest of the payload into a dead pipe.
 - **Fixed** `AsyncPagedEnumerable<T>.Dispose()` released its source only when the source was `IDisposable`; a
   source that is only `IAsyncDisposable` (every `IAsyncPagedEnumerable<T>` is) was never released by a
-  synchronous `Dispose()`. Its `DisposeAsync()` is now started, without blocking. See
+  synchronous `Dispose()`. Its `DisposeAsync()` is now started, without blocking; what is released after it waits
+  for it to end, and so does a concurrent `DisposeAsync()` call. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12

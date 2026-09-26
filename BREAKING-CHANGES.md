@@ -482,7 +482,7 @@ to completion against a pipe nobody reads.
 
 | Before | After |
 |---|---|
-| A synchronous `Dispose()` released the source only if it implemented `IDisposable`; an `IAsyncDisposable`-only source was left undisposed | `Dispose()` starts the source's `DisposeAsync()` without waiting for it; a failure it reports synchronously is thrown from `Dispose()`, a later one is observed and dropped |
+| A synchronous `Dispose()` released the source only if it implemented `IDisposable`; an `IAsyncDisposable`-only source was left undisposed | `Dispose()` starts the source's `DisposeAsync()` and returns without waiting for it. The rest of the release (a wrapped sequence after the source, then the internal state) runs once that disposal ends, and a concurrent `DisposeAsync()` call completes only then. A failure reported synchronously is thrown from `Dispose()`; a later one is reported to a concurrent `DisposeAsync()` call |
 
 **Why.** Every `IAsyncPagedEnumerable<T>` is `IAsyncDisposable` but not necessarily `IDisposable`, so a sequence
 derived from one and released with `Dispose()` leaked it (an HTTP response, a `PipeReader`).
