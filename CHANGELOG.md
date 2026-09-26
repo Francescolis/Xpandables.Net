@@ -191,6 +191,9 @@
 - **Changed** paged `Where`, `TakeWhile`, `SkipWhile` (sync, indexed, cancellation-aware) and `Select` are
   generated from `System.Linq.AsyncEnumerable`; the asynchronous `Select` parameter `selectorAsync` is renamed
   `selector`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `SelectMany` (13 overloads) is generated from `System.Linq.AsyncEnumerable`: BCL parameter
+  names (`selector`, `collectionSelector`) and a `NullReferenceException` for a `null` inner collection. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

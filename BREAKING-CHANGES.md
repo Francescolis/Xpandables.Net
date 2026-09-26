@@ -581,6 +581,24 @@ silently degrading the call to `AsyncEnumerable.Select` (which returns a plain `
 
 **Migration.** Binary compatible. Source using `selectorAsync:` as a named argument: write `selector:`.
 
+### Paged `SelectMany`: BCL parameter names; a `null` inner collection throws `NullReferenceException`
+
+| Overload (selector shape) | Before | After |
+|---|---|---|
+| `Func<TSource, IEnumerable<…>>`, `Func<TSource, int, IEnumerable<…>>`, `Func<TSource, CancellationToken, ValueTask<IEnumerable<…>>>`, `Func<TSource, int, CancellationToken, ValueTask<IEnumerable<…>>>`, `Func<TSource, int, IAsyncEnumerable<…>>` | `collectionSelector`, type parameter `TCollection` | `selector`, `TResult` |
+| `Func<TSource, IAsyncEnumerable<…>>` | `asyncCollectionSelector`, `TCollection` | `selector`, `TResult` |
+| `(Func<TSource, IAsyncEnumerable<TCollection>>, Func<TSource, TCollection, TResult>)` | `asyncCollectionSelector` | `collectionSelector` |
+| any overload, selector returning `null` | `InvalidOperationException("Collection selector returned null.")` while enumerating | `NullReferenceException` while enumerating |
+
+`ArgumentNullException.ParamName` follows the new names.
+
+**Why.** All 13 overloads are generated from `System.Linq.AsyncEnumerable`: same names, so named arguments bind the
+paged overload, and the same exception as the BCL (confirmed with the library owner).
+
+**Migration.** Binary compatible. Rename `collectionSelector:` / `asyncCollectionSelector:` named arguments as in
+the table; code catching `InvalidOperationException` from a null inner collection must catch
+`NullReferenceException` (better: never return `null`, return an empty collection).
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
