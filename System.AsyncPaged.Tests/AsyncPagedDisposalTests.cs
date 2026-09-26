@@ -190,8 +190,7 @@ public sealed class AsyncPagedDisposalTests
     [Fact]
     public async Task Dispose_SharedCoreAcrossViews_LaterDisposeAsyncJoinsAnInFlightSyncDispose()
     {
-        // The synchronous Release path only disposes a source through IDisposable (it cannot await an
-        // IAsyncDisposable one), so this test's source needs to implement that - unlike TrackingAsyncEnumerable,
+        // An IDisposable-only source, released synchronously by the sync path - unlike TrackingAsyncEnumerable,
         // which is IAsyncDisposable-only and used by the DisposeAsync-initiated test above.
         var source = new TrackingSyncDisposableAsyncEnumerable<int>([1, 2, 3]);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -253,9 +252,8 @@ public sealed class AsyncPagedDisposalTests
     [Fact]
     public async Task Dispose_TokenCallbackThrows_LaterDisposeAsyncStillCompletes()
     {
-        // The synchronous Release path only disposes a source through IDisposable (it cannot await an
-        // IAsyncDisposable one), so DisposeCount == 1 below is only meaningful with a source that implements
-        // that - unlike TrackingAsyncEnumerable, which is IAsyncDisposable-only.
+        // An IDisposable-only source, released synchronously by the sync path, so DisposeCount == 1 holds as
+        // soon as Dispose() returns.
         var source = new TrackingSyncDisposableAsyncEnumerable<int>([1]);
         IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
             source,
@@ -458,6 +456,66 @@ public sealed class AsyncPagedDisposalTests
         // properly observed above through the joiner's own await), so there is no second,
         // always-discarded-while-faulted Task left for the GC to ever report here.
         Assert.Empty(unobserved);
+    }
+
+    [Fact]
+    public void Dispose_BackgroundReleaseFailureNobodyJoins_IsNotReportedAsUnobserved()
+    {
+        var failure = new InvalidOperationException("unjoined release boom");
+        List<UnobservedTaskExceptionEventArgs> unobserved = [];
+        EventHandler<UnobservedTaskExceptionEventArgs> handler = (_, e) =>
+        {
+            if (e.Exception.InnerExceptions.Contains(failure))
+            {
+                unobserved.Add(e);
+                e.SetObserved();
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += handler;
+        try
+        {
+            DisposeWhileThePaginationIsComputing(failure);
+
+            for (int i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= handler;
+        }
+
+        // The failed shared disposal becomes unreachable once the helper returns, so its finalizer runs in the
+        // collections above; before the fix it reported the failure nobody could observe.
+        Assert.Empty(unobserved);
+    }
+
+    // Not inlined, so nothing in the calling frame keeps the sequence - and its shared disposal - reachable.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DisposeWhileThePaginationIsComputing(Exception failure)
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new ThrowingDisposeSyncEnumerable<int>([1], failure);
+        IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+            source,
+            async token =>
+            {
+                await gate.Task.ConfigureAwait(false);
+                return Pagination.FromTotalCount(1);
+            });
+
+        _ = sut.GetPaginationAsync();
+
+        // The computation is in flight, so the release runs later, on ContinueRelease; nobody joins it.
+        ((IDisposable)sut).Dispose();
+        gate.SetResult();
+
+        // A call made once the disposal has ended completes at once without observing it.
+        Assert.True(SpinWait.SpinUntil(() => sut.DisposeAsync().IsCompleted, TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, source.DisposeAttempts);
     }
 
     private sealed class ThrowingDisposeSyncEnumerable<T>(T[] items, Exception exception) : IAsyncEnumerable<T>, IDisposable

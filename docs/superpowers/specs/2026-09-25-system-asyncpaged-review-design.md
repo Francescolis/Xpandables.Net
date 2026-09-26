@@ -355,11 +355,12 @@ internal static class PagedOperators
 }
 ```
 
-- `owner` is disposed after `_source` (Lot 1.2), idempotently (own guard + owner's guard). Sync `Dispose()` forwards
-  to an `IDisposable` owner through `Dispose()` and to an `IAsyncDisposable`-only one (every paged sequence) by
-  starting its `DisposeAsync()` without blocking; when a disposal does not complete synchronously, the owner release
-  and the completion of the shared disposal run as its continuation, so the order (source, then owner) and the join
-  hold, and a later failure is recorded on the shared disposal. `WithStrategy` views share the owner (Lot 1.1).
+- `owner` is disposed after `_source` (Lot 1.2), idempotently (own guard + owner's guard). Sync `Dispose()` releases
+  the source and the owner as `DisposeAsync()` does (`IAsyncDisposable` first, else `IDisposable`), starting each
+  disposal without blocking; when one does not complete synchronously, the rest of the release and the completion of
+  the shared disposal run as its continuation, so the order (source, then owner, down a chain of wrappers) and the
+  join hold. `Dispose()` throws a release failure only when the whole release completes synchronously; otherwise the
+  failure is recorded on the shared disposal and surfaced to `DisposeAsync()` joiners. `WithStrategy` views share the owner (Lot 1.1).
 - Extra sequence arguments (`second`, `inner`, `third`) are **not** owned, as in the BCL, which never disposes
   inputs.
 - The 39 EXTRA and the 4 ThenBy overloads use `Wrap`/`WrapOrdered`:

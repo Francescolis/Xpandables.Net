@@ -473,7 +473,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 			else
 			{
-				Release(owned, observeIfThrows: true, pending);
+				Release(owned, pending);
 			}
 
 			cancelFailure?.Throw();
@@ -494,7 +494,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				((Core, TaskCompletionSource, Exception?))target!;
 			try
 			{
-				core.Release(disposal, observeIfThrows: false, pending);
+				core.Release(disposal, pending);
 			}
 			catch
 			{
@@ -505,15 +505,17 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
 
 		// The synchronous release: the source, then the owner, then the lifetime, each once the previous one has
-		// ended. One that is only IAsyncDisposable - every IAsyncPagedEnumerable is - has its DisposeAsync started,
-		// never blocked on: when it does not complete synchronously, the rest of the release runs as its
-		// continuation. Every step runs even when an earlier one fails; the first failure is rethrown at the end.
+		// ended. Its DisposeAsync is started, never blocked on, so an owning AsyncPagedEnumerable hands back its own
+		// shared disposal: when a step does not complete synchronously, the rest of the release runs as its
+		// continuation. Every step runs even when an earlier one fails. The first failure is returned rather than
+		// thrown, so an OperationCanceledException is not turned into a cancelled task and lost.
 		[Diagnostics.CodeAnalysis.SuppressMessage(
 			"Design",
 			"CA1031:Do not catch general exception types",
-			Justification = "Rethrown at the end, once the remaining steps have run, so one failing release " +
-				"never leaks the next resource - the same contract as the asynchronous path.")]
-		private async Task ReleaseResourcesAsync()
+			Justification = "Returned to Release, which records it on the shared disposal, once the remaining steps " +
+				"have run, so one failing release never leaks the next resource - the same contract as the " +
+				"asynchronous path.")]
+		private async Task<Exception?> ReleaseResourcesAsync()
 		{
 			Exception? failure = null;
 			try
@@ -535,44 +537,35 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 
 			_lifetime.Dispose();
-
-			if (failure is not null)
-			{
-				ExceptionDispatchInfo.Throw(failure);
-			}
+			return failure;
 		}
 
+		// IAsyncDisposable first, as on the asynchronous path, so both release a resource through the same method.
 		private static ValueTask StartRelease(object? resource)
 		{
 			switch (resource)
 			{
+				case IAsyncDisposable asyncDisposable:
+					return asyncDisposable.DisposeAsync();
 				case IDisposable disposable:
 					disposable.Dispose();
 					return default;
-				case IAsyncDisposable asyncDisposable:
-					return asyncDisposable.DisposeAsync();
 				default:
 					return default;
 			}
 		}
 
+		/// <summary>
+		/// Runs the release and completes <paramref name="owned"/> once it has ended.
+		/// </summary>
+		/// <remarks>
+		/// A failure of the release is rethrown to the caller only when the whole release completes synchronously;
+		/// otherwise the caller has returned by then, and the failure is only recorded on <paramref name="owned"/>
+		/// for a <see cref="DisposeAsync"/> joiner. <paramref name="owned"/> is always marked observed when it
+		/// fails: reading a task's <c>Exception</c> never stops a later <see langword="await"/> of the same task
+		/// from still seeing the failure normally, and a failure nobody joins must not be reported as unobserved.
+		/// </remarks>
 		/// <param name="owned">The disposal's shared <see cref="TaskCompletionSource"/>, completed on every path.</param>
-		/// <param name="observeIfThrows">
-		/// Governs marking <paramref name="owned"/>'s task observed for a failure of the release itself, when
-		/// <paramref name="pending"/> is <see langword="null"/> and the release ends synchronously.
-		/// <see langword="true"/> when this call is the synchronous, direct continuation of <see cref="Dispose"/>
-		/// (no in-flight computation to wait out): such a failure rethrows straight to that caller, but nothing
-		/// ever awaits <paramref name="owned"/>'s own task in that path, so it must be marked observed here or the
-		/// GC eventually reports it as unobserved even though the caller did see it. <see langword="false"/> from
-		/// the background continuation scheduled once the in-flight computation ends: a concurrent joiner may
-		/// still be about to await <paramref name="owned"/> for real. A failure recorded through
-		/// <paramref name="pending"/> is always marked observed regardless of this flag - reading a task's
-		/// <c>Exception</c> never stops a later <see langword="await"/> of the same task from still seeing the
-		/// failure normally, and <paramref name="pending"/> has always already been (or is about to be) rethrown
-		/// directly to <see cref="Dispose"/>'s own caller. So is a failure of a release that ends asynchronously
-		/// (an <see cref="IAsyncDisposable"/>-only resource still disposing when this returns): it is recorded on
-		/// <paramref name="owned"/> for a joiner, but no caller is left to rethrow it to.
-		/// </param>
 		/// <param name="pending">
 		/// An exception <see cref="Dispose"/> already caught from a failing <see cref="CancellationTokenSource.Cancel()"/>
 		/// and will rethrow to its own caller once this call returns (immediately, for the synchronous path;
@@ -581,9 +574,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		/// exact same failure <see cref="Dispose"/> itself reports; the release still always runs in full
 		/// regardless of <paramref name="pending"/>.
 		/// </param>
-		private void Release(TaskCompletionSource owned, bool observeIfThrows, Exception? pending = null)
+		private void Release(TaskCompletionSource owned, Exception? pending = null)
 		{
-			Task release = ReleaseResourcesAsync();
+			Task<Exception?> release = ReleaseResourcesAsync();
 			if (!release.IsCompleted)
 			{
 				// "owned" completes only once the release has ended, so a joiner never sees disposal as done while
@@ -592,7 +585,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 					static (task, state) =>
 					{
 						(TaskCompletionSource disposal, Exception? failure) = ((TaskCompletionSource, Exception?))state!;
-						_ = Complete(disposal, task, observeIfThrows: true, failure);
+						_ = Complete(disposal, task.Result, failure);
 					},
 					(owned, pending),
 					CancellationToken.None,
@@ -601,7 +594,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				return;
 			}
 
-			if (Complete(owned, release, observeIfThrows, pending) is { } failure)
+			if (Complete(owned, release.Result, pending) is { } failure)
 			{
 				ExceptionDispatchInfo.Throw(failure);
 			}
@@ -609,30 +602,17 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		// Completes "owned" from the ended release; returns the release's own failure for the caller to rethrow,
 		// or null when there is none or when "pending" - which always wins - is what completes "owned".
-		private static Exception? Complete(TaskCompletionSource owned, Task release, bool observeIfThrows, Exception? pending)
+		private static Exception? Complete(TaskCompletionSource owned, Exception? failure, Exception? pending)
 		{
-			// Reading Exception also marks the release's own task observed.
-			Exception? failure = release.Exception?.InnerException;
-			if (pending is not null)
-			{
-				owned.TrySetException(pending);
-				_ = owned.Task.Exception;
-				return null;
-			}
-
-			if (failure is null)
+			if (pending is null && failure is null)
 			{
 				owned.TrySetResult();
 				return null;
 			}
 
-			owned.TrySetException(failure);
-			if (observeIfThrows)
-			{
-				_ = owned.Task.Exception;
-			}
-
-			return failure;
+			owned.TrySetException(pending ?? failure!);
+			_ = owned.Task.Exception;
+			return pending is null ? failure : null;
 		}
 	}
 }

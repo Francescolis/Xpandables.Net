@@ -478,17 +478,18 @@ Each batch flush also inspects its `FlushResult`, so a reader that completes or 
 disconnected client) now stops the serialization from enumerating the rest of the source instead of running it
 to completion against a pipe nobody reads.
 
-### `AsyncPagedEnumerable<T>.Dispose()` releases a source that is only `IAsyncDisposable`
+### `AsyncPagedEnumerable<T>.Dispose()` releases its source through `DisposeAsync()`
 
 | Before | After |
 |---|---|
-| A synchronous `Dispose()` released the source only if it implemented `IDisposable`; an `IAsyncDisposable`-only source was left undisposed | `Dispose()` starts the source's `DisposeAsync()` and returns without waiting for it. The rest of the release (a wrapped sequence after the source, then the internal state) runs once that disposal ends, and a concurrent `DisposeAsync()` call completes only then. A failure reported synchronously is thrown from `Dispose()`; a later one is reported to a concurrent `DisposeAsync()` call |
+| A synchronous `Dispose()` released the source only through `IDisposable.Dispose()`; an `IAsyncDisposable`-only source was left undisposed | `Dispose()` releases the source (and a wrapped sequence after it) the way `DisposeAsync()` does: through `DisposeAsync()` when it is `IAsyncDisposable`, otherwise `Dispose()`. It starts that disposal and returns without waiting for it; the rest of the release runs once it ends, and a concurrent `DisposeAsync()` call completes only then. `Dispose()` throws a release failure only when the whole release completes synchronously; otherwise the failure is recorded on the shared disposal and surfaced to `DisposeAsync()` callers that join it |
 
 **Why.** Every `IAsyncPagedEnumerable<T>` is `IAsyncDisposable` but not necessarily `IDisposable`, so a sequence
 derived from one and released with `Dispose()` leaked it (an HTTP response, a `PipeReader`).
 
-**Migration.** None for code that already disposes asynchronously. A source whose `DisposeAsync()` throws
-synchronously (a compiler-generated async iterator disposed while a `MoveNextAsync` is in flight throws
+**Migration.** None for code that already disposes asynchronously. A source implementing both interfaces now
+sees `DisposeAsync()` instead of `Dispose()` from a synchronous `Dispose()`, so both must release it. A source whose
+`DisposeAsync()` throws synchronously (a compiler-generated async iterator disposed while a `MoveNextAsync` is in flight throws
 `NotSupportedException`) now makes `Dispose()` throw, as `DisposeAsync()` already did; do not dispose a sequence
 while it is being enumerated.
 
