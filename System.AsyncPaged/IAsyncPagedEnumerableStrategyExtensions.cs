@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.ComponentModel;
+
 namespace System.Collections.Generic;
 
 /// <summary>
@@ -30,36 +32,36 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// Configures the enumerable to preserve the original pagination snapshot during enumeration.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="enumerable">The source asynchronous paged sequence.</param>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
-	public static IAsyncPagedEnumerable<TSource> WithManualPagination<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
+	public static IAsyncPagedEnumerable<TSource> WithManualPagination<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
-		ArgumentNullException.ThrowIfNull(enumerable);
-		return enumerable.WithStrategy(PaginationStrategy.Manual);
+		ArgumentNullException.ThrowIfNull(source);
+		return source.WithStrategy(PaginationStrategy.Manual);
 	}
 
 	/// <summary>
 	/// Configures the enumerable to update pagination on page boundaries.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="enumerable">The source asynchronous paged sequence.</param>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
-	public static IAsyncPagedEnumerable<TSource> WithPageAwarePagination<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
+	public static IAsyncPagedEnumerable<TSource> WithPageAwarePagination<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
-		ArgumentNullException.ThrowIfNull(enumerable);
-		return enumerable.WithStrategy(PaginationStrategy.PageAware);
+		ArgumentNullException.ThrowIfNull(source);
+		return source.WithStrategy(PaginationStrategy.PageAware);
 	}
 
 	/// <summary>
 	/// Configures the enumerable to update pagination for each item.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="enumerable">The source asynchronous paged sequence.</param>
+	/// <param name="source">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
-	public static IAsyncPagedEnumerable<TSource> WithItemAwarePagination<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
+	public static IAsyncPagedEnumerable<TSource> WithItemAwarePagination<TSource>(this IAsyncPagedEnumerable<TSource> source)
 	{
-		ArgumentNullException.ThrowIfNull(enumerable);
-		return enumerable.WithStrategy(PaginationStrategy.ItemAware);
+		ArgumentNullException.ThrowIfNull(source);
+		return source.WithStrategy(PaginationStrategy.ItemAware);
 	}
 
 	/// <summary>
@@ -69,9 +71,10 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// <param name="enumerable">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
 	/// <remarks>
-	/// This is a convenience method equivalent to calling <c>WithStrategy(PaginationStrategy.PerPage)</c>.
-	/// The pagination metadata will be updated whenever a page boundary is crossed during enumeration.
+	/// Alias of <see cref="WithPageAwarePagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, kept for binary
+	/// compatibility and hidden from IntelliSense.
 	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> WithPerPageStrategy<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
@@ -83,12 +86,12 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="enumerable">The source asynchronous paged sequence.</param>
-	/// <returns>The configured enumerator instance to support fluent chaining.</returns>
+	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
 	/// <remarks>
-	/// This is a convenience method equivalent to calling <c>WithStrategy(PaginationStrategy.PerItem)</c>.
-	/// The pagination metadata will be updated after each item is enumerated, providing fine-grained
-	/// tracking of enumerable progress.
+	/// Alias of <see cref="WithItemAwarePagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, kept for binary
+	/// compatibility and hidden from IntelliSense.
 	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> WithPerItemStrategy<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
@@ -102,9 +105,10 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// <param name="enumerable">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
 	/// <remarks>
-	/// This is a convenience method equivalent to calling <c>WithStrategy(PaginationStrategy.None)</c>.
-	/// The pagination metadata will remain unchanged during enumeration. This is the default behavior.
+	/// Alias of <see cref="WithManualPagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, kept for binary
+	/// compatibility and hidden from IntelliSense.
 	/// </remarks>
+	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> WithNoStrategy<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);

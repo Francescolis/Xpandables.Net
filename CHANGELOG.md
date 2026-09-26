@@ -222,6 +222,15 @@
   `Func<T, ValueTask<bool>>` `Where`/`TakeWhile`/`SkipWhile` — are hidden from IntelliSense
   (`[EditorBrowsable(Never)]`) and forward to the aligned overloads, so they behave exactly like them. `GroupBy`,
   `Join` and `GroupJoin` no longer constrain `TKey : notnull`. Nothing is removed.
+- **Fixed** `MaterializeAsync()` reported `PageSize` = item count and `CurrentPage` 1 (an empty source: `PageSize` 0
+  with `CurrentPage` 1). It now uses `Pagination.FromTotalCount`, like `ToMaterializedAsyncPagedEnumerableAsync`. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `WithManualPagination`, `WithPageAwarePagination` and `WithItemAwarePagination` name their receiver
+  `source`; their aliases `WithNoStrategy`, `WithPerPageStrategy` and `WithPerItemStrategy` are hidden from
+  IntelliSense. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** the documentation of `ArgumentType` (what it is for, and that it reports the call site's `T`) and of
+  `QueryPaginationNormalizer.ExtractSkipTake`/`RemoveSkipTake` (which Skip/Take calls they see, including the ones in
+  subqueries).
 
 ## v10.0.15 - 2026-09-12
 

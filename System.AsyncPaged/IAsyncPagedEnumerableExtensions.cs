@@ -25,8 +25,14 @@ public static class IAsyncPagedEnumerableExtensions
 	extension<T>(IAsyncPagedEnumerable<T> source)
 	{
 		/// <summary>
-		/// Gets the runtime type of the generic argument parameter.
+		/// Gets the element type <c>T</c> of the sequence, for code that handles paged sequences without knowing
+		/// <c>T</c> statically, such as serializers and endpoint filters.
 		/// </summary>
+		/// <remarks>
+		/// The value is <c>typeof(T)</c> for the <c>T</c> of the call site. A generic caller gets its own type
+		/// argument; because <see cref="IAsyncPagedEnumerable{T}"/> is covariant, a sequence of <see cref="string"/>
+		/// seen through an <c>IAsyncPagedEnumerable&lt;object&gt;</c> reports <see cref="object"/>.
+		/// </remarks>
 		/// <returns>A <see cref="Type"/> object representing the type parameter <c>T</c>.</returns>
 		public Type ArgumentType => typeof(T);
 	}

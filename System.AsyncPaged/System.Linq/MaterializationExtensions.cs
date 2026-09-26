@@ -69,6 +69,12 @@ public static class MaterializationExtensions
 	/// 
 	/// Avoid for large datasets that would cause memory pressure.
 	/// Consider using streaming with PrecomputePaginationAsync instead.
+	/// <para>
+	/// The pagination is <see cref="Pagination.FromTotalCount(int)"/> of the item count: <c>TotalCount</c> is the
+	/// number of items, <c>PageSize</c> and <c>CurrentPage</c> are 0 (the items are not a page), as for
+	/// <see cref="ToMaterializedAsyncPagedEnumerableAsync{TSource}(IAsyncEnumerable{TSource}, CancellationToken)"/>.
+	/// Use the overload taking a page size to describe a page.
+	/// </para>
 	/// </remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	public static async ValueTask<IAsyncPagedEnumerable<TSource>> MaterializeAsync<TSource>(
@@ -77,16 +83,9 @@ public static class MaterializationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		// Enumerate and collect all items
 		List<TSource> items = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
+		Pagination pagination = Pagination.FromTotalCount(items.Count);
 
-		// Create pagination with accurate count
-		var pagination = Pagination.Create(
-			pageSize: items.Count,
-			currentPage: 1,
-			totalCount: items.Count);
-
-		// Return new paged enumerable with materialized items
 		return AsyncPagedEnumerable.Create(
 			items.ToAsyncEnumerable(),
 			_ => ValueTask.FromResult(pagination));

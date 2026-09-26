@@ -48,8 +48,8 @@ public sealed class MaterializationExtensionsTests
 
         Pagination pagination = await materialized.GetPaginationAsync();
         Assert.Equal(7, pagination.TotalCount);
-        Assert.Equal(7, pagination.PageSize);
-        Assert.Equal(1, pagination.CurrentPage);
+        Assert.Equal(0, pagination.PageSize);
+        Assert.Equal(0, pagination.CurrentPage);
     }
 
     [Fact]
@@ -161,6 +161,24 @@ public sealed class MaterializationExtensionsTests
 
         Pagination pagination = await materialized.GetPaginationAsync();
         Assert.Equal(0, pagination.TotalCount);
+    }
+
+    [Fact]
+    public async Task MaterializeAsync_EmptySource_HasNoPage()
+    {
+		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Empty<int>().ToAsyncPagedEnumerable();
+        IAsyncPagedEnumerable<int> materialized = await source.MaterializeAsync();
+
+        Assert.Equal(Pagination.FromTotalCount(0), await materialized.GetPaginationAsync());
+    }
+
+    [Fact]
+    public async Task MaterializeAsync_AgreesWithToMaterializedAsyncPagedEnumerableAsync()
+    {
+		IAsyncPagedEnumerable<int> paged = await AsyncEnumerable.Range(0, 5).ToAsyncPagedEnumerable().MaterializeAsync();
+		IAsyncPagedEnumerable<int> plain = await AsyncEnumerable.Range(0, 5).ToMaterializedAsyncPagedEnumerableAsync();
+
+        Assert.Equal(await plain.GetPaginationAsync(), await paged.GetPaginationAsync());
     }
 
     [Fact]

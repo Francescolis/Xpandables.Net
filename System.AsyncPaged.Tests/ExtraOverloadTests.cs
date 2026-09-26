@@ -153,6 +153,24 @@ public sealed class ExtraOverloadTests
 			() => none.Join(source, x => x, x => x, (x, y) => x + y)).ParamName);
 	}
 
+	[Fact]
+	public void Extra_StrategyAliases_AreHiddenFromIntelliSense()
+	{
+		Assert.Equal(
+			["WithNoStrategy", "WithPerItemStrategy", "WithPerPageStrategy"],
+			HiddenMethods(typeof(IAsyncPagedEnumerableStrategyExtensions)).Select(method => method.Name).Order(StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public void Extra_WithPagination_NameItsReceiverSource()
+	{
+		IAsyncPagedEnumerable<int> none = null!;
+
+		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.WithManualPagination()).ParamName);
+		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.WithPageAwarePagination()).ParamName);
+		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.WithItemAwarePagination()).ParamName);
+	}
+
 	private static IEnumerable<MethodInfo> HiddenMethods(params Type[] types) =>
 		types.SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
 			.Where(method => method.GetCustomAttribute<EditorBrowsableAttribute>() is { State: EditorBrowsableState.Never });

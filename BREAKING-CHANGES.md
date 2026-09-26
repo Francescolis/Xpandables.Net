@@ -706,6 +706,38 @@ the call to the BCL, and the exceptions match the BCL.
 **Migration.** Binary compatible. Replace the named argument `comparer:` with `keyComparer:` on `CountBy` and
 `AggregateBy`; catch `ArgumentNullException` instead of `InvalidOperationException` for a `null` key.
 
+### `MaterializeAsync()` reports `PageSize` and `CurrentPage` 0 (Xpandables.AsyncPaged)
+
+| Before | After |
+|---|---|
+| `await p.MaterializeAsync()` over 7 items → `PageSize 7`, `CurrentPage 1`, `TotalCount 7` | `PageSize 0`, `CurrentPage 0`, `TotalCount 7` (`Pagination.FromTotalCount(7)`) |
+| over an empty source → `PageSize 0`, `CurrentPage 1`, `TotalCount 0` | `PageSize 0`, `CurrentPage 0`, `TotalCount 0` |
+
+`MaterializeAsync(pageSize, currentPage)` is unchanged.
+
+**Why.** The materialized items are the whole result, not a page. The two materializers disagreed —
+`ToMaterializedAsyncPagedEnumerableAsync(IAsyncEnumerable)` already used `Pagination.FromTotalCount` — and an empty
+source described "page 1 of size 0".
+
+**Migration.** Read the item count from `TotalCount`, not `PageSize`. To describe a page, call
+`MaterializeAsync(pageSize, currentPage)`.
+
+### `WithManualPagination`, `WithPageAwarePagination`, `WithItemAwarePagination` name their receiver `source` (Xpandables.AsyncPaged)
+
+| Before | After |
+|---|---|
+| `WithManualPagination<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)` (same for the other two) | `(this IAsyncPagedEnumerable<TSource> source)` |
+| `ArgumentNullException.ParamName == "enumerable"` for a null receiver | `"source"` |
+
+The aliases `WithNoStrategy`, `WithPerPageStrategy` and `WithPerItemStrategy` keep `enumerable` and are hidden from
+IntelliSense (still callable).
+
+**Why.** Every other paged operator, and `System.Linq.AsyncEnumerable`, names the receiver `source`.
+
+**Migration.** Binary compatible. Only static-call syntax naming the receiver
+(`IAsyncPagedEnumerableStrategyExtensions.WithManualPagination(enumerable: p)`) changes to `source: p`. Prefer the
+three `With*Pagination` methods to the hidden aliases.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

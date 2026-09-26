@@ -63,7 +63,14 @@ public static class QueryPaginationNormalizer
 	/// Extracts the values of the Skip and Take operations from the specified LINQ query, if present.
 	/// </summary>
 	/// <remarks>This method inspects the query expression tree to determine if Skip and Take operations have
-	/// been applied. It does not execute the query or modify its behavior.</remarks>
+	/// been applied. It does not execute the query or modify its behavior.
+	/// <para>It sees every <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> call of the tree, including the
+	/// ones inside lambdas (subqueries); <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and
+	/// <c>TakeWhile</c> are not recognised. A count is read only from a constant (which is what <c>Queryable.Skip</c>
+	/// and <c>Queryable.Take</c> produce); a call with any other count expression is removed but contributes no value. When several
+	/// calls are present, the value of the innermost one (the first applied) is reported. The values are the ones
+	/// <see cref="Normalize{T}(IQueryable{T})"/> returns; call <see cref="Normalize{T}(IQueryable{T})"/> to get them
+	/// together with the query without Skip and Take in one pass.</para></remarks>
 	/// <typeparam name="T">The type of the elements in the source queryable.</typeparam>
 	/// <param name="queryable">The LINQ queryable to analyze for Skip and Take operations. Cannot be null.</param>
 	/// <returns>A tuple containing the number of elements to skip and take, respectively, as specified in the query. If a Skip
@@ -81,7 +88,11 @@ public static class QueryPaginationNormalizer
 	/// Returns a queryable sequence with any Skip or Take operations removed from the query expression.
 	/// </summary>
 	/// <remarks>Use this method to obtain the underlying query without pagination operators, which may be
-	/// useful for scenarios such as counting total items or reapplying different paging logic.</remarks>
+	/// useful for scenarios such as counting total items or reapplying different paging logic.
+	/// <para>It removes every <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> call of the tree, including
+	/// the ones inside lambdas (a subquery's <c>Take(1)</c> is removed too) and the ones whose count is not a constant;
+	/// <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and <c>TakeWhile</c> are kept. The result is
+	/// the query <see cref="Normalize{T}(IQueryable{T})"/> returns.</para></remarks>
 	/// <typeparam name="T">The type of the elements in the source sequence.</typeparam>
 	/// <param name="queryable">The source queryable sequence from which Skip and Take operations will be removed. Cannot be null.</param>
 	/// <returns>An <see cref="IQueryable{T}"/> representing the original sequence without Skip or Take operations applied.</returns>
