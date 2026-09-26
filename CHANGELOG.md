@@ -198,6 +198,9 @@
   `Cast`, `OfType`, `Prepend`, `Append` are generated from `System.Linq.AsyncEnumerable`: BCL parameter names
   (`first`, `second`), optional comparers, and `Except` enumerates `first` before `second`. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** paged `ExceptBy`, `IntersectBy`, `UnionBy` are generated from `System.Linq.AsyncEnumerable`: BCL
+  parameter names (`first`, `second`), receiver validated first, `ExceptBy` enumerates `first` before `second`.
+  See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

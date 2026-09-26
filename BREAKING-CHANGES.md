@@ -621,6 +621,20 @@ queries when `first` is empty).
 (`SetExtensions.Concat(source: …)`) becomes `first:`. Code relying on `second` being enumerated before `first` must
 enumerate it explicitly.
 
+### Paged `ExceptBy`, `IntersectBy`, `UnionBy`: BCL parameter names, validation order and enumeration order
+
+| | Before | After |
+|---|---|---|
+| receiver / other sequence | `source`, `other` | `first`, `second` |
+| both `first` and `keySelector` null (sync overloads) | `ArgumentNullException.ParamName == "keySelector"` | `"first"` (the receiver is validated first) |
+| `ExceptBy` enumeration order | `second` enumerated completely before the first element of `first` | the first element of `first` is pulled first; an empty `first` never enumerates `second` |
+
+Output is unchanged.
+
+**Why.** Generated from `System.Linq.AsyncEnumerable`; named arguments (`second:`) now bind the paged overload.
+
+**Migration.** Binary compatible. Replace `other:` with `second:` and a named receiver `source:` with `first:`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
