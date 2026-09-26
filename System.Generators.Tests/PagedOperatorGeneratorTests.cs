@@ -554,6 +554,10 @@ public sealed class PagedOperatorGeneratorTests
 			static s => Normalize(s.SourceText.ToString()),
 			StringComparer.Ordinal);
 
+		// Guards against a vacuous pass (and a regeneration that deletes every file) when the source directory
+		// resolves to a folder without the System.AsyncPaged sources.
+		Assert.True(expected.Count > 0, $"PagedOperatorGenerator emitted nothing from '{sourceDir}'; check the AsyncPagedSourceDir metadata.");
+
 		if (Environment.GetEnvironmentVariable(RegenerateVariable) == "1")
 		{
 			Regenerate(generatedDir, expected);
