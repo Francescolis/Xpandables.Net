@@ -1,4 +1,19 @@
-﻿
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -6,104 +21,111 @@ using System.Reflection;
 namespace System.AsyncPaged.Tests;
 
 /// <summary>
-/// Guards the invariant that makes the paged LINQ operators safe: every <b>deferred</b> operator of
-/// <see cref="AsyncEnumerable"/> has a counterpart taking <see cref="IAsyncPagedEnumerable{T}"/>.
+/// Guards the invariant that makes the paged LINQ operators safe: every <b>deferred</b> overload of
+/// <see cref="AsyncEnumerable"/> has a paged counterpart with the same CLR shape.
 /// </summary>
 /// <remarks>
-/// The paged operators deliberately share the BCL names so they win overload resolution on the more
-/// derived receiver. That only holds where a paged counterpart exists — anywhere one is missing, the
-/// call compiles, runs, and silently returns a plain <see cref="IAsyncEnumerable{T}"/>, dropping the
-/// pagination metadata with no diagnostic.
-/// <para>
-/// A new .NET release adding an operator would reopen that gap invisibly. This test fails instead.
-/// </para>
-/// <para>
-/// Terminal operators are excluded on purpose: they return a scalar, so there is no pagination to
-/// preserve and the BCL versions are the correct ones to use.
-/// </para>
+/// The paged overloads win overload resolution only where one exists for the exact shape used:
+/// anywhere one is missing, the call silently binds the BCL and returns a plain
+/// <see cref="IAsyncEnumerable{T}"/>, dropping the pagination. The key is the one of the paged-operator
+/// generator (spec 4.3): name, method arity, receiver kind and type argument, then the ref kind and type
+/// of every later parameter, method type parameters written <c>!!ordinal</c>; parameter names,
+/// defaults and nullable annotations are ignored. A failure names each missing overload: regenerate
+/// <c>System.AsyncPaged/System.Linq/Generated</c> (drift test in System.Generators.Tests with
+/// <c>XPANDABLES_REGENERATE=1</c>) or declare it by hand.
 /// </remarks>
 public sealed class BclOperatorCoverageTests
 {
-    [Fact]
-    public void EveryDeferredBclOperator_HasAPagedCounterpart()
-    {
-        HashSet<string> paged = PagedOperatorNames();
+	[Fact]
+	public void EveryDeferredBclOverload_HasAPagedCounterpart()
+	{
+		HashSet<string> paged = [.. PagedOverloads().Select(Key)];
 
-        List<string> missing = [.. DeferredBclOperators()
-            .Select(method => method.Name)
-            .Distinct()
-            .Where(name => !paged.Contains(name))
-            .Order()];
+		List<string> missing = [.. DeferredBclOverloads()
+			.Select(Key)
+			.Where(key => !paged.Contains(key))
+			.Order(StringComparer.Ordinal)];
 
-        Assert.True(
-            missing.Count == 0,
-            $"These AsyncEnumerable operators have no paged counterpart, so calling them on a paged "
-            + $"sequence silently degrades it to IAsyncEnumerable<T>: {string.Join(", ", missing)}.");
-    }
+		Assert.True(
+			missing.Count == 0,
+			"These AsyncEnumerable overloads have no paged counterpart, so calling them on a paged "
+			+ "sequence silently degrades it to IAsyncEnumerable<T>:" + Environment.NewLine
+			+ string.Join(Environment.NewLine, missing));
+	}
 
-    [Fact]
-    public void DeferredOperatorDiscovery_FindsTheKnownSurface()
-    {
-        // Guards the reflection filter itself: if it silently matched nothing (or stopped matching
-        // representative operators), the coverage test above would pass vacuously.
-        List<string> discovered = [.. DeferredBclOperators().Select(method => method.Name).Distinct()];
+	[Fact]
+	public void DeferredOverloadDiscovery_FindsTheKnownSurface()
+	{
+		// Guards the reflection filter itself: 93 overloads over 41 names in the .NET 10 ref packs
+		// (10.0.10 and 10.0.12). A new BCL operator changes these numbers on purpose: update them
+		// together with the regenerated paged overloads.
+		List<MethodInfo> discovered = [.. DeferredBclOverloads()];
 
-        Assert.InRange(discovered.Count, 30, 100);
-        Assert.Contains("Where", discovered);
-        Assert.Contains("SelectMany", discovered);
-        Assert.Contains("ThenByDescending", discovered);
-        Assert.DoesNotContain("ToListAsync", discovered);
-        Assert.DoesNotContain("CountAsync", discovered);
-    }
+		Assert.Equal(93, discovered.Count);
+		Assert.Equal(41, discovered.Select(method => method.Name).Distinct().Count());
+		Assert.Equal(93, discovered.Select(Key).Distinct().Count());
+	}
 
-    /// <summary>
-    /// Public static <see cref="AsyncEnumerable"/> methods that both consume and produce a sequence.
-    /// </summary>
-    private static IEnumerable<MethodInfo> DeferredBclOperators() =>
-        typeof(AsyncEnumerable)
-            .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Where(method => ConsumesSequence(method) && ProducesSequence(method));
+	private static IEnumerable<MethodInfo> DeferredBclOverloads() =>
+		typeof(AsyncEnumerable)
+			.GetMethods(BindingFlags.Public | BindingFlags.Static)
+			.Where(method => method.GetParameters() is [var receiver, ..]
+				&& ReceiverKind(receiver.ParameterType, typeof(IAsyncEnumerable<>), typeof(IOrderedAsyncEnumerable<>)) is not null
+				&& ReceiverKind(method.ReturnType, typeof(IAsyncEnumerable<>), typeof(IOrderedAsyncEnumerable<>)) is not null);
 
-    private static bool ConsumesSequence(MethodInfo method)
-    {
-        ParameterInfo[] parameters = method.GetParameters();
+	private static IEnumerable<MethodInfo> PagedOverloads() =>
+		typeof(IAsyncPagedEnumerable<>).Assembly.GetExportedTypes()
+			.Where(type => type is { IsAbstract: true, IsSealed: true })
+			.SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+			.Where(method => method.GetParameters() is [var receiver, ..]
+				&& ReceiverKind(receiver.ParameterType, typeof(IAsyncPagedEnumerable<>), typeof(IOrderedAsyncPagedEnumerable<>)) is not null);
 
-        return parameters.Length > 0 && IsSequence(parameters[0].ParameterType);
-    }
+	private static string? ReceiverKind(Type type, Type plain, Type ordered)
+	{
+		if (!type.IsGenericType)
+		{
+			return null;
+		}
 
-    private static bool ProducesSequence(MethodInfo method) => IsSequence(method.ReturnType);
+		Type definition = type.GetGenericTypeDefinition();
+		return definition == plain ? "S" : definition == ordered ? "O" : null;
+	}
 
-    private static bool IsSequence(Type type) =>
-        type.IsGenericType
-        && (type.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>)
-            || type.GetGenericTypeDefinition() == typeof(IOrderedAsyncEnumerable<>));
+	/// <summary>Same key for a BCL overload and a paged overload of the same CLR shape.</summary>
+	private static string Key(MethodInfo method)
+	{
+		ParameterInfo[] parameters = method.GetParameters();
+		Type receiver = parameters[0].ParameterType;
+		string kind = ReceiverKind(receiver, typeof(IAsyncEnumerable<>), typeof(IOrderedAsyncEnumerable<>))
+			?? ReceiverKind(receiver, typeof(IAsyncPagedEnumerable<>), typeof(IOrderedAsyncPagedEnumerable<>))!;
 
-    /// <summary>
-    /// Names of every extension method in the library whose receiver is a paged sequence.
-    /// </summary>
-    private static HashSet<string> PagedOperatorNames()
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
+		IEnumerable<string> rest = parameters.Skip(1).Select(parameter =>
+			(parameter.ParameterType.IsByRef ? parameter.IsOut ? "out " : parameter.IsIn ? "in " : "ref " : string.Empty)
+			+ Render(parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType()! : parameter.ParameterType));
 
-        foreach (Type type in typeof(IAsyncPagedEnumerable<>).Assembly.GetExportedTypes()
-            .Where(type => type is { IsAbstract: true, IsSealed: true }))
-        {
-            foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
-            {
-                ParameterInfo[] parameters = method.GetParameters();
+		return $"{method.Name}`{method.GetGenericArguments().Length}({kind}<{Render(receiver.GetGenericArguments()[0])}>"
+			+ string.Concat(rest.Select(part => ", " + part)) + ")";
+	}
 
-                if (parameters.Length > 0 && IsPagedSequence(parameters[0].ParameterType))
-                {
-                    names.Add(method.Name);
-                }
-            }
-        }
+	private static string Render(Type type)
+	{
+		if (type.IsGenericMethodParameter)
+		{
+			return "!!" + type.GenericParameterPosition;
+		}
 
-        return names;
-    }
+		if (type.IsArray)
+		{
+			return Render(type.GetElementType()!) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+		}
 
-    private static bool IsPagedSequence(Type type) =>
-        type.IsGenericType
-        && (type.GetGenericTypeDefinition() == typeof(IAsyncPagedEnumerable<>)
-            || type.GetGenericTypeDefinition() == typeof(IOrderedAsyncPagedEnumerable<>));
+		if (type.IsGenericType)
+		{
+			string definition = type.GetGenericTypeDefinition().FullName!;
+			return definition[..definition.IndexOf('`', StringComparison.Ordinal)]
+				+ "<" + string.Join(", ", type.GetGenericArguments().Select(Render)) + ">";
+		}
+
+		return type.FullName!;
+	}
 }
