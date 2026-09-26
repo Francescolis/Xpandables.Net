@@ -501,6 +501,38 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 		}
 
+		// The synchronous release of the source or the owner. One that is only IAsyncDisposable - every
+		// IAsyncPagedEnumerable is - still gets released: its DisposeAsync is started, never blocked on. A failure
+		// it reports synchronously throws here, as Dispose() would, so Release records it on the shared disposal;
+		// a later one has no caller left to reach and is only observed.
+		private static void ReleaseWithoutBlocking(object? resource)
+		{
+			switch (resource)
+			{
+				case IDisposable disposable:
+					disposable.Dispose();
+					break;
+				case IAsyncDisposable asyncDisposable:
+					ValueTask disposal = asyncDisposable.DisposeAsync();
+					if (disposal.IsCompleted)
+					{
+						disposal.GetAwaiter().GetResult();
+					}
+					else
+					{
+						_ = disposal.AsTask().ContinueWith(
+							static task => _ = task.Exception,
+							CancellationToken.None,
+							TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+							TaskScheduler.Default);
+					}
+
+					break;
+				default:
+					break;
+			}
+		}
+
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
 		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
 
@@ -534,13 +566,13 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			{
 				try
 				{
-					(source as IDisposable)?.Dispose();
+					ReleaseWithoutBlocking(source);
 				}
 				finally
 				{
 					try
 					{
-						(owner as IDisposable)?.Dispose();
+						ReleaseWithoutBlocking(owner);
 					}
 					finally
 					{

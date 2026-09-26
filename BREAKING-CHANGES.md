@@ -478,6 +478,20 @@ Each batch flush also inspects its `FlushResult`, so a reader that completes or 
 disconnected client) now stops the serialization from enumerating the rest of the source instead of running it
 to completion against a pipe nobody reads.
 
+### `AsyncPagedEnumerable<T>.Dispose()` releases a source that is only `IAsyncDisposable`
+
+| Before | After |
+|---|---|
+| A synchronous `Dispose()` released the source only if it implemented `IDisposable`; an `IAsyncDisposable`-only source was left undisposed | `Dispose()` starts the source's `DisposeAsync()` without waiting for it; a failure it reports synchronously is thrown from `Dispose()`, a later one is observed and dropped |
+
+**Why.** Every `IAsyncPagedEnumerable<T>` is `IAsyncDisposable` but not necessarily `IDisposable`, so a sequence
+derived from one and released with `Dispose()` leaked it (an HTTP response, a `PipeReader`).
+
+**Migration.** None for code that already disposes asynchronously. A source whose `DisposeAsync()` throws
+synchronously (a compiler-generated async iterator disposed while a `MoveNextAsync` is in flight throws
+`NotSupportedException`) now makes `Dispose()` throw, as `DisposeAsync()` already did; do not dispose a sequence
+while it is being enumerated.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

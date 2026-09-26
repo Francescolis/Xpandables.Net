@@ -156,6 +156,10 @@
   the cadence (`FlushStrategy`) is unchanged. Each batch flush also checks the resulting `FlushResult`: if the
   reader on the other end has completed or canceled, serialization stops enumerating the source instead of
   producing the rest of the payload into a dead pipe.
+- **Fixed** `AsyncPagedEnumerable<T>.Dispose()` released its source only when the source was `IDisposable`; a
+  source that is only `IAsyncDisposable` (every `IAsyncPagedEnumerable<T>` is) was never released by a
+  synchronous `Dispose()`. Its `DisposeAsync()` is now started, without blocking. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
