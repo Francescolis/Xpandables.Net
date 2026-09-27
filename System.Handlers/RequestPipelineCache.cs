@@ -30,85 +30,82 @@ namespace System.Handlers;
 /// </remarks>
 /// <typeparam name="TRequest">The concrete request type.</typeparam>
 public static class RequestPipelineCache<TRequest>
-    where TRequest : class, IRequest
+	where TRequest : class, IRequest
 {
-    /// <summary>
-    /// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
-    /// and runs them in configured order.
-    /// </summary>
-    public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask> HandlerAsync = Build();
+	/// <summary>
+	/// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
+	/// and runs them in configured order.
+	/// </summary>
+	public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask> HandlerAsync = Build();
 
-    private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask> Build()
-    {
-        return static async (provider, request, ct) =>
-        {
-            IRequestHandler<TRequest> handler =
-                provider.GetRequiredService<IRequestHandler<TRequest>>();
+	private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask> Build()
+	{
+		return static async (provider, request, ct) =>
+		{
+			IRequestHandler<TRequest> handler =
+				provider.GetRequiredService<IRequestHandler<TRequest>>();
 
-            IPipelineBehavior<TRequest>[] behaviors =
-                provider.GetServices<IPipelineBehavior<TRequest>>() as IPipelineBehavior<TRequest>[]
-                    ?? [.. provider.GetServices<IPipelineBehavior<TRequest>>()];
+			IPipelineBehavior<TRequest>[] behaviors =
+				PipelineServices.Resolve<IPipelineBehavior<TRequest>>(provider);
 
-            IPipelinePreBehavior<TRequest>[] pre =
-                provider.GetServices<IPipelinePreBehavior<TRequest>>() as IPipelinePreBehavior<TRequest>[]
-                    ?? [.. provider.GetServices<IPipelinePreBehavior<TRequest>>()];
+			IPipelinePreBehavior<TRequest>[] pre =
+				PipelineServices.Resolve<IPipelinePreBehavior<TRequest>>(provider);
 
-            IPipelinePostBehavior<TRequest>[] post =
-                provider.GetServices<IPipelinePostBehavior<TRequest>>() as IPipelinePostBehavior<TRequest>[]
-                  ?? [.. provider.GetServices<IPipelinePostBehavior<TRequest>>()];
+			IPipelinePostBehavior<TRequest>[] post =
+				PipelineServices.Resolve<IPipelinePostBehavior<TRequest>>(provider);
 
-            // Nothing can be reordered unless some kind has two or more behaviors, so the
-            // options lookup is skipped entirely for the common pipeline.
-            if (behaviors.Length > 1 || pre.Length > 1 || post.Length > 1)
-            {
-                HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
+			// Nothing can be reordered unless some kind has two or more behaviors, so the
+			// options lookup is skipped entirely for the common pipeline.
+			if (behaviors.Length > 1 || pre.Length > 1 || post.Length > 1)
+			{
+				HandlerOptions options = PipelineServices.Options(provider);
 
-                PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-                PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
-                PipelineOrdering.Sort(post, options.PostBehaviorOrders);
-            }
+				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
+				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+			}
 
-            for (int i = 0; i < pre.Length; i++)
-            {
-                await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
-            }
+			for (int i = 0; i < pre.Length; i++)
+			{
+				await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
+			}
 
-            // Building the chain captures the handler, request and token in a closure per link.
-            // With no behaviors there is no chain, and the call goes straight to the handler —
-            // the closure lives in InvokeChain so that this path allocates none of it.
-            if (behaviors.Length == 0)
-            {
-                await handler.HandleAsync(request, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                await InvokeChain(handler, behaviors, request, ct).ConfigureAwait(false);
-            }
+			// Building the chain captures the handler, request and token in a closure per link.
+			// With no behaviors there is no chain, and the call goes straight to the handler —
+			// the closure lives in InvokeChain so that this path allocates none of it.
+			if (behaviors.Length == 0)
+			{
+				await handler.HandleAsync(request, ct).ConfigureAwait(false);
+			}
+			else
+			{
+				await InvokeChain(handler, behaviors, request, ct).ConfigureAwait(false);
+			}
 
-            for (int i = 0; i < post.Length; i++)
-            {
-                await post[i].HandleAsync(request, ct).ConfigureAwait(false);
-            }
-        };
-    }
+			for (int i = 0; i < post.Length; i++)
+			{
+				await post[i].HandleAsync(request, ct).ConfigureAwait(false);
+			}
+		};
+	}
 
-    private static ValueTask InvokeChain(
-        IRequestHandler<TRequest> handler,
-        IPipelineBehavior<TRequest>[] behaviors,
-        TRequest request,
-        CancellationToken ct)
-    {
-        RequestHandler pipeline = () => handler.HandleAsync(request, ct);
+	private static ValueTask InvokeChain(
+		IRequestHandler<TRequest> handler,
+		IPipelineBehavior<TRequest>[] behaviors,
+		TRequest request,
+		CancellationToken ct)
+	{
+		RequestHandler pipeline = () => handler.HandleAsync(request, ct);
 
-        for (int i = behaviors.Length - 1; i >= 0; i--)
-        {
-            IPipelineBehavior<TRequest> behavior = behaviors[i];
-            RequestHandler next = pipeline;
-            pipeline = () => behavior.HandleAsync(request, next, ct);
-        }
+		for (int i = behaviors.Length - 1; i >= 0; i--)
+		{
+			IPipelineBehavior<TRequest> behavior = behaviors[i];
+			RequestHandler next = pipeline;
+			pipeline = () => behavior.HandleAsync(request, next, ct);
+		}
 
-        return pipeline();
-    }
+		return pipeline();
+	}
 }
 
 /// <summary>
@@ -123,80 +120,77 @@ public static class RequestPipelineCache<TRequest>
 /// <typeparam name="TRequest">The concrete request type.</typeparam>
 /// <typeparam name="TResponse">The response type.</typeparam>
 public static class RequestPipelineCache<TRequest, TResponse>
-    where TRequest : class, IRequest<TResponse>
+	where TRequest : class, IRequest<TResponse>
 {
-    /// <summary>
-    /// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
-    /// and runs them in configured order.
-    /// </summary>
-    public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> HandlerAsync = Build();
+	/// <summary>
+	/// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
+	/// and runs them in configured order.
+	/// </summary>
+	public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> HandlerAsync = Build();
 
-    private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> Build()
-    {
-        return static async (provider, request, ct) =>
-        {
-            IRequestHandler<TRequest, TResponse> handler =
-                provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
+	private static Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> Build()
+	{
+		return static async (provider, request, ct) =>
+		{
+			IRequestHandler<TRequest, TResponse> handler =
+				provider.GetRequiredService<IRequestHandler<TRequest, TResponse>>();
 
-            IPipelineBehavior<TRequest, TResponse>[] behaviors =
-                provider.GetServices<IPipelineBehavior<TRequest, TResponse>>() as IPipelineBehavior<TRequest, TResponse>[]
-                    ?? [.. provider.GetServices<IPipelineBehavior<TRequest, TResponse>>()];
+			IPipelineBehavior<TRequest, TResponse>[] behaviors =
+				PipelineServices.Resolve<IPipelineBehavior<TRequest, TResponse>>(provider);
 
-            IPipelinePreBehavior<TRequest>[] pre =
-                provider.GetServices<IPipelinePreBehavior<TRequest>>() as IPipelinePreBehavior<TRequest>[]
-                    ?? [.. provider.GetServices<IPipelinePreBehavior<TRequest>>()];
+			IPipelinePreBehavior<TRequest>[] pre =
+				PipelineServices.Resolve<IPipelinePreBehavior<TRequest>>(provider);
 
-            IPipelinePostBehavior<TRequest, TResponse>[] post =
-                provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>() as IPipelinePostBehavior<TRequest, TResponse>[]
-                  ?? [.. provider.GetServices<IPipelinePostBehavior<TRequest, TResponse>>()];
+			IPipelinePostBehavior<TRequest, TResponse>[] post =
+				PipelineServices.Resolve<IPipelinePostBehavior<TRequest, TResponse>>(provider);
 
-            // Nothing can be reordered unless some kind has two or more behaviors, so the
-            // options lookup is skipped entirely for the common pipeline.
-            if (behaviors.Length > 1 || pre.Length > 1 || post.Length > 1)
-            {
-                HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
+			// Nothing can be reordered unless some kind has two or more behaviors, so the
+			// options lookup is skipped entirely for the common pipeline.
+			if (behaviors.Length > 1 || pre.Length > 1 || post.Length > 1)
+			{
+				HandlerOptions options = PipelineServices.Options(provider);
 
-                PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-                PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
-                PipelineOrdering.Sort(post, options.PostBehaviorOrders);
-            }
+				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
+				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
+			}
 
-            for (int i = 0; i < pre.Length; i++)
-            {
-                await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
-            }
+			for (int i = 0; i < pre.Length; i++)
+			{
+				await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
+			}
 
-            // Building the chain captures the handler, request and token in a closure per link.
-            // With no behaviors there is no chain, and the call goes straight to the handler —
-            // the closure lives in InvokeChain so that this path allocates none of it.
-            TResponse? response = behaviors.Length == 0
-                ? await handler.HandleAsync(request, ct).ConfigureAwait(false)
-                : await InvokeChain(handler, behaviors, request, ct).ConfigureAwait(false);
+			// Building the chain captures the handler, request and token in a closure per link.
+			// With no behaviors there is no chain, and the call goes straight to the handler —
+			// the closure lives in InvokeChain so that this path allocates none of it.
+			TResponse? response = behaviors.Length == 0
+				? await handler.HandleAsync(request, ct).ConfigureAwait(false)
+				: await InvokeChain(handler, behaviors, request, ct).ConfigureAwait(false);
 
-            for (int i = 0; i < post.Length; i++)
-            {
-                response = await post[i].HandleAsync(request, response, ct).ConfigureAwait(false);
-            }
+			for (int i = 0; i < post.Length; i++)
+			{
+				response = await post[i].HandleAsync(request, response, ct).ConfigureAwait(false);
+			}
 
-            return response;
-        };
-    }
+			return response;
+		};
+	}
 
-    private static ValueTask<TResponse> InvokeChain(
-        IRequestHandler<TRequest, TResponse> handler,
-        IPipelineBehavior<TRequest, TResponse>[] behaviors,
-        TRequest request,
-        CancellationToken ct)
-    {
-        RequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
+	private static ValueTask<TResponse> InvokeChain(
+		IRequestHandler<TRequest, TResponse> handler,
+		IPipelineBehavior<TRequest, TResponse>[] behaviors,
+		TRequest request,
+		CancellationToken ct)
+	{
+		RequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
 
-        for (int i = behaviors.Length - 1; i >= 0; i--)
-        {
-            IPipelineBehavior<TRequest, TResponse> behavior = behaviors[i];
-            RequestHandler<TResponse> next = pipeline;
-            pipeline = () => behavior.HandleAsync(request, next, ct);
-        }
+		for (int i = behaviors.Length - 1; i >= 0; i--)
+		{
+			IPipelineBehavior<TRequest, TResponse> behavior = behaviors[i];
+			RequestHandler<TResponse> next = pipeline;
+			pipeline = () => behavior.HandleAsync(request, next, ct);
+		}
 
-        return pipeline();
-    }
+		return pipeline();
+	}
 }

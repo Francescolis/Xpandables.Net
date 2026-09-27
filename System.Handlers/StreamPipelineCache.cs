@@ -15,12 +15,14 @@
  *
  ********************************************************************************/
 
+using System.Runtime.CompilerServices;
+
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers;
 
 /// <summary>
-/// Dispatches a stream request through its behavior chain and post-behaviors to
+/// Dispatches a stream request through its pre-behaviors, behavior chain and post-behaviors to
 /// <see cref="IStreamRequestHandler{TRequest, TResponse}"/>.
 /// </summary>
 /// <remarks>
@@ -46,40 +48,69 @@ public static class StreamPipelineCache<TRequest, TResponse>
 			IStreamRequestHandler<TRequest, TResponse> handler =
 				provider.GetRequiredService<IStreamRequestHandler<TRequest, TResponse>>();
 
+			IPipelinePreBehavior<TRequest>[] pre =
+				PipelineServices.Resolve<IPipelinePreBehavior<TRequest>>(provider);
+
 			IStreamPipelineBehavior<TRequest, TResponse>[] behaviors =
-				provider.GetServices<IStreamPipelineBehavior<TRequest, TResponse>>() as IStreamPipelineBehavior<TRequest, TResponse>[]
-					?? [.. provider.GetServices<IStreamPipelineBehavior<TRequest, TResponse>>()];
+				PipelineServices.Resolve<IStreamPipelineBehavior<TRequest, TResponse>>(provider);
 
 			IStreamPipelinePostBehavior<TRequest, TResponse>[] post =
-				provider.GetServices<IStreamPipelinePostBehavior<TRequest, TResponse>>() as IStreamPipelinePostBehavior<TRequest, TResponse>[]
-				  ?? [.. provider.GetServices<IStreamPipelinePostBehavior<TRequest, TResponse>>()];
+				PipelineServices.Resolve<IStreamPipelinePostBehavior<TRequest, TResponse>>(provider);
 
 			// Nothing can be reordered unless some kind has two or more behaviors, so the
 			// options lookup is skipped entirely for the common pipeline.
-			if (behaviors.Length > 1 || post.Length > 1)
+			if (pre.Length > 1 || behaviors.Length > 1 || post.Length > 1)
 			{
-				HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
+				HandlerOptions options = PipelineServices.Options(provider);
 
+				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
 				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 
-			// Building the chain captures the handler, request and token in a closure per link.
-			// With no behaviors there is no chain, and the call goes straight to the handler —
-			// the closure lives in InvokeChain so that this path allocates none of it.
-			IAsyncEnumerable<TResponse> result = behaviors.Length == 0
-				? handler.HandleAsync(request, ct)
-				: InvokeChain(handler, behaviors, request, ct);
-
-			// Wrap post-behaviors (outermost first)
-			for (int i = post.Length - 1; i >= 0; i--)
-			{
-				IAsyncEnumerable<TResponse> current = result;
-				result = post[i].HandleAsync(request, current, ct);
-			}
-
-			return result;
+			// Pre-behaviors are asynchronous and the sequence is returned synchronously, so with pre-behaviors
+			// the pipeline is composed on the first enumeration step, after they have run.
+			return pre.Length == 0
+				? Compose(handler, behaviors, post, request, ct)
+				: ComposeAfterPreBehaviorsAsync(pre, () => Compose(handler, behaviors, post, request, ct), request, ct);
 		};
+	}
+
+	private static IAsyncEnumerable<TResponse> Compose(
+		IStreamRequestHandler<TRequest, TResponse> handler,
+		IStreamPipelineBehavior<TRequest, TResponse>[] behaviors,
+		IStreamPipelinePostBehavior<TRequest, TResponse>[] post,
+		TRequest request,
+		CancellationToken ct)
+	{
+		// Building the chain captures the handler, request and token in a closure per link.
+		// With no behaviors there is no chain, and the call goes straight to the handler —
+		// the closure lives in InvokeChain so that this path allocates none of it.
+		IAsyncEnumerable<TResponse> result = behaviors.Length == 0
+			? handler.HandleAsync(request, ct)
+			: InvokeChain(handler, behaviors, request, ct);
+
+		// Wrap post-behaviors (outermost first)
+		for (int i = post.Length - 1; i >= 0; i--)
+		{
+			result = post[i].HandleAsync(request, result, ct);
+		}
+
+		return result;
+	}
+
+	private static async IAsyncEnumerable<TResponse> ComposeAfterPreBehaviorsAsync(
+		IPipelinePreBehavior<TRequest>[] pre,
+		Func<IAsyncEnumerable<TResponse>> compose,
+		TRequest request,
+		[EnumeratorCancellation] CancellationToken ct)
+	{
+		await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
+
+		await foreach (TResponse item in compose().WithCancellation(ct).ConfigureAwait(false))
+		{
+			yield return item;
+		}
 	}
 
 	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>

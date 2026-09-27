@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,8 +20,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Handlers;
 
 /// <summary>
-/// Dispatches a paged stream request through its behavior chain and post-behaviors to
-/// <see cref="IStreamPagedRequestHandler{TRequest, TResponse}"/>.
+/// Dispatches a paged stream request through its pre-behaviors, behavior chain and post-behaviors to
+/// <see cref="IStreamRequestHandler{TRequest, TResponse}"/>.
 /// </summary>
 /// <remarks>
 /// This type is public because the source generator emits calls to it into the consuming
@@ -46,41 +46,67 @@ public static class StreamPagedPipelineCache<TRequest, TResponse>
 			IStreamPagedRequestHandler<TRequest, TResponse> handler =
 				provider.GetRequiredService<IStreamPagedRequestHandler<TRequest, TResponse>>();
 
+			IPipelinePreBehavior<TRequest>[] pre =
+				PipelineServices.Resolve<IPipelinePreBehavior<TRequest>>(provider);
+
 			IStreamPagedPipelineBehavior<TRequest, TResponse>[] behaviors =
-				provider.GetServices<IStreamPagedPipelineBehavior<TRequest, TResponse>>() as IStreamPagedPipelineBehavior<TRequest, TResponse>[]
-					?? [.. provider.GetServices<IStreamPagedPipelineBehavior<TRequest, TResponse>>()];
+				PipelineServices.Resolve<IStreamPagedPipelineBehavior<TRequest, TResponse>>(provider);
 
 			IStreamPagedPipelinePostBehavior<TRequest, TResponse>[] post =
-				provider.GetServices<IStreamPagedPipelinePostBehavior<TRequest, TResponse>>() as IStreamPagedPipelinePostBehavior<TRequest, TResponse>[]
-				  ?? [.. provider.GetServices<IStreamPagedPipelinePostBehavior<TRequest, TResponse>>()];
+				PipelineServices.Resolve<IStreamPagedPipelinePostBehavior<TRequest, TResponse>>(provider);
 
 			// Nothing can be reordered unless some kind has two or more behaviors, so the
 			// options lookup is skipped entirely for the common pipeline.
-			if (behaviors.Length > 1 || post.Length > 1)
+			if (pre.Length > 1 || behaviors.Length > 1 || post.Length > 1)
 			{
-				HandlerOptions options = provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
+				HandlerOptions options = PipelineServices.Options(provider);
 
+				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
 				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 
-			// Building the chain captures the handler, request and token in a closure per link.
-			// With no behaviors there is no chain, and the call goes straight to the handler —
-			// the closure lives in InvokeChain so that this path allocates none of it.
-			IAsyncPagedEnumerable<TResponse> result = behaviors.Length == 0
-				? handler.HandleAsync(request, ct)
-				: InvokeChain(handler, behaviors, request, ct);
-
-			// Wrap post-behaviors (outermost first)
-			for (int i = post.Length - 1; i >= 0; i--)
-			{
-				IAsyncPagedEnumerable<TResponse> current = result;
-				result = post[i].HandleAsync(request, current, ct);
-			}
-
-			return result;
+			// Pre-behaviors are asynchronous and the sequence is returned synchronously, so with pre-behaviors
+			// the pipeline is composed on the first enumeration step or pagination request, after they have run.
+			return pre.Length == 0
+				? Compose(handler, behaviors, post, request, ct)
+				: ComposeAfterPreBehaviors(pre, () => Compose(handler, behaviors, post, request, ct), request, ct);
 		};
 	}
+
+	private static IAsyncPagedEnumerable<TResponse> Compose(
+		IStreamPagedRequestHandler<TRequest, TResponse> handler,
+		IStreamPagedPipelineBehavior<TRequest, TResponse>[] behaviors,
+		IStreamPagedPipelinePostBehavior<TRequest, TResponse>[] post,
+		TRequest request,
+		CancellationToken ct)
+	{
+		// Building the chain captures the handler, request and token in a closure per link.
+		// With no behaviors there is no chain, and the call goes straight to the handler —
+		// the closure lives in InvokeChain so that this path allocates none of it.
+		IAsyncPagedEnumerable<TResponse> result = behaviors.Length == 0
+			? handler.HandleAsync(request, ct)
+			: InvokeChain(handler, behaviors, request, ct);
+
+		// Wrap post-behaviors (outermost first)
+		for (int i = post.Length - 1; i >= 0; i--)
+		{
+			result = post[i].HandleAsync(request, result, ct);
+		}
+
+		return result;
+	}
+
+	private static DeferredPagedEnumerable<TResponse> ComposeAfterPreBehaviors(
+		IPipelinePreBehavior<TRequest>[] pre,
+		Func<IAsyncPagedEnumerable<TResponse>> compose,
+		TRequest request,
+		CancellationToken ct) =>
+		new(async () =>
+		{
+			await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
+			return compose();
+		});
 
 	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>
 	private static IAsyncPagedEnumerable<TResponse> InvokeChain(

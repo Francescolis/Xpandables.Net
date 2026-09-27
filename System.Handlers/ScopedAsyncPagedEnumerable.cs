@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -20,13 +20,13 @@ using System.Runtime.CompilerServices;
 namespace System.Handlers;
 
 /// <summary>
-/// Wraps a deferred <see cref="IAsyncEnumerable{T}"/> produced by a request pipeline so that the ambient request
+/// Wraps an <see cref="IAsyncEnumerable{T}"/> produced by a request pipeline so that the ambient request
 /// scope established by <see cref="RequestScopeAccessor"/> is active for every step of the enumeration.
 /// </summary>
 internal static class ScopedAsyncEnumerable
 {
 	/// <summary>
-	/// Enumerates <paramref name="sourceFactory"/>'s sequence with <paramref name="provider"/> ambient.
+	/// Enumerates <paramref name="source"/> with <paramref name="provider"/> ambient.
 	/// </summary>
 	/// <remarks>
 	/// The scope is re-established around each individual call rather than once around the whole loop.
@@ -37,14 +37,14 @@ internal static class ScopedAsyncEnumerable
 	/// </remarks>
 	public static async IAsyncEnumerable<T> Create<T>(
 		IServiceProvider provider,
-		Func<IAsyncEnumerable<T>> sourceFactory,
+		IAsyncEnumerable<T> source,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		IAsyncEnumerator<T> enumerator;
 
 		using (RequestScopeAccessor.BeginScope(provider))
 		{
-			enumerator = sourceFactory().GetAsyncEnumerator(cancellationToken);
+			enumerator = source.GetAsyncEnumerator(cancellationToken);
 		}
 
 		try

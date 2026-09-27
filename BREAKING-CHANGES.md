@@ -784,6 +784,20 @@ same names, it binds the paged overload.
 
 **Migration.** Binary compatible. Rename the named arguments as in the table.
 
+### Stream requests run their pre-behaviors; a missing stream handler fails at the call (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| `IPipelinePreBehavior<TRequest>` registered for an `IStreamRequest<T>` or `IStreamPagedRequest<T>` was never run | It runs before the handler: on the first `MoveNextAsync` of a stream, on the first `MoveNextAsync` or `GetPaginationAsync` of a paged stream |
+| `CreateStreamAsync` resolved the handler on the first `MoveNextAsync`: a missing handler threw during enumeration | The handler and behaviors are resolved at the call: a missing handler throws `InvalidOperationException` from `CreateStreamAsync` (typed and untyped overloads), as `CreateStreamPagedAsync` already did |
+
+**Why.** Pre-behaviors were registrable for every request shape but only the request pipeline ran them. Resolving a
+stream's services lazily made the three shapes fail at different moments.
+
+**Migration.** A pre-behavior registered for a stream request now runs; remove the registration if it was never
+meant to. Code that caught a missing-handler exception around the enumeration catches it around the
+`CreateStreamAsync` call.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

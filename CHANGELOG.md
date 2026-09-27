@@ -260,6 +260,11 @@
 - **Changed** the version of Xpandables.Handlers to 10.1.0; the package description now says what it contains.
 - **Changed** tests: `System.Handlers.UnitTests` is merged into `System.Handlers.Tests`; the public API is pinned by a
   snapshot test.
+- **Fixed** the pipelines sorted the behavior array the container returned in place; Microsoft.Extensions.DependencyInjection
+  caches that array per scope, so one dispatch reordered what the next caller resolved. The array is copied before it is
+  sorted, and a non-array sequence is materialized once (transient behaviors were built twice).
+- **Changed** stream and paged requests run their pre-behaviors, and `CreateStreamAsync` resolves the handler at the call.
+  See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

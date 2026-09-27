@@ -71,37 +71,35 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		// A stream is consumed after this method returns, so the scope is re-established around each
-		// step of the enumeration rather than around this call.
-		return ScopedAsyncEnumerable.Create(
-			provider,
-			() => StreamPipelineCache<TRequest, TResponse>.HandlerAsync(provider, request, cancellationToken),
-			cancellationToken);
+		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+
+		// The pipeline is built at the call, so a missing handler fails here; a stream is consumed after this method
+		// returns, so the wrapper re-establishes the scope around each step of the enumeration.
+		IAsyncEnumerable<TResponse> stream = StreamPipelineCache<TRequest, TResponse>
+			.HandlerAsync(provider, request, cancellationToken);
+
+		return ScopedAsyncEnumerable.Create(provider, stream, cancellationToken);
 	}
 
 	public IAsyncEnumerable<TResponse> CreateStreamAsync<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
-		return ScopedAsyncEnumerable.Create(
-			provider,
-			() =>
-			{
-				Type requestType = request.GetType();
+		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
 
-				Delegate? handler = requestProvider.TryGetStreamHandler<TResponse>(requestType) ?? throw new InvalidOperationException(
-						$"No stream handler registered for request type '{requestType.FullName}'. " +
-						"Ensure the stream request handler is registered using AddXHandler<TRequest, TResponse, THandler>() or the source generator.");
+		Type requestType = request.GetType();
 
-				if (handler is not Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>> typedHandler)
-				{
-					throw new InvalidOperationException(
-						$"Invalid handler type for stream request '{requestType.FullName}'. Handler must be a stream request handler.");
-				}
+		Delegate? handler = requestProvider.TryGetStreamHandler<TResponse>(requestType) ?? throw new InvalidOperationException(
+				$"No stream handler registered for request type '{requestType.FullName}'. " +
+				"Ensure the stream request handler is registered using AddXHandler<TRequest, TResponse, THandler>() or the source generator.");
 
-				return typedHandler(provider, request, cancellationToken);
-			},
-			cancellationToken);
+		if (handler is not Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>> typedHandler)
+		{
+			throw new InvalidOperationException(
+				$"Invalid handler type for stream request '{requestType.FullName}'. Handler must be a stream request handler.");
+		}
+
+		return ScopedAsyncEnumerable.Create(provider, typedHandler(provider, request, cancellationToken), cancellationToken);
 	}
 
 	public IAsyncPagedEnumerable<TResponse> CreateStreamPagedAsync<TRequest, TResponse>(TRequest request, CancellationToken cancellationToken = default)
@@ -142,4 +140,3 @@ internal sealed class Mediator(IServiceProvider provider, IRequestProvider reque
 		return new ScopedAsyncPagedEnumerable<TResponse>(provider, paged);
 	}
 }
-
