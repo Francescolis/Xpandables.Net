@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -36,7 +36,7 @@ internal static class PipelineOrdering
 	/// </summary>
 	/// <typeparam name="TBehavior">The behavior type.</typeparam>
 	/// <param name="behaviors">The behaviors to sort, in registration order.</param>
-	/// <param name="orders">The configured orders to match behavior type names against.</param>
+	/// <param name="orders">The configured orders to match behavior types, then type names, against.</param>
 	internal static void Sort<TBehavior>(
 		TBehavior[] behaviors,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders)
@@ -102,11 +102,17 @@ internal static class PipelineOrdering
 			name = name[..arity];
 		}
 
+		Type? definition = behaviorType.IsGenericType ? behaviorType.GetGenericTypeDefinition() : null;
+
 		for (int i = 0; i < orders.Count; i++)
 		{
 			HandlerOptions.PipelineOrder order = orders[i];
 
-			if (name.SequenceEqual(order.PipelineName))
+			bool matches = order.BehaviorType is { } type
+				? type == behaviorType || type == definition
+				: name.SequenceEqual(order.PipelineName);
+
+			if (matches)
 			{
 				return order.Order;
 			}

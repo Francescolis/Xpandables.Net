@@ -265,6 +265,10 @@
   sorted, and a non-array sequence is materialized once (transient behaviors were built twice).
 - **Changed** stream and paged requests run their pre-behaviors, and `CreateStreamAsync` resolves the handler at the call.
   See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** a cached response was served to a caller who failed authorization: the default order ran caching outside
+  authorization. Authorization now runs first, and the stream and paged built-ins are ordered too.
+- **Added** `HandlerOptions.PipelineOrder.BehaviorType`: order a behavior by type or generic type definition. The
+  `HandlerOptions` properties are no longer `required`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

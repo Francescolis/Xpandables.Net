@@ -798,6 +798,24 @@ stream's services lazily made the three shapes fail at different moments.
 meant to. Code that caught a missing-handler exception around the enumeration catches it around the
 `CreateStreamAsync` call.
 
+### Default behavior order: authorization before caching, every shape ordered by type (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| `HandlerOptions.Default`: `ExceptionBehavior` 0, `CachingBehavior` 1, `AuthorizationBehavior` 2 (matched by simple name) | Exception behaviors 0, authorization behaviors 10, `ValidationBehavior` 20, caching behaviors 30, `DataUnitOfWorkBehavior` 40 |
+| `StreamExceptionBehavior`, `PagedExceptionBehavior`, `StreamAuthorizationBehavior`, `PagedAuthorizationBehavior` unordered (registration order) | Ordered with their request counterparts (exception 0, authorization 10) |
+| `PipelineOrder` matched a behavior by simple type name only | `PipelineOrder.BehaviorType` matches a type or generic type definition; `PipelineName` is the fallback |
+| `HandlerOptions.BehaviorOrders`, `PreBehaviorOrders`, `PostBehaviorOrders` and `PipelineOrder.PipelineName` were `required` | None is `required`; `PipelineName` is `string?` |
+
+**Why.** The caching behavior ran outside the authorization behavior: once a response was cached, it was returned to
+any caller, including an anonymous one, without authorization running. Name matching also ordered two unrelated
+behaviors sharing a simple name, and `required` forced every `HandlerOptions` initializer to set all three
+collections (CS9035) although each has a default.
+
+**Migration.** Nothing to change unless the old order was relied on: a custom `HandlerOptions` that lists
+`CachingBehavior` before `AuthorizationBehavior` keeps that order — swap them. Prefer
+`new() { BehaviorType = typeof(MyBehavior<,>), Order = n }` to `PipelineName` for behaviors you can reference.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -25,27 +25,36 @@ public sealed record HandlerOptions
 	/// <summary>
 	/// Gets the default handler options configuration.
 	/// </summary>
-	/// <remarks>Includes ExceptionBehavior (order 0), CachingBehavior (order 1), and AuthorizationBehavior (order
-	/// 2) as behavior orders.</remarks>
+	/// <remarks>
+	/// <para>Behaviors, for every request shape, outermost first:</para>
+	/// <list type="table">
+	/// <item><term>0</term><description><see cref="ExceptionBehavior{TRequest}"/>, <see cref="ExceptionBehavior{TRequest, TResponse}"/>,
+	/// <see cref="StreamExceptionBehavior{TRequest, TResponse}"/>, <see cref="PagedExceptionBehavior{TRequest, TResponse}"/></description></item>
+	/// <item><term>10</term><description><see cref="AuthorizationBehavior{TRequest}"/>, <see cref="AuthorizationBehavior{TRequest, TResponse}"/>,
+	/// <see cref="StreamAuthorizationBehavior{TRequest, TResponse}"/>, <see cref="PagedAuthorizationBehavior{TRequest, TResponse}"/></description></item>
+	/// <item><term>20</term><description>a behavior named <c>ValidationBehavior</c></description></item>
+	/// <item><term>30</term><description><see cref="CachingBehavior{TRequest}"/>, <see cref="CachingBehavior{TRequest, TResponse}"/></description></item>
+	/// <item><term>40</term><description>a behavior named <c>DataUnitOfWorkBehavior</c></description></item>
+	/// </list>
+	/// <para>Authorization runs before caching, so a cached response is never returned to a caller who is not
+	/// authorized. Behaviors not listed run after these, in registration order. No pre- or post-behavior is ordered.</para>
+	/// </remarks>
 	public static HandlerOptions Default { get; } = new()
 	{
 		BehaviorOrders = new List<PipelineOrder>
 		{
-			new()
-			{
-				PipelineName = nameof(ExceptionBehavior<,>),
-				Order = 0
-			},
-			new()
-			{
-				PipelineName = nameof(CachingBehavior<,>),
-				Order = 1
-			},
-			new()
-			{
-				PipelineName = nameof(AuthorizationBehavior<,>),
-				Order = 2
-			}
+			new() { BehaviorType = typeof(ExceptionBehavior<>), Order = 0 },
+			new() { BehaviorType = typeof(ExceptionBehavior<,>), Order = 0 },
+			new() { BehaviorType = typeof(StreamExceptionBehavior<,>), Order = 0 },
+			new() { BehaviorType = typeof(PagedExceptionBehavior<,>), Order = 0 },
+			new() { BehaviorType = typeof(AuthorizationBehavior<>), Order = 10 },
+			new() { BehaviorType = typeof(AuthorizationBehavior<,>), Order = 10 },
+			new() { BehaviorType = typeof(StreamAuthorizationBehavior<,>), Order = 10 },
+			new() { BehaviorType = typeof(PagedAuthorizationBehavior<,>), Order = 10 },
+			new() { PipelineName = "ValidationBehavior", Order = 20 },
+			new() { BehaviorType = typeof(CachingBehavior<>), Order = 30 },
+			new() { BehaviorType = typeof(CachingBehavior<,>), Order = 30 },
+			new() { PipelineName = "DataUnitOfWorkBehavior", Order = 40 }
 		}.AsReadOnly(),
 
 		PostBehaviorOrders = new List<PipelineOrder>().AsReadOnly(),
@@ -53,17 +62,17 @@ public sealed record HandlerOptions
 	};
 
 	/// <summary>
-	/// Gets the list of pipeline order configurations for the request processing pipeline. Each entry specifies a pipeline's name and its execution order.
+	/// Gets the list of pipeline order configurations for the request processing pipeline. Each entry names a behavior (by type or by name) and its execution order; lower runs first (outermost).
 	/// </summary>
-	public required IReadOnlyCollection<PipelineOrder> BehaviorOrders { get; init; } = [];
+	public IReadOnlyCollection<PipelineOrder> BehaviorOrders { get; init; } = [];
 	/// <summary>
-	/// Gets the list of pipeline order configurations for the pre-processing pipeline. Each entry specifies a pipeline's name and its execution order.
+	/// Gets the list of pipeline order configurations for the pre-processing pipeline. Each entry names a behavior (by type or by name) and its execution order; lower runs first (outermost).
 	/// </summary>
-	public required IReadOnlyCollection<PipelineOrder> PreBehaviorOrders { get; init; } = [];
+	public IReadOnlyCollection<PipelineOrder> PreBehaviorOrders { get; init; } = [];
 	/// <summary>
-	/// Gets the list of pipeline order configurations for the post-processing pipeline. Each entry specifies a pipeline's name and its execution order.
+	/// Gets the list of pipeline order configurations for the post-processing pipeline. Each entry names a behavior (by type or by name) and its execution order; lower runs first (outermost).
 	/// </summary>
-	public required IReadOnlyCollection<PipelineOrder> PostBehaviorOrders { get; init; } = [];
+	public IReadOnlyCollection<PipelineOrder> PostBehaviorOrders { get; init; } = [];
 
 	/// <summary>
 	/// Represents the execution order configuration for a pipeline.
@@ -71,9 +80,19 @@ public sealed record HandlerOptions
 	public sealed record PipelineOrder
 	{
 		/// <summary>
-		/// Gets the name of the pipeline.
+		/// Gets the behavior type this order applies to: a generic type definition such as
+		/// <c>typeof(ExceptionBehavior&lt;,&gt;)</c>, which matches every closed form, or a closed or non-generic type.
+		/// When set, it takes precedence over <see cref="PipelineName"/>.
 		/// </summary>
-		public required string PipelineName { get; init; }
+		public Type? BehaviorType { get; init; }
+
+		/// <summary>
+		/// Gets the simple type name of the behavior this order applies to, without namespace or generic arity
+		/// (<c>"ValidationBehavior"</c>). Used when <see cref="BehaviorType"/> is not set, typically for a behavior
+		/// declared in an assembly this configuration cannot reference. Two behaviors with the same simple name in
+		/// different namespaces both match.
+		/// </summary>
+		public string? PipelineName { get; init; }
 
 		/// <summary>
 		/// Gets the order of execution for this pipeline.
