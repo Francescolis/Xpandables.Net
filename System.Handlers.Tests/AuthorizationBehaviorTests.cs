@@ -1,3 +1,4 @@
+﻿using System.Security.Authentication;
 using System.Security.Claims;
 
 namespace System.Handlers.Tests;
@@ -25,24 +26,24 @@ public sealed class AuthorizationBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_PrincipalIsNull_ThrowsUnauthorizedAccessException()
+    public async Task HandleAsync_PrincipalIsNull_ThrowsAuthenticationException()
     {
         var accessor = new FakePrincipalAccessor(null);
         var behavior = new AuthorizationBehavior<AuthRequest, string>(accessor);
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<AuthenticationException>(() =>
             behavior.HandleAsync(new AuthRequest(), () => ValueTask.FromResult("ok")).AsTask());
     }
 
     [Fact]
-    public async Task HandleAsync_PrincipalNotAuthenticated_ThrowsUnauthorizedAccessException()
+    public async Task HandleAsync_PrincipalNotAuthenticated_ThrowsAuthenticationException()
     {
         var identity = new ClaimsIdentity();
         var principal = new ClaimsPrincipal(identity);
         var accessor = new FakePrincipalAccessor(principal);
         var behavior = new AuthorizationBehavior<AuthRequest, string>(accessor);
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<AuthenticationException>(() =>
             behavior.HandleAsync(new AuthRequest(), () => ValueTask.FromResult("ok")).AsTask());
     }
 
@@ -129,19 +130,6 @@ public sealed class AuthorizationBehaviorTests
                 return ValueTask.FromResult("ok");
             }, cts.Token).AsTask());
     }
-
-    [Fact]
-    public async Task HandleAsync_WithPolicyName_DoesNotAffectAuthorization()
-    {
-        var identity = new ClaimsIdentity("test");
-        var principal = new ClaimsPrincipal(identity);
-        var accessor = new FakePrincipalAccessor(principal);
-        var behavior = new AuthorizationBehavior<PolicyRequest, string>(accessor);
-
-        string result = await behavior.HandleAsync(new PolicyRequest(), () => ValueTask.FromResult("with_policy"));
-
-        Assert.Equal("with_policy", result);
-    }
 }
 
 public sealed record AuthRequest : IRequest<string>, IAuthorizedRequest;
@@ -154,11 +142,6 @@ public sealed record RoleRequest : IRequest<string>, IAuthorizedRequest
 public sealed record MultiRoleRequest : IRequest<string>, IAuthorizedRequest
 {
     public IReadOnlyCollection<string> RequiredRoles => ["admin", "editor"];
-}
-
-public sealed record PolicyRequest : IRequest<string>, IAuthorizedRequest
-{
-    public string? PolicyName => "MyPolicy";
 }
 
 public sealed class FakePrincipalAccessor : IPipelinePrincipalAccessor

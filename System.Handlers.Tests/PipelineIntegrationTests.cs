@@ -84,7 +84,7 @@ public sealed class PipelineIntegrationTests
     }
 
     [Fact]
-    public async Task FullPipeline_UnauthenticatedNoExceptionHandler_ThrowsUnauthorizedAccessException()
+    public async Task FullPipeline_UnauthenticatedNoExceptionHandler_ThrowsAuthenticationException()
     {
         PipelineLog.Clear();
 
@@ -92,7 +92,7 @@ public sealed class PipelineIntegrationTests
         IMediator mediator = provider.GetRequiredService<IMediator>();
         var request = new FullPipelineRequest("unauth");
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<System.Security.Authentication.AuthenticationException>(() =>
             mediator.SendAsync<FullPipelineRequest, string>(request).AsTask());
     }
 

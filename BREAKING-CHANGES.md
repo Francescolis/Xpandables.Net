@@ -829,6 +829,26 @@ lookup. The typed members return the delegate the mediator invokes.
 interface members over the untyped ones; override them to skip the cast. Obsolete members stay until the next major
 version.
 
+### Authorization: an unauthenticated caller gets `AuthenticationException` (401); `PolicyName` is enforced (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| No principal, or a principal that is not authenticated → `UnauthorizedAccessException` (403 through `GetHttpStatusCode`) | `System.Security.Authentication.AuthenticationException` (401) |
+| `IAuthorizedRequest.PolicyName` was ignored: the request ran | The policy is evaluated by the registered `IPipelinePolicyEvaluator`; no evaluator, or an evaluator returning `false` → `UnauthorizedAccessException` (403) |
+| Stream and paged authorization threw at the call | Authentication and roles still throw at the call; a policy is evaluated on the first `MoveNextAsync` (paged: or `GetPaginationAsync`) |
+
+The missing-role case still throws `UnauthorizedAccessException` (403). Roles are checked before the policy. The four
+authorization behaviors gain a constructor `(IPipelinePrincipalAccessor, IPipelinePolicyEvaluator? = null)`; the
+one-parameter constructor stays.
+
+**Why.** 401 means "who are you?" and 403 "you may not": the 10.1.0 status mapping of Xpandables.Net made the
+unauthenticated case answer 403. The README promised that `PolicyName` was enforced while any caller passed; a
+security check that silently passes must fail closed.
+
+**Migration.** Catch or map `AuthenticationException` where `UnauthorizedAccessException` meant "not signed in". A
+request that sets `PolicyName` needs an `IPipelinePolicyEvaluator` registration (in ASP.NET Core, a bridge to
+`IAuthorizationService`), or it is now denied.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

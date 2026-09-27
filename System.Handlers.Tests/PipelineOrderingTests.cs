@@ -23,7 +23,7 @@ public sealed class PipelineOrderingTests
 		string first = await provider.GetRequiredService<IMediator>().SendAsync<SecretQuery, string>(new SecretQuery());
 		principal.Principal = null;
 		string? leaked = null;
-		await Assert.ThrowsAnyAsync<Exception>(async () =>
+		await Assert.ThrowsAsync<System.Security.Authentication.AuthenticationException>(async () =>
 			leaked = await provider.GetRequiredService<IMediator>().SendAsync<SecretQuery, string>(new SecretQuery()));
 
 		Assert.Equal("SECRET", first);

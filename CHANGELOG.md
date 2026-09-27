@@ -275,6 +275,11 @@
 - **Added** typed `IRequestProvider.TryGetHandler<TResponse>(Type, out …)`, `TryGetStreamHandler<TResponse>(Type, out …)`
   and `TryGetStreamPagedHandler<TResponse>(Type, out …)` over a frozen type map; the `Delegate`-returning members are
   obsolete. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `IAuthorizedRequest.PolicyName` was never evaluated. The new `IPipelinePolicyEvaluator` evaluates it; a
+  request that names a policy with no evaluator registered is denied. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** an unauthenticated caller gets `AuthenticationException` (401) instead of `UnauthorizedAccessException`
+  (403). The four authorization behaviors share one guard that no longer copies the roles or allocates a delegate per
+  call.
 
 ## v10.0.15 - 2026-09-12
 
