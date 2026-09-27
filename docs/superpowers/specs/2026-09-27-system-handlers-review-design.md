@@ -107,9 +107,9 @@ reproduced by running code.
 - The internal registry behind `IRequestProvider` is a `FrozenDictionary<Type, …>` built once from the registered
   resolvers. `RequestFactory`'s four identical bodies become one.
 - `IRequestProvider` gains typed accessors that return the typed delegate instead of `Delegate?`:
-  `bool TryGetHandler<TResponse>(Type requestType, [NotNullWhen(true)] out Func<IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>? handler)`
-  and the stream/paged equivalents (`Func<IStreamRequest<T>, CancellationToken, IAsyncEnumerable<T>>`,
-  `Func<IStreamPagedRequest<T>, CancellationToken, IAsyncPagedEnumerable<T>>`), as default interface members over the
+  `bool TryGetHandler<TResponse>(Type requestType, [NotNullWhen(true)] out Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>? handler)`
+  and the stream/paged equivalents (`Func<IServiceProvider, IStreamRequest<T>, CancellationToken, IAsyncEnumerable<T>>`,
+  `Func<IServiceProvider, IStreamPagedRequest<T>, CancellationToken, IAsyncPagedEnumerable<T>>`), as default interface members over the
   existing ones so third-party implementations keep compiling. The `Delegate?`-returning members become `[Obsolete]`;
   the non-generic `TryGetHandler(Type)` (no caller) becomes `[Obsolete]`.
 - `IRequestResolver.Resolve(IServiceProvider)` keeps its signature; the resolver classes stop ignoring the provider.
