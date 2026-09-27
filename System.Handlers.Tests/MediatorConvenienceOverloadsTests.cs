@@ -2,7 +2,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 
-namespace System.Handlers.UnitTests;
+namespace System.Handlers.Tests;
 
 /// <summary>
 /// Tests for the convenience overload methods in the Mediator class.

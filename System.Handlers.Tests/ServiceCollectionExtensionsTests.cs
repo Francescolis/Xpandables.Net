@@ -13,7 +13,7 @@ public sealed class ServiceCollectionExtensionsTests
 	}
 
 	[Fact]
-	public void AddXMediator_RegistersIMediatorAsSingleton()
+	public void AddXMediator_RegistersIMediatorAsScoped()
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
