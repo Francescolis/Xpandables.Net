@@ -3,8 +3,8 @@
 ## 10.1.0
 
 Xpandables.Net and Xpandables.Generators 10.1.0 (System.Net review), then Xpandables.AsyncPaged 10.1.0
-(System.AsyncPaged review): the Xpandables.AsyncPaged entries follow the System.Net ones and their titles name
-an Xpandables.AsyncPaged API. Other libraries of the repository that depend on a changed API are listed in
+(System.AsyncPaged review), then Xpandables.Handlers 10.1.0 (System.Handlers review): each library's entries
+follow the previous one's and their titles name the package they change. Other libraries of the repository that depend on a changed API are listed in
 [docs/superpowers/pending-adjustments.md](docs/superpowers/pending-adjustments.md).
 
 ### `Optional<T>` holding `null` is empty

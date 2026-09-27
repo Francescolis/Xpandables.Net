@@ -255,6 +255,12 @@
   `JsonSerializer.DeserializeAsyncPagedEnumerable` left a faulted background task unobserved when closing the stream
   failed, so the failure surfaced as `TaskScheduler.UnobservedTaskException`; the task is now marked observed.
 
+### Xpandables.Handlers — System.Handlers review
+
+- **Changed** the version of Xpandables.Handlers to 10.1.0; the package description now says what it contains.
+- **Changed** tests: `System.Handlers.UnitTests` is merged into `System.Handlers.Tests`; the public API is pinned by a
+  snapshot test.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
