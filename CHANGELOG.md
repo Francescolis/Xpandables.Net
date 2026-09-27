@@ -269,6 +269,12 @@
   authorization. Authorization now runs first, and the stream and paged built-ins are ordered too.
 - **Added** `HandlerOptions.PipelineOrder.BehaviorType`: order a behavior by type or generic type definition. The
   `HandlerOptions` properties are no longer `required`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `IMediator` no longer re-enters the ambient request scope when it is already the current one: a nested
+  dispatch in the same scope allocates nothing for the scope (a synchronous typed dispatch without behaviors allocates
+  0 bytes).
+- **Added** typed `IRequestProvider.TryGetHandler<TResponse>(Type, out …)`, `TryGetStreamHandler<TResponse>(Type, out …)`
+  and `TryGetStreamPagedHandler<TResponse>(Type, out …)` over a frozen type map; the `Delegate`-returning members are
+  obsolete. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

@@ -43,6 +43,18 @@ internal static class PipelineServices
 			: [.. services];
 	}
 
+	/// <summary>
+	/// Makes <paramref name="provider"/> the ambient request scope, unless it already is.
+	/// </summary>
+	/// <remarks>
+	/// Nested and repeated dispatches in one scope find it already ambient: skipping the scope avoids an allocation and
+	/// an <see cref="AsyncLocal{T}"/> write per call.
+	/// </remarks>
+	/// <param name="provider">The request-scoped provider.</param>
+	/// <returns>The scope to dispose, or <see langword="null"/> when nothing was changed.</returns>
+	internal static IDisposable? EnterScope(IServiceProvider provider) =>
+		ReferenceEquals(RequestScopeAccessor.Current, provider) ? null : RequestScopeAccessor.BeginScope(provider);
+
 	/// <summary>Returns the registered <see cref="HandlerOptions"/>, or <see cref="HandlerOptions.Default"/>.</summary>
 	/// <param name="provider">The provider to resolve from.</param>
 	/// <returns>The options that order the pipeline.</returns>

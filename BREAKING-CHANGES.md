@@ -816,6 +816,19 @@ collections (CS9035) although each has a default.
 `CachingBehavior` before `AuthorizationBehavior` keeps that order — swap them. Prefer
 `new() { BehaviorType = typeof(MyBehavior<,>), Order = n }` to `PipelineName` for behaviors you can reference.
 
+### `IRequestProvider` untyped members are obsolete (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| `Delegate? TryGetHandler(Type)`, `TryGetHandler<TResponse>(Type)`, `TryGetStreamHandler<TResponse>(Type)`, `TryGetStreamPagedHandler<TResponse>(Type)` | `[Obsolete]`; use `bool TryGetHandler<TResponse>(Type, out Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>?)` and the `TryGetStreamHandler` / `TryGetStreamPagedHandler` equivalents |
+
+**Why.** The untyped members returned a `Delegate` every caller had to cast, and `TResponse` played no part in the
+lookup. The typed members return the delegate the mediator invokes.
+
+**Migration.** Call the typed overloads. A custom `IRequestProvider` keeps compiling: the typed members are default
+interface members over the untyped ones; override them to skip the cast. Obsolete members stay until the next major
+version.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

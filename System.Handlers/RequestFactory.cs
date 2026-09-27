@@ -15,32 +15,55 @@
  *
  ********************************************************************************/
 
+using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
+
 namespace System.Handlers;
 
 /// <summary>
-/// Provides a factory for creating request handler delegates based on type information.
-/// This class enables dynamic resolution of request handlers using registered services and custom request resolvers.
+/// The default <see cref="IRequestProvider"/>: one frozen map from request type to resolver, built once for the
+/// container (the provider is registered as a singleton).
 /// </summary>
-/// <remarks>
-/// This factory supports both direct service-based resolution and custom type-based resolution through
-/// the provided request resolvers. It is intended for use in scenarios where handler types may be registered
-/// dynamically or require custom resolution logic.
-/// </remarks>
-/// <param name="serviceProvider">The service provider used to resolve handler instances and dependencies.</param>
-/// <param name="requestResolvers">A collection of request resolvers that map specific types to their corresponding handlers.</param>
+/// <param name="serviceProvider">The root provider handed to the resolvers.</param>
+/// <param name="requestResolvers">The registered resolvers; the last registration for a request type wins.</param>
 internal sealed class RequestFactory(
 	IServiceProvider serviceProvider,
 	IEnumerable<IRequestResolver> requestResolvers) : IRequestProvider
 {
-	private readonly IServiceProvider _serviceProvider = serviceProvider;
+	private readonly FrozenDictionary<Type, IRequestResolver> _resolversByType = BuildResolverMap(requestResolvers);
+
+	[Obsolete("Use the typed overloads.")]
+	public Delegate? TryGetHandler(Type requestType) => Find(requestType);
+
+	[Obsolete("Use the typed overload.")]
+	public Delegate? TryGetHandler<TResponse>(Type requestType) => Find(requestType);
+
+	[Obsolete("Use the typed overload.")]
+	public Delegate? TryGetStreamHandler<TResponse>(Type requestType) => Find(requestType);
+
+	[Obsolete("Use the typed overload.")]
+	public Delegate? TryGetStreamPagedHandler<TResponse>(Type requestType) => Find(requestType);
+
+	public bool TryGetHandler<TResponse>(
+		Type requestType,
+		[NotNullWhen(true)] out Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>? handler) =>
+		(handler = Find(requestType) as Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>) is not null;
+
+	public bool TryGetStreamHandler<TResponse>(
+		Type requestType,
+		[NotNullWhen(true)] out Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>>? handler) =>
+		(handler = Find(requestType) as Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>>) is not null;
+
+	public bool TryGetStreamPagedHandler<TResponse>(
+		Type requestType,
+		[NotNullWhen(true)] out Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>? handler) =>
+		(handler = Find(requestType) as Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>) is not null;
 
 	// Last registration wins. ToDictionary throws on a duplicate key, and duplicates are easy to
 	// produce: AddXRequestHandler registers a resolver unconditionally, so calling it explicitly for
 	// a handler that assembly scanning also finds threw ArgumentException on every resolution of
 	// IRequestProvider — far from the registration that caused it.
-	private readonly Dictionary<Type, IRequestResolver> _resolversByType = BuildResolverMap(requestResolvers);
-
-	private static Dictionary<Type, IRequestResolver> BuildResolverMap(IEnumerable<IRequestResolver> resolvers)
+	private static FrozenDictionary<Type, IRequestResolver> BuildResolverMap(IEnumerable<IRequestResolver> resolvers)
 	{
 		Dictionary<Type, IRequestResolver> map = [];
 
@@ -49,66 +72,15 @@ internal sealed class RequestFactory(
 			map[resolver.RequestType] = resolver;
 		}
 
-		return map;
+		return map.ToFrozenDictionary();
 	}
 
-	/// <summary>
-	/// Attempts to retrieve a handler delegate for the specified request type.
-	/// </summary>
-	public Delegate? TryGetHandler(Type requestType)
+	private Delegate? Find(Type requestType)
 	{
-		ArgumentNullException.ThrowIfNull(requestType, nameof(requestType));
+		ArgumentNullException.ThrowIfNull(requestType);
 
-		if (_resolversByType.TryGetValue(requestType, out IRequestResolver? resolver))
-		{
-			return resolver.Resolve(_serviceProvider);
-		}
-
-		return null;
-	}
-
-	/// <summary>
-	/// Attempts to retrieve a handler delegate for the specified request type with a response.
-	/// </summary>
-	public Delegate? TryGetHandler<TResponse>(Type requestType)
-	{
-		ArgumentNullException.ThrowIfNull(requestType, nameof(requestType));
-
-		if (_resolversByType.TryGetValue(requestType, out IRequestResolver? resolver))
-		{
-			return resolver.Resolve(_serviceProvider);
-		}
-
-		return null;
-	}
-
-	/// <summary>
-	/// Attempts to retrieve a stream handler delegate for the specified stream request type.
-	/// </summary>
-	public Delegate? TryGetStreamHandler<TResponse>(Type requestType)
-	{
-		ArgumentNullException.ThrowIfNull(requestType, nameof(requestType));
-
-		if (_resolversByType.TryGetValue(requestType, out IRequestResolver? resolver))
-		{
-			return resolver.Resolve(_serviceProvider);
-		}
-
-		return null;
-	}
-
-	/// <summary>
-	/// Attempts to retrieve a paged stream handler delegate for the specified paged stream request type.
-	/// </summary>
-	public Delegate? TryGetStreamPagedHandler<TResponse>(Type requestType)
-	{
-		ArgumentNullException.ThrowIfNull(requestType, nameof(requestType));
-
-		if (_resolversByType.TryGetValue(requestType, out IRequestResolver? resolver))
-		{
-			return resolver.Resolve(_serviceProvider);
-		}
-
-		return null;
+		return _resolversByType.TryGetValue(requestType, out IRequestResolver? resolver)
+			? resolver.Resolve(serviceProvider)
+			: null;
 	}
 }

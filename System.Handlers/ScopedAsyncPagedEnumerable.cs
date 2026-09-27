@@ -42,7 +42,7 @@ internal static class ScopedAsyncEnumerable
 	{
 		IAsyncEnumerator<T> enumerator;
 
-		using (RequestScopeAccessor.BeginScope(provider))
+		using (PipelineServices.EnterScope(provider))
 		{
 			enumerator = source.GetAsyncEnumerator(cancellationToken);
 		}
@@ -53,7 +53,7 @@ internal static class ScopedAsyncEnumerable
 			{
 				bool moved;
 
-				using (RequestScopeAccessor.BeginScope(provider))
+				using (PipelineServices.EnterScope(provider))
 				{
 					moved = await enumerator.MoveNextAsync().ConfigureAwait(false);
 				}
@@ -68,7 +68,7 @@ internal static class ScopedAsyncEnumerable
 		}
 		finally
 		{
-			using (RequestScopeAccessor.BeginScope(provider))
+			using (PipelineServices.EnterScope(provider))
 			{
 				await enumerator.DisposeAsync().ConfigureAwait(false);
 			}
@@ -99,14 +99,14 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 	/// <inheritdoc />
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
-		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+		using IDisposable? scope = PipelineServices.EnterScope(provider);
 		return new ScopedEnumerator(provider, inner.GetAsyncEnumerator(cancellationToken));
 	}
 
 	/// <inheritdoc />
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
-		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+		using IDisposable? scope = PipelineServices.EnterScope(provider);
 		return await inner.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
 	}
 
@@ -117,7 +117,7 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 	/// <inheritdoc />
 	public async ValueTask DisposeAsync()
 	{
-		using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+		using IDisposable? scope = PipelineServices.EnterScope(provider);
 		await inner.DisposeAsync().ConfigureAwait(false);
 	}
 
@@ -133,13 +133,13 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 
 		public async ValueTask<bool> MoveNextAsync()
 		{
-			using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+			using IDisposable? scope = PipelineServices.EnterScope(provider);
 			return await inner.MoveNextAsync().ConfigureAwait(false);
 		}
 
 		public async ValueTask DisposeAsync()
 		{
-			using IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+			using IDisposable? scope = PipelineServices.EnterScope(provider);
 			await inner.DisposeAsync().ConfigureAwait(false);
 		}
 	}
