@@ -67,6 +67,8 @@ public sealed class PublicApiSnapshotTests
 		{
 			IncludeAssemblyAttributes = false,
 			DenyNamespacePrefixes = [],
+			// The state-machine type names are compiler-generated: they change when a method is added, not when the API does.
+			ExcludeAttributes = ["System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute", "System.Runtime.CompilerServices.AsyncStateMachineAttribute"],
 		});
 
 		IEnumerable<string> hidden = assembly.GetExportedTypes()

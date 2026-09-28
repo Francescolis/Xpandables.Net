@@ -244,56 +244,17 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentNullException.ThrowIfNull(data);
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
-
-		PropertyInfo identityProperty = typeof(TData)
-			.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)
-			?? throw new InvalidOperationException("No identity property found on data.");
-
-		string identityColumnName = columnMappings.TryGetValue(identityProperty.Name, out ColumnBinding? mapped)
-			? mapped.Name
-			: identityProperty.Name;
-
-		Type type = typeof(TData);
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(data);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(identityColumnName)}; ");
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		IdentityInsert insert = PrepareIdentityInsert(data);
+		return new SqlQueryResult(
+			$"INSERT INTO {insert.Table} {insert.Columns} VALUES {insert.Values} RETURNING {insert.IdentityColumn}; ",
+			insert.Parameters);
 	}
+
+	/// <inheritdoc />
+	public override int MaxParametersPerCommand => 65535;
+
+	/// <inheritdoc />
+	public override int MaxRowsPerInsert => int.MaxValue;
 
 	/// <summary>
 	/// Translates string.Contains to PostgreSQL LIKE with escape handling.

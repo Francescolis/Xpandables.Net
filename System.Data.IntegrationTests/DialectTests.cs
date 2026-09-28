@@ -89,6 +89,37 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	public async Task RoundAwayFromZero_RoundsTheMidpointUp() =>
 		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => Math.Round(m.Value / 8, 0, MidpointRounding.AwayFromZero) == 13));
 
+	private async Task<DataRepository<Entry>> EntriesAsync()
+	{
+		DialectDdl t = Db.Ddl;
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("Entries", $"CREATE TABLE {q("Entries")} ({q("Id")} {t.Identity}, {q("Name")} {t.Text} NOT NULL, {q("Qty")} {t.Int} NOT NULL, {q("Note")} {t.Text} NULL)");
+		return Db.Repository<Entry>();
+	}
+
+	[Fact]
+	public async Task InsertWithIdentity_ReturnsTheId()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+
+		long first = await entries.InsertAsync<long>(new Entry { Name = "a", Qty = 1 });
+		int second = await entries.InsertAsync<int>(new Entry { Name = "b", Qty = 2 });
+
+		Assert.Equal(first + 1, second);
+	}
+
+	[Fact]
+	public async Task BatchInsert_OverTheParameterLimit()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+
+		// 3000 rows of three inserted columns: 9000 parameters, over SQL Server's 2100.
+		int inserted = await entries.InsertAsync(Enumerable.Range(0, 3000).Select(i => new Entry { Name = $"e{i}", Qty = i, Note = "n" }));
+
+		Assert.Equal(3000, inserted);
+		Assert.Equal(3000, await entries.CountAsync(DataQuery.For<Entry>().Build()));
+	}
+
 	[Fact]
 	public async Task IgnoreCaseContains_MatchesAnyCase() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("Bc", StringComparison.OrdinalIgnoreCase)));
@@ -130,4 +161,17 @@ public sealed class Measure
 	public decimal Value { get; set; }
 
 	public DateTime Created { get; set; }
+}
+
+[Table("Entries")]
+public sealed class Entry
+{
+	[DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+	public int Id { get; set; }
+
+	public string Name { get; set; } = "";
+
+	public int Qty { get; set; }
+
+	public string? Note { get; set; }
 }

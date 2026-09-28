@@ -54,6 +54,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 {
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, string>> _columnMappingsCache = new();
 	private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, ColumnBinding>> _columnBindingsCache = new();
+	private readonly ConcurrentDictionary<Type, InsertColumn[]> _insertColumnsCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
 
 	/// <summary>
@@ -645,47 +646,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(entity);
-
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
-		Type type = typeof(TEntity);
-
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(entity);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append(')');
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		return RenderInsert([entity], 0, 1, GetInsertColumns(typeof(TEntity)));
 	}
 
 	/// <inheritdoc/>
@@ -706,52 +667,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				"generated key (for example RETURNING, LAST_INSERT_ID, or an OUTPUT parameter).");
 		}
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
-		PropertyInfo identityProperty = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)
-			?? throw new InvalidOperationException("No identity property found on data.");
-		string columnKey = columnMappings[identityProperty.Name].Name;
-
-		Type type = typeof(TData);
-
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(data);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(CultureInfo.InvariantCulture, $") OUTPUT INSERTED.{QuoteIdentifier(columnKey)}");
-		sql.Append(" VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append("); ");
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		IdentityInsert insert = PrepareIdentityInsert(data);
+		return new SqlQueryResult(
+			$"INSERT INTO {insert.Table} {insert.Columns} OUTPUT INSERTED.{insert.IdentityColumn} VALUES {insert.Values}; ",
+			insert.Parameters);
 	}
 
 	/// <inheritdoc />
@@ -761,56 +680,145 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(entities);
 
-		var entityList = entities.ToList();
-		if (entityList.Count == 0)
+		TEntity[] entityList = [.. entities];
+		return entityList.Length == 0
+			? SqlQueryResult.Empty
+			: RenderInsert(entityList, 0, entityList.Length, GetInsertColumns(typeof(TEntity)));
+	}
+
+	/// <summary>
+	/// Gets the most parameters one command may carry on this database. A batch insert run by the repository is split
+	/// into commands that stay below it. The default is SQL Server's 2100.
+	/// </summary>
+	public virtual int MaxParametersPerCommand => 2100;
+
+	/// <summary>
+	/// Gets the most rows one multi-row <c>INSERT … VALUES</c> may carry. The default is SQL Server's 1000.
+	/// </summary>
+	public virtual int MaxRowsPerInsert => 1000;
+
+	/// <summary>
+	/// Splits a batch insert into statements that stay within <see cref="MaxParametersPerCommand"/> and
+	/// <see cref="MaxRowsPerInsert"/>.
+	/// </summary>
+	internal IEnumerable<SqlQueryResult> BuildInsertBatches<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(IReadOnlyList<TEntity> entities)
+		where TEntity : class
+	{
+		InsertColumn[] columns = GetInsertColumns(typeof(TEntity));
+
+		// Strictly below the parameter limit: SQL Server counts the statement text as one more parameter.
+		int rowsPerStatement = Math.Min(MaxRowsPerInsert, Math.Max(1, (MaxParametersPerCommand - 1) / Math.Max(1, columns.Length)));
+		for (int start = 0; start < entities.Count; start += rowsPerStatement)
 		{
-			return SqlQueryResult.Empty;
+			yield return RenderInsert(entities, start, Math.Min(rowsPerStatement, entities.Count - start), columns);
+		}
+	}
+
+	/// <summary>
+	/// Renders one statement inserting several rows. Oracle has no multi-row <c>VALUES</c> before 23ai and overrides
+	/// it with <c>INSERT ALL</c>.
+	/// </summary>
+	internal virtual string RenderInsertBatch(string table, string columns, IReadOnlyList<string> rows) =>
+		$"INSERT INTO {table} {columns} VALUES {string.Join(", ", rows)}";
+
+	private SqlQueryResult RenderInsert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(IReadOnlyList<TEntity> entities, int start, int count, InsertColumn[] columns)
+		where TEntity : class
+	{
+		var parameters = new List<SqlParameter>(count * columns.Length);
+		string[] rows = new string[count];
+		for (int i = 0; i < count; i++)
+		{
+			rows[i] = RenderInsertValues(entities[start + i], columns, parameters);
 		}
 
-		if (entityList.Count == 1)
+		string table = GetTableName<TEntity>();
+		string columnList = RenderInsertColumns(columns);
+		string sql = count == 1
+			? $"INSERT INTO {table} {columnList} VALUES {rows[0]}"
+			: RenderInsertBatch(table, columnList, rows);
+		return new SqlQueryResult(sql, parameters);
+	}
+
+	/// <summary>A column an INSERT writes, with the property that supplies its value.</summary>
+	private protected readonly record struct InsertColumn(PropertyInfo Property, ColumnBinding Column);
+
+	/// <summary>The parts of a single-row INSERT whose generated key the statement returns.</summary>
+	internal readonly record struct IdentityInsert(
+		string Table,
+		string Columns,
+		string Values,
+		string IdentityColumn,
+		Type IdentityType,
+		List<SqlParameter> Parameters);
+
+	/// <summary>
+	/// The columns an INSERT writes: readable and mapped, and not generated by the database — an identity, a
+	/// <see cref="DatabaseGeneratedOption.Computed"/> column or a <see cref="TimestampAttribute"/> row version.
+	/// </summary>
+	private protected InsertColumn[] GetInsertColumns([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
+	{
+		if (_insertColumnsCache.TryGetValue(type, out InsertColumn[]? cached))
 		{
-			return BuildInsert(entityList[0]);
+			return cached;
 		}
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TEntity>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TEntity));
-		Type type = typeof(TEntity);
-
-		// Get property info once
-		var properties = columnMappings
-			.Select(m => (Mapping: m, Property: type.GetProperty(m.Key)))
-			.Where(p => p.Property?.CanRead == true && !IsDatabaseGeneratedIdentity(p.Property))
-			.ToList();
-
-		IEnumerable<string> columns = properties.Select(p => QuoteIdentifier(p.Mapping.Value.Name));
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES ");
-
-		var valuesClauses = new List<string>();
-		foreach (TEntity? entity in entityList)
+		var columns = new List<InsertColumn>();
+		foreach ((string propertyName, ColumnBinding column) in GetColumnBindingsForType(type))
 		{
-			var values = new List<string>();
-			foreach ((KeyValuePair<string, ColumnBinding> mapping, PropertyInfo? property) in properties)
+			PropertyInfo? property = type.GetProperty(propertyName);
+			if (property is { CanRead: true } && !IsDatabaseGeneratedIdentity(property) && !IsGeneratedOnWrite(property))
 			{
-				object? value = property!.GetValue(entity);
-				string paramName = NextParameterName(parameters);
-
-				values.Add($"{ParameterPrefix}{paramName}");
-				parameters.Add(CreateSqlParameter(paramName, value, mapping.Value));
+				columns.Add(new InsertColumn(property, column));
 			}
-			valuesClauses.Add($"({string.Join(", ", values)})");
 		}
 
-		sql.Append(string.Join(", ", valuesClauses));
+		return _insertColumnsCache.GetOrAdd(type, [.. columns]);
 
-		return new SqlQueryResult(sql.ToString(), parameters);
+		static bool IsGeneratedOnWrite(PropertyInfo property) =>
+			property.IsDefined(typeof(TimestampAttribute), inherit: true)
+			|| property.GetCustomAttribute<DatabaseGeneratedAttribute>()?.DatabaseGeneratedOption == DatabaseGeneratedOption.Computed;
+	}
+
+	/// <summary>Renders the parenthesized column list of an INSERT.</summary>
+	private protected string RenderInsertColumns(InsertColumn[] columns) =>
+		$"({string.Join(", ", columns.Select(column => QuoteIdentifier(column.Column.Name)))})";
+
+	/// <summary>Adds one parameter per column for <paramref name="entity"/> and renders the parenthesized value list.</summary>
+	private protected string RenderInsertValues(object entity, InsertColumn[] columns, List<SqlParameter> parameters)
+	{
+		string[] values = new string[columns.Length];
+		for (int i = 0; i < columns.Length; i++)
+		{
+			string name = NextParameterName(parameters);
+			parameters.Add(CreateSqlParameter(name, columns[i].Property.GetValue(entity), columns[i].Column));
+			values[i] = $"{ParameterPrefix}{name}";
+		}
+
+		return $"({string.Join(", ", values)})";
+	}
+
+	/// <summary>Renders the INSERT of <paramref name="data"/> and names its identity column, for the dialect to add the clause that returns it.</summary>
+	internal IdentityInsert PrepareIdentityInsert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(TData data)
+		where TData : class
+	{
+		PropertyInfo identity = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+			.FirstOrDefault(IsDatabaseGeneratedIdentity)
+			?? throw new InvalidOperationException(
+				$"'{typeof(TData).Name}' has no property marked [DatabaseGenerated(DatabaseGeneratedOption.Identity)].");
+		string identityColumn = GetColumnBindingsForType(typeof(TData)).TryGetValue(identity.Name, out ColumnBinding? mapped)
+			? mapped.Name
+			: identity.Name;
+
+		InsertColumn[] columns = GetInsertColumns(typeof(TData));
+		var parameters = new List<SqlParameter>();
+		string values = RenderInsertValues(data, columns, parameters);
+		return new IdentityInsert(
+			GetTableName<TData>(),
+			RenderInsertColumns(columns),
+			values,
+			QuoteIdentifier(identityColumn),
+			identity.PropertyType,
+			parameters);
 	}
 
 	/// <inheritdoc />

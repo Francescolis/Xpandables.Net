@@ -206,58 +206,24 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	{
 		ArgumentNullException.ThrowIfNull(data);
 
-		var parameters = new List<SqlParameter>();
-		var sql = new StringBuilder();
-
-		string tableName = GetTableName<TData>();
-		IReadOnlyDictionary<string, ColumnBinding> columnMappings = GetColumnBindingsForType(typeof(TData));
-		PropertyInfo identityProperty = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-			.FirstOrDefault(IsDatabaseGeneratedIdentity)
-			?? throw new InvalidOperationException("No identity property found on data.");
-
-		string columnKey = columnMappings.TryGetValue(identityProperty.Name, out ColumnBinding? mappedColumn)
-			? mappedColumn.Name
-			: identityProperty.Name;
-
-		Type type = typeof(TData);
-		var columns = new List<string>();
-		var values = new List<string>();
-
-		foreach ((string? propertyName, ColumnBinding? column) in columnMappings)
-		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property == null || !property.CanRead)
-			{
-				continue;
-			}
-
-			if (IsDatabaseGeneratedIdentity(property))
-			{
-				continue;
-			}
-
-			object? value = property.GetValue(data);
-			string paramName = NextParameterName(parameters);
-
-			columns.Add(QuoteIdentifier(column.Name));
-			values.Add($"{ParameterPrefix}{paramName}");
-			parameters.Add(CreateSqlParameter(paramName, value, column));
-		}
-
-		string returnParamName = NextParameterName(parameters);
-
-		sql.Append("INSERT INTO ");
-		sql.Append(tableName);
-		sql.Append(" (");
-		sql.Append(string.Join(", ", columns));
-		sql.Append(") VALUES (");
-		sql.Append(string.Join(", ", values));
-		sql.Append(CultureInfo.InvariantCulture, $") RETURNING {QuoteIdentifier(columnKey)} INTO {ParameterPrefix}{returnParamName}");
-
-		parameters.Add(new SqlParameter { Name = returnParamName, Value = null });
-
-		return new SqlQueryResult(sql.ToString(), parameters);
+		// Oracle returns the key through an output parameter of the identity's type.
+		IdentityInsert insert = PrepareIdentityInsert(data);
+		string output = NextParameterName(insert.Parameters);
+		insert.Parameters.Add(new SqlParameter { Name = output, Direction = ParameterDirection.Output, Type = insert.IdentityType });
+		return new SqlQueryResult(
+			$"INSERT INTO {insert.Table} {insert.Columns} VALUES {insert.Values} RETURNING {insert.IdentityColumn} INTO {ParameterPrefix}{output}",
+			insert.Parameters);
 	}
+
+	/// <inheritdoc />
+	public override int MaxParametersPerCommand => 65535;
+
+	/// <inheritdoc />
+	public override int MaxRowsPerInsert => int.MaxValue;
+
+	/// <inheritdoc />
+	internal override string RenderInsertBatch(string table, string columns, IReadOnlyList<string> rows) =>
+		$"INSERT ALL {string.Join(" ", rows.Select(row => $"INTO {table} {columns} VALUES {row}"))} SELECT 1 FROM DUAL";
 
 	/// <summary>
 	/// Translates string.Contains to Oracle LIKE with escape handling.

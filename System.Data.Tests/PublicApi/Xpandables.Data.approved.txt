@@ -581,16 +581,12 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> entities, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryAsync>d__13<TResult>))]
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryRawAsync>d__21<TResult>))]
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryRawAsync>d__22<TResult>))]
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryRawAsync>d__23<TResult>))]
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
@@ -607,6 +603,8 @@ namespace System.Data
         protected abstract bool LimitBeforeColumns { get; }
         protected abstract string LimitKeyword { get; }
         protected virtual int MaxInClauseValues { get; }
+        public virtual int MaxParametersPerCommand { get; }
+        public virtual int MaxRowsPerInsert { get; }
         protected System.Data.DataSqlBuilderOptions Options { get; }
         public abstract string ParameterPrefix { get; }
         protected virtual string TrueBooleanLiteral { get; }
@@ -1102,6 +1100,8 @@ namespace System.Data
         protected override bool LimitBeforeColumns { get; }
         protected override string LimitKeyword { get; }
         protected override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
         protected override void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
@@ -1150,6 +1150,8 @@ namespace System.Data
         protected override bool LimitBeforeColumns { get; }
         protected override string LimitKeyword { get; }
         protected override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
@@ -1179,6 +1181,8 @@ namespace System.Data
         protected override bool LimitBeforeColumns { get; }
         protected override string LimitKeyword { get; }
         protected override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
@@ -1217,6 +1221,8 @@ namespace System.Data
         protected override bool LimitBeforeColumns { get; }
         protected override string LimitKeyword { get; }
         protected override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
         protected override string TrueBooleanLiteral { get; }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }

@@ -1019,6 +1019,22 @@ different joined entities, for example `.Where<Order>((p, o) => …).Where<Categ
 **Migration.** Catch `InvalidCastException` for conversion failures. A DTO that relied on an empty instance for an
 unmatched query must select columns named after its properties.
 
+### Repository reads and writes do what their names say (Xpandables.Data)
+
+| Call | Before | After |
+|---|---|---|
+| `QueryRawAsync(sql, selector)` | a selector that looked translatable was ignored (columns mapped by name) | the selector always runs on the materialised entity |
+| `InsertAsync<TIdentity>` | `(TIdentity)result`: `InvalidCastException` when the provider returned another integer type (SQLite `long`, MySQL `ulong`); MySQL emitted `RETURNING` (invalid); Oracle returned nothing | the key is converted to `TIdentity`; MySQL uses `SELECT LAST_INSERT_ID()`; Oracle reads an output parameter; no key → `InvalidOperationException` |
+| `InsertAsync` / `BuildInsert*` | wrote `[Timestamp]` and `DatabaseGenerated(Computed)` columns (rejected by the database) | skips them |
+| `QueryFirst*Async`, `QuerySingle*Async` | read the whole result set | request one row (First) or two (Single); a compiled query keeps its prepared SQL |
+| `ExistsAsync` | `COUNT(*)` | `SELECT CASE WHEN EXISTS (…) THEN 1 ELSE 0 END` (a compiled query still counts) |
+| `InsertAsync(IEnumerable<T>)` | one statement: failed over the database's parameter limit (SQL Server 2100) | split into statements within `MaxParametersPerCommand`/`MaxRowsPerInsert`; with no transaction of the caller's, several statements run in one the call owns, so a failure leaves no row behind |
+
+**Why.** Each call returned or wrote something other than what it promises, or failed on ordinary input.
+
+**Migration.** None for correct code. A caller that relied on `QuerySingleAsync` reading every row gets the same
+exception on the second row. Oracle `BuildInsertBatch` emits `INSERT ALL … SELECT 1 FROM DUAL`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

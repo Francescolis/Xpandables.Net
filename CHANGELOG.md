@@ -354,6 +354,13 @@
   type receives no column or a `NULL` meets a non-nullable constructor parameter, converts enums from
   `decimal`/`double` and `DateOnly` from `DateTimeOffset`, and reports every conversion failure as
   `InvalidCastException`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `DataRepository`: raw selectors run client side; `InsertAsync<TIdentity>` converts the returned key (MySQL
+  `LAST_INSERT_ID()`, Oracle output parameter); inserts skip `[Timestamp]` and computed columns; `QueryFirst*`/
+  `QuerySingle*` request one or two rows; `ExistsAsync` uses `EXISTS`; batch inserts are split by the new
+  `MaxParametersPerCommand`/`MaxRowsPerInsert` builder properties and run in a transaction of their own when the caller
+  has none. SQLite batches use statements of 999 parameters (20000 rows: 12 s → 0.5 s). The insert code of the five
+  dialects shares one renderer. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** tests: the public API snapshot ignores compiler-generated state-machine attributes.
 
 ## v10.0.15 - 2026-09-12
 
