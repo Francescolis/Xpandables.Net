@@ -85,6 +85,29 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | `IRequestProvider.TryGetHandler<TResponse>(Type)` returning `Delegate?` (and the stream/paged forms) | `TryGetHandler<TResponse>(Type, out Func<…>?)` and its stream/paged forms; the untyped members are `[Obsolete]` |
 | Assembly scanning found sealed classes only and the first handler interface of a class | It registers every non-abstract class and every handler interface; exclude types from the scanned assemblies if needed |
 
+## Migrating to Xpandables.Data 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| A custom builder overriding `AppendPaging(sql, skip, take)` | Override `AppendPaging(sql, skip, take, hasOrderBy)` |
+| `Math.Round(x)`, `Math.Round(x, d)` or another midpoint mode in a predicate (`NotSupportedException` now) | `Math.Round(x, MidpointRounding.AwayFromZero)` / `Math.Round(x, d, MidpointRounding.AwayFromZero)` |
+| `s.IndexOf(v, start)` in a predicate | `s.Substring(start).IndexOf(v)` plus `start`, or filter on the client |
+| `s.Trim('a', 'b')` on MySQL | Trim one character, or trim on the client |
+| `SqlFunctions.Exists(text)` with a computed text | A string literal, or `DataQuerySource.Subquery(...)` for a value computed at run time |
+| `.Where<A>(...).Where<B>(...)` over two different joined entities (`NotSupportedException` now) | One lambda: `.Where<A, B>((x, a, b) => ... && ...)` |
+| A connection string without `Provider=` read through `DataConnectionFactoryProvider` | Add `Provider=<invariant name>` (for example `Provider=Microsoft.Data.SqlClient`) or pass the provider name |
+| `Microsoft.Extensions.Configuration`/`.Logging` concretions reached through Xpandables.Data | Reference `Microsoft.Extensions.Configuration`, `Microsoft.Extensions.Logging` or `Microsoft.Extensions.DependencyInjection` explicitly |
+| Catching `FormatException`/`OverflowException` from row mapping | Catch `InvalidCastException` (the original is its `InnerException`) |
+| `QueryRawAsync<Dto>(sql)` whose columns match no property (an empty object per row before) | Alias the columns to the property names or use `[Column]` |
+| A record constructor parameter receiving `NULL` into a non-nullable value type | Declare the parameter nullable |
+| An interceptor that threw to veto a command | Validate before calling the repository; interceptor exceptions are traced and ignored |
+| Generic code over `IDataRepository<T>` in a trimmed or AOT application (IL2091/IL2026/IL3050 now) | Annotate `T` with `DynamicallyAccessedMembers(PublicConstructors \| PublicParameterlessConstructor \| PublicProperties)` and the calling member with `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]` |
+| Relying on `QueryRawAsync(sql, selector)` mapping DTO columns by name | The selector now runs on the materialised entity; select the entity's columns |
+
+Results change where they were wrong: string `+`, `Math.Log`, PostgreSQL `Millisecond`/`Second`, SQLite and Oracle case
+handling, `enum.ToString() == "Name"`, and a text enum column stores the enum's name. Inserts skip `[Timestamp]` and
+computed columns; batch inserts are split and run in one transaction; see [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+
 ## Overview of Changes
 
 ### Breaking Changes (v1.x → v2.0)

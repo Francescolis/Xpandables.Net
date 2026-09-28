@@ -14,9 +14,20 @@ Install the ADO.NET provider used by the application:
 dotnet add package Microsoft.Data.SqlClient
 dotnet add package Npgsql
 dotnet add package MySqlConnector
-dotnet add package Oracle.ManagedDataAccess.Client
+dotnet add package Oracle.ManagedDataAccess.Core
 dotnet add package Microsoft.Data.Sqlite
 ```
+
+The library resolves a provider by its invariant name through `DbProviderFactories`, so register the provider's factory
+once at start-up:
+
+```csharp
+DbProviderFactories.RegisterFactory("Npgsql", NpgsqlFactory.Instance);
+```
+
+A connection string read from configuration names its provider with `Provider=` (for example
+`Host=db;Database=shop;Provider=Npgsql`); the keyword is removed before the string reaches the driver, and a string
+without it is rejected rather than handed to SQL Server's client.
 
 ## Supported Providers
 
@@ -96,13 +107,30 @@ DataQuery<Order, Order> query = DataQuery
 | Null | `== null`, `!= null`, `.HasValue`, `!.HasValue` |
 | String | `Contains`, `StartsWith`, `EndsWith`, `Equals`, `ToLower`, `ToUpper`, `Trim`, `TrimStart`, `TrimEnd`, `Substring`, `Replace`, `IndexOf`, `Concat`, `Length`, `IsNullOrEmpty`, `IsNullOrWhiteSpace` |
 | Date | `.Year`, `.Month`, `.Day`, `.Hour`, `.Minute`, `.Second`, `.Millisecond`, `.DayOfYear`, `.DayOfWeek`, `.Date`, `AddYears`/`AddMonths`/`AddDays`/`AddHours`/`AddMinutes`/`AddSeconds`/`AddMilliseconds` |
-| Math | `Abs`, `Ceiling`, `Floor`, `Round`, `Sqrt`, `Pow`, `Exp`, `Log`, `Log10`, `Sign` |
+| Math | `Abs`, `Ceiling`, `Floor`, `Round` (with `MidpointRounding.AwayFromZero`), `Sqrt`, `Pow`, `Exp`, `Log` (natural), `Log10`, `Sign` |
 | Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
 | Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
 
 An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs `MidpointRounding.AwayFromZero` (SQL's `ROUND`; C# rounds half to even by default), `IndexOf` takes no start index, MySQL trims a single character only, and `SqlFunctions.Exists(text)` accepts a string literal only.
 
-String and date functions are emitted per dialect. Two differences are inherent rather than papered over: T-SQL's `LEN` ignores trailing spaces while `LENGTH`/`CHAR_LENGTH` do not, and SQLite date translation relies on dates being stored as ISO-8601 text, which is how this library maps them.
+String and date functions are emitted per dialect, with the meaning of the C# expression:
+
+- `a + b` on strings concatenates, a `null` operand counting as empty (`CONCAT`, `CONCAT_WS('', …)` on MySQL, `||` on
+  Oracle, `COALESCE(…, '') || …` on SQLite).
+- Without a `StringComparison`, `Contains`/`StartsWith`/`EndsWith` follow the column's collation, as `==` does.
+  `StringComparison.Ordinal` compares bytes (`COLLATE Latin1_General_100_BIN2` on SQL Server, `COLLATE utf8mb4_bin` on
+  MySQL, which therefore needs a `utf8mb4` column); an `*IgnoreCase` comparison compares `LOWER`/`UPPER` (`ILIKE` on
+  PostgreSQL). A comparison held in a variable is read when the query is translated.
+- `Trim`/`TrimStart`/`TrimEnd` with characters trim that set; MySQL trims one character only.
+- `e.Status.ToString() == "Active"` compares the column with the enum value; a name the enum does not define matches no
+  row.
+- `%`, `&` and `|` become `MOD`, `BITAND` and `a + b - BITAND(a, b)` on Oracle, whose `Ceiling` and `Log10` are `CEIL`
+  and `LOG(10, x)`.
+- On PostgreSQL a `DateTime` parameter is `timestamp`, or `timestamptz` when its kind is UTC.
+
+Two differences are inherent rather than papered over: T-SQL's `LEN` ignores trailing spaces while
+`LENGTH`/`CHAR_LENGTH` do not, and SQLite date translation relies on dates being stored as ISO-8601 text, which is how
+this library maps them.
 
 ### Null Semantics
 
@@ -143,7 +171,8 @@ Set `UseCollectionParameters = false` to disable the provider-binding path entir
 Translating a query to SQL costs a few microseconds per call, and a client-side selector costs a `Compile()` per reader — hundreds of microseconds. On a hot path, compile the query once and bind its arguments at execution time:
 
 ```csharp
-public sealed record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize) : IDataQueryArgs;
+[DataQueryArgs] // Xpandables.Generators emits the IDataQueryArgs implementation
+public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize);
 
 private static readonly CompiledDataQuery<Product, ProductFilter, ProductDto> ActiveAbove =
     DataQuery.Compile<Product, ProductFilter, ProductDto>(args =>
@@ -164,11 +193,13 @@ The factory runs once. Inside it, a read of a property of the argument type is e
 ```csharp
 DataQuery.Compile<Product, decimal, ProductDto>(args =>
     DataQuery.For<Product>().Where(p => p.Price > args.Value).Select(p => new ProductDto(p.Id, p.Name, p.Price)));
-``` The SQL is produced the first time the query meets a `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up.
+```
+
+The SQL is produced the first time the query meets a `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up.
 
 `Bind(...)` returns an `IBoundDataQuery<TData, TResult>` accepted by every repository method, so `QuerySingleAsync`, `QueryPagedAsync`, `DeleteAsync` and `UpdateAsync` work too. The extension methods `QueryAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync` and `CountAsync` take the compiled query and its arguments directly.
 
-A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Contains`/`StartsWith`/`EndsWith` patterns (wildcards are escaped at bind time), enums against text columns. An `int` slot can also be passed to `Skip`, `Take`, `Top` and `Page`, which then emit `OFFSET @p ROWS` / `LIMIT @p` / `TOP (@p)` instead of a literal; `Page(args.PageIndex, args.PageSize)` binds the offset as `index * size`, so both values must be arguments (or both literals). It cannot supply the set of an `IN` clause — the SQL text depends on the number of values — and a `null` argument is sent as `NULL`, which `=` never matches. An unbound placeholder that reaches a command throws rather than running with a missing value.
+A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Contains`/`StartsWith`/`EndsWith` patterns (wildcards are escaped at bind time), enums against text columns. An `int` slot can also be passed to `Skip`, `Take`, `Top` and `Page`, which then emit `OFFSET @p ROWS` / `LIMIT @p` / `TOP (@p)` instead of a literal; `Page(args.PageIndex, args.PageSize)` binds the offset as `index * size`, so both values must be arguments (or both literals). It cannot supply the set of an `IN` clause — the SQL text depends on the number of values. A nullable slot bound to `null` compares like a `null` constant: `p.ParentId == args.ParentId` matches the rows whose `ParentId` is `NULL`. An unbound placeholder that reaches a command throws rather than running with a missing value.
 
 Outside an expression an `int` slot evaluates to a reserved negative marker (`DataQueryArgs.PagingMarker`), which is how `Skip(args.Value)` is recognised; `compiled.Template.Skip` shows that marker, while a bound query reports the real value.
 
@@ -193,9 +224,9 @@ Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`) c
 
 ## Table and Column Metadata
 
-`TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it.
+`TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name, and the builder and the mapper resolve columns with the same rule: the `[Column]` name first, then the property name; a `[NotMapped]` property is never selected nor bound. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it. Inserts skip `[DatabaseGenerated(Identity)]`, `[DatabaseGenerated(Computed)]` and `[Timestamp]` columns.
 
-For example, an enum stored as a text column containing its numeric value can be mapped as:
+An enum is stored as its underlying integer, or as its name in a text column declared with `TypeName`:
 
 ```csharp
 [Table("Accounts", Schema = "Registration")]
@@ -207,6 +238,8 @@ public sealed class Account
 ```
 
 The SQL builder uses this metadata consistently for predicates, joins, inserts, updates, and `Contains` values.
+
+A row maps to a scalar (primitives, enums, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `byte[]`, `Int128`, `UInt128`, `Half`, and their nullable forms) or to a type whose constructor parameters and writable properties match the columns. A result type that receives no column throws `InvalidOperationException`; a `NULL` for a non-nullable value-type constructor parameter, and any value that cannot be converted, throw `InvalidCastException`.
 
 ## Repository Operations
 
@@ -229,24 +262,37 @@ await repository.UpdateAsync(target, updater, cancellationToken);
 await repository.DeleteAsync(target, cancellationToken);
 ```
 
-The repository also supports `QueryFirstAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleAsync`, `QuerySingleOrDefaultAsync`, `ExistsAsync`, raw SQL queries, batch inserts, and identity retrieval.
+The repository also supports `QueryFirstAsync`/`QueryFirstOrDefaultAsync` (which request one row),
+`QuerySingleAsync`/`QuerySingleOrDefaultAsync` (two rows), `ExistsAsync` (`EXISTS`, no count), raw SQL queries, batch
+inserts and identity retrieval:
+
+- `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself; DISTINCT, GROUP BY and compiled
+  queries count separately.
+- `QueryRawAsync(sql, selector)` materialises the entity from the caller's SQL, then runs the selector on it.
+- `InsertAsync<TIdentity>` returns the generated key converted to `TIdentity` (`OUTPUT INSERTED`, `RETURNING`,
+  `SELECT LAST_INSERT_ID()` on MySQL, an output parameter on Oracle).
+- `InsertAsync(entities)` splits the batch into statements within the builder's `MaxParametersPerCommand` and
+  `MaxRowsPerInsert`; several statements run in a transaction of their own unless the caller has one.
+
+An `IDataCommandInterceptor` observes every command: an exception it throws is written to `System.Diagnostics.Trace`
+and never changes the command's outcome.
 
 ## Unit of Work and Transactions
 
 ```csharp
-await using IDataConnectionScope scope = scopeFactory.CreateScope();
-await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope);
+// Resolved from the container (AddXDataUnitOfWork), or built from a scope factory and a SQL service accessor.
+await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scopeFactory, sqlServiceAccessor);
 
-await unitOfWork.BeginTransactionAsync(cancellationToken);
+await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken);
 try
 {
     IDataRepository<Order> orders = unitOfWork.GetRepository<Order>();
     await orders.InsertAsync(order, cancellationToken);
-    await unitOfWork.CurrentTransaction!.CommitAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
 }
 catch
 {
-    await unitOfWork.CurrentTransaction?.RollbackAsync(cancellationToken);
+    await transaction.RollbackAsync(CancellationToken.None);
     throw;
 }
 ```
@@ -282,6 +328,15 @@ The minimum registrations are a connection factory, connection scope factory/sco
 | `AddXDataCommandInterceptor<TInterceptor>` | Replaces the default command interceptor |
 
 Use the keyed overloads when the application has more than one connection or data-access configuration.
+
+### Trimming and Native AOT
+
+Building SQL is AOT-safe: the builders translate expression trees without generating code, and `DataQuery.For` keeps
+the `decimal` operators a predicate such as `p => p.Price > 15m` needs. Materialising rows still goes through a
+reflection mapper, so the members that do it — `QueryAsync`, `QueryPagedAsync`, `QueryFirst*`, `QuerySingle*`,
+`QueryRawAsync` without a mapper, and the compiled-query extensions — carry `[RequiresUnreferencedCode]` and
+`[RequiresDynamicCode]`, as do the DI methods that register the mapper, repositories and units of work. Inserts,
+updates, deletes, counts, `ExistsAsync` and `QueryRawAsync(sql, mapper)` do not.
 
 ## Main Types
 
