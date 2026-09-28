@@ -398,6 +398,8 @@ namespace System.Data
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
         public bool HasActiveTransaction { get; }
+        public System.Data.IDataTransaction BeginSavepoint(string? name = null) { }
+        public System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginSavepointAsync(string? name = null, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1) { }
         public System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.Common.DbCommand CreateCommand() { }
@@ -1065,6 +1067,8 @@ namespace System.Data
         System.Data.IDataTransaction? CurrentTransaction { get; }
         System.Data.SqlDialect Dialect { get; }
         bool HasActiveTransaction { get; }
+        System.Data.IDataTransaction BeginSavepoint(string? name = null);
+        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginSavepointAsync(string? name = null, System.Threading.CancellationToken cancellationToken = default);
         System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1);
         System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default);
         System.Data.Common.DbCommand CreateCommand();

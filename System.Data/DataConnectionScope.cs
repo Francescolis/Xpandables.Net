@@ -36,6 +36,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 {
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
 	private DataTransaction? _currentTransaction;
+	private int _savepointCount;
 	private bool _isDisposed;
 	private readonly SemaphoreSlim _openLock = new(1, 1);
 
@@ -156,6 +157,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 
+		// Opening enlisted the connection in the ambient transaction: a local one would conflict with it.
+		if (Transactions.Transaction.Current is { } ambient)
+		{
+			return new AmbientTransactionParticipant(ambient);
+		}
+
 		DbTransaction transaction = await _connection
 			.BeginTransactionAsync(isolationLevel, cancellationToken)
 			.ConfigureAwait(false);
@@ -176,9 +183,60 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		EnsureOpen();
 
+		if (Transactions.Transaction.Current is { } ambient)
+		{
+			return new AmbientTransactionParticipant(ambient);
+		}
+
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
 		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
 		return _currentTransaction;
+	}
+
+	/// <inheritdoc />
+	public async Task<IDataTransaction> BeginSavepointAsync(string? name = null, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		if (_currentTransaction is not { IsCompleted: false } outer)
+		{
+			return await BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+		}
+
+		string savepoint = SavepointName(name);
+		await outer.DbTransaction.SaveAsync(savepoint, cancellationToken).ConfigureAwait(false);
+		return new DataSavepoint(outer.DbTransaction, savepoint);
+	}
+
+	/// <inheritdoc />
+	public IDataTransaction BeginSavepoint(string? name = null)
+	{
+		ThrowIfDisposed();
+		if (_currentTransaction is not { IsCompleted: false } outer)
+		{
+			return BeginTransaction();
+		}
+
+		string savepoint = SavepointName(name);
+		outer.DbTransaction.Save(savepoint);
+		return new DataSavepoint(outer.DbTransaction, savepoint);
+	}
+
+	/// <summary>
+	/// Validates or generates a savepoint name. Providers write the name into SQL, so only identifier characters are
+	/// accepted. Support is not read from <see cref="DbTransaction.SupportsSavepoints"/>: SqlClient and MySqlConnector
+	/// implement savepoints but report false; a provider without them throws <see cref="NotSupportedException"/> from
+	/// <see cref="DbTransaction.Save(string)"/>.
+	/// </summary>
+	private string SavepointName(string? name)
+	{
+		if (name is null)
+		{
+			return $"xp_sp_{Interlocked.Increment(ref _savepointCount)}";
+		}
+
+		return name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
+			? name
+			: throw new ArgumentException("A savepoint name contains only letters, digits and underscores, and does not start with a digit.", nameof(name));
 	}
 
 	/// <inheritdoc />

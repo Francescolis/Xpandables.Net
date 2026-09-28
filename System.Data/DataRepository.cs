@@ -594,7 +594,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 		// Several statements are one insert: without a transaction of the caller's, this call owns one, so a failing
 		// statement leaves no row behind. Inside the caller's transaction the statements simply take part in it.
-		IDataTransaction? owned = ConnectionScope.HasActiveTransaction
+		IDataTransaction? owned = ConnectionScope.HasActiveTransaction || Transactions.Transaction.Current is not null
 			? null
 			: await ConnectionScope.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 		try
@@ -616,7 +616,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		{
 			if (owned is not null)
 			{
-				await owned.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+				await RollbackKeepingTheFailureAsync(owned).ConfigureAwait(false);
 			}
 
 			throw;
@@ -627,6 +627,24 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			{
 				await owned.DisposeAsync().ConfigureAwait(false);
 			}
+		}
+	}
+
+	/// <summary>
+	/// Rolls back after a failure without letting a failing rollback replace the failure: the caller rethrows the
+	/// original exception, and the rollback's is traced.
+	/// </summary>
+	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "The original failure is rethrown by the caller; a failing rollback must not hide it.")]
+	private static async Task RollbackKeepingTheFailureAsync(IDataTransaction transaction)
+	{
+		try
+		{
+			await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception rollbackFailure)
+		{
+			Trace.TraceError($"Rolling back the batch insert into '{_entityTypeName}' failed after the insert failed: {rollbackFailure}");
 		}
 	}
 

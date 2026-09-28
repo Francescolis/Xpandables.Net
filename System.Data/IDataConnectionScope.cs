@@ -101,6 +101,30 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified);
 
 	/// <summary>
+	/// Opens a savepoint in the active transaction: rolling the returned handle back undoes only the work done since, and
+	/// the transaction can still commit; committing it releases the savepoint. Without an active transaction it begins
+	/// one, exactly like <see cref="BeginTransactionAsync"/>.
+	/// </summary>
+	/// <param name="name">The savepoint name (letters, digits and underscores), or <see langword="null"/> for a generated one.</param>
+	/// <param name="cancellationToken">The cancellation token.</param>
+	/// <returns>The savepoint handle.</returns>
+	/// <exception cref="NotSupportedException">The scope or its provider does not support savepoints.</exception>
+	/// <exception cref="ArgumentException"><paramref name="name"/> is not an identifier.</exception>
+	Task<IDataTransaction> BeginSavepointAsync(string? name = null, CancellationToken cancellationToken = default) =>
+		Task.FromException<IDataTransaction>(new NotSupportedException($"{GetType().Name} does not support savepoints."));
+
+	/// <summary>
+	/// Opens a savepoint in the active transaction, or begins a transaction when none is active.
+	/// See <see cref="BeginSavepointAsync"/>.
+	/// </summary>
+	/// <param name="name">The savepoint name (letters, digits and underscores), or <see langword="null"/> for a generated one.</param>
+	/// <returns>The savepoint handle.</returns>
+	/// <exception cref="NotSupportedException">The scope or its provider does not support savepoints.</exception>
+	/// <exception cref="ArgumentException"><paramref name="name"/> is not an identifier.</exception>
+	IDataTransaction BeginSavepoint(string? name = null) =>
+		throw new NotSupportedException($"{GetType().Name} does not support savepoints.");
+
+	/// <summary>
 	/// Ensures the database connection is open, opening it asynchronously if needed.
 	/// </summary>
 	/// <remarks>

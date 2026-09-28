@@ -1136,6 +1136,19 @@ Compare connection strings through `DataSource.ConnectionString` rather than the
 **Migration.** Pass `IsolationLevel.ReadCommitted` explicitly where the old default mattered. Code that caught the
 "already active" exception to detect nesting reads `IDataConnectionScope.HasActiveTransaction` instead.
 
+### Inside a `TransactionScope`, `BeginTransaction` joins the ambient transaction (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `BeginTransaction(Async)` inside a `TransactionScope` started a local transaction on an enlisted connection (SqlClient: `InvalidOperationException`) | It returns a handle of the ambient transaction: `Commit` does nothing (the scope's `Complete()` decides), `Rollback` rolls the ambient transaction back, `DbTransaction` throws |
+| A batch insert inside a `TransactionScope` began its own transaction | It takes part in the ambient transaction |
+
+**Why.** A connection opened inside a `TransactionScope` is enlisted in it; a local transaction on top conflicts with
+the enlistment.
+
+**Migration.** Call `Complete()` on the `TransactionScope` to commit; do not read `IDataTransaction.DbTransaction` in
+that case.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

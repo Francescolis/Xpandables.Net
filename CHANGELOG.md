@@ -395,6 +395,14 @@
 - **Changed** nested transactions join the active one (participant commit no-op; rollback marks the outer
   rollback-only, whose commit rolls back and throws); `DataTransaction.IsRollbackOnly`; default isolation
   `IsolationLevel.Unspecified`; a second commit or rollback names the state. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** savepoints: `IDataConnectionScope.BeginSavepointAsync(name?)` / `BeginSavepoint(name?)` roll back part of a
+  transaction (committing releases the savepoint); without an active transaction they begin one. Names are identifiers
+  only. Verified on PostgreSQL, MySQL and SQL Server.
+- **Changed** an ambient `System.Transactions` transaction is respected: `BeginTransaction(Async)` returns a handle of the
+  ambient transaction (commit no-op, rollback rolls it back) instead of starting a conflicting local one, and a batch
+  insert does not open its own. Verified with `TransactionScope` on SQL Server.
+- **Fixed** a batch insert whose rollback failed threw the rollback's exception instead of the insert's; the original is
+  rethrown and the rollback failure traced.
 
 ## v10.0.15 - 2026-09-12
 

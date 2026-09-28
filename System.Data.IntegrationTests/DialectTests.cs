@@ -138,6 +138,46 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	}
 
 	[Fact]
+	public async Task JoinedTransaction_InnerRollback_NothingPersisted()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+
+		await using (IDataTransaction outer = await Db.Scope.BeginTransactionAsync())
+		{
+			await entries.InsertAsync(new Entry { Name = "a", Qty = 1 });
+			await using (IDataTransaction inner = await Db.Scope.BeginTransactionAsync())
+			{
+				await inner.RollbackAsync();
+			}
+
+			await Assert.ThrowsAsync<InvalidOperationException>(() => outer.CommitAsync());
+		}
+
+		Assert.Equal(0, await entries.CountAsync(DataQuery.For<Entry>().Build()));
+	}
+
+	[Fact]
+	public async Task Savepoint_PartialRollback()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+
+		await using (IDataTransaction outer = await Db.Scope.BeginTransactionAsync())
+		{
+			await entries.InsertAsync(new Entry { Name = "kept", Qty = 1 });
+			await using (IDataTransaction savepoint = await Db.Scope.BeginSavepointAsync())
+			{
+				await entries.InsertAsync(new Entry { Name = "undone", Qty = 2 });
+				await savepoint.RollbackAsync();
+			}
+
+			await outer.CommitAsync();
+		}
+
+		Entry kept = Assert.Single(await entries.QueryAsync(DataQuery.For<Entry>().Build()).ToListAsync());
+		Assert.Equal("kept", kept.Name);
+	}
+
+	[Fact]
 	public async Task IgnoreCaseContains_MatchesAnyCase() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("Bc", StringComparison.OrdinalIgnoreCase)));
 }
