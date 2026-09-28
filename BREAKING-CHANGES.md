@@ -1121,6 +1121,21 @@ authentication to it (`NpgsqlDataSource`), and a hand-rolled factory bypassed th
 **Migration.** None for most code. Pass your own data source with `new DataConnectionFactory(dataSource, dialect)`.
 Compare connection strings through `DataSource.ConnectionString` rather than the text you configured.
 
+### A transaction begun inside another joins it; default isolation is the provider's (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `BeginTransaction(Async)` on a scope with an active transaction threw `InvalidOperationException` | It returns a participant of the active transaction: its commit does nothing; its rollback, or its disposal without a commit, marks the outer transaction rollback-only, and the outer commit then rolls back and throws `InvalidOperationException` |
+| A participant could not exist | Joining with a specific isolation level different from the active one throws `InvalidOperationException` |
+| `isolationLevel = IsolationLevel.ReadCommitted` on every `BeginTransaction(Async)` | `IsolationLevel.Unspecified`: the provider's default (SQL Server and PostgreSQL: read committed; MySQL: repeatable read; SQLite: serializable) |
+| A second commit/rollback after completion threw `ObjectDisposedException` | `InvalidOperationException` naming the state (`committed` / `rolled back`) |
+
+**Why.** A unit of work and a store both begin a transaction on the same scope (`DataUnitOfWorkBehavior` then
+`AggregateStore`): the second threw, so they could not compose. An inner failure must never be committed by the outer.
+
+**Migration.** Pass `IsolationLevel.ReadCommitted` explicitly where the old default mattered. Code that caught the
+"already active" exception to detect nesting reads `IDataConnectionScope.HasActiveTransaction` instead.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -143,12 +143,16 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public bool HasActiveTransaction => _currentTransaction is { IsCompleted: false };
 
 	/// <inheritdoc />
+	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The participant is returned: the caller owns it.")]
 	public async Task<IDataTransaction> BeginTransactionAsync(
-		IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
+		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		ThrowIfTransactionActive();
+		if (TryJoin(isolationLevel) is { } participant)
+		{
+			return participant;
+		}
 
 		await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 
@@ -161,10 +165,14 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	}
 
 	/// <inheritdoc />
-	public IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted)
+	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The participant is returned: the caller owns it.")]
+	public IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified)
 	{
 		ThrowIfDisposed();
-		ThrowIfTransactionActive();
+		if (TryJoin(isolationLevel) is { } participant)
+		{
+			return participant;
+		}
 
 		EnsureOpen();
 
@@ -249,14 +257,24 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		ObjectDisposedException.ThrowIf(_isDisposed, this);
 	}
 
-	private void ThrowIfTransactionActive()
+	/// <summary>
+	/// Returns a participant of the active transaction, or <see langword="null"/> when none is active. A running
+	/// transaction cannot change its isolation level, so asking for a different one throws.
+	/// </summary>
+	private DataTransactionParticipant? TryJoin(IsolationLevel isolationLevel)
 	{
-		if (HasActiveTransaction)
+		if (_currentTransaction is not { IsCompleted: false } outer)
+		{
+			return null;
+		}
+
+		if (isolationLevel is not IsolationLevel.Unspecified && isolationLevel != outer.IsolationLevel)
 		{
 			throw new InvalidOperationException(
-				"A transaction is already active in this scope. " +
-				"Complete or dispose the current transaction before starting a new one.");
+				$"The active transaction runs at {outer.IsolationLevel}; a transaction joining it cannot ask for {isolationLevel}.");
 		}
+
+		return new DataTransactionParticipant(outer);
 	}
 
 	private void OnTransactionCompleted()

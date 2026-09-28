@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -19,157 +19,172 @@ using System.Data.Common;
 namespace System.Data;
 
 /// <summary>
-/// Provides a default implementation of <see cref="IDataTransaction"/> that wraps a <see cref="DbTransaction"/>.
+/// Wraps a <see cref="DbTransaction"/> with explicit states: active, committed or rolled back, and rollback-only once
+/// an inner (joined) transaction rolled back.
 /// </summary>
 /// <remarks>
-/// <para>
-/// This implementation ensures that the transaction is rolled back if disposed without being committed.
-/// It also tracks the transaction state to prevent multiple commits or rollbacks.
-/// </para>
+/// A transaction begun on a scope that already has one joins it (<see cref="IDataConnectionScope.BeginTransactionAsync"/>):
+/// the inner handle's commit does nothing, and its rollback — or its disposal without a commit — marks this transaction
+/// rollback-only, so its commit rolls back and throws instead of committing work an inner part refused. Disposing an
+/// active transaction rolls it back.
 /// </remarks>
-/// <param name="transaction">The underlying database transaction to wrap.</param>
-/// <param name="onCompleted">Optional callback invoked when the transaction is completed (committed or rolled back).</param>
-/// <exception cref="ArgumentNullException">Thrown when <paramref name="transaction"/> is null.</exception>
+/// <param name="transaction">The provider transaction.</param>
+/// <param name="onCompleted">Called once the transaction commits or rolls back.</param>
 public sealed class DataTransaction(DbTransaction transaction, Action? onCompleted = null) : IDataTransaction
 {
-    private readonly DbTransaction _transaction = transaction ?? throw new ArgumentNullException(nameof(transaction));
-    private readonly Action? _onCompleted = onCompleted;
-    private bool _isDisposed;
+	private enum State
+	{
+		Active,
+		Committed,
+		RolledBack,
+	}
 
-    /// <inheritdoc />
-    public DbTransaction DbTransaction => _transaction;
+	private readonly DbTransaction _transaction = transaction ?? throw new ArgumentNullException(nameof(transaction));
+	private readonly Action? _onCompleted = onCompleted;
+	private State _state;
+	private bool _isDisposed;
 
-    /// <inheritdoc />
-    public IsolationLevel IsolationLevel => _transaction.IsolationLevel;
+	/// <inheritdoc />
+	public DbTransaction DbTransaction => _transaction;
 
-    /// <inheritdoc />
-    public bool IsCompleted { get; private set; }
+	/// <inheritdoc />
+	public IsolationLevel IsolationLevel => _transaction.IsolationLevel;
 
-    /// <inheritdoc />
-    public bool IsCommitted { get; private set; }
+	/// <inheritdoc />
+	public bool IsCompleted => _state is not State.Active;
 
-    /// <inheritdoc />
-    public bool IsRolledBack { get; private set; }
+	/// <inheritdoc />
+	public bool IsCommitted => _state is State.Committed;
 
-    /// <inheritdoc />
-    public async Task CommitAsync(CancellationToken cancellationToken = default)
-    {
-        ThrowIfCompleted();
+	/// <inheritdoc />
+	public bool IsRolledBack => _state is State.RolledBack;
 
-        await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        MarkAsCommitted();
-    }
+	/// <summary>
+	/// Gets whether an inner transaction that joined this one rolled back: committing it will roll back and throw.
+	/// </summary>
+	public bool IsRollbackOnly { get; private set; }
 
-    /// <inheritdoc />
-    public void Commit()
-    {
-        ThrowIfCompleted();
+	/// <summary>Marks the transaction rollback-only: an inner transaction that joined it rolled back.</summary>
+	internal void MarkRollbackOnly() => IsRollbackOnly = true;
 
-        _transaction.Commit();
-        MarkAsCommitted();
-    }
+	/// <inheritdoc />
+	/// <exception cref="InvalidOperationException">The transaction is completed, or rollback-only (it is rolled back
+	/// before the exception is thrown).</exception>
+	public async Task CommitAsync(CancellationToken cancellationToken = default)
+	{
+		ThrowIfCompleted();
+		if (IsRollbackOnly)
+		{
+			await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+			throw RolledBackByInner();
+		}
 
-    /// <inheritdoc />
-    public async Task RollbackAsync(CancellationToken cancellationToken = default)
-    {
-        ThrowIfCompleted();
+		await _transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+		Complete(State.Committed);
+	}
 
-        await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-        MarkAsRolledBack();
-    }
+	/// <inheritdoc />
+	/// <exception cref="InvalidOperationException">The transaction is completed, or rollback-only (it is rolled back
+	/// before the exception is thrown).</exception>
+	public void Commit()
+	{
+		ThrowIfCompleted();
+		if (IsRollbackOnly)
+		{
+			Rollback();
+			throw RolledBackByInner();
+		}
 
-    /// <inheritdoc />
-    public void Rollback()
-    {
-        ThrowIfCompleted();
+		_transaction.Commit();
+		Complete(State.Committed);
+	}
 
-        _transaction.Rollback();
-        MarkAsRolledBack();
-    }
+	/// <inheritdoc />
+	public async Task RollbackAsync(CancellationToken cancellationToken = default)
+	{
+		ThrowIfCompleted();
+		await _transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+		Complete(State.RolledBack);
+	}
 
-    /// <inheritdoc />
-#pragma warning disable CA1031 // Intentionally catching all exceptions during disposal to ensure cleanup completes
-    public void Dispose()
-    {
-        if (_isDisposed)
+	/// <inheritdoc />
+	public void Rollback()
+	{
+		ThrowIfCompleted();
+		_transaction.Rollback();
+		Complete(State.RolledBack);
+	}
+
+	/// <inheritdoc />
+#pragma warning disable CA1031 // A rollback failing during disposal cannot be acted upon; cleanup must complete.
+	public void Dispose()
+	{
+		if (_isDisposed)
 		{
 			return;
 		}
 
 		_isDisposed = true;
+		if (!IsCompleted)
+		{
+			try
+			{
+				_transaction.Rollback();
+				Complete(State.RolledBack);
+			}
+			catch (Exception)
+			{
+				// The transaction may already be unusable; disposal still releases it.
+			}
+		}
 
-        // If not completed, rollback the transaction
-        if (!IsCompleted)
-        {
-            try
-            {
-                _transaction.Rollback();
-                MarkAsRolledBack();
-            }
-            catch (Exception)
-            {
-                // Ignore rollback errors during disposal - the transaction may already be
-                // in an invalid state and we cannot do anything about it during cleanup
-            }
-        }
+		_transaction.Dispose();
+	}
 
-        _transaction.Dispose();
-    }
-#pragma warning restore CA1031
-
-    /// <inheritdoc />
-#pragma warning disable CA1031 // Intentionally catching all exceptions during disposal to ensure cleanup completes
-    public async ValueTask DisposeAsync()
-    {
-        if (_isDisposed)
+	/// <inheritdoc />
+	public async ValueTask DisposeAsync()
+	{
+		if (_isDisposed)
 		{
 			return;
 		}
 
 		_isDisposed = true;
+		if (!IsCompleted)
+		{
+			try
+			{
+				await _transaction.RollbackAsync().ConfigureAwait(false);
+				Complete(State.RolledBack);
+			}
+			catch (Exception)
+			{
+				// The transaction may already be unusable; disposal still releases it.
+			}
+		}
 
-        // If not completed, rollback the transaction
-        if (!IsCompleted)
-        {
-            try
-            {
-                await _transaction.RollbackAsync().ConfigureAwait(false);
-                MarkAsRolledBack();
-            }
-            catch (Exception)
-            {
-                // Ignore rollback errors during disposal - the transaction may already be
-                // in an invalid state and we cannot do anything about it during cleanup
-            }
-        }
-
-        await _transaction.DisposeAsync().ConfigureAwait(false);
-    }
+		await _transaction.DisposeAsync().ConfigureAwait(false);
+	}
 #pragma warning restore CA1031
 
-    private void ThrowIfCompleted()
-    {
-        ObjectDisposedException.ThrowIf(_isDisposed, this);
+	private static InvalidOperationException RolledBackByInner() =>
+		new("The transaction was rolled back because an inner transaction rolled back.");
 
-        if (IsCompleted)
-        {
-			string state = IsCommitted ? "committed" : "rolled back";
-            throw new InvalidOperationException(
-                $"The transaction has already been {state}. A completed transaction cannot be modified.");
-        }
-    }
+	private void ThrowIfCompleted()
+	{
+		// The state first: a completed transaction is disposed by its scope, and "already committed" is the useful answer.
+		if (IsCompleted)
+		{
+			throw new InvalidOperationException(
+				$"The transaction has already been {(IsCommitted ? "committed" : "rolled back")}. A completed transaction cannot be committed or rolled back again.");
+		}
 
-    private void MarkAsCommitted()
-    {
-        IsCompleted = true;
-        IsCommitted = true;
-        _onCompleted?.Invoke();
-    }
+		ObjectDisposedException.ThrowIf(_isDisposed, this);
+	}
 
-    private void MarkAsRolledBack()
-    {
-        IsCompleted = true;
-        IsRolledBack = true;
-        _onCompleted?.Invoke();
-    }
+	private void Complete(State state)
+	{
+		_state = state;
+		_onCompleted?.Invoke();
+	}
 }

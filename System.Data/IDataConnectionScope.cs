@@ -86,7 +86,7 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// Thrown when a transaction is already active in this scope.
 	/// </exception>
 	Task<IDataTransaction> BeginTransactionAsync(
-		IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
+		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -98,7 +98,7 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// <exception cref="InvalidOperationException">
 	/// Thrown when a transaction is already active in this scope.
 	/// </exception>
-	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted);
+	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified);
 
 	/// <summary>
 	/// Ensures the database connection is open, opening it asynchronously if needed.

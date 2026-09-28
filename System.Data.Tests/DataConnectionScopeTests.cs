@@ -77,15 +77,18 @@ public sealed class DataConnectionScopeTests
 	}
 
 	[Fact]
-	public void BeginTransaction_Should_Throw_If_Already_Active()
+	public void BeginTransaction_Joins_If_Already_Active()
 	{
 		using var connection = new FakeConnection();
 		connection.Open();
 		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
 
-		scope.BeginTransaction();
+		IDataTransaction outer = scope.BeginTransaction();
+		IDataTransaction inner = scope.BeginTransaction();
 
-		Assert.Throws<InvalidOperationException>(() => scope.BeginTransaction());
+		Assert.NotSame(outer, inner);
+		Assert.Same(outer.DbTransaction, inner.DbTransaction);
+		Assert.Same(outer, scope.CurrentTransaction);
 	}
 
 	[Fact]
@@ -95,19 +98,6 @@ public sealed class DataConnectionScopeTests
 		scope.Dispose();
 
 		Assert.Throws<ObjectDisposedException>(() => scope.BeginTransaction());
-	}
-
-	[Fact]
-	public void BeginTransaction_Should_Throw_TransactionActive_When_HasActiveTransaction_True()
-	{
-		using var connection = new FakeConnection();
-		connection.Open();
-		using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
-
-		scope.BeginTransaction();
-
-		InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => scope.BeginTransaction());
-		Assert.Contains("already active", ex.Message, StringComparison.OrdinalIgnoreCase);
 	}
 
 	[Fact]

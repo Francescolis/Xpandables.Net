@@ -398,8 +398,8 @@ namespace System.Data
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
         public bool HasActiveTransaction { get; }
-        public System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096) { }
-        public System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1) { }
+        public System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.Common.DbCommand CreateCommand() { }
         public System.Data.Common.DbCommand CreateCommand(System.Data.SqlQueryResult queryResult) { }
         public void Dispose() { }
@@ -943,6 +943,7 @@ namespace System.Data
         public System.Data.Common.DbTransaction DbTransaction { get; }
         public bool IsCommitted { get; }
         public bool IsCompleted { get; }
+        public bool IsRollbackOnly { get; }
         public bool IsRolledBack { get; }
         public System.Data.IsolationLevel IsolationLevel { get; }
         public void Commit() { }
@@ -958,8 +959,8 @@ namespace System.Data
         public System.Data.IDataConnectionScope ConnectionScope { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public bool HasActiveTransaction { get; }
-        public virtual System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096) { }
-        public virtual System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1) { }
+        public virtual System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default) { }
         protected virtual System.Data.IDataRepository<TEntity> CreateRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
             where TEntity :  class { }
         public void Dispose() { }
@@ -1064,8 +1065,8 @@ namespace System.Data
         System.Data.IDataTransaction? CurrentTransaction { get; }
         System.Data.SqlDialect Dialect { get; }
         bool HasActiveTransaction { get; }
-        System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096);
-        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default);
+        System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1);
+        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default);
         System.Data.Common.DbCommand CreateCommand();
         System.Data.Common.DbCommand CreateCommand(System.Data.SqlQueryResult queryResult);
         void EnsureOpen();
@@ -1243,8 +1244,8 @@ namespace System.Data
         System.Data.IDataConnectionScope ConnectionScope { get; }
         System.Data.IDataTransaction? CurrentTransaction { get; }
         bool HasActiveTransaction { get; }
-        System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096);
-        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default);
+        System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1);
+        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default);
         System.Data.IDataRepository<TEntity> GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
             where TEntity :  class;
     }

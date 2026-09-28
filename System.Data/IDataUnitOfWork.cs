@@ -84,7 +84,7 @@ public interface IDataUnitOfWork : IDisposable, IAsyncDisposable
 	/// <returns>The transaction instance.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active.</exception>
 	Task<IDataTransaction> BeginTransactionAsync(
-		IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
+		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -93,5 +93,5 @@ public interface IDataUnitOfWork : IDisposable, IAsyncDisposable
 	/// <param name="isolationLevel">The isolation level for the transaction.</param>
 	/// <returns>The transaction instance.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active.</exception>
-	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted);
+	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified);
 }

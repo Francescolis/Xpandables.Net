@@ -392,6 +392,9 @@
   SqlDialect)` borrows one you built (for example an `NpgsqlDataSource`); the connection-string constructors build one
   with `DbProviderFactory.CreateDataSource` and own it. The factory is `IDisposable`/`IAsyncDisposable` and exposes
   `DataSource`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** nested transactions join the active one (participant commit no-op; rollback marks the outer
+  rollback-only, whose commit rolls back and throws); `DataTransaction.IsRollbackOnly`; default isolation
+  `IsolationLevel.Unspecified`; a second commit or rollback names the state. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

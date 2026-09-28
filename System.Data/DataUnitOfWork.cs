@@ -155,7 +155,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 	/// <inheritdoc />
 	public virtual async Task<IDataTransaction> BeginTransactionAsync(
-		IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
+		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
 		CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
@@ -163,7 +163,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	}
 
 	/// <inheritdoc />
-	public virtual IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted)
+	public virtual IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified)
 	{
 		ThrowIfDisposed();
 		return _connectionScope.BeginTransaction(isolationLevel);
