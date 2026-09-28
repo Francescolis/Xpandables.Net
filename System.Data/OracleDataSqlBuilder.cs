@@ -113,6 +113,10 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
 
 	/// <inheritdoc />
+	/// <remarks>Oracle's <c>TRIM</c> removes one character only; <c>LTRIM</c>/<c>RTRIM</c> take a set.</remarks>
+	protected override string TranslateTrim(string operand, string characters, int count) => $"LTRIM(RTRIM({operand}, {characters}), {characters})";
+
+	/// <inheritdoc />
 	/// <remarks>
 	/// <c>TO_CHAR(x, 'D')</c> depends on <c>NLS_TERRITORY</c> and must not be used for the day of week.
 	/// 1970-01-04 was a Sunday, so the modulo form below is territory-independent and matches the CLR's

@@ -439,6 +439,7 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.Configure(configure ?? (_ => { }));
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<Options.IValidateOptions<DataSqlBuilderOptions>, DataSqlBuilderOptionsValidator>());
 		services.TryAddSingleton(static provider =>
 			provider.GetRequiredService<Options.IOptions<DataSqlBuilderOptions>>().Value);
 		services.TryAddSingleton<IDataSqlBuilderFactory, DataSqlBuilderFactory>();

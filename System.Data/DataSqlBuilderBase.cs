@@ -24,6 +24,8 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Text;
 
+using System.Runtime.CompilerServices;
+
 namespace System.Data;
 
 /// <summary>
@@ -68,7 +70,13 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	/// <param name="options">The options governing translation. When <see langword="null"/>, defaults are used.</param>
 	protected DataSqlBuilderBase(DataSqlBuilderOptions? options)
-		=> Options = options ?? DataSqlBuilderOptions.Default;
+	{
+		Options = options ?? DataSqlBuilderOptions.Default;
+		if (DataSqlBuilderOptions.Validate(Options) is { } error)
+		{
+			throw new ArgumentOutOfRangeException(nameof(options), error);
+		}
+	}
 
 	/// <summary>
 	/// Gets the options governing how expressions are translated to SQL.
@@ -223,6 +231,27 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	/// <param name="operand">The already-translated string expression.</param>
 	protected virtual string TranslateTrimEnd(string operand) => $"RTRIM({operand})";
+
+	/// <summary>
+	/// Translates <see cref="string.Trim(char[])"/> with characters: removes every leading and trailing character that is
+	/// one of <paramref name="characters"/>. The default is SQL Server's <c>TRIM(chars FROM x)</c>.
+	/// </summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	/// <param name="characters">The rendered parameter holding the characters, as one string.</param>
+	/// <param name="count">The number of characters, for dialects that trim a single character only.</param>
+	protected virtual string TranslateTrim(string operand, string characters, int count) => $"TRIM({characters} FROM {operand})";
+
+	/// <summary>Translates <see cref="string.TrimStart(char[])"/> with characters (SQL Server 2022: <c>LTRIM(x, chars)</c>).</summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	/// <param name="characters">The rendered parameter holding the characters, as one string.</param>
+	/// <param name="count">The number of characters.</param>
+	protected virtual string TranslateTrimStart(string operand, string characters, int count) => $"LTRIM({operand}, {characters})";
+
+	/// <summary>Translates <see cref="string.TrimEnd(char[])"/> with characters (SQL Server 2022: <c>RTRIM(x, chars)</c>).</summary>
+	/// <param name="operand">The already-translated string expression.</param>
+	/// <param name="characters">The rendered parameter holding the characters, as one string.</param>
+	/// <param name="count">The number of characters.</param>
+	protected virtual string TranslateTrimEnd(string operand, string characters, int count) => $"RTRIM({operand}, {characters})";
 
 	/// <summary>
 	/// Translates extraction of an integer component from a date or time expression.
@@ -1547,6 +1576,12 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return evaluated is bool boolean ? (boolean ? "(1 = 1)" : "(1 = 0)") : TranslateConstantValue(evaluated, parameters, null);
 		}
 
+		if (binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+			&& TryTranslateEnumNameComparison(binary, bindings, parameters, out string? enumComparison))
+		{
+			return enumComparison;
+		}
+
 		// `e.Flag == true` / `e.Flag != false` against a boolean column: emit the dialect's boolean
 		// literal directly rather than a parameter, so PostgreSQL gets TRUE/FALSE and not 1/0.
 		if (binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
@@ -1690,6 +1725,47 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		return property.DeclaringType is { IsGenericType: true }
 			|| new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull;
+	}
+
+	/// <summary>
+	/// Translates <c>e.Status.ToString() == "Active"</c> as a comparison of the enum column with the enum value the name
+	/// denotes. A name that <see cref="Enum.ToString()"/> never returns makes the comparison false for every row.
+	/// </summary>
+	private bool TryTranslateEnumNameComparison(
+		BinaryExpression binary,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters,
+		[NotNullWhen(true)] out string? sql)
+	{
+		sql = null;
+		(Expression? call, Expression? other) = IsEnumToString(binary.Left) ? (binary.Left, binary.Right)
+			: IsEnumToString(binary.Right) ? (binary.Right, binary.Left)
+			: (null, null);
+
+		if (call is not MethodCallExpression { Object: { } enumOperand }
+			|| !TryEvaluateConstant(other!, out object? constant)
+			|| constant is not string name)
+		{
+			return false;
+		}
+
+		bool equal = binary.NodeType == ExpressionType.Equal;
+		Type enumType = Nullable.GetUnderlyingType(enumOperand.Type) ?? enumOperand.Type;
+		if (!Enum.TryParse(enumType, name, ignoreCase: false, out object? value)
+			|| !string.Equals(value.ToString(), name, StringComparison.Ordinal))
+		{
+			sql = equal ? "(1 = 0)" : "(1 = 1)";
+			return true;
+		}
+
+		string column = TranslateExpression(enumOperand, bindings, parameters);
+		string operand = TranslateConstantValue(value, parameters, TryGetColumnBinding(enumOperand, bindings));
+		sql = equal ? $"({column} = {operand})" : $"({column} <> {operand})";
+		return true;
+
+		static bool IsEnumToString(Expression expression) =>
+			expression is MethodCallExpression { Method.Name: "ToString", Arguments.Count: 0, Object: { } target }
+			&& (Nullable.GetUnderlyingType(target.Type) ?? target.Type).IsEnum;
 	}
 
 	/// <summary>
@@ -1905,31 +1981,51 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 	}
 
+	// Expression trees are immutable: whether a node contains a parameter is computed once per node, bottom-up, and
+	// remembered. Asking the question at every node of a translation was a walk per node — quadratic in the tree size.
 	private static bool ContainsParameter(Expression expression)
-		=> new ConstantParameterExpressionVisitor().HasParameter(expression);
-
-	private sealed class ConstantParameterExpressionVisitor : ExpressionVisitor
 	{
-		private bool _hasParameter;
-
-		public bool HasParameter(Expression expression)
+		if (!ParameterMarker.Known.TryGetValue(expression, out StrongBox<bool>? known))
 		{
-			_hasParameter = false;
-			Visit(expression);
-			return _hasParameter;
+			_ = new ParameterMarker().Visit(expression);
+			known = ParameterMarker.Known.GetValue(expression, static _ => new StrongBox<bool>(false));
 		}
+
+		return known.Value;
+	}
+
+	/// <summary>Records, for every node of a tree, whether its subtree contains a parameter or an argument slot.</summary>
+	private sealed class ParameterMarker : ExpressionVisitor
+	{
+		internal static readonly ConditionalWeakTable<Expression, StrongBox<bool>> Known = [];
+
+		private bool _found;
 
 		public override Expression? Visit(Expression? node)
 		{
-			// An argument slot of a compiled query is a value supplied at execution time, so any
-			// expression containing one is no more a constant than one containing a lambda parameter.
-			if (node is ParameterExpression
-				|| (node is MemberExpression member && DataQueryArgs.TryGetSlot(member.Member, out _)))
+			if (node is null)
 			{
-				_hasParameter = true;
+				return null;
 			}
 
-			return base.Visit(node);
+			if (Known.TryGetValue(node, out StrongBox<bool>? known))
+			{
+				_found |= known.Value;
+				return node;
+			}
+
+			bool outer = _found;
+
+			// An argument slot of a compiled query is a value supplied at execution time, so any
+			// expression containing one is no more a constant than one containing a lambda parameter.
+			_found = node is ParameterExpression
+				|| (node is MemberExpression member && DataQueryArgs.TryGetSlot(member.Member, out _));
+			_ = base.Visit(node);
+
+			bool result = _found;
+			_ = Known.GetValue(node, _ => new StrongBox<bool>(result));
+			_found = outer || result;
+			return node;
 		}
 	}
 
@@ -2278,6 +2374,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				"TrimEnd" => TranslateStringTrimEnd(methodCall, bindings, parameters),
 				"Substring" => TranslateStringSubstring(methodCall, bindings, parameters),
 				"Replace" => TranslateStringReplace(methodCall, bindings, parameters),
+				"IndexOf" when methodCall.Arguments.Any(argument => argument.Type == typeof(int)) => throw new NotSupportedException(
+					"string.IndexOf with a start index or a count is not supported: SQL has no exact equivalent."),
 				"IndexOf" => TranslateStringIndexOf(methodCall, bindings, parameters),
 				"Concat" => TranslateStringConcat(methodCall, bindings, parameters),
 				"IsNullOrEmpty" => TranslateStringIsNullOrEmpty(methodCall, bindings, parameters),
@@ -2423,6 +2521,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		bool known = name is "Abs" or "Ceiling" or "Floor" or "Round" or "Sqrt" or "Pow" or "Exp" or "Log10" or "Sign"
 			|| (name == "Log" && methodCall.Arguments.Count == 1);
 
+		if (name == "Round")
+		{
+			return TryTranslateRound(methodCall, bindings, parameters, out sql);
+		}
+
 		if (!known || methodCall.Arguments.Count is not (1 or 2))
 		{
 			return false;
@@ -2441,6 +2544,33 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		sql = TranslateMathFunction(name, arguments);
+		return true;
+	}
+
+	/// <summary>
+	/// Translates <see cref="Math.Round(double, MidpointRounding)"/> and <see cref="Math.Round(double, int, MidpointRounding)"/>
+	/// with <see cref="MidpointRounding.AwayFromZero"/>, which is how SQL's <c>ROUND</c> rounds. Every other form throws:
+	/// C# rounds half to even by default.
+	/// </summary>
+	private bool TryTranslateRound(
+		MethodCallExpression methodCall,
+		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
+		List<SqlParameter> parameters,
+		[NotNullWhen(true)] out string? sql)
+	{
+		Expression? mode = methodCall.Arguments.FirstOrDefault(argument => argument.Type == typeof(MidpointRounding));
+		if (mode is null
+			|| !TryEvaluateConstant(mode, out object? rounding)
+			|| rounding is not MidpointRounding.AwayFromZero)
+		{
+			throw new NotSupportedException(
+				"Math.Round is translated only with MidpointRounding.AwayFromZero, which is how SQL's ROUND rounds; " +
+				"C# rounds half to even by default. Use Math.Round(x, MidpointRounding.AwayFromZero) or Math.Round(x, digits, MidpointRounding.AwayFromZero).");
+		}
+
+		var arguments = new List<string>(2) { TranslateExpression(methodCall.Arguments[0], bindings, parameters) };
+		arguments.Add(methodCall.Arguments.Count == 3 ? TranslateExpression(methodCall.Arguments[1], bindings, parameters) : "0");
+		sql = TranslateMathFunction("Round", arguments);
 		return true;
 	}
 
@@ -2603,10 +2733,21 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 			// The escape character is a SQL literal rather than a parameter because no dialect accepts a
 			// parameter after ESCAPE. It is validated to one character and doubled if it is a quote.
-			sql += $" ESCAPE '{escapeText.Replace("'", "''", StringComparison.Ordinal)}'";
+			sql += $" ESCAPE '{EscapeStringLiteral(escapeText)}'";
 		}
 
 		return sql + ")";
+	}
+
+	/// <summary>
+	/// Escapes <paramref name="value"/> for a single-quoted SQL string literal. The default doubles single quotes;
+	/// a dialect whose literals treat the backslash as an escape character (MySQL) doubles it too.
+	/// </summary>
+	/// <param name="value">The literal text.</param>
+	protected virtual string EscapeStringLiteral(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		return value.Replace("'", "''", StringComparison.Ordinal);
 	}
 
 	/// <summary>
@@ -2659,6 +2800,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// </summary>
 	private string TranslateExistsMarker(MethodCallExpression methodCall)
 	{
+		// The text is written into the SQL as is: only a literal in the query can be trusted not to come from input.
+		if (methodCall.Arguments[0] is not ConstantExpression)
+		{
+			throw new NotSupportedException(
+				"SqlFunctions.Exists requires a string literal: its text is written into the SQL as is. " +
+				"Use a query source (DataQuerySource.Subquery) for a value computed at run time.");
+		}
+
 		if (ExtractConstantValue(methodCall.Arguments[0]) is not string subquery
 			|| string.IsNullOrWhiteSpace(subquery))
 		{
@@ -2778,7 +2927,43 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
-		return TranslateTrim(column);
+		string? characters = ExtractTrimCharacters(methodCall);
+		return string.IsNullOrEmpty(characters)
+			? TranslateTrim(column)
+			: TranslateTrim(column, AddValueParameter(characters, parameters), characters.Length);
+	}
+
+	/// <summary>
+	/// Reads the characters of <c>Trim(chars)</c>, <c>TrimStart(chars)</c> or <c>TrimEnd(chars)</c> as one string, or
+	/// <see langword="null"/> when the call trims white space.
+	/// </summary>
+	private static string? ExtractTrimCharacters(MethodCallExpression methodCall)
+	{
+		if (methodCall.Arguments.Count == 0)
+		{
+			return null;
+		}
+
+		if (!TryEvaluateConstant(methodCall.Arguments[0], out object? value))
+		{
+			throw new NotSupportedException($"The characters of string.{methodCall.Method.Name} must not be read from a row.");
+		}
+
+		return value switch
+		{
+			null => null,
+			char single => single.ToString(),
+			char[] set => new string(set),
+			_ => throw new NotSupportedException($"string.{methodCall.Method.Name}({value.GetType().Name}) is not supported.")
+		};
+	}
+
+	/// <summary>Adds a parameter holding <paramref name="value"/> and returns its placeholder.</summary>
+	private string AddValueParameter(object value, List<SqlParameter> parameters)
+	{
+		string name = NextParameterName(parameters);
+		parameters.Add(new SqlParameter { Name = name, Value = value });
+		return $"{ParameterPrefix}{name}";
 	}
 
 	/// <summary>
@@ -2790,7 +2975,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
-		return TranslateTrimStart(column);
+		string? characters = ExtractTrimCharacters(methodCall);
+		return string.IsNullOrEmpty(characters)
+			? TranslateTrimStart(column)
+			: TranslateTrimStart(column, AddValueParameter(characters, parameters), characters.Length);
 	}
 
 	/// <summary>
@@ -2802,7 +2990,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters)
 	{
 		string column = TranslateExpression(methodCall.Object!, bindings, parameters);
-		return TranslateTrimEnd(column);
+		string? characters = ExtractTrimCharacters(methodCall);
+		return string.IsNullOrEmpty(characters)
+			? TranslateTrimEnd(column)
+			: TranslateTrimEnd(column, AddValueParameter(characters, parameters), characters.Length);
 	}
 
 	/// <summary>
@@ -3299,6 +3490,15 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				{
 					return (StringComparison)(int)Convert.ChangeType(constant.Value, typeof(int), CultureInfo.InvariantCulture);
 				}
+
+				// A comparison held in a variable or a field is evaluated; one computed from a column cannot be.
+				if (TryEvaluateConstant(argument, out object? evaluated) && evaluated is StringComparison fromVariable)
+				{
+					return fromVariable;
+				}
+
+				throw new NotSupportedException(
+					"The StringComparison of a string method must be a constant, a variable or a field, not a value read from a row.");
 			}
 		}
 		return null;

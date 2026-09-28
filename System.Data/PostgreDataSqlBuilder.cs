@@ -104,6 +104,9 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	protected override string TranslateTrim(string operand) => $"BTRIM({operand})";
 
 	/// <inheritdoc />
+	protected override string TranslateTrim(string operand, string characters, int count) => $"BTRIM({operand}, {characters})";
+
+	/// <inheritdoc />
 	/// <remarks>
 	/// The explicit integer cast is not cosmetic: PostgreSQL 14 changed <c>EXTRACT</c> to return
 	/// <c>numeric</c> rather than <c>double precision</c>, and without the cast a comparison against an

@@ -100,6 +100,8 @@ DataQuery<Order, Order> query = DataQuery
 | Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
 | Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
 
+An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs `MidpointRounding.AwayFromZero` (SQL's `ROUND`; C# rounds half to even by default), `IndexOf` takes no start index, MySQL trims a single character only, and `SqlFunctions.Exists(text)` accepts a string literal only.
+
 String and date functions are emitted per dialect. Two differences are inherent rather than papered over: T-SQL's `LEN` ignores trailing spaces while `LENGTH`/`CHAR_LENGTH` do not, and SQLite date translation relies on dates being stored as ISO-8601 text, which is how this library maps them.
 
 ### Null Semantics

@@ -335,6 +335,13 @@
   `TranslateModulo`, `TranslateBitwiseAnd`, `TranslateBitwiseOr` and `TranslateMathFunction` hooks. Verified against
   PostgreSQL 16, MySQL 8.4 and SQL Server 2022 by System.Data.IntegrationTests. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** expressions whose SQL dropped part of the C# meaning now translate exactly or throw
+  `NotSupportedException`: `Trim`/`TrimStart`/`TrimEnd` with characters (new `TranslateTrim(operand, characters, count)`
+  overloads), a `StringComparison` held in a variable, `enum.ToString() == "Name"`, `IndexOf` with a start index,
+  `Math.Round` without `MidpointRounding.AwayFromZero`, and `SqlFunctions.Exists` with a non-literal text. The MySQL
+  `LIKE … ESCAPE '\'` literal is escaped (new `EscapeStringLiteral` hook). `DataSqlBuilderOptions` are validated.
+  Translation time is linear in the size of the expression (it was quadratic). See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

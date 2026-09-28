@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -44,6 +44,14 @@ public sealed class DataSqlBuilderOptions
 	/// Gets the immutable fallback used by builders constructed without explicit options.
 	/// </summary>
 	internal static DataSqlBuilderOptions Default { get; } = new();
+
+	/// <summary>Returns why <paramref name="options"/> is invalid, or <see langword="null"/>.</summary>
+	internal static string? Validate(DataSqlBuilderOptions options) =>
+		options.CollectionParameterThreshold <= 0
+			? $"{nameof(CollectionParameterThreshold)} must be greater than zero (was {options.CollectionParameterThreshold})."
+			: options.InClauseBatchSize is <= 0
+				? $"{nameof(InClauseBatchSize)} must be greater than zero when set (was {options.InClauseBatchSize})."
+				: null;
 
 	/// <summary>
 	/// Gets or sets whether <c>==</c> and <c>!=</c> are expanded into null-aware SQL.
@@ -120,4 +128,16 @@ public sealed class DataSqlBuilderOptions
 	/// hard provider ceiling such as Oracle's ORA-01795.
 	/// </remarks>
 	public int? InClauseBatchSize { get; set; }
+}
+
+/// <summary>Validates <see cref="DataSqlBuilderOptions"/> when the options are resolved from the container.</summary>
+internal sealed class DataSqlBuilderOptionsValidator : Microsoft.Extensions.Options.IValidateOptions<DataSqlBuilderOptions>
+{
+	public Microsoft.Extensions.Options.ValidateOptionsResult Validate(string? name, DataSqlBuilderOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(options);
+		return DataSqlBuilderOptions.Validate(options) is { } error
+			? Microsoft.Extensions.Options.ValidateOptionsResult.Fail(error)
+			: Microsoft.Extensions.Options.ValidateOptionsResult.Success;
+	}
 }

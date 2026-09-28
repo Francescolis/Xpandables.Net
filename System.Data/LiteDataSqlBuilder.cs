@@ -98,6 +98,15 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
 
 	/// <inheritdoc />
+	protected override string TranslateTrim(string operand, string characters, int count) => $"trim({operand}, {characters})";
+
+	/// <inheritdoc />
+	protected override string TranslateTrimStart(string operand, string characters, int count) => $"ltrim({operand}, {characters})";
+
+	/// <inheritdoc />
+	protected override string TranslateTrimEnd(string operand, string characters, int count) => $"rtrim({operand}, {characters})";
+
+	/// <inheritdoc />
 	/// <remarks>
 	/// <c>strftime</c> operates on ISO-8601 text, which is exactly how this library stores dates for
 	/// SQLite — <c>SqlParameterTypeMapperFactory</c> maps <see cref="DateTime"/> to

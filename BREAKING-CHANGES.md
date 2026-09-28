@@ -973,6 +973,25 @@ others.
 **Migration.** Results change where they were wrong. A MySQL column that is not `utf8mb4` cannot use
 `StringComparison.Ordinal` (collation mismatch); omit the comparison to use the column's collation.
 
+### An expression is translated exactly or the builder throws (Xpandables.Data)
+
+| Expression | Before | After |
+|---|---|---|
+| `Math.Round(x)`, `Math.Round(x, d)` | `ROUND` (half away from zero) while C# rounds half to even | `NotSupportedException`; write `Math.Round(x, MidpointRounding.AwayFromZero)` or `Math.Round(x, d, MidpointRounding.AwayFromZero)` |
+| `Math.Round` with `ToEven`, `ToZero`, `ToNegativeInfinity`, `ToPositiveInfinity` | the mode was ignored | `NotSupportedException` |
+| `s.IndexOf(v, start)`, `s.IndexOf(v, start, count)` | the start and count were ignored | `NotSupportedException` |
+| `s.Trim('x', 'y')`, `TrimStart(…)`, `TrimEnd(…)` | the characters were ignored (white space trimmed) | the characters are trimmed; MySQL trims a single character only and throws for a set |
+| `s.Contains(v, comparison)` with the comparison in a variable | the comparison was ignored | the variable is evaluated; a comparison read from a row throws |
+| `e.Status.ToString() == "Active"` | compared the stored number with the text: never matched | compares the column with the enum value; a name the enum does not define matches no row |
+| `SqlFunctions.Exists(text)` with `text` a variable or a computed value | written into the SQL | `NotSupportedException`: only a string literal is accepted |
+| `DataSqlBuilderOptions` with `InClauseBatchSize` or `CollectionParameterThreshold` ≤ 0 | accepted, failed later | `OptionsValidationException` when resolved from the container; `ArgumentOutOfRangeException` from a builder constructor |
+
+**Why.** A translation that drops part of the C# expression returns wrong rows without an error. `SqlFunctions.Exists`
+writes its text into the SQL as is; a value computed at run time could come from input.
+
+**Migration.** Add `MidpointRounding.AwayFromZero` to `Math.Round`; move an `IndexOf` start index into `Substring`;
+pass the text of `SqlFunctions.Exists` as a literal, or use a subquery source for a value computed at run time.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

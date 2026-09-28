@@ -80,6 +80,30 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
 
 	/// <inheritdoc />
+	/// <remarks>MySQL's <c>TRIM</c> removes a string, not a set of characters: only a single character is exact.</remarks>
+	protected override string TranslateTrim(string operand, string characters, int count) =>
+		$"TRIM(BOTH {SingleTrimCharacter(characters, count)} FROM {operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateTrimStart(string operand, string characters, int count) =>
+		$"TRIM(LEADING {SingleTrimCharacter(characters, count)} FROM {operand})";
+
+	/// <inheritdoc />
+	protected override string TranslateTrimEnd(string operand, string characters, int count) =>
+		$"TRIM(TRAILING {SingleTrimCharacter(characters, count)} FROM {operand})";
+
+	/// <inheritdoc />
+	protected override string EscapeStringLiteral(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		return value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal);
+	}
+
+	private static string SingleTrimCharacter(string characters, int count) => count == 1
+		? characters
+		: throw new NotSupportedException("MySQL trims a single character only: trimming a set of characters has no exact translation.");
+
+	/// <inheritdoc />
 	/// <remarks>
 	/// <c>DAYOFWEEK</c> is 1 = Sunday, hence the <c>- 1</c> to match the CLR's <see cref="DayOfWeek"/>.
 	/// <c>WEEKDAY</c> is 0 = Monday and is the wrong function here.

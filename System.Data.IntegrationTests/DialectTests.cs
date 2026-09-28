@@ -82,6 +82,14 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("ab", StringComparison.Ordinal)));
 
 	[Fact]
+	public async Task TrimCharacter_RemovesTheCharacter() =>
+		Assert.Equal(new[] { 2 }, await IdsAsync(await MeasuresAsync(), m => m.Nick!.Trim('x') == "" && m.Nick.TrimStart('x') == "" && m.Nick.TrimEnd('x') == ""));
+
+	[Fact]
+	public async Task RoundAwayFromZero_RoundsTheMidpointUp() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => Math.Round(m.Value / 8, 0, MidpointRounding.AwayFromZero) == 13));
+
+	[Fact]
 	public async Task IgnoreCaseContains_MatchesAnyCase() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("Bc", StringComparison.OrdinalIgnoreCase)));
 }

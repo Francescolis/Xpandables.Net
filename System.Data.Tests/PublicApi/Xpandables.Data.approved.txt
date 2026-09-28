@@ -649,6 +649,7 @@ namespace System.Data
         public virtual System.Data.SqlQueryResult BuildUpdate<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class { }
         protected virtual System.Data.SqlParameter CreateSqlParameter(string name, object? value, System.Data.DataSqlBuilderBase.ColumnBinding? column) { }
+        protected virtual string EscapeStringLiteral(string value) { }
         protected virtual System.Collections.Generic.IReadOnlyList<object?> ExtractCollectionValues(System.Linq.Expressions.Expression expression) { }
         protected virtual object? ExtractConstantValue(System.Linq.Expressions.Expression expression) { }
         protected virtual object? ExtractValueFromMemberExpression(System.Linq.Expressions.MemberExpression member) { }
@@ -705,8 +706,11 @@ namespace System.Data
         protected virtual string TranslateStringTrimStart(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
         protected virtual string TranslateTrim(string operand) { }
+        protected virtual string TranslateTrim(string operand, string characters, int count) { }
         protected virtual string TranslateTrimEnd(string operand) { }
+        protected virtual string TranslateTrimEnd(string operand, string characters, int count) { }
         protected virtual string TranslateTrimStart(string operand) { }
+        protected virtual string TranslateTrimStart(string operand, string characters, int count) { }
         protected virtual string TranslateUnaryExpression(System.Linq.Expressions.UnaryExpression unary, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected bool TryResolveColumnReference(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? column) { }
         protected static System.StringComparison? ExtractStringComparisonArgument(System.Linq.Expressions.MethodCallExpression methodCall) { }
@@ -1123,6 +1127,9 @@ namespace System.Data
         protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
         protected override string TranslateTrim(string operand) { }
+        protected override string TranslateTrim(string operand, string characters, int count) { }
+        protected override string TranslateTrimEnd(string operand, string characters, int count) { }
+        protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
     [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class MsDataSqlBuilder : System.Data.DataSqlBuilderBase
@@ -1156,6 +1163,7 @@ namespace System.Data
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
+        protected override string EscapeStringLiteral(string value) { }
         public override string QuoteIdentifier(string identifier) { }
         protected override string TranslateConcat(string left, string right) { }
         protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
@@ -1167,6 +1175,9 @@ namespace System.Data
         protected override string TranslateStringLength(string operand) { }
         protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateTrim(string operand) { }
+        protected override string TranslateTrim(string operand, string characters, int count) { }
+        protected override string TranslateTrimEnd(string operand, string characters, int count) { }
+        protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
     [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilderBase
@@ -1199,6 +1210,7 @@ namespace System.Data
         protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
         protected override string TranslateTrim(string operand) { }
+        protected override string TranslateTrim(string operand, string characters, int count) { }
     }
     public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
     {
@@ -1235,6 +1247,7 @@ namespace System.Data
         protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
         protected override string TranslateTrim(string operand) { }
+        protected override string TranslateTrim(string operand, string characters, int count) { }
     }
     public enum SelectorEvaluation
     {
