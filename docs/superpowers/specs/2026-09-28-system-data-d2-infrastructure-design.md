@@ -167,8 +167,7 @@ check only).
 - `DbProviders`: registration race and `NotNullWhen` annotations fixed (C-M4); scope-factory open/closed docs fixed
   (C-M1).
 - Two D1 deferred minors in code D2 rewrites are fixed: a failing rollback in the batch insert no longer replaces the
-  original exception (it is attached with `ExceptionDispatchInfo`-preserving rethrow of the original and the rollback
-  failure logged); an `OperationCanceledException` from an interceptor is logged at `Debug`, not as an error.
+  original exception (the original is rethrown, the rollback failure traced); an `OperationCanceledException` from an interceptor is logged at `Debug`, not as an error.
 - Version stays 10.1.0; BREAKING-CHANGES, MIGRATION, CHANGELOG get D2 entries after D1's.
 - README: "Unit of Work and Transactions" rewritten (container-owned scope, joining, savepoints, `TransactionScope`),
   "Dependency Injection" rewritten around `AddXData`, new "Multiple databases" and "Telemetry" sections; every sample
