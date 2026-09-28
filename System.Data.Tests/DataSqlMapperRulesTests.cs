@@ -147,6 +147,7 @@ public sealed class Unrelated
 }
 
 [Table("Clashes")]
+[DataRecord]
 public sealed class Clash
 {
 	public int Id { get; set; }

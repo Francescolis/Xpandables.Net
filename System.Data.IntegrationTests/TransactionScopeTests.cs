@@ -62,6 +62,7 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 }
 
 [Table("TsNotes")]
+[DataRecord]
 public sealed class TsNote
 {
 	public int Id { get; set; }
@@ -70,6 +71,7 @@ public sealed class TsNote
 }
 
 [Table("TsLate")]
+[DataRecord]
 public sealed class TsLate
 {
 	public int Id { get; set; }

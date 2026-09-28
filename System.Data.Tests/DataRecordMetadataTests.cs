@@ -194,14 +194,6 @@ public sealed class DataRecordMetadataTests
 	}
 
 	[Fact]
-	public void Plan_Sequential_UsesMetadataOrder()
-	{
-		DataRecordPlan plan = DataRecordPlan.Sequential(new TestMetadata<MetaNote>([Column("Id"), Column("Text")]), start: 5);
-
-		Assert.Equal([5, 6], plan.ColumnOrdinals.ToArray());
-	}
-
-	[Fact]
 	public void Keys_AreTheKeyColumnsInOrder()
 	{
 		var metadata = new TestMetadata<MetaNote>([Column("B", isKey: true), Column("Text"), Column("A", isKey: true)]);

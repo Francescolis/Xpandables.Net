@@ -212,6 +212,7 @@ public sealed class MySqlTests(MySqlFixture db) : DialectTests<MySqlFixture>(db)
 public sealed class SqlServerTests(SqlServerFixture db) : DialectTests<SqlServerFixture>(db);
 
 [Table("Samples")]
+[DataRecord]
 public sealed class Sample
 {
 	public int Id { get; set; }
@@ -230,6 +231,7 @@ public sealed class Sample
 }
 
 [Table("Measures")]
+[DataRecord]
 public sealed class Measure
 {
 	public int Id { get; set; }
@@ -244,6 +246,7 @@ public sealed class Measure
 }
 
 [Table("Entries")]
+[DataRecord]
 public sealed class Entry
 {
 	[DatabaseGenerated(DatabaseGeneratedOption.Identity)]

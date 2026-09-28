@@ -58,6 +58,7 @@ public sealed class CompiledDataQueryConcurrencyTests
 }
 
 [Table("SlotRows")]
+[DataRecord]
 public sealed class SlotRow
 {
 	public int Id { get; set; }

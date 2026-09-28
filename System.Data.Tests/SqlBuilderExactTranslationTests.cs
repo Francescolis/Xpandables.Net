@@ -163,6 +163,7 @@ public enum LabelStatus
 }
 
 [Table("Labels")]
+[DataRecord]
 public sealed class Label
 {
 	public int Id { get; set; }

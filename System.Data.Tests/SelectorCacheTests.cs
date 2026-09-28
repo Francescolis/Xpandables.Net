@@ -1,0 +1,113 @@
+﻿using System.Data.Common;
+using System.Linq.Expressions;
+using System.Reflection;
+
+namespace System.Data.Tests;
+
+[CollectionDefinition(nameof(SelectorCacheTests), DisableParallelization = true)]
+public sealed class SelectorCacheCollection;
+
+/// <summary>
+/// Compiled selectors are shared by shape: the same selector rebuilt compiles once, and a shared delegate never shares
+/// a constant or a captured value. Runs alone because the compile counter is process-wide.
+/// </summary>
+[Collection(nameof(SelectorCacheTests))]
+public sealed class SelectorCacheTests
+{
+	private static readonly Type _compiler = typeof(DataSqlMapper).Assembly.GetType("System.Data.SelectorCompiler", throwOnError: true)!;
+
+	private static int CompiledCount => (int)_compiler.GetProperty("CompiledCount", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+	private static int CachedCount => (int)_compiler.GetProperty("CachedCount", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+	private static class A
+	{
+		public static string Map(Note note) => $"A{note.Id}";
+	}
+
+	private static class B
+	{
+		public static string Map(Note note) => $"B{note.Id}";
+	}
+
+	private static string Tag(Note note, string suffix) => $"{note.Id}{suffix}";
+
+	private static string CacheProbe(Note note) => note.Text;
+
+	private static TResult MapFirst<TResult>(IDataQuery<Note, TResult> query)
+	{
+		var table = new DataTable { Locale = Globalization.CultureInfo.InvariantCulture };
+		table.Columns.Add("Id", typeof(int));
+		table.Columns.Add("Text", typeof(string));
+		table.Rows.Add(1, "t");
+		using DbDataReader reader = table.CreateDataReader();
+		Assert.True(reader.Read());
+		return new DataSqlMapper().MapToResult(query, reader);
+	}
+
+	private static DataQuery<Note, string> Probe() => DataQuery.For<Note>().Select(n => CacheProbe(n));
+
+	[Fact]
+	public void SameShape_CompilesOnce()
+	{
+		int before = CompiledCount;
+		Assert.Equal("t", MapFirst(Probe()));
+		int afterFirst = CompiledCount;
+		Assert.Equal(before + 1, afterFirst);
+
+		Assert.Equal("t", MapFirst(Probe()));
+
+		Assert.Equal(afterFirst, CompiledCount);
+	}
+
+	[Fact]
+	public void SameShape_DifferentConstants_GiveTheirOwnResults()
+	{
+		Assert.Equal("1a", MapFirst(DataQuery.For<Note>().Select(n => Tag(n, "a"))));
+		Assert.Equal("1b", MapFirst(DataQuery.For<Note>().Select(n => Tag(n, "b"))));
+	}
+
+	[Fact]
+	public void SameShape_DifferentCapturedLocals_GiveTheirOwnResults()
+	{
+		List<string> results = [];
+		foreach (string suffix in new[] { "x", "y" })
+		{
+			results.Add(MapFirst(DataQuery.For<Note>().Select(n => Tag(n, suffix))));
+		}
+
+		Assert.Equal(["1x", "1y"], results);
+	}
+
+	[Fact]
+	public void DifferentStaticMethodsSameName_AreDifferentShapes()
+	{
+		Assert.Equal("A1", MapFirst(DataQuery.For<Note>().Select(n => A.Map(n))));
+		Assert.Equal("B1", MapFirst(DataQuery.For<Note>().Select(n => B.Map(n))));
+	}
+
+	[Fact]
+	public void Cache_IsBounded()
+	{
+		ParameterExpression note = Expression.Parameter(typeof(Note), "n");
+		MethodInfo tag = typeof(SelectorCacheTests).GetMethod(nameof(Tag), BindingFlags.NonPublic | BindingFlags.Static)!;
+		MethodInfo concat = typeof(string).GetMethod(nameof(string.Concat), [typeof(string), typeof(string)])!;
+
+		MethodInfo join = typeof(string).GetMethod(nameof(string.Join), [typeof(string), typeof(string[])])!;
+
+		for (int i = 0; i < 1100; i++)
+		{
+			// A distinct shape per iteration: an array of (i % 32) elements under (i / 32) concatenations.
+			Expression suffix = Expression.Call(join, Expression.Constant(""), Expression.NewArrayInit(typeof(string), Enumerable.Repeat<Expression>(Expression.Constant("s"), i % 32)));
+			for (int j = 0; j < i / 32; j++)
+			{
+				suffix = Expression.Call(concat, suffix, Expression.Constant("s"));
+			}
+
+			Expression<Func<Note, string>> selector = Expression.Lambda<Func<Note, string>>(Expression.Call(tag, note, suffix), note);
+			_ = MapFirst(DataQuery.For<Note>().Select(selector));
+		}
+
+		Assert.InRange(CachedCount, 1, 1024);
+	}
+}

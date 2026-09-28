@@ -26,6 +26,7 @@ public sealed class DataSourceTests(PostgreSqlFixture db) : IClassFixture<Postgr
 }
 
 [Table("Pets")]
+[DataRecord]
 public sealed class Pet
 {
 	public int Id { get; set; }

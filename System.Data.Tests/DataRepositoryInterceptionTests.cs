@@ -166,6 +166,7 @@ public sealed class DataRepositoryInterceptionTests
 }
 
 [Table("Notes")]
+[DataRecord]
 public sealed class Note
 {
 	public int Id { get; set; }

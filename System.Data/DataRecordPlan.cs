@@ -69,27 +69,6 @@ public sealed class DataRecordPlan
 		return Build(metadata, ordinals);
 	}
 
-	/// <summary>
-	/// Builds the plan of <paramref name="metadata"/> over a column range that lists its columns in metadata order from
-	/// <paramref name="start"/>, as a server projection that selects a whole entity does.
-	/// </summary>
-	/// <param name="metadata">The record metadata.</param>
-	/// <param name="start">The ordinal of the first column.</param>
-	/// <returns>The plan.</returns>
-	/// <exception cref="InvalidOperationException">No constructor can be called.</exception>
-	public static DataRecordPlan Sequential(DataRecordMetadata metadata, int start)
-	{
-		ArgumentNullException.ThrowIfNull(metadata);
-
-		var ordinals = new Dictionary<string, int>(metadata.Columns.Count, StringComparer.OrdinalIgnoreCase);
-		for (int i = 0; i < metadata.Columns.Count; i++)
-		{
-			ordinals.TryAdd(metadata.Columns[i].ColumnName, start + i);
-		}
-
-		return Build(metadata, ordinals);
-	}
-
 	/// <summary>A plan that binds nothing: the parameterless constructor and no column (a default value type).</summary>
 	internal static DataRecordPlan Unbound(DataRecordMetadata metadata) =>
 		new(-1, [], [.. Enumerable.Repeat(-1, metadata.Columns.Count)]);

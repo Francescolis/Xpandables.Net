@@ -84,6 +84,7 @@ public sealed class DataRepositoryPagedTests
 }
 
 [Table("Tallies")]
+[DataRecord]
 public sealed class Tally
 {
 	public int Id { get; set; }

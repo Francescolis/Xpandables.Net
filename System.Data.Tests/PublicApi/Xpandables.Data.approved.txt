@@ -795,7 +795,6 @@ namespace System.Data
         public System.ReadOnlySpan<int> ColumnOrdinals { get; }
         public int Constructor { get; }
         public static System.Data.DataRecordPlan Create(System.Data.DataRecordMetadata metadata, System.Data.Common.DbDataReader reader, int start = 0, int end = -1) { }
-        public static System.Data.DataRecordPlan Sequential(System.Data.DataRecordMetadata metadata, int start) { }
     }
     public static class DataRecordValue
     {

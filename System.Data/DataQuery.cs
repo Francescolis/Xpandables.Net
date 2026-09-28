@@ -1372,6 +1372,12 @@ file sealed class SelectorTranslatabilityVisitor : ExpressionVisitor
 		{
 			foreach (Expression arg in topNew.Arguments)
 			{
+				// An entity as an argument (new { Order = o, o.Id }) is not a column: the SQL cannot project it.
+				if (IsNonScalarParameter(arg))
+				{
+					_isTranslatable = false;
+					return;
+				}
 				Visit(arg);
 			}
 			return;

@@ -23,6 +23,7 @@ public sealed class SqliteDbTests
 }
 
 [Table("Widgets")]
+[DataRecord]
 public sealed class Widget
 {
 	public int Id { get; set; }

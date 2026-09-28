@@ -524,7 +524,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ArgumentNullException.ThrowIfNull(selector);
 
 		// The SQL is the caller's: its columns are the entity's, so the selector always runs on the materialised entity.
-		Func<TData, TResult> project = selector.Compile();
+		Func<TData, TResult> project = SelectorCompiler.Client<TData, TResult>(selector) ?? (entity => (TResult)(object)entity);
 
 		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
 		await foreach (TResult result in ReadRowsAsync(command, context, reader => project(_sqlMapper.MapToResult<TData>(reader)), CommandBehavior.Default, cancellationToken).ConfigureAwait(false))

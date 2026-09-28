@@ -68,6 +68,7 @@ public enum TicketStatus
 }
 
 [Table("Tickets")]
+[DataRecord]
 public sealed class Ticket
 {
 	public int Id { get; set; }

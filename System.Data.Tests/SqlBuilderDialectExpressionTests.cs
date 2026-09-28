@@ -122,6 +122,7 @@ public sealed class SqlBuilderDialectExpressionTests
 }
 
 [Table("Measures")]
+[DataRecord]
 public sealed class Measure
 {
 	public int Id { get; set; }

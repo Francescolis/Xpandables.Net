@@ -141,6 +141,7 @@ public sealed class DataTelemetryTests
 }
 
 [Table("Beacons")]
+[DataRecord]
 public sealed class Beacon
 {
 	public int Id { get; set; }
