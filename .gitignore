@@ -367,3 +367,4 @@ FodyWeavers.xsd
 # Public-API snapshot output written on a mismatch (System.AsyncPaged.Tests/PublicApiSnapshotTests.cs)
 System.AsyncPaged.Tests/PublicApi/*.received.txt
 System.Handlers.Tests/PublicApi/*.received.txt
+System.Data.Tests/PublicApi/*.received.txt

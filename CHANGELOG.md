@@ -305,6 +305,12 @@
   handler's sequence through when no exception handler is registered. The generator no longer references a private
   nested request (CS0122) and no longer drops a partial handler whose base list is on a later declaration.
 
+### Xpandables.Data — System.Data review (D1)
+
+- **Changed** the version of Xpandables.Data to 10.1.0.
+- **Changed** tests: System.Data.Tests executes the generated SQL against an in-memory SQLite database, and the
+  public API is pinned by a snapshot test.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
