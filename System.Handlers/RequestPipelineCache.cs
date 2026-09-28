@@ -23,13 +23,8 @@ namespace System.Handlers;
 /// Dispatches a request with no response through its pre-behaviors, behavior chain and
 /// post-behaviors to <see cref="IRequestHandler{TRequest}"/>.
 /// </summary>
-/// <remarks>
-/// This type is public because the source generator emits calls to it into the consuming
-/// assembly. It is not part of the surface an application is expected to call directly —
-/// use <see cref="IMediator"/>.
-/// </remarks>
 /// <typeparam name="TRequest">The concrete request type.</typeparam>
-public static class RequestPipelineCache<TRequest>
+internal static class RequestPipelineCache<TRequest>
 	where TRequest : class, IRequest
 {
 	/// <summary>
@@ -112,14 +107,9 @@ public static class RequestPipelineCache<TRequest>
 /// Dispatches a request through its pre-behaviors, behavior chain and post-behaviors to
 /// <see cref="IRequestHandler{TRequest, TResponse}"/> and returns the response.
 /// </summary>
-/// <remarks>
-/// This type is public because the source generator emits calls to it into the consuming
-/// assembly. It is not part of the surface an application is expected to call directly —
-/// use <see cref="IMediator"/>.
-/// </remarks>
 /// <typeparam name="TRequest">The concrete request type.</typeparam>
 /// <typeparam name="TResponse">The response type.</typeparam>
-public static class RequestPipelineCache<TRequest, TResponse>
+internal static class RequestPipelineCache<TRequest, TResponse>
 	where TRequest : class, IRequest<TResponse>
 {
 	/// <summary>

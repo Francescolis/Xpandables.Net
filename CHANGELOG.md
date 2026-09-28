@@ -291,6 +291,12 @@
   registrations; the open-generic built-in registrations are `[RequiresDynamicCode]` and idempotent. Assembly scanning
   runs over one rule table shared by `AddXRequestHandlers` and `AddXPipelineBehaviors`. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `HandlerSourceGenerator` (Xpandables.Generators) is split into parser, model and emitter with a
+  value-equatable model (an unrelated edit leaves the output cached). It emits one
+  `{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(HandlerBehaviors)` per assembly, with closed types for every
+  shape, open-generic behaviors closed per request, and the built-ins selected by the new `HandlerBehaviors` flags. It
+  no longer emits `GeneratedMediator`; the pipeline cache types are internal. Diagnostics `XHG001`–`XHG003` replace
+  `HNR001`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

@@ -15,3 +15,6 @@ XPG001 | Usage | Error | Paged counterpart missing
 XPG002 | Usage | Error | Owning class must be partial
 XPG003 | Usage | Error | Required type not found
 XPG004 | Usage | Error | Operator claimed twice
+XHG001 | Usage | Warning | Handler type not accessible from generated code
+XHG002 | Usage | Warning | Open-generic behavior matches no request
+XHG003 | Usage | Info | Request has no handler in this assembly

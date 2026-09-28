@@ -900,6 +900,29 @@ behavior.
 generated `AddX{Assembly}Handlers(HandlerBehaviors.Exception)`). A non-sealed handler class is now found by scanning;
 exclude it from the scanned assemblies if it must not be registered.
 
+### Generated registration: one `AddX{Assembly}Handlers(HandlerBehaviors)` per assembly; no generated mediator (Xpandables.Handlers, Xpandables.Generators)
+
+| Before | After |
+|---|---|
+| `System.Handlers.Generated.ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` (public, same name in every assembly) | `System.Handlers.Generated.{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(this IServiceCollection, HandlerBehaviors behaviors = HandlerBehaviors.None)`; `{Assembly}` is the assembly name as an identifier (`My.App-2` → `MyApp2`) |
+| `GeneratedMediator` and `GeneratedMediatorRegistration.AddMediator()` (public) | Not generated: register the runtime mediator with `AddXMediator()` (Native AOT compatible) |
+| `AddXHandlersGenerated()` / `AddMediator()` callable from other assemblies | Still generated, `internal` and `[Obsolete]`, forwarding to the new method and to `AddXMediator()` |
+| Built-in behaviors registered only when their type was declared in the consumer's source, as open generics | Selected by the `HandlerBehaviors` flags and registered closed per request: exception for every request, authorization for `IAuthorizedRequest`, caching for void/response `ICacheableRequest` |
+| Open-generic behaviors, records, stream/paged exception handlers and pre-behaviors of streams dropped; private nested handlers emitted (CS0122) | Open-generic behaviors closed per matching request; records handled; every shape registered; inaccessible types skipped with `XHG001` |
+| `RequestPipelineCache<>`, `RequestPipelineCache<,>`, `StreamPipelineCache<,>`, `StreamPagedPipelineCache<,>` public (called by the generated mediator) | `internal` |
+| Diagnostic `HNR001` (hidden) | Removed; `XHG001` (warning, inaccessible type), `XHG002` (warning, open-generic behavior matching no request), `XHG003` (info, request without a handler in the assembly) |
+
+**Why.** Two assemblies using the generator produced two public classes with the same full name: a project referencing
+both failed with CS0121. The generated mediator duplicated the runtime one without its ambient request scope. Under
+Native AOT the open-generic built-in registrations fail for value-type responses, and dropped behaviors silently
+changed the pipeline.
+
+**Migration.** Replace `services.AddXHandlersGenerated()` by `services.AddX{Assembly}Handlers()` (IntelliSense lists it
+under `System.Handlers.Generated`), and `services.AddMediator()` by `services.AddXMediator()`. Pass
+`HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching` instead of calling the
+open-generic `AddX…Behavior()` methods in an AOT application. Code compiled against 10.0.x generated code that called a
+`*PipelineCache` type must be recompiled with Xpandables.Generators 10.1.0.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

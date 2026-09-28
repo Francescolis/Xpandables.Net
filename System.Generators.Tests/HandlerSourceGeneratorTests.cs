@@ -1,489 +1,618 @@
-﻿namespace System.Generators.Tests;
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ********************************************************************************/
+namespace System.Generators.Tests;
 
 using System.Collections.Generic;
 using System.Handlers;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.Extensions.DependencyInjection;
+
 using Xunit;
 
 public sealed class HandlerSourceGeneratorTests
 {
-    [Fact]
-    public void GeneratesRegistrationForHandlerType()
-    {
-        var source = """
-            using System.Handlers;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace;
-
-            public class MyRequest : IRequest<string> { }
-
-            public sealed class MyHandler : IRequestHandler<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("result");
-            }
-            """;
-
-        var output = GetGeneratedOutput(source);
-
-        Assert.Contains("AddXRequestHandler<", output);
-        Assert.Contains("global::TestNamespace.MyRequest", output);
-        Assert.Contains("global::TestNamespace.MyHandler", output);
-    }
-
-    [Fact]
-    public void GeneratesRegistrationForBehaviorType()
-    {
-        var source = """
-            using System.Handlers;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace;
-
-            public class MyRequest : IRequest<string> { }
-
-            public sealed class MyHandler : IRequestHandler<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("result");
-            }
-
-            public sealed class MyBehavior : IPipelineBehavior<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, RequestHandler<string> next, CancellationToken ct)
-                    => next();
-            }
-            """;
-
-        var output = GetGeneratedOutput(source);
-
-        Assert.Contains("AddXPipelineBehavior", output);
-        Assert.Contains("global::TestNamespace.MyBehavior", output);
-    }
-
-    [Fact]
-    public void GeneratesRegistrationForPreBehavior()
-    {
-        var source = """
-            using System.Handlers;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace;
-
-            public class MyRequest : IRequest<string> { }
-
-            public sealed class MyHandler : IRequestHandler<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("result");
-            }
-
-            public sealed class MyPreBehavior : IPipelinePreBehavior<MyRequest>
-            {
-                public ValueTask HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => ValueTask.CompletedTask;
-            }
-            """;
-
-        var output = GetGeneratedOutput(source);
-
-        Assert.Contains("AddXPipelinePreBehavior", output);
-        Assert.Contains("global::TestNamespace.MyPreBehavior", output);
-    }
-
-    [Fact]
-    public void GeneratesRegistrationForPostBehavior()
-    {
-        var source = """
-            using System.Handlers;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace;
-
-            public class MyRequest : IRequest<string> { }
-
-            public sealed class MyHandler : IRequestHandler<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("result");
-            }
-
-            public sealed class MyPostBehavior : IPipelinePostBehavior<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, string response, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>(response);
-            }
-            """;
-
-        var output = GetGeneratedOutput(source);
-
-        Assert.Contains("AddXPipelinePostBehavior", output);
-        Assert.Contains("global::TestNamespace.MyPostBehavior", output);
-    }
-
-    [Fact]
-    public void GeneratesRegistrationForExceptionHandler()
-    {
-        var source = """
-            using System;
-            using System.Handlers;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace;
-
-            public class MyRequest : IRequest<string> { }
-
-            public sealed class MyHandler : IRequestHandler<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("result");
-            }
-
-            public sealed class MyExceptionHandler : IRequestHandlerException<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, Exception exception, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("recovered");
-            }
-            """;
-
-        var output = GetGeneratedOutput(source);
-
-        Assert.Contains("AddXRequestHandlerException", output);
-        Assert.Contains("global::TestNamespace.MyExceptionHandler", output);
-    }
-
-    [Fact]
-    public void DetectsBuiltInExceptionBehavior()
-    {
-        var source = """
-            using System;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace System.Handlers
-            {
-                public interface IRequest<out TResponse> { }
-                public interface IRequestHandler<in TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
-                }
-                public delegate ValueTask<TResponse> RequestHandler<TResponse>();
-                public interface IPipelineBehavior<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> nextHandler, CancellationToken cancellationToken);
-                }
-            }
-
-            namespace System.Handlers
-            {
-                public sealed class MyHandler<TRequest, TResponse> : IRequestHandler<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    public ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default)
-                        => default;
-                }
-
-                public sealed class ExceptionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken ct)
-                        => next();
-                }
-            }
-            """;
-
-        var output = GetGeneratedOutputForBuiltIn(source);
-
-        Assert.Contains("AddXExceptionBehavior()", output);
-        Assert.DoesNotContain("AddXPipelineBehavior<", output);
-    }
-
-    [Fact]
-    public void DetectsBuiltInCachingBehavior()
-    {
-        var source = """
-            using System;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace System.Handlers
-            {
-                public interface IRequest<out TResponse> { }
-                public interface IRequestHandler<in TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
-                }
-                public delegate ValueTask<TResponse> RequestHandler<TResponse>();
-                public interface IPipelineBehavior<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> nextHandler, CancellationToken cancellationToken);
-                }
-                public interface ICacheableRequest
-                {
-                    string CacheKey { get; }
-                }
-            }
-
-            namespace System.Handlers
-            {
-                public sealed class MyHandler<TRequest, TResponse> : IRequestHandler<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    public ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default)
-                        => default;
-                }
-
-                public sealed class CachingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>, ICacheableRequest
-                {
-                    public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken ct)
-                        => next();
-                }
-            }
-            """;
-
-        var output = GetGeneratedOutputForBuiltIn(source);
-
-        Assert.Contains("AddXCachingBehavior()", output);
-        Assert.DoesNotContain("AddXPipelineBehavior<", output);
-    }
-
-    [Fact]
-    public void DetectsBuiltInAuthorizationBehavior()
-    {
-        var source = """
-            using System;
-            using System.Collections.Generic;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace System.Handlers
-            {
-                public interface IRequest<out TResponse> { }
-                public interface IRequestHandler<in TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
-                }
-                public delegate ValueTask<TResponse> RequestHandler<TResponse>();
-                public interface IPipelineBehavior<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> nextHandler, CancellationToken cancellationToken);
-                }
-                public interface IAuthorizedRequest
-                {
-                    IReadOnlyCollection<string> RequiredRoles { get; }
-                }
-            }
-
-            namespace System.Handlers
-            {
-                public sealed class MyHandler<TRequest, TResponse> : IRequestHandler<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>
-                {
-                    public ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default)
-                        => default;
-                }
-
-                public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-                    where TRequest : class, IRequest<TResponse>, IAuthorizedRequest
-                {
-                    public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken ct)
-                        => next();
-                }
-            }
-            """;
-
-        var output = GetGeneratedOutputForBuiltIn(source);
-
-        Assert.Contains("AddXAuthorizationBehavior()", output);
-        Assert.DoesNotContain("AddXPipelineBehavior<", output);
-    }
-
-    [Fact]
-    public void ReportsDiagnosticWhenNoHandlersFound()
-    {
-        var source = "public class MyClass { }";
-
-        (Compilation? compilation, GeneratorDriver? driver) = RunGenerator(source);
-        driver = driver.RunGenerators(compilation);
-		GeneratorDriverRunResult result = driver.GetRunResult();
-
-        var diagnostics = result.Results
-            .SelectMany(r => r.Diagnostics)
-            .ToList();
-
-		Diagnostic? hnr001 = diagnostics.FirstOrDefault(d => d.Id == "HNR001");
-        Assert.NotNull(hnr001);
-        Assert.Equal(
-            "The HandlerSourceGenerator did not find any types implementing handler-related interfaces.",
-            hnr001.GetMessage());
-    }
-
-    [Fact]
-    public void GeneratesValidCSharpCode()
-    {
-        var source = """
-            using System.Handlers;
-            using System.Threading;
-            using System.Threading.Tasks;
-
-            namespace TestNamespace;
-
-            public class MyRequest : IRequest<string> { }
-
-            public sealed class MyHandler : IRequestHandler<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, CancellationToken cancellationToken = default)
-                    => new ValueTask<string>("result");
-            }
-
-            public sealed class MyBehavior : IPipelineBehavior<MyRequest, string>
-            {
-                public ValueTask<string> HandleAsync(MyRequest request, RequestHandler<string> next, CancellationToken ct)
-                    => next();
-            }
-            """;
-
-        (Compilation? compilation, GeneratorDriver? driver) = RunGenerator(source);
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation? outputCompilation, out _);
-
-        var errors = outputCompilation.GetDiagnostics()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .ToList();
-
-        Assert.Empty(errors);
-    }
-
-    private static (Compilation Compilation, GeneratorDriver Driver) RunGenerator(string sourceCode)
-    {
-		SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
-        var compilation = CSharpCompilation.Create(
-            "test",
-            [syntaxTree],
-            GetReferences(),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var generator = new HandlerSourceGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        return (compilation, driver);
-    }
-
-    private static (Compilation Compilation, GeneratorDriver Driver) RunGeneratorForBuiltIn(string sourceCode)
-    {
-		SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(sourceCode);
-        var compilation = CSharpCompilation.Create(
-            "test",
-            [syntaxTree],
-            GetReferences(excludeHandlersAssembly: true),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var generator = new HandlerSourceGenerator();
-        var driver = CSharpGeneratorDriver.Create(generator);
-        return (compilation, driver);
-    }
-
-    private static string? GetAsyncPagedPath()
-    {
-        string? handlersDir = Path.GetDirectoryName(typeof(IRequestHandler<,>).Assembly.Location);
-        if (handlersDir is null) return null;
-
-        string path = Path.Combine(handlersDir, "Xpandables.AsyncPaged.dll");
-        return File.Exists(path) ? path : null;
-    }
-
-    private static MetadataReference[] GetReferences(bool excludeHandlersAssembly = false)
-    {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var refs = new List<MetadataReference>();
-
-        void Add(string? p)
-        {
-            if (!string.IsNullOrEmpty(p) && paths.Add(p))
-                refs.Add(MetadataReference.CreateFromFile(p));
-        }
-
-        Add(typeof(object).Assembly.Location);
-        Add(typeof(IServiceCollection).Assembly.Location);
-
-        if (!excludeHandlersAssembly)
-        {
-            Add(typeof(IRequestHandler<,>).Assembly.Location);
-            Add(GetAsyncPagedPath());
-        }
-
-        foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies())
-        {
-            if (asm.IsDynamic)
-                continue;
-
-            if (excludeHandlersAssembly)
-            {
-                try
-                {
-                    var n = asm.GetName().Name;
-                    if (n is "Xpandables.Handlers" or "Xpandables.Generators")
-                        continue;
-                }
-                catch { }
-            }
-
-            Add(asm.Location);
-        }
-
-        // System.ComponentModel carries the type-forward for IServiceProvider, which the generated
-        // mediator references. Without it the generated code fails to compile with CS1069/CS0012
-        // even though the generator itself is correct.
-        foreach (var name in new[] { "netstandard", "System.Runtime", "System.ComponentModel" })
-        {
-            try
-            {
-                Add(Assembly.Load(name).Location);
-            }
-            catch
-            {
-            }
-        }
-
-        return [.. refs];
-    }
-
-    private static string GetGeneratedOutput(string sourceCode)
-    {
-        (Compilation? compilation, GeneratorDriver? driver) = RunGenerator(sourceCode);
-        driver = driver.RunGenerators(compilation);
-		GeneratorDriverRunResult result = driver.GetRunResult();
-
-        return result.Results
-            .SelectMany(r => r.GeneratedSources)
-            .FirstOrDefault(s => s.HintName == "Handlers.GeneratedRegistration.g.cs")
-            .SourceText
-            .ToString();
-    }
-
-    private static string GetGeneratedOutputForBuiltIn(string sourceCode)
-    {
-        (Compilation? compilation, GeneratorDriver? driver) = RunGeneratorForBuiltIn(sourceCode);
-        driver = driver.RunGenerators(compilation);
-		GeneratorDriverRunResult result = driver.GetRunResult();
-
-        return result.Results
-            .SelectMany(r => r.GeneratedSources)
-            .FirstOrDefault(s => s.HintName == "Handlers.GeneratedRegistration.g.cs")
-            .SourceText
-            .ToString();
-    }
+	private const string Usings = """
+		using System;
+		using System.Collections.Generic;
+		using System.Handlers;
+		using System.Runtime.CompilerServices;
+		using System.Threading;
+		using System.Threading.Tasks;
+
+		""";
+
+	private const string EveryShape = Usings + """
+		namespace Shapes;
+
+		public sealed record Command : IRequest;
+		public sealed record Query(int Id) : IRequest<string>;
+		public sealed record Numbers : IStreamRequest<int>;
+		public sealed record Pages : IStreamPagedRequest<int>;
+
+		public sealed class CommandHandler : IRequestHandler<Command>
+		{
+			public ValueTask HandleAsync(Command request, CancellationToken cancellationToken = default) => default;
+		}
+
+		public sealed class QueryHandler : IRequestHandler<Query, string>
+		{
+			public ValueTask<string> HandleAsync(Query request, CancellationToken cancellationToken = default) => new("ok");
+		}
+
+		public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
+		{
+			public async IAsyncEnumerable<int> HandleAsync(Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+			{
+				await Task.Yield();
+				yield return 1;
+			}
+		}
+
+		public sealed class PagesHandler : IStreamPagedRequestHandler<Pages, int>
+		{
+			public IAsyncPagedEnumerable<int> HandleAsync(Pages request, CancellationToken cancellationToken = default) =>
+				throw new NotSupportedException();
+		}
+
+		public sealed class CommandBehavior : IPipelineBehavior<Command>
+		{
+			public ValueTask HandleAsync(Command request, RequestHandler next, CancellationToken cancellationToken = default) => next();
+		}
+
+		public sealed class QueryBehavior : IPipelineBehavior<Query, string>
+		{
+			public ValueTask<string> HandleAsync(Query request, RequestHandler<string> next, CancellationToken cancellationToken = default) => next();
+		}
+
+		public sealed class NumbersBehavior : IStreamPipelineBehavior<Numbers, int>
+		{
+			public IAsyncEnumerable<int> HandleAsync(Numbers request, StreamRequestHandler<int> next, CancellationToken cancellationToken = default) => next();
+		}
+
+		public sealed class PagesBehavior : IStreamPagedPipelineBehavior<Pages, int>
+		{
+			public IAsyncPagedEnumerable<int> HandleAsync(Pages request, StreamPagedRequestHandler<int> next, CancellationToken cancellationToken = default) => next();
+		}
+
+		public sealed class QueryPre : IPipelinePreBehavior<Query>
+		{
+			public ValueTask HandleAsync(Query request, CancellationToken cancellationToken = default) => default;
+		}
+
+		public sealed class NumbersPre : IPipelinePreBehavior<Numbers>
+		{
+			public ValueTask HandleAsync(Numbers request, CancellationToken cancellationToken = default) => default;
+		}
+
+		public sealed class PagesPre : IPipelinePreBehavior<Pages>
+		{
+			public ValueTask HandleAsync(Pages request, CancellationToken cancellationToken = default) => default;
+		}
+
+		public sealed class CommandPost : IPipelinePostBehavior<Command>
+		{
+			public ValueTask HandleAsync(Command request, CancellationToken cancellationToken = default) => default;
+		}
+
+		public sealed class QueryPost : IPipelinePostBehavior<Query, string>
+		{
+			public ValueTask<string> HandleAsync(Query request, string response, CancellationToken cancellationToken = default) => new(response);
+		}
+
+		public sealed class NumbersPost : IStreamPipelinePostBehavior<Numbers, int>
+		{
+			public IAsyncEnumerable<int> HandleAsync(Numbers request, IAsyncEnumerable<int> response, CancellationToken cancellationToken = default) => response;
+		}
+
+		public sealed class PagesPost : IStreamPagedPipelinePostBehavior<Pages, int>
+		{
+			public IAsyncPagedEnumerable<int> HandleAsync(Pages request, IAsyncPagedEnumerable<int> response, CancellationToken cancellationToken = default) => response;
+		}
+
+		public sealed class CommandFailure : IRequestHandlerException<Command>
+		{
+			public ValueTask HandleAsync(Command request, Exception exception, CancellationToken cancellationToken = default) => default;
+		}
+
+		public sealed class QueryFailure : IRequestHandlerException<Query, string>
+		{
+			public ValueTask<string> HandleAsync(Query request, Exception exception, CancellationToken cancellationToken = default) => new("fallback");
+		}
+
+		public sealed class NumbersFailure : IRequestHandlerException<Numbers, int>
+		{
+			public ValueTask<int> HandleAsync(Numbers request, Exception exception, CancellationToken cancellationToken = default) => new(-1);
+		}
+
+		public sealed class PagesFailure : IRequestHandlerException<Pages, int>
+		{
+			public ValueTask<int> HandleAsync(Pages request, Exception exception, CancellationToken cancellationToken = default) => new(-1);
+		}
+		""";
+
+	[Fact]
+	public void Output_Compiles_ForEveryShape()
+	{
+		GeneratorRun run = Run(EveryShape, "Shapes");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXRequestHandler<global::Shapes.Command, global::Shapes.CommandHandler>(services)", run.Output);
+		Assert.Contains("AddXRequestHandler<global::Shapes.Query, string, global::Shapes.QueryHandler>(services)", run.Output);
+		Assert.Contains("AddXStreamRequestHandler<global::Shapes.Numbers, int, global::Shapes.NumbersHandler>(services)", run.Output);
+		Assert.Contains("AddXStreamPagedRequestHandler<global::Shapes.Pages, int, global::Shapes.PagesHandler>(services)", run.Output);
+		Assert.Contains("AddXPipelineBehavior<global::Shapes.Command, global::Shapes.CommandBehavior>(services)", run.Output);
+		Assert.Contains("AddXStreamPagedPipelinePostBehavior<global::Shapes.Pages, int, global::Shapes.PagesPost>(services)", run.Output);
+		Assert.Contains("AddXRequestHandlerException<global::Shapes.Command, global::Shapes.CommandFailure>(services)", run.Output);
+	}
+
+	[Fact]
+	public void PreBehaviors_AreRegistered_ForEveryShape()
+	{
+		GeneratorRun run = Run(EveryShape, "Shapes");
+
+		Assert.Contains("AddXPipelinePreBehavior<global::Shapes.Query, global::Shapes.QueryPre>(services)", run.Output);
+		Assert.Contains("AddXPipelinePreBehavior<global::Shapes.Numbers, global::Shapes.NumbersPre>(services)", run.Output);
+		Assert.Contains("AddXPipelinePreBehavior<global::Shapes.Pages, global::Shapes.PagesPre>(services)", run.Output);
+	}
+
+	[Fact]
+	public void StreamAndPagedExceptionHandlers_AreRegistered()
+	{
+		GeneratorRun run = Run(EveryShape, "Shapes");
+
+		Assert.Contains("AddXStreamRequestHandlerException<global::Shapes.Numbers, int, global::Shapes.NumbersFailure>(services)", run.Output);
+		Assert.Contains("AddXStreamPagedRequestHandlerException<global::Shapes.Pages, int, global::Shapes.PagesFailure>(services)", run.Output);
+		Assert.Contains("AddXRequestHandlerException<global::Shapes.Query, string, global::Shapes.QueryFailure>(services)", run.Output);
+	}
+
+	[Fact]
+	public void Output_HasAutoGeneratedHeaderAndNullable()
+	{
+		GeneratorRun run = Run(EveryShape, "Shapes");
+
+		Assert.StartsWith("// <auto-generated/>", run.Output, StringComparison.Ordinal);
+		Assert.Contains("#nullable enable", run.Output);
+		Assert.Equal("ShapesHandlerRegistrations.g.cs", run.HintName);
+	}
+
+	[Fact]
+	public void GeneratedMediator_IsNotEmitted()
+	{
+		GeneratorRun run = Run(EveryShape, "Shapes");
+
+		Assert.Single(run.Result.GeneratedTrees);
+		Assert.DoesNotContain("GeneratedMediator :", run.Output);
+		Assert.DoesNotContain("PipelineCache", run.Output);
+	}
+
+	[Fact]
+	public void LegacyNames_AreInternalAndObsolete()
+	{
+		string source = EveryShape + """
+
+			public static class Startup
+			{
+				public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+				{
+					System.Handlers.Generated.ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated(services);
+					System.Handlers.Generated.GeneratedMediatorRegistration.AddMediator(services);
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Shapes");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("internal static class ServiceCollectionGeneratedHandlerExtensions", run.Output);
+		Assert.Contains("internal static class GeneratedMediatorRegistration", run.Output);
+		Assert.Equal(2, run.Diagnostics.Count(diagnostic => diagnostic.Id == "CS0618"));
+	}
+
+	[Fact]
+	public void TwoLibraries_OneConsumer_Compiles()
+	{
+		MetadataReference libA = Run(Library("LibA"), "LibA").Reference;
+		MetadataReference libB = Run(Library("LibB"), "LibB").Reference;
+		const string consumer = """
+			namespace Consumer;
+
+			public static class Startup
+			{
+				public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+				{
+					System.Handlers.Generated.LibAHandlerRegistrations.AddXLibAHandlers(services);
+					System.Handlers.Generated.LibBHandlerRegistrations.AddXLibBHandlers(services, System.Handlers.HandlerBehaviors.Exception);
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(consumer, "Consumer", libA, libB);
+
+		Assert.Empty(run.Errors);
+		Assert.Empty(run.Result.GeneratedTrees);
+
+		static string Library(string name) => Usings + $$"""
+			namespace {{name}};
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed class PingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("{{name}}");
+			}
+			""";
+	}
+
+	[Theory]
+	[InlineData("My.App-2", "MyApp2")]
+	[InlineData("2Fast", "_2Fast")]
+	[InlineData("system.handlers.tests", "SystemHandlersTests")]
+	public void AssemblyName_IsSanitized(string assemblyName, string expected)
+	{
+		GeneratorRun run = Run(EveryShape, assemblyName);
+
+		Assert.Empty(run.Errors);
+		Assert.Contains($"public static class {expected}HandlerRegistrations", run.Output);
+		Assert.Contains($"AddX{expected}Handlers(", run.Output);
+	}
+
+	[Fact]
+	public void UnrelatedEdit_KeepsOutputCached()
+	{
+		CSharpCompilation compilation = Compile(EveryShape, "Shapes");
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new HandlerSourceGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		CSharpCompilation edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+			"namespace Other; public sealed class Unrelated : System.IDisposable { public void Dispose() { } }"));
+		GeneratorRunResult result = driver.RunGenerators(edited).GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] outputs = [.. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(outputs);
+		Assert.All(
+			outputs.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"output step was {output.Reason}"));
+	}
+
+	[Fact]
+	public void OpenGenericBehavior_IsClosedPerRequest()
+	{
+		const string source = Usings + """
+			namespace Open;
+
+			public sealed record Text : IRequest<string>, ICacheableRequest { public string CacheKey => "t"; }
+			public sealed record Number : IRequest<int>;
+			public sealed record Numbers : IStreamRequest<int>;
+
+			public sealed class TextHandler : IRequestHandler<Text, string>
+			{
+				public ValueTask<string> HandleAsync(Text request, CancellationToken cancellationToken = default) => new("t");
+			}
+
+			public sealed class NumberHandler : IRequestHandler<Number, int>
+			{
+				public ValueTask<int> HandleAsync(Number request, CancellationToken cancellationToken = default) => new(1);
+			}
+
+			public sealed class Logging<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class CacheOnly<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>, ICacheableRequest
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class ReferenceOnly<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+				where TResponse : class
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class Audit<TRequest> : IPipelinePreBehavior<TRequest>
+				where TRequest : class, IRequestBase
+			{
+				public ValueTask HandleAsync(TRequest request, CancellationToken cancellationToken = default) => default;
+			}
+
+			public sealed class Unused<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>, IDisposable
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Open");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXPipelineBehavior<global::Open.Text, string, global::Open.Logging<global::Open.Text, string>>(services)", run.Output);
+		Assert.Contains("AddXPipelineBehavior<global::Open.Number, int, global::Open.Logging<global::Open.Number, int>>(services)", run.Output);
+		Assert.Contains("global::Open.CacheOnly<global::Open.Text, string>", run.Output);
+		Assert.DoesNotContain("global::Open.CacheOnly<global::Open.Number, int>", run.Output);
+		Assert.Contains("global::Open.ReferenceOnly<global::Open.Text, string>", run.Output);
+		Assert.DoesNotContain("global::Open.ReferenceOnly<global::Open.Number, int>", run.Output);
+		Assert.Contains("AddXPipelinePreBehavior<global::Open.Numbers, global::Open.Audit<global::Open.Numbers>>(services)", run.Output);
+		Assert.DoesNotContain("global::Open.Unused<", run.Output);
+		Diagnostic unused = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG002");
+		Assert.Equal(DiagnosticSeverity.Warning, unused.Severity);
+		Assert.Contains("Unused", unused.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void BuiltIns_EmittedClosed_PerMarker()
+	{
+		const string source = Usings + """
+			namespace Marked;
+
+			public sealed record Plain : IRequest<string>;
+			public sealed record Secured : IRequest<string>, IAuthorizedRequest;
+			public sealed record Cached : IRequest<int>, ICacheableRequest { public string CacheKey => "c"; }
+			public sealed record Command : IRequest, ICacheableRequest, IAuthorizedRequest { public string CacheKey => "x"; }
+			public sealed record Numbers : IStreamRequest<int>, IAuthorizedRequest;
+			public sealed record Pages : IStreamPagedRequest<int>;
+
+			public sealed class PlainHandler : IRequestHandler<Plain, string> { public ValueTask<string> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new("p"); }
+			public sealed class SecuredHandler : IRequestHandler<Secured, string> { public ValueTask<string> HandleAsync(Secured request, CancellationToken cancellationToken = default) => new("s"); }
+			public sealed class CachedHandler : IRequestHandler<Cached, int> { public ValueTask<int> HandleAsync(Cached request, CancellationToken cancellationToken = default) => new(1); }
+			public sealed class CommandHandler : IRequestHandler<Command> { public ValueTask HandleAsync(Command request, CancellationToken cancellationToken = default) => default; }
+			public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
+			{
+				public async IAsyncEnumerable<int> HandleAsync(Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+			}
+			public sealed class PagesHandler : IStreamPagedRequestHandler<Pages, int>
+			{
+				public IAsyncPagedEnumerable<int> HandleAsync(Pages request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Marked");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXExceptionBehavior<global::Marked.Plain, string>(services)", run.Output);
+		Assert.Contains("AddXExceptionBehavior<global::Marked.Command>(services)", run.Output);
+		Assert.Contains("AddXStreamExceptionBehavior<global::Marked.Numbers, int>(services)", run.Output);
+		Assert.Contains("AddXStreamPagedExceptionBehavior<global::Marked.Pages, int>(services)", run.Output);
+		Assert.Contains("AddXAuthorizationBehavior<global::Marked.Secured, string>(services)", run.Output);
+		Assert.Contains("AddXAuthorizationBehavior<global::Marked.Command>(services)", run.Output);
+		Assert.Contains("AddXStreamAuthorizationBehavior<global::Marked.Numbers, int>(services)", run.Output);
+		Assert.DoesNotContain("AddXAuthorizationBehavior<global::Marked.Plain", run.Output);
+		Assert.Contains("AddXCachingBehavior<global::Marked.Cached, int>(services)", run.Output);
+		Assert.Contains("AddXCachingBehavior<global::Marked.Command>(services)", run.Output);
+		Assert.DoesNotContain("AddXCachingBehavior<global::Marked.Plain", run.Output);
+		Assert.DoesNotContain("AddXExceptionBehavior()", run.Output);
+	}
+
+	[Fact]
+	public void PrivateNestedHandler_IsSkippedWithXHG001()
+	{
+		const string source = Usings + """
+			namespace Hidden;
+
+			public sealed record Ping : IRequest<string>;
+
+			public static class Container
+			{
+				private sealed class PingHandler : IRequestHandler<Ping, string>
+				{
+					public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+				}
+			}
+
+			public sealed class VisibleBehavior : IPipelineBehavior<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, RequestHandler<string> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Hidden");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("PingHandler", run.Output);
+		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
+		Assert.Equal(DiagnosticSeverity.Warning, skipped.Severity);
+		Assert.NotEqual(Location.None, skipped.Location);
+	}
+
+	[Fact]
+	public void AbstractHandler_IsSkipped()
+	{
+		const string source = Usings + """
+			namespace Abstract;
+
+			public sealed record Ping : IRequest<string>;
+
+			public abstract class PingHandlerBase : IRequestHandler<Ping, string>
+			{
+				public abstract ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default);
+			}
+
+			public sealed class PingHandler : PingHandlerBase
+			{
+				public override ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Abstract");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Abstract.PingHandler>(services)", run.Output);
+		Assert.DoesNotContain("PingHandlerBase", run.Output);
+	}
+
+	[Fact]
+	public void BehaviorWithoutLocalHandler_IsRegistered()
+	{
+		const string source = Usings + """
+			namespace Remote;
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed class PingBehavior : IPipelineBehavior<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, RequestHandler<string> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Remote");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXPipelineBehavior<global::Remote.Ping, string, global::Remote.PingBehavior>(services)", run.Output);
+		Diagnostic info = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG003");
+		Assert.Equal(DiagnosticSeverity.Info, info.Severity);
+	}
+
+	[Fact]
+	public void NoHandlerTypes_EmitsNothingAndReportsNothing()
+	{
+		GeneratorRun run = Run("public class MyClass { }", "Empty");
+
+		Assert.Empty(run.Result.GeneratedTrees);
+		Assert.Empty(run.Result.Diagnostics);
+	}
+
+	[Fact]
+	public void Parity_ScanningAndGeneratedRegistration_RegisterTheSameServices()
+	{
+		string source = EveryShape + """
+
+			public sealed class Logging<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+		GeneratorRun run = Run(source, "Parity");
+		Assert.Empty(run.Errors);
+		Assembly assembly = Load(run.Compilation);
+
+		var scanned = new ServiceCollection();
+		scanned.AddXRequestHandlers(assembly);
+		scanned.AddXPipelineBehaviors(assembly);
+		var generated = new ServiceCollection();
+		assembly.GetType("System.Handlers.Generated.ParityHandlerRegistrations", throwOnError: true)!
+			.GetMethod("AddXParityHandlers")!
+			.Invoke(null, [generated, HandlerBehaviors.None]);
+
+		HashSet<(Type, Type?)> expected = [.. scanned.Where(d => !d.ServiceType.IsGenericTypeDefinition).Select(d => (d.ServiceType, d.ImplementationType))];
+		(Type Service, Type Implementation)[] open = [.. scanned.Where(d => d.ServiceType.IsGenericTypeDefinition).Select(d => (d.ServiceType, d.ImplementationType!))];
+		HashSet<(Type, Type?)> closedOpen = [.. generated.Where(d => IsClosedFrom(d, open)).Select(d => (d.ServiceType, d.ImplementationType))];
+		HashSet<(Type, Type?)> actual = [.. generated.Select(d => (d.ServiceType, d.ImplementationType))];
+		actual.ExceptWith(closedOpen);
+
+		Assert.Equal(expected.OrderBy(Describe), actual.OrderBy(Describe));
+		Assert.All(open, o => Assert.Contains(generated, d => IsClosedFrom(d, [o])));
+
+		static bool IsClosedFrom(ServiceDescriptor d, (Type Service, Type Implementation)[] open) =>
+			d.ImplementationType is { IsGenericType: true } implementation
+			&& d.ServiceType.IsGenericType
+			&& open.Any(o => o.Implementation == implementation.GetGenericTypeDefinition() && o.Service == d.ServiceType.GetGenericTypeDefinition());
+
+		static string Describe((Type, Type?) pair) => $"{pair.Item1} -> {pair.Item2}";
+	}
+
+	private static Assembly Load(Compilation compilation)
+	{
+		using var stream = new MemoryStream();
+		Microsoft.CodeAnalysis.Emit.EmitResult emitted = compilation.Emit(stream);
+		Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+		return Assembly.Load(stream.ToArray());
+	}
+
+	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
+	{
+		public string Output => Result.GeneratedTrees.Single().GetText().ToString();
+
+		public string HintName => Result.Results.Single().GeneratedSources.Single().HintName;
+
+		public IReadOnlyList<Diagnostic> Diagnostics =>
+			[.. Result.Diagnostics, .. Compilation.GetDiagnostics()];
+
+		public IReadOnlyList<Diagnostic> Errors =>
+			[.. Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
+
+		public MetadataReference Reference => Compilation.ToMetadataReference();
+	}
+
+	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
+	{
+		CSharpCompilation compilation = Compile(source, assemblyName, references);
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new HandlerSourceGenerator())
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+		return new GeneratorRun(output, driver.GetRunResult());
+	}
+
+	private static CSharpCompilation Compile(string source, string assemblyName, params MetadataReference[] references) =>
+		CSharpCompilation.Create(
+			assemblyName,
+			[CSharpSyntaxTree.ParseText(source)],
+			[.. GetReferences(), .. references],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+	private static MetadataReference[] GetReferences()
+	{
+		var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var refs = new List<MetadataReference>();
+
+		void Add(string? path)
+		{
+			if (!string.IsNullOrEmpty(path) && paths.Add(path))
+			{
+				refs.Add(MetadataReference.CreateFromFile(path));
+			}
+		}
+
+		Add(typeof(object).Assembly.Location);
+		Add(typeof(IServiceCollection).Assembly.Location);
+		Add(typeof(ServiceCollection).Assembly.Location);
+		Add(typeof(IRequestHandler<,>).Assembly.Location);
+		Add(typeof(IAsyncPagedEnumerable<>).Assembly.Location);
+
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			if (!assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
+			{
+				Add(assembly.Location);
+			}
+		}
+
+		foreach (string name in new[] { "netstandard", "System.Runtime", "System.ComponentModel" })
+		{
+			try
+			{
+				Add(Assembly.Load(name).Location);
+			}
+			catch (FileNotFoundException)
+			{
+			}
+		}
+
+		return [.. refs];
+	}
 }

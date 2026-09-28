@@ -23,14 +23,9 @@ namespace System.Handlers;
 /// Dispatches a paged stream request through its pre-behaviors, behavior chain and post-behaviors to
 /// <see cref="IStreamRequestHandler{TRequest, TResponse}"/>.
 /// </summary>
-/// <remarks>
-/// This type is public because the source generator emits calls to it into the consuming
-/// assembly. It is not part of the surface an application is expected to call directly —
-/// use <see cref="IMediator"/>.
-/// </remarks>
 /// <typeparam name="TRequest">The concrete paged stream request type.</typeparam>
 /// <typeparam name="TResponse">The streamed item type.</typeparam>
-public static class StreamPagedPipelineCache<TRequest, TResponse>
+internal static class StreamPagedPipelineCache<TRequest, TResponse>
 	where TRequest : class, IStreamPagedRequest<TResponse>
 {
 	/// <summary>

@@ -127,6 +127,14 @@ public sealed class PipelineCoreTests
 		Assert.Equal(PaginationStrategy.PageAware, enumerator.Strategy);
 	}
 
+	[Theory]
+	[InlineData("System.Handlers.RequestPipelineCache`1")]
+	[InlineData("System.Handlers.RequestPipelineCache`2")]
+	[InlineData("System.Handlers.StreamPipelineCache`2")]
+	[InlineData("System.Handlers.StreamPagedPipelineCache`2")]
+	public void PipelineCaches_AreNotPublic(string typeName) =>
+		Assert.False(typeof(IMediator).Assembly.GetType(typeName, throwOnError: true)!.IsPublic);
+
 	private static ServiceProvider BuildStreamProvider(CoreLog log)
 	{
 		var services = new ServiceCollection();

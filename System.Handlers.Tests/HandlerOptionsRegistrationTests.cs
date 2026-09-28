@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -104,7 +104,7 @@ public sealed class HandlerOptionsRegistrationTests
 
         IRequestProvider requestProvider = provider.GetRequiredService<IRequestProvider>();
 
-        Assert.NotNull(requestProvider.TryGetHandler<string>(typeof(DuplicateRequest)));
+        Assert.True(requestProvider.TryGetHandler<string>(typeof(DuplicateRequest), out _));
     }
 
     [Fact]
@@ -124,7 +124,9 @@ public sealed class HandlerOptionsRegistrationTests
 
         IRequestProvider requestProvider = provider.GetRequiredService<IRequestProvider>();
 
+#pragma warning disable CS0618 // The untyped member is obsolete but still part of the API; this pins its behavior.
         Assert.NotNull(requestProvider.TryGetHandler(typeof(DuplicateRequest)));
+#pragma warning restore CS0618
     }
 
     private sealed class FirstDuplicateResolver : IRequestResolver

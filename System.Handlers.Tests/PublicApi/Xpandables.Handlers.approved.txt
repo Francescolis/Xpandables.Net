@@ -138,6 +138,14 @@ namespace System.Handlers
         public ExceptionBehavior(System.Handlers.IRequestHandlerException<TRequest, TResponse>? exceptionHandler = null) { }
         public System.Threading.Tasks.ValueTask<TResponse> HandleAsync(TRequest request, System.Handlers.RequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
+    [System.Flags]
+    public enum HandlerBehaviors
+    {
+        None = 0,
+        Exception = 1,
+        Authorization = 2,
+        Caching = 4,
+    }
     public sealed class HandlerOptions : System.IEquatable<System.Handlers.HandlerOptions>
     {
         public HandlerOptions() { }
@@ -307,16 +315,6 @@ namespace System.Handlers
     }
     public delegate System.Threading.Tasks.ValueTask RequestHandler();
     public delegate System.Threading.Tasks.ValueTask<TResponse> RequestHandler<TResponse>();
-    public static class RequestPipelineCache<TRequest>
-        where TRequest :  class, System.Handlers.IRequest
-    {
-        public static readonly System.Func<System.IServiceProvider, TRequest, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask> HandlerAsync;
-    }
-    public static class RequestPipelineCache<TRequest, TResponse>
-        where TRequest :  class, System.Handlers.IRequest<TResponse>
-    {
-        public static readonly System.Func<System.IServiceProvider, TRequest, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResponse>> HandlerAsync;
-    }
     public sealed class StreamAuthorizationBehavior<TRequest, TResponse> : System.Handlers.IStreamPipelineBehavior<TRequest, TResponse>
         where TRequest :  class, System.Handlers.IStreamRequest<TResponse>, System.Handlers.IAuthorizedRequest
     {
@@ -330,17 +328,7 @@ namespace System.Handlers
         public StreamExceptionBehavior(System.Handlers.IRequestHandlerException<TRequest, TResponse>? exceptionHandler = null) { }
         public System.Collections.Generic.IAsyncEnumerable<TResponse> HandleAsync(TRequest request, System.Handlers.StreamRequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
-    public static class StreamPagedPipelineCache<TRequest, TResponse>
-        where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>
-    {
-        public static readonly System.Func<System.IServiceProvider, TRequest, System.Threading.CancellationToken, System.Collections.Generic.IAsyncPagedEnumerable<TResponse>> HandlerAsync;
-    }
     public delegate System.Collections.Generic.IAsyncPagedEnumerable<TResponse> StreamPagedRequestHandler<TResponse>();
-    public static class StreamPipelineCache<TRequest, TResponse>
-        where TRequest :  class, System.Handlers.IStreamRequest<TResponse>
-    {
-        public static readonly System.Func<System.IServiceProvider, TRequest, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>> HandlerAsync;
-    }
     public delegate System.Collections.Generic.IAsyncEnumerable<TResponse> StreamRequestHandler<TResponse>();
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

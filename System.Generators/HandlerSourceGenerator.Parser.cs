@@ -1,0 +1,341 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ********************************************************************************/
+using System.Collections.Immutable;
+using System.Threading;
+
+using Microsoft.CodeAnalysis;
+
+namespace System.Handlers;
+
+public sealed partial class HandlerSourceGenerator
+{
+	/// <summary>Turns one class or record declaration into the value-equatable <see cref="TypeModel"/>.</summary>
+	private static class Parser
+	{
+		private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat
+			.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+		public static TypeModel? Parse(GeneratorSyntaxContext context, CancellationToken cancellationToken)
+		{
+			if (context.SemanticModel.GetDeclaredSymbol(context.Node, cancellationToken) is not INamedTypeSymbol { TypeKind: TypeKind.Class } type)
+			{
+				return null;
+			}
+
+			// A partial type is parsed once, from its first declaration.
+			ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
+			if (declarations.Length > 1 && declarations[0].GetSyntax(cancellationToken) != context.Node)
+			{
+				return null;
+			}
+
+			LocationInfo? location = LocationInfo.From(type.Locations.FirstOrDefault());
+			bool concrete = !type.IsAbstract && !type.IsStatic && !(type.ContainingType?.IsGenericType ?? false);
+			bool open = type.TypeParameters.Length > 0;
+
+			ImmutableArray<RequestModel>.Builder requests = ImmutableArray.CreateBuilder<RequestModel>();
+			ImmutableArray<ServiceModel>.Builder services = ImmutableArray.CreateBuilder<ServiceModel>();
+			ImmutableArray<OpenBehaviorModel>.Builder openBehaviors = ImmutableArray.CreateBuilder<OpenBehaviorModel>();
+
+			if (concrete && !open)
+			{
+				requests.AddRange(RequestsOf(type, location));
+			}
+
+			foreach (INamedTypeSymbol contract in type.AllInterfaces)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+
+				if (!concrete || !TryClassify(contract, out ServiceKind kind, out RequestShape? shape))
+				{
+					continue;
+				}
+
+				if (open)
+				{
+					if (TryOpenBehavior(type, contract, kind, shape, location) is { } openBehavior)
+					{
+						openBehaviors.Add(openBehavior);
+					}
+
+					continue;
+				}
+
+				ITypeSymbol requestType = contract.TypeArguments[0];
+				ITypeSymbol? responseType = contract.TypeArguments.Length > 1 ? contract.TypeArguments[1] : null;
+				RequestModel? request = RequestFor(requestType, responseType, shape);
+
+				if (request is not null)
+				{
+					requests.Add(request);
+					services.Add(new ServiceModel(kind, request, Format(type), location));
+				}
+			}
+
+			if (services.Count == 0 && openBehaviors.Count == 0 && requests.Count == 0)
+			{
+				return null;
+			}
+
+			string name = type.ToDisplayString(NameFormat);
+
+			if ((services.Count > 0 || openBehaviors.Count > 0) && !IsAccessible(type))
+			{
+				return new TypeModel(name, default, default, default, location);
+			}
+
+			return new TypeModel(
+				name,
+				new EquatableArray<RequestModel>(requests.ToImmutable()),
+				new EquatableArray<ServiceModel>(services.ToImmutable()),
+				new EquatableArray<OpenBehaviorModel>(openBehaviors.ToImmutable()),
+				null);
+		}
+
+		/// <summary>Classifies a pipeline interface; <paramref name="shape"/> is null when the request decides it.</summary>
+		private static bool TryClassify(INamedTypeSymbol contract, out ServiceKind kind, out RequestShape? shape)
+		{
+			(kind, shape) = (default, null);
+
+			if (!contract.IsGenericType || !IsHandlersNamespace(contract.ContainingNamespace))
+			{
+				return false;
+			}
+
+			(ServiceKind Kind, RequestShape? Shape)? match = contract.MetadataName switch
+			{
+				"IRequestHandler`1" => (ServiceKind.Handler, RequestShape.Void),
+				"IRequestHandler`2" => (ServiceKind.Handler, RequestShape.Response),
+				"IStreamRequestHandler`2" => (ServiceKind.Handler, RequestShape.Stream),
+				"IStreamPagedRequestHandler`2" => (ServiceKind.Handler, RequestShape.Paged),
+				"IPipelinePreBehavior`1" => (ServiceKind.PreBehavior, null),
+				"IPipelineBehavior`1" => (ServiceKind.Behavior, RequestShape.Void),
+				"IPipelineBehavior`2" => (ServiceKind.Behavior, RequestShape.Response),
+				"IStreamPipelineBehavior`2" => (ServiceKind.Behavior, RequestShape.Stream),
+				"IStreamPagedPipelineBehavior`2" => (ServiceKind.Behavior, RequestShape.Paged),
+				"IPipelinePostBehavior`1" => (ServiceKind.PostBehavior, RequestShape.Void),
+				"IPipelinePostBehavior`2" => (ServiceKind.PostBehavior, RequestShape.Response),
+				"IStreamPipelinePostBehavior`2" => (ServiceKind.PostBehavior, RequestShape.Stream),
+				"IStreamPagedPipelinePostBehavior`2" => (ServiceKind.PostBehavior, RequestShape.Paged),
+				"IRequestHandlerException`1" => (ServiceKind.ExceptionHandler, RequestShape.Void),
+				"IRequestHandlerException`2" => (ServiceKind.ExceptionHandler, null),
+				_ => null,
+			};
+
+			if (match is not { } found)
+			{
+				return false;
+			}
+
+			(kind, shape) = found;
+			return true;
+		}
+
+		/// <summary>
+		/// The request model of a closed service. A pre-behavior serves the request's first shape; an exception handler
+		/// with a response serves the request's stream, paged or response shape with that item type.
+		/// </summary>
+		private static RequestModel? RequestFor(ITypeSymbol requestType, ITypeSymbol? responseType, RequestShape? shape)
+		{
+			if (requestType is ITypeParameterSymbol || requestType.TypeKind == TypeKind.Error)
+			{
+				return null;
+			}
+
+			if (shape is { } known)
+			{
+				return CreateRequest(requestType, known, responseType, null);
+			}
+
+			foreach ((RequestShape candidate, ITypeSymbol? item) in ShapesOf(requestType))
+			{
+				if (responseType is null || (item is not null && SymbolEqualityComparer.Default.Equals(item, responseType)))
+				{
+					return CreateRequest(requestType, candidate, item, null);
+				}
+			}
+
+			return responseType is null ? null : CreateRequest(requestType, RequestShape.Response, responseType, null);
+		}
+
+		private static IEnumerable<RequestModel> RequestsOf(INamedTypeSymbol type, LocationInfo? location)
+		{
+			foreach ((RequestShape shape, ITypeSymbol? response) in ShapesOf(type))
+			{
+				yield return CreateRequest(type, shape, response, location);
+			}
+		}
+
+		private static IEnumerable<(RequestShape Shape, ITypeSymbol? Response)> ShapesOf(ITypeSymbol requestType)
+		{
+			foreach (INamedTypeSymbol contract in requestType.AllInterfaces)
+			{
+				if (!IsHandlersNamespace(contract.ContainingNamespace))
+				{
+					continue;
+				}
+
+				switch (contract.MetadataName)
+				{
+					case "IRequest":
+						yield return (RequestShape.Void, null);
+						break;
+					case "IRequest`1":
+						yield return (RequestShape.Response, contract.TypeArguments[0]);
+						break;
+					case "IStreamRequest`1":
+						yield return (RequestShape.Stream, contract.TypeArguments[0]);
+						break;
+					case "IStreamPagedRequest`1":
+						yield return (RequestShape.Paged, contract.TypeArguments[0]);
+						break;
+				}
+			}
+		}
+
+		private static RequestModel CreateRequest(ITypeSymbol requestType, RequestShape shape, ITypeSymbol? responseType, LocationInfo? declaration) =>
+			new(
+				shape,
+				Argument(requestType),
+				shape == RequestShape.Void || responseType is null ? null : Argument(responseType),
+				Implements(requestType, "IAuthorizedRequest"),
+				Implements(requestType, "ICacheableRequest"),
+				declaration);
+
+		private static bool Implements(ITypeSymbol type, string metadataName) =>
+			type.AllInterfaces.Any(contract => contract.MetadataName == metadataName && IsHandlersNamespace(contract.ContainingNamespace));
+
+		private static TypeArgument Argument(ITypeSymbol type)
+		{
+			ImmutableArray<string>.Builder convertible = ImmutableArray.CreateBuilder<string>();
+			convertible.Add(Format(type));
+
+			for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+			{
+				convertible.Add(Format(current));
+			}
+
+			foreach (INamedTypeSymbol contract in type.AllInterfaces)
+			{
+				convertible.Add(Format(contract));
+			}
+
+			bool constructible = type is INamedTypeSymbol named && !named.IsAbstract
+				&& (named.IsValueType || named.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0 && ctor.DeclaredAccessibility == Accessibility.Public));
+
+			return new TypeArgument(
+				Format(type),
+				new EquatableArray<string>(convertible.ToImmutable()),
+				type.IsReferenceType,
+				type.IsValueType,
+				constructible);
+		}
+
+		/// <summary>
+		/// A generic behavior that forwards its own type parameters, in order, to the pipeline interface: the only
+		/// shape the emitter can close per request.
+		/// </summary>
+		private static OpenBehaviorModel? TryOpenBehavior(
+			INamedTypeSymbol type,
+			INamedTypeSymbol contract,
+			ServiceKind kind,
+			RequestShape? shape,
+			LocationInfo? location)
+		{
+			if (kind is ServiceKind.Handler or ServiceKind.ExceptionHandler
+				|| contract.TypeArguments.Length != type.TypeParameters.Length)
+			{
+				return null;
+			}
+
+			for (int i = 0; i < type.TypeParameters.Length; i++)
+			{
+				if (!SymbolEqualityComparer.Default.Equals(contract.TypeArguments[i], type.TypeParameters[i]))
+				{
+					return null;
+				}
+			}
+
+			ImmutableArray<TypeParameterModel> parameters = [.. type.TypeParameters.Select(parameter => new TypeParameterModel(
+				parameter.HasReferenceTypeConstraint,
+				parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint,
+				parameter.HasConstructorConstraint,
+				new EquatableArray<string>([.. parameter.ConstraintTypes.Select(constraint => Format(constraint, type.TypeParameters))])))];
+
+			string arguments = type.TypeParameters.Length == 1 ? "<{0}>" : "<{0}, {1}>";
+
+			return new OpenBehaviorModel(
+				kind,
+				shape ?? RequestShape.Void,
+				Head(type) + arguments,
+				type.ToDisplayString(NameFormat),
+				new EquatableArray<TypeParameterModel>(parameters),
+				location);
+		}
+
+		private static bool IsAccessible(INamedTypeSymbol type)
+		{
+			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+			{
+				if (current.IsFileLocal
+					|| current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		private static bool IsHandlersNamespace(INamespaceSymbol? ns) =>
+			ns is { Name: "Handlers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+
+		private static string Format(ITypeSymbol type) => Format(type, []);
+
+		/// <summary>
+		/// The fully qualified name of <paramref name="type"/>, with each of <paramref name="parameters"/> replaced by its
+		/// index (<c>{0}</c>, <c>{1}</c>): the same text for a constraint closed over a type argument and for that type's
+		/// own interfaces, so the emitter compares constraints as strings.
+		/// </summary>
+		private static string Format(ITypeSymbol type, ImmutableArray<ITypeParameterSymbol> parameters)
+		{
+			if (type is ITypeParameterSymbol parameter)
+			{
+				int index = parameters.IndexOf(parameter, SymbolEqualityComparer.Default);
+				return index >= 0 ? "{" + index + "}" : parameter.Name;
+			}
+
+			if (type is INamedTypeSymbol { IsGenericType: true } named && !named.IsUnboundGenericType
+				&& named.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+			{
+				string suffix = type.NullableAnnotation == NullableAnnotation.Annotated ? "?" : string.Empty;
+				return Head(named, parameters) + "<" + string.Join(", ", named.TypeArguments.Select(argument => Format(argument, parameters))) + ">" + suffix;
+			}
+
+			return type.ToDisplayString(NameFormat);
+		}
+
+		private static string Head(INamedTypeSymbol type) => Head(type, []);
+
+		private static string Head(INamedTypeSymbol type, ImmutableArray<ITypeParameterSymbol> parameters) =>
+			type.ContainingType is { } container
+				? Format(container, parameters) + "." + type.Name
+				: type.ContainingNamespace is { IsGlobalNamespace: false } ns
+					? ns.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + type.Name
+					: "global::" + type.Name;
+	}
+}
