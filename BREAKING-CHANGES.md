@@ -1051,6 +1051,22 @@ exception on the second row. Oracle `BuildInsertBatch` emits `INSERT ALL … SEL
 **Migration.** An interceptor used to veto commands must throw from somewhere else (for example validate before
 calling the repository). Listen to `Trace` to see interceptor failures.
 
+### A connection string names its provider; `Provider=` no longer reaches the driver (Xpandables.Data)
+
+`DataConnectionFactoryProvider` resolves the provider from the explicit invariant name, else from the connection
+string's `Provider=` keyword, and removes that keyword from the string it hands to the driver (SqlClient, SQLite and
+Npgsql reject it). A connection string with neither now throws `InvalidOperationException` instead of silently using
+SQL Server's `Microsoft.Data.SqlClient`.
+
+The DI methods that register the reflection-based mapper, repositories or unit of work
+(`AddXDataSqlMapper()`, `AddXDataSqlServiceAccessor<TBuilder>()`, `AddXDataSqlServiceAccessorFor`,
+`AddXDataRepository*<TData>`, `AddXDataUnitOfWork()`, `AddXDataRepositories(assemblies)`) carry both
+`[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`: a trimmed or Native AOT application now sees the warning at
+the call site.
+
+**Migration.** Add `Provider=Microsoft.Data.SqlClient` (or the right invariant name) to a SQL Server connection string
+that had none, or pass the provider name to `GetFactory(name, provider)`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

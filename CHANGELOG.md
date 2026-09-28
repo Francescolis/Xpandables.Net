@@ -373,6 +373,10 @@
   readable log text: `DataLoggingCommandInterceptor` templates used U+FFFD where a dash was meant, and
   `IDataCommandInterceptor.cs` was saved as Windows-1252; both are UTF-8 now. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `DataConnectionScope.BeginTransaction()` (sync) opens the connection like `BeginTransactionAsync`;
+  `AddXDataRepositoryKeyed<TRepository, TImplementation>(key)` registered an unkeyed service; `DataConnectionFactoryProvider`
+  strips `Provider=` and requires a provider (no SqlClient fallback); the DI methods registering reflection-based
+  services are annotated for trimming and AOT consistently. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

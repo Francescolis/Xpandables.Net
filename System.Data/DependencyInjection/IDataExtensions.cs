@@ -348,6 +348,8 @@ public static class IDataExtensions
 	/// <returns>The IServiceCollection instance with the SqlMapper services registered. This enables method chaining for
 	/// further service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
+	[RequiresUnreferencedCode("The registered mapper reads the result types' constructors and properties reflectively.")]
+	[RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run time.")]
 	public static IServiceCollection AddXDataSqlMapper(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -499,6 +501,7 @@ public static class IDataExtensions
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XData unit of work service registered.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
+	[RequiresDynamicCode("The registered unit of work maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataUnitOfWork(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -652,6 +655,8 @@ public static class IDataExtensions
 	/// and have a public constructor.</typeparam>
 	/// <param name="services">The service collection to which the SQL data access services will be added. Cannot be null.</param>
 	/// <returns>The same IServiceCollection instance so that additional calls can be chained.</returns>
+	[RequiresUnreferencedCode("The registered mapper reads the result types' constructors and properties reflectively.")]
+	[RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run time.")]
 	public static IServiceCollection AddXDataSqlServiceAccessor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TSqlBuilder>(this IServiceCollection services)
 		where TSqlBuilder : class, IDataSqlBuilder
 	{
@@ -672,6 +677,8 @@ public static class IDataExtensions
 	/// enumeration.</param>
 	/// <returns>The same IServiceCollection instance so that additional calls can be chained.</returns>
 	/// <exception cref="ArgumentException">Thrown if the specified sqlDialect is not supported.</exception>
+	[RequiresUnreferencedCode("The registered mapper reads the result types' constructors and properties reflectively.")]
+	[RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run time.")]
 	public static IServiceCollection AddXDataSqlServiceAccessorFor(this IServiceCollection services, SqlDialect sqlDialect)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -712,6 +719,7 @@ public static class IDataExtensions
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
@@ -736,6 +744,7 @@ public static class IDataExtensions
 	/// <returns>The IServiceCollection instance, allowing for method chaining during service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="factory"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
@@ -775,6 +784,7 @@ public static class IDataExtensions
 	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="key"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		string key,
@@ -803,6 +813,7 @@ public static class IDataExtensions
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="key"/>, or <paramref name="factory"/> is null.</exception>
 	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
 		this IServiceCollection services,
 		string key,
@@ -877,7 +888,7 @@ public static class IDataExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
 
-		services.Add(new ServiceDescriptor(typeof(TRepository), typeof(TImplementation), serviceLifetime));
+		services.Add(new ServiceDescriptor(typeof(TRepository), key, typeof(TImplementation), serviceLifetime));
 
 		return services;
 	}
@@ -1027,7 +1038,8 @@ public static class IDataExtensions
 	/// specified, the calling assembly is used by default.</param>
 	/// <returns>The IServiceCollection instance with the repository services registered, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="assemblies"/> is null.</exception>
-	[RequiresUnreferencedCode("Requires unreferenced code.")]
+	[RequiresUnreferencedCode("Scanning assemblies for repository types reads their interfaces reflectively.")]
+	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataRepositories(
 		this IServiceCollection services,
 		ServiceLifetime lifetime,

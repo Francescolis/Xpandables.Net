@@ -166,6 +166,8 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 		ThrowIfDisposed();
 		ThrowIfTransactionActive();
 
+		EnsureOpen();
+
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
 		_currentTransaction = new DataTransaction(transaction, OnTransactionCompleted);
 		return _currentTransaction;

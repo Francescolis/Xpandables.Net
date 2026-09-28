@@ -88,11 +88,11 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 			return false;
 		}
 
-		string resolvedProvider = ResolveProviderInvariantName(connectionString, null);
+		(string resolvedProvider, string providerConnectionString) = ResolveProvider(name, connectionString, null);
 		string cacheKey = $"{name}|{resolvedProvider}";
 
 		factory = _factories.GetOrAdd(cacheKey,
-			_ => new DataConnectionFactory(resolvedProvider, connectionString));
+			_ => new DataConnectionFactory(resolvedProvider, providerConnectionString));
 
 		return true;
 	}
@@ -109,11 +109,11 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 			return false;
 		}
 
-		string resolvedProvider = ResolveProviderInvariantName(connectionString, providerInvariantName);
+		(string resolvedProvider, string providerConnectionString) = ResolveProvider(name, connectionString, providerInvariantName);
 		string cacheKey = $"{name}|{resolvedProvider}";
 
 		factory = _factories.GetOrAdd(cacheKey,
-			_ => new DataConnectionFactory(resolvedProvider, connectionString));
+			_ => new DataConnectionFactory(resolvedProvider, providerConnectionString));
 
 		return true;
 	}
@@ -121,30 +121,29 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 	/// <inheritdoc />
 	public void Dispose() => _reloadSubscription.Dispose();
 
-	private static string ResolveProviderInvariantName(string connectionString, string? providerInvariantName)
+	/// <summary>
+	/// Resolves the provider of a connection string: the explicit invariant name, else its <c>Provider=</c> keyword.
+	/// The keyword is removed from the string handed to the provider, which does not know it.
+	/// </summary>
+	private static (string Provider, string ConnectionString) ResolveProvider(string name, string connectionString, string? providerInvariantName)
 	{
-		if (!string.IsNullOrWhiteSpace(providerInvariantName))
+		var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
+		string? keyword = builder.TryGetValue("Provider", out object? value)
+			? Convert.ToString(value, CultureInfo.InvariantCulture)
+			: null;
+
+		string provider = !string.IsNullOrWhiteSpace(providerInvariantName) ? providerInvariantName
+			: !string.IsNullOrWhiteSpace(keyword) ? keyword
+			: throw new InvalidOperationException(
+				$"The connection string '{name}' names no provider. Add 'Provider=<invariant name>' to it " +
+				"(for example Provider=Microsoft.Data.SqlClient) or pass the provider invariant name.");
+
+		if (keyword is null)
 		{
-			return providerInvariantName;
+			return (provider, connectionString);
 		}
 
-		try
-		{
-			var builder = new DbConnectionStringBuilder { ConnectionString = connectionString };
-			if (builder.TryGetValue("Provider", out object? provider))
-			{
-				string? value = Convert.ToString(provider, CultureInfo.InvariantCulture);
-				if (!string.IsNullOrWhiteSpace(value))
-				{
-					return value;
-				}
-			}
-		}
-		catch (ArgumentException)
-		{
-			// Keep default when parsing fails.
-		}
-
-		return DbProviders.MsSqlServer.InvariantName;
+		_ = builder.Remove("Provider");
+		return (provider, builder.ConnectionString);
 	}
 }

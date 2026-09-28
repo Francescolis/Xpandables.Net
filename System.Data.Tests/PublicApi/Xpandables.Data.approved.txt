@@ -26,14 +26,17 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMsSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMySqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataPostgreSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Requires unreferenced code.")]
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Scanning assemblies for repository types reads their interfaces reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "InterfaceType",
                 "ImplementationType"})] params System.ValueTuple<System.Type, System.Type>[] repositoryRegistrations) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
@@ -43,9 +46,11 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TRepository :  class, System.Data.IDataRepository
             where TImplementation :  class, TRepository { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
@@ -58,9 +63,17 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TBuilder :  class, System.Data.IDataSqlBuilder { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilderOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataSqlBuilderOptions>? configure = null) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run " +
+            "time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper reads the result types\' constructors and properties reflect" +
+            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TSqlMapper :  class, System.Data.IDataSqlMapper { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run " +
+            "time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper reads the result types\' constructors and properties reflect" +
+            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TSqlBuilder :  class, System.Data.IDataSqlBuilder { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlBuilder, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
@@ -69,7 +82,12 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TFactory :  class, System.Data.IDataSqlServiceAccessorFactory { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run " +
+            "time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper reads the result types\' constructors and properties reflect" +
+            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Data.SqlDialect sqlDialect) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered unit of work maps rows to entities with code compiled at run time.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
