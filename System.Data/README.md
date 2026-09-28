@@ -1,4 +1,4 @@
-# System.Data
+﻿# System.Data
 
 `Xpandables.Data` is a provider-aware ADO.NET data access package for .NET 10.
 
@@ -281,55 +281,113 @@ and never changes the command's outcome.
 
 ## Unit of Work and Transactions
 
-```csharp
-// Resolved from the container (AddXDataUnitOfWork), or built from a scope factory and a SQL service accessor.
-await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scopeFactory, sqlServiceAccessor);
+Inside a DI scope (an HTTP request, a message), the unit of work and every repository share one
+`IDataConnectionScope` — one connection, one transaction. The container owns the scope and disposes it; a transaction
+still open at that point is rolled back.
 
-await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken);
-try
+```csharp
+public sealed class PlaceOrder(IDataUnitOfWork unitOfWork, IDataRepository<Order> orders)
 {
-    IDataRepository<Order> orders = unitOfWork.GetRepository<Order>();
-    await orders.InsertAsync(order, cancellationToken);
-    await transaction.CommitAsync(cancellationToken);
+    public async Task HandleAsync(Order order, OrderLine line, CancellationToken cancellationToken)
+    {
+        await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken);
+
+        await orders.InsertAsync(order, cancellationToken);                        // injected: same connection
+        await unitOfWork.GetRepository<OrderLine>().InsertAsync(line, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+    }
 }
-catch
-{
-    await transaction.RollbackAsync(CancellationToken.None);
-    throw;
-}
+```
+
+Disposing a transaction that was not committed rolls it back, so `await using` is the whole error path.
+
+- **Nesting joins.** `BeginTransaction(Async)` while a transaction is active returns a participant of it: its commit
+  does nothing, and its rollback — or its disposal without a commit — marks the outer transaction rollback-only. The
+  outer commit then rolls back and throws `InvalidOperationException`, so work an inner part refused is never
+  committed. A participant cannot change the isolation level of the running transaction.
+- **Isolation.** The default is `IsolationLevel.Unspecified`, the provider's own default; pass a level to choose one.
+- **Savepoints.** `BeginSavepointAsync(name?)` rolls back part of a transaction: rolling the savepoint back undoes only
+  the work done since, and the transaction can still commit. Without an active transaction it begins one.
+- **`TransactionScope`.** Inside an ambient `System.Transactions` transaction the connection enlists in it;
+  `BeginTransaction(Async)` returns a handle whose commit does nothing (call `Complete()` on the scope) and whose
+  rollback rolls the ambient transaction back.
+- **One command at a time.** A scope wraps one ADO.NET connection, which runs one command at a time (MARS is
+  provider-specific): do not run queries of the same scope concurrently.
+
+Outside DI, build the unit of work from a scope you own, or let `DataUnitOfWorkFactory` create both:
+
+```csharp
+await using IDataConnectionScope scope = scopeFactory.CreateScope();
+await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope, sqlServiceAccessor);
 ```
 
 ## Dependency Injection
 
-The package provides registrations for SQL builders, connection factories, connection scopes, repositories, units of work, SQL mappers, and command interceptors through `Microsoft.Extensions.DependencyInjection`.
-
-PostgreSQL example:
+`AddXData` registers a database in one call: its connections, a scoped connection scope shared by its unit of work and
+repositories, the SQL builder of its dialect, the repositories you add, its interceptors and telemetry.
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
-using System.Data;
 
-services.AddXDataConnectionPostgreSql(connectionString);
-services.AddXDataConnectionScopeFactory();
-services.AddXDataConnectionScope();
-services.AddXDataSqlServiceAccessorFor(SqlDialect.PostgreSql);
-services.AddXDataUnitOfWork();
-services.AddXDataRepository<Order>();
+DbProviderFactories.RegisterFactory("Npgsql", NpgsqlFactory.Instance);
+
+services.AddXData(data => data
+    .UsePostgreSql(connectionString)
+    .ConfigureSqlBuilder(options => options.UseRelationalNullSemantics = true)
+    .AddRepository<Order>()
+    .AddLogging());
 ```
 
-The minimum registrations are a connection factory, connection scope factory/scope, SQL service accessor, and repository. `AddXDataUnitOfWork` is required only when the application resolves `IDataUnitOfWork`.
-
-| Method | Purpose |
+| `DataBuilder` method | Purpose |
 |---|---|
-| `AddXDataConnectionMsSqlServer`, `AddXDataConnectionPostgreSql`, `AddXDataConnectionMySql`, `AddXDataConnectionOracle`, `AddXDataConnectionSQLite` | Registers the database connection factory |
-| `AddXDataConnectionScopeFactory` and `AddXDataConnectionScope` | Registers scoped command/transaction infrastructure |
-| `AddXDataSqlServiceAccessorFor(SqlDialect)` | Registers the dialect SQL builder and `DataSqlMapper` |
-| `AddXDataRepository<TEntity>` | Registers `IDataRepository<TEntity>` using `DataRepository<TEntity>` |
-| `AddXDataRepository<TService, TImplementation>` | Registers a custom repository implementation |
-| `AddXDataUnitOfWork` | Registers `IDataUnitOfWork` with command interception |
-| `AddXDataCommandInterceptor<TInterceptor>` | Replaces the default command interceptor |
+| `UseDataSource(DbDataSource, SqlDialect)` | Connections from a data source you built (`NpgsqlDataSource`, …), not disposed by the library |
+| `UseSqlServer`, `UsePostgreSql`, `UseMySql`, `UseOracle`, `UseSqlite(connectionString)` | Connections from the registered provider |
+| `UseConnectionStringName(name)` | Connection string read from `IConfiguration`, with `Provider=` |
+| `ConfigureSqlBuilder(…)` | SQL builder options of this database |
+| `AddRepository<TEntity>()`, `AddRepository<TService, TImplementation>()` | Scoped repositories over this database's scope |
+| `AddInterceptor<TInterceptor>()`, `AddLogging(…)` | Interceptors of this database, run in order |
+| `ConfigureTelemetry(…)` | Telemetry options (`RecordCommandText`) |
 
-Use the keyed overloads when the application has more than one connection or data-access configuration.
+Exactly one `Use…` call is required. The individual `AddXData*` methods (`AddXDataConnectionPostgreSql`,
+`AddXDataConnectionScopeFactory`, `AddXDataConnectionScope`, `AddXDataSqlServiceAccessorFor`, `AddXDataUnitOfWork`,
+`AddXDataRepository<TEntity>`, `AddXDataCommandInterceptor<TInterceptor>`, …) still work for finer control;
+`AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor. The repository overloads that
+take a scope factory give their repository its own connection, outside the unit of work.
+
+### Multiple databases
+
+Register each additional database under a key; every service it registers is keyed, so it never shares a scope, a
+SQL builder or interceptors with another database:
+
+```csharp
+services.AddXData("reporting", data => data
+    .UseSqlServer(reportingConnectionString)
+    .AddRepository<SalesFigure>());
+
+public sealed class SalesReport([FromKeyedServices("reporting")] IDataRepository<SalesFigure> figures) { }
+```
+
+### Interceptors
+
+Every interceptor added — `AddInterceptor<T>()` on the builder, or `AddXDataCommandInterceptor<T>()` — runs in
+registration order through a `DataCommandInterceptorChain`. An interceptor that throws is logged through
+`ILogger<DataCommandInterceptorChain>` and skipped; the next one still runs, and the command's outcome never changes.
+
+### Telemetry
+
+Each command emits a client span (`ActivitySource` `Xpandables.Data`) and a `db.client.operation.duration` measurement
+(`Meter` `Xpandables.Data`), with the OpenTelemetry database attributes `db.system.name`, `db.operation.name`,
+`db.collection.name` and `error.type`. Nothing is created unless something listens:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource("Xpandables.Data"))
+    .WithMetrics(metrics => metrics.AddMeter("Xpandables.Data"));
+```
+
+The SQL text (`db.query.text`) is recorded only with `ConfigureTelemetry(options => options.RecordCommandText = true)`;
+parameter values never are.
 
 ### Trimming and Native AOT
 

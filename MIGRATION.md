@@ -105,6 +105,15 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | An interceptor that threw to veto a command | Validate before calling the repository; interceptor exceptions are traced and ignored |
 | Generic code over `IDataRepository<T>` in a trimmed or AOT application (IL2091/IL2026/IL3050 now) | Annotate `T` with `DynamicallyAccessedMembers(PublicConstructors \| PublicParameterlessConstructor \| PublicProperties)` and the calling member with `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]` |
 | Relying on `QueryRawAsync(sql, selector)` mapping DTO columns by name | The selector now runs on the materialised entity; select the entity's columns |
+| A unit of work resolved from DI that you expected to have its own connection | It shares the request's `IDataConnectionScope` with injected repositories; register a repository with a scope factory to give it its own connection |
+| `AddXDataUnitOfWork()` relied on to register the logging interceptor | Add `AddXDataCommandInterceptor()` (or `DataBuilder.AddLogging()`) explicitly |
+| Code that expected `BeginTransaction(Async)` to throw inside an active transaction | It joins; check `IDataConnectionScope.HasActiveTransaction` to detect nesting; an inner rollback makes the outer commit throw |
+| The implicit `IsolationLevel.ReadCommitted` of `BeginTransaction(Async)` | Pass `IsolationLevel.ReadCommitted` explicitly; the default is now the provider's (`Unspecified`) |
+| `AddXDataCommandInterceptor<T>()` used to replace an interceptor | It adds `T` to the chain; remove the interceptor you no longer want from the registrations |
+| Comparing `DataConnectionFactory.ConnectionString` with the configured text | Compare `DataSource.ConnectionString` (providers may normalise it) |
+| Catching `ObjectDisposedException` from a second commit/rollback | Catch `InvalidOperationException` |
+| `new DataUnitOfWork(null!, accessor)` | Cast `null` to `IDataConnectionScope` or `IDataConnectionScopeFactory` |
+| Several `AddXData*` calls per database, or keyed registrations assembled by hand | `services.AddXData(data => data.UsePostgreSql(cs).AddRepository<Order>())`, keyed with `AddXData("key", …)` |
 
 Results change where they were wrong: string `+`, `Math.Log`, PostgreSQL `Millisecond`/`Second`, SQLite and Oracle case
 handling, `enum.ToString() == "Name"`, and a text enum column stores the enum's name. Inserts skip `[Timestamp]` and
