@@ -992,6 +992,17 @@ writes its text into the SQL as is; a value computed at run time could come from
 **Migration.** Add `MidpointRounding.AwayFromZero` to `Math.Round`; move an `IndexOf` start index into `Substring`;
 pass the text of `SqlFunctions.Exists` as a literal, or use a subquery source for a value computed at run time.
 
+### Predicates over different joined entities are combined in one lambda (Xpandables.Data)
+
+`Where<TJoin>`, `OrWhere<TJoin>` and `WhereNot<TJoin>` no longer build a delegate type at run time, so they lose
+`[RequiresDynamicCode]`. The combined predicate reuses the delegate type of one of the lambdas; two calls naming
+different joined entities, for example `.Where<Order>((p, o) => …).Where<Category>((p, c) => …)`, now throw
+`NotSupportedException`.
+
+**Why.** Native AOT cannot create `Func<TData, TJoin1, TJoin2, bool>` from types known only at run time.
+
+**Migration.** Write the condition in one lambda: `.Where<Order, Category>((p, o, c) => … && …)`.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

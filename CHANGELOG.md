@@ -342,6 +342,11 @@
   `LIKE … ESCAPE '\'` literal is escaped (new `EscapeStringLiteral` hook). `DataSqlBuilderOptions` are validated.
   Translation time is linear in the size of the expression (it was quadratic). See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `DataSqlBuilderBase`, the five dialect builders, `DataSqlBuilderFactory`, `AddXDataSqlBuilderOptions` and
+  the joined `Where`/`OrWhere`/`WhereNot` overloads are no longer `[RequiresDynamicCode]`: building SQL is Native AOT
+  safe (constant folding interprets, it does not compile). `DataQuery.For` roots the `decimal` operators, so
+  `p => p.Price > 15m` works after trimming. Two joined predicates naming different entities must be written in one
+  lambda. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

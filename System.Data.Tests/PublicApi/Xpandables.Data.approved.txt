@@ -57,7 +57,6 @@
             where TImplementation :  class, TRepository { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TBuilder :  class, System.Data.IDataSqlBuilder { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilderOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataSqlBuilderOptions>? configure = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
@@ -326,8 +325,10 @@ namespace System.Data
             where TData :  class { }
         public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
         public static System.Data.DataQueryBuilder<TData> For<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>()
             where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
         public static System.Data.DataQueryBuilder<TData> For<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(System.Data.DataQuerySource source)
             where TData :  class { }
     }
@@ -441,7 +442,6 @@ namespace System.Data
         public System.Data.DataQueryBuilder<TData> LeftJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> OrWhere(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
         public System.Data.DataQueryBuilder<TData> OrWhere<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
@@ -525,20 +525,16 @@ namespace System.Data
         public System.Data.DataQueryBuilder<TData> ThenByDescending<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
         public System.Data.DataQueryBuilder<TData> Top(int count) { }
         public System.Data.DataQueryBuilder<TData> Where(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
         public System.Data.DataQueryBuilder<TData> Where<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
             where TJoin :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
         public System.Data.DataQueryBuilder<TData> Where<TJoin1, TJoin2>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, bool>> predicate)
             where TJoin1 :  class
             where TJoin2 :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
         public System.Data.DataQueryBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
             where TJoin1 :  class
             where TJoin2 :  class
             where TJoin3 :  class { }
         public System.Data.DataQueryBuilder<TData> WhereNot(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
         public System.Data.DataQueryBuilder<TData> WhereNot<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
             where TJoin :  class { }
     }
@@ -601,7 +597,6 @@ namespace System.Data
         protected void ThrowIfDisposed() { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public abstract class DataSqlBuilderBase : System.Data.IDataSqlBuilder
     {
         protected DataSqlBuilderBase() { }
@@ -736,7 +731,6 @@ namespace System.Data
             public System.Type EntityType { get; }
         }
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
     public sealed class DataSqlBuilderFactory : System.Data.IDataSqlBuilderFactory
     {
         public DataSqlBuilderFactory() { }
@@ -1100,7 +1094,6 @@ namespace System.Data
     {
         System.Data.DbType MapClrTypeToDbType(System.Type? clrType);
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class LiteDataSqlBuilder : System.Data.DataSqlBuilderBase
     {
         public LiteDataSqlBuilder() { }
@@ -1131,7 +1124,6 @@ namespace System.Data
         protected override string TranslateTrimEnd(string operand, string characters, int count) { }
         protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class MsDataSqlBuilder : System.Data.DataSqlBuilderBase
     {
         public MsDataSqlBuilder() { }
@@ -1150,7 +1142,6 @@ namespace System.Data
         protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class MyDataSqlBuilder : System.Data.DataSqlBuilderBase
     {
         public MyDataSqlBuilder() { }
@@ -1179,7 +1170,6 @@ namespace System.Data
         protected override string TranslateTrimEnd(string operand, string characters, int count) { }
         protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilderBase
     {
         public OracleDataSqlBuilder() { }
@@ -1218,7 +1208,6 @@ namespace System.Data
         public bool Descending { get; init; }
         public System.Linq.Expressions.LambdaExpression KeySelector { get; init; }
     }
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
     public sealed class PostgreDataSqlBuilder : System.Data.DataSqlBuilderBase
     {
         public PostgreDataSqlBuilder() { }

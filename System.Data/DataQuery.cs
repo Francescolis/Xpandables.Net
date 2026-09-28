@@ -46,6 +46,7 @@ public static class DataQuery
 	/// </summary>
 	/// <typeparam name="TData">The type of data to query.</typeparam>
 	/// <returns>A new query builder instance.</returns>
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
 	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
 		where TData : class
 		=> new(
@@ -73,6 +74,7 @@ public static class DataQuery
 	/// Its columns must match the properties of <typeparamref name="TData"/>.
 	/// </param>
 	/// <returns>A new query builder instance.</returns>
+	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
 	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(DataQuerySource source)
 		where TData : class
 	{
@@ -389,7 +391,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <see cref="LeftJoin{TJoin}"/>, <see cref="RightJoin{TJoin}"/>, <see cref="FullJoin{TJoin}"/> or
 	/// <see cref="CrossJoin{TJoin}"/> call, in the same order as the lambda parameters.
 	/// </remarks>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> Where<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
@@ -402,7 +403,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <typeparam name="TJoin2">The second joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> Where<TJoin1, TJoin2>(Expression<Func<TData, TJoin1, TJoin2, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -417,7 +417,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <typeparam name="TJoin3">The third joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
 	/// <returns>The same builder with the predicate applied.</returns>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(Expression<Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -447,7 +446,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <remarks>
 	/// The <c>OR</c> applies to the whole accumulated predicate. See <see cref="OrWhere(Expression{Func{TData, bool}})"/>.
 	/// </remarks>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> OrWhere<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
@@ -467,7 +465,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <typeparam name="TJoin">The joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression to negate.</param>
 	/// <returns>The same builder with the negated predicate applied.</returns>
-	[RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
 	public DataQueryBuilder<TData> WhereNot<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
@@ -480,7 +477,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		ArgumentNullException.ThrowIfNull(predicate);
 
 		LambdaExpression incoming = negate
-			? MakeLambda(Expression.Not(predicate.Body), predicate.Parameters)
+			? Expression.Lambda(predicate.Type, Expression.Not(predicate.Body), predicate.Parameters)
 			: predicate;
 
 		_predicate = _predicate is null
@@ -489,24 +486,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 
 		return this;
 	}
-
-	/// <summary>
-	/// Builds a predicate lambda, preferring the statically-typed overload so that the common
-	/// single-entity case stays AOT-safe.
-	/// </summary>
-	private static LambdaExpression MakeLambda(Expression body, IReadOnlyList<ParameterExpression> parameters)
-		=> parameters.Count == 1 && parameters[0].Type == typeof(TData)
-			? Expression.Lambda<Func<TData, bool>>(body, parameters[0])
-			: BuildJoinedLambda(body, parameters);
-
-	/// <summary>
-	/// Builds a predicate lambda over more than one entity, whose delegate type is only known at runtime.
-	/// </summary>
-	[UnconditionalSuppressMessage("AOT", "IL3050:Requires dynamic code",
-		Justification = "A parameter list that is not a single TData can only come from the joined " +
-			"Where/OrWhere/WhereNot overloads, which are themselves annotated RequiresDynamicCode.")]
-	private static LambdaExpression BuildJoinedLambda(Expression body, IReadOnlyList<ParameterExpression> parameters)
-		=> Expression.Lambda(body, parameters);
 
 	/// <summary>
 	/// Adds an inner join to the query.
@@ -1191,10 +1170,6 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		LambdaExpression right,
 		ExpressionType combineWith)
 	{
-		// The merged list stays at exactly one parameter unless one of the two lambdas carried a join
-		// parameter, because only parameters after index 0 are added. That is what lets BuildJoinedLambda
-		// suppress IL3050: a merged count above one implies the predicate entered through a joined
-		// Where/OrWhere/WhereNot overload, and those are annotated RequiresDynamicCode.
 		ParameterExpression baseParameter = Expression.Parameter(typeof(TData), "x");
 		var merged = new List<ParameterExpression> { baseParameter };
 		var byType = new Dictionary<Type, ParameterExpression>();
@@ -1233,7 +1208,18 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 			? Expression.OrElse(leftBody, rightBody)
 			: Expression.AndAlso(leftBody, rightBody);
 
-		return MakeLambda(combined, merged);
+		// The delegate type is taken from one of the two lambdas, never built at run time (Native AOT):
+		// the merged parameters must be those of one side.
+		LambdaExpression shape = SameParameterTypes(left, merged) ? left
+			: SameParameterTypes(right, merged) ? right
+			: throw new NotSupportedException(
+				"Predicates over different joined entities cannot be combined across calls: write them in one lambda, " +
+				"for example Where<TJoin1, TJoin2>((x, a, b) => ...).");
+
+		return Expression.Lambda(shape.Type, combined, merged);
+
+		static bool SameParameterTypes(LambdaExpression lambda, List<ParameterExpression> parameters) =>
+			lambda.Parameters.Select(parameter => parameter.Type).SequenceEqual(parameters.Select(parameter => parameter.Type));
 	}
 
 	private static Expression ReplaceParameters(
