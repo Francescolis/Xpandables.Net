@@ -24,8 +24,9 @@ namespace System.Data;
 /// </summary>
 /// <remarks>
 /// The shape is the pre-order list of every node's type and result type, with the members, methods and constructors
-/// the node refers to, parameters numbered by first appearance and constants numbered by slot. Members are compared by
-/// identity, so two methods of the same name on different types never share a shape.
+/// the node refers to and an end marker after each node's children (so a variable number of children cannot shift into
+/// a sibling), the selector's parameters numbered in declaration order and constants numbered by slot. Members are
+/// compared by identity, so two methods of the same name on different types never share a shape.
 /// </remarks>
 internal sealed class SelectorShape : IEquatable<SelectorShape>
 {
@@ -52,13 +53,17 @@ internal sealed class SelectorShape : IEquatable<SelectorShape>
 	/// <param name="expression">The expression to take apart (a selector body, or a whole lambda).</param>
 	/// <param name="constants">The <c>object?[]</c> parameter the rewritten expression reads its constants from.</param>
 	/// <param name="replacements">The parameters to replace, and what replaces each.</param>
+	/// <param name="parameters">The selector's parameters, numbered in this order before the expression is visited:
+	/// numbering them by first appearance would give <c>(a, b) =&gt; F(a, b)</c> and <c>(a, b) =&gt; F(b, a)</c> one shape.</param>
 	/// <returns>The shape, the constants and the rewritten expression.</returns>
 	public static (SelectorShape Shape, object?[] Constants, Expression Rewritten) Create(
 		Expression expression,
 		ParameterExpression constants,
-		IReadOnlyDictionary<ParameterExpression, Expression> replacements)
+		IReadOnlyDictionary<ParameterExpression, Expression> replacements,
+		IReadOnlyList<ParameterExpression> parameters)
 	{
 		var writer = new Writer(constants, replacements);
+		writer.Declare(parameters);
 		Expression rewritten = writer.Visit(expression)!;
 		return (new SelectorShape([.. writer.Tokens]), [.. writer.Constants], rewritten);
 	}
@@ -90,11 +95,23 @@ internal sealed class SelectorShape : IEquatable<SelectorShape>
 
 	private sealed class Writer(ParameterExpression constants, IReadOnlyDictionary<ParameterExpression, Expression> replacements) : ExpressionVisitor
 	{
+		/// <summary>Closes a node's children.</summary>
+		private static readonly object _end = new();
+
 		private readonly Dictionary<ParameterExpression, int> _parameters = [];
 
 		public List<object?> Tokens { get; } = [];
 
 		public List<object?> Constants { get; } = [];
+
+		public void Declare(IReadOnlyList<ParameterExpression> parameters)
+		{
+			foreach (ParameterExpression parameter in parameters)
+			{
+				Tokens.Add(parameter.Type);
+				_parameters.TryAdd(parameter, _parameters.Count);
+			}
+		}
 
 		public override Expression? Visit(Expression? node)
 		{
@@ -106,7 +123,9 @@ internal sealed class SelectorShape : IEquatable<SelectorShape>
 
 			Tokens.Add(node.NodeType);
 			Tokens.Add(node.Type);
-			return base.Visit(node);
+			Expression? visited = base.Visit(node);
+			Tokens.Add(_end);
+			return visited;
 		}
 
 		protected override Expression VisitConstant(ConstantExpression node)
@@ -195,13 +214,17 @@ internal sealed class SelectorShape : IEquatable<SelectorShape>
 		{
 			Tokens.Add(node.BindingType);
 			Tokens.Add(node.Member);
-			return base.VisitMemberBinding(node);
+			MemberBinding visited = base.VisitMemberBinding(node);
+			Tokens.Add(_end);
+			return visited;
 		}
 
 		protected override ElementInit VisitElementInit(ElementInit node)
 		{
 			Tokens.Add(node.AddMethod);
-			return base.VisitElementInit(node);
+			ElementInit visited = base.VisitElementInit(node);
+			Tokens.Add(_end);
+			return visited;
 		}
 	}
 }

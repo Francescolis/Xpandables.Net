@@ -105,6 +105,26 @@ public sealed class DataRecordGenerationTests
 	}
 
 	[DataRecord]
+	public sealed class NumericLine
+	{
+		public int Id { get; set; }
+
+		public long Count { get; set; }
+
+		public decimal Price { get; set; }
+	}
+
+	/// <summary>A record whose columns share a best common type still hands each value over as its own type.</summary>
+	[Fact]
+	public void GetValue_KeepsEachColumnsType()
+	{
+		var line = new NumericLine { Id = 1, Count = 2, Price = 3.5m };
+		DataRecordMetadata<NumericLine> metadata = DataRecords.Get<NumericLine>();
+
+		Assert.Equal([typeof(int), typeof(long), typeof(decimal)], Enumerable.Range(0, 3).Select(column => metadata.GetValue(line, column)!.GetType()));
+	}
+
+	[DataRecord]
 	public sealed class ParityInit
 	{
 		public int Id { get; init; }

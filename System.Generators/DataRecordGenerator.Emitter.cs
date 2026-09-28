@@ -199,7 +199,9 @@ public sealed partial class DataRecordGenerator
 			sb.AppendLine("        {");
 			for (int i = 0; i < record.Columns.Length; i++)
 			{
-				sb.Append("            ").Append(i.ToString(CultureInfo.InvariantCulture)).Append(" => record.").Append(record.Columns[i].PropertyName).AppendLine(",");
+				// Cast each arm: without it the switch takes the arms' best common type, and an int key of a record that
+				// also has a decimal column would come back as a decimal.
+				sb.Append("            ").Append(i.ToString(CultureInfo.InvariantCulture)).Append(" => (object?)record.").Append(record.Columns[i].PropertyName).AppendLine(",");
 			}
 
 			sb.AppendLine("            _ => throw new global::System.ArgumentOutOfRangeException(nameof(column)),");

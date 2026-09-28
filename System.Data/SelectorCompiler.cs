@@ -71,7 +71,7 @@ internal static class SelectorCompiler
 		Expression replacement = original.Type == typeof(TData) ? entity : Expression.Convert(entity, original.Type);
 
 		(SelectorShape shape, object?[] values, Expression body) = SelectorShape.Create(
-			selector.Body, constants, new Dictionary<ParameterExpression, Expression> { [original] = replacement });
+			selector.Body, constants, new Dictionary<ParameterExpression, Expression> { [original] = replacement }, [original]);
 
 		var compiled = (Func<object?[], TData, TResult>)GetOrCompile((shape, Kind.Client, typeof(TResult)), () =>
 			Expression.Lambda<Func<object?[], TData, TResult>>(Convert(body, typeof(TResult)), constants, entity));
@@ -93,7 +93,7 @@ internal static class SelectorCompiler
 			replacements[parameter] = Expression.Convert(Expression.ArrayIndex(entities, Expression.Constant(i)), parameter.Type);
 		}
 
-		(SelectorShape shape, object?[] values, Expression body) = SelectorShape.Create(selector.Body, constants, replacements);
+		(SelectorShape shape, object?[] values, Expression body) = SelectorShape.Create(selector.Body, constants, replacements, selector.Parameters);
 
 		var compiled = (Func<object?[], object?[], object>)GetOrCompile((shape, Kind.ClientMulti, typeof(object)), () =>
 			Expression.Lambda<Func<object?[], object?[], object>>(Convert(body, typeof(object)), constants, entities));
@@ -113,7 +113,7 @@ internal static class SelectorCompiler
 
 		// The arguments become column reads, so the constants the shape lifts out are never read.
 		ParameterExpression constants = Expression.Parameter(typeof(object?[]), "constants");
-		(SelectorShape shape, _, _) = SelectorShape.Create(selector, constants, new Dictionary<ParameterExpression, Expression>());
+		(SelectorShape shape, _, _) = SelectorShape.Create(selector, constants, new Dictionary<ParameterExpression, Expression>(), []);
 
 		return (Func<DbDataReader, TResult>)GetOrCompile((shape, Kind.Server, typeof(TResult)), () =>
 		{

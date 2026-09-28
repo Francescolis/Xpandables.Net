@@ -86,6 +86,30 @@ public sealed class SelectorCacheTests
 		Assert.Equal("B1", MapFirst(DataQuery.For<Note>().Select(n => B.Map(n))));
 	}
 
+	private static string Pack(string[] parts) => string.Join("|", parts);
+
+	[Fact]
+	public void NestedArraysOfDifferentLengths_AreDifferentShapes()
+	{
+		Assert.Equal("t,t|t", MapFirst(DataQuery.For<Note>().Select(n => Pack(new[] { string.Join(",", new[] { n.Text, n.Text }), n.Text }))));
+		Assert.Equal("t|t|t", MapFirst(DataQuery.For<Note>().Select(n => Pack(new[] { string.Join(",", new[] { n.Text }), n.Text, n.Text }))));
+	}
+
+	[Fact]
+	public void SwappedJoinParameters_AreDifferentShapes()
+	{
+		MethodInfo clientMulti = _compiler.GetMethod("ClientMulti", BindingFlags.Public | BindingFlags.Static)!;
+		Expression<Func<Note, Note, string>> ordered = (a, b) => Tag(a, b.Text);
+		Expression<Func<Note, Note, string>> swapped = (a, b) => Tag(b, a.Text);
+		object?[] entities = [new Note { Id = 1, Text = "one" }, new Note { Id = 2, Text = "two" }];
+
+		var first = (Func<object?[], object>)clientMulti.Invoke(null, [ordered])!;
+		var second = (Func<object?[], object>)clientMulti.Invoke(null, [swapped])!;
+
+		Assert.Equal("1two", first(entities));
+		Assert.Equal("2one", second(entities));
+	}
+
 	[Fact]
 	public void Cache_IsBounded()
 	{
