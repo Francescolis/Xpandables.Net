@@ -354,6 +354,14 @@ namespace System.Data
         public virtual System.Threading.Tasks.ValueTask CommandExecutingAsync(System.Data.DataCommandContext context, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.ValueTask CommandFailedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, System.Exception exception, System.Threading.CancellationToken cancellationToken = default) { }
     }
+    public sealed class DataCommandInterceptorChain : System.Data.IDataCommandInterceptor
+    {
+        public DataCommandInterceptorChain(System.Collections.Generic.IEnumerable<System.Data.IDataCommandInterceptor> interceptors, Microsoft.Extensions.Logging.ILogger<System.Data.DataCommandInterceptorChain>? logger = null, System.Data.DataTelemetryOptions? telemetry = null) { }
+        public System.Data.DataTelemetryOptions Telemetry { get; }
+        public System.Threading.Tasks.ValueTask CommandExecutedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, int? rowsAffected, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask CommandExecutingAsync(System.Data.DataCommandContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.ValueTask CommandFailedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, System.Exception exception, System.Threading.CancellationToken cancellationToken = default) { }
+    }
     public sealed class DataCommandInterceptorOptions
     {
         public DataCommandInterceptorOptions() { }
@@ -938,6 +946,11 @@ namespace System.Data
         public DataSqlServiceAccessorFactory(System.Data.IDataSqlMapper sqlMapper, System.Data.IDataSqlBuilderFactory sqlBuilderFactory) { }
         public System.Data.IDataSqlServiceAccessor Create(System.Data.SqlDialect sqlDialect) { }
         public System.Data.IDataSqlServiceAccessor Create(string providerInvariantName) { }
+    }
+    public sealed class DataTelemetryOptions
+    {
+        public DataTelemetryOptions() { }
+        public bool RecordCommandText { get; set; }
     }
     public sealed class DataTransaction : System.Data.IDataTransaction, System.IAsyncDisposable, System.IDisposable
     {

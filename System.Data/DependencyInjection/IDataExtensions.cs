@@ -19,6 +19,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace Microsoft.Extensions.DependencyInjection;
@@ -470,8 +472,7 @@ public static class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.Configure(configure ?? (_ => { }));
-		services.TryAddSingleton<IDataCommandInterceptor, DataLoggingCommandInterceptor>();
-		return services;
+		return AddInterceptor<DataLoggingCommandInterceptor>(services, databaseKey: null);
 	}
 
 	/// <summary>
@@ -486,8 +487,40 @@ public static class IDataExtensions
 		where TInterceptor : class, IDataCommandInterceptor
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.Replace(ServiceDescriptor.Singleton<IDataCommandInterceptor, TInterceptor>());
-		return services;
+		return AddInterceptor<TInterceptor>(services, databaseKey: null);
+	}
+
+	/// <summary>The service key of the members of a database's interceptor chain (<see langword="null"/>: the default database).</summary>
+	private sealed record DataInterceptorKey(object? DatabaseKey);
+
+	/// <summary>
+	/// Adds <typeparamref name="TInterceptor"/> to a database's interceptor chain — once per type — and registers the
+	/// chain as the <see cref="IDataCommandInterceptor"/> its repositories and unit of work receive.
+	/// </summary>
+	private static IServiceCollection AddInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(
+		IServiceCollection services,
+		object? databaseKey)
+		where TInterceptor : class, IDataCommandInterceptor
+	{
+		services.TryAddEnumerable(ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor, TInterceptor>(new DataInterceptorKey(databaseKey)));
+		return AddInterceptorChain(services, databaseKey);
+	}
+
+	/// <summary>
+	/// Registers the chain of a database's interceptors as its <see cref="IDataCommandInterceptor"/>, replacing a single
+	/// interceptor registered before (the members are keyed, so they never replace one another).
+	/// </summary>
+	private static IServiceCollection AddInterceptorChain(IServiceCollection services, object? databaseKey)
+	{
+		var membersKey = new DataInterceptorKey(databaseKey);
+		DataCommandInterceptorChain Create(IServiceProvider provider) => new(
+			provider.GetKeyedServices<IDataCommandInterceptor>(membersKey),
+			provider.GetService<ILogger<DataCommandInterceptorChain>>(),
+			provider.GetService<IOptions<DataTelemetryOptions>>()?.Value);
+
+		return databaseKey is null
+			? services.Replace(ServiceDescriptor.Singleton<IDataCommandInterceptor>(Create))
+			: services.Replace(ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor>(databaseKey, (provider, _) => Create(provider)));
 	}
 
 	/// <summary>

@@ -805,6 +805,11 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		{
 			await callback().ConfigureAwait(false);
 		}
+		catch (OperationCanceledException cancelled)
+		{
+			Trace.TraceInformation(
+				$"The command interceptor '{_interceptor.GetType().Name}' was cancelled on {context.OperationType} [{context.EntityTypeName}]: {cancelled.Message}");
+		}
 		catch (Exception exception)
 		{
 			// No SQL text or parameter values: they may hold personal data.

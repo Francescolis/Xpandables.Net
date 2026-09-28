@@ -407,6 +407,9 @@
   with injected repositories and `GetRepository<T>()`; new `DataUnitOfWork(IDataConnectionScope, …)` constructor;
   `AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor, and no longer forces the
   logging interceptor. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `DataCommandInterceptorChain`: every interceptor added with `AddXDataCommandInterceptor<T>()` (or the
+  logging one) runs in order, isolated, failures logged through `ILogger` (cancellations at Debug);
+  `DataTelemetryOptions` (`RecordCommandText`). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

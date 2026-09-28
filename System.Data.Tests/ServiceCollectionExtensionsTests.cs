@@ -221,7 +221,8 @@ public sealed class ServiceCollectionExtensionsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXDataCommandInterceptor();
-		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor));
+		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor) && !s.IsKeyedService);
+		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor) && s.IsKeyedService);
 	}
 
 	[Fact]
@@ -233,7 +234,8 @@ public sealed class ServiceCollectionExtensionsTests
 			options.EnableSensitiveDataLogging = true;
 			options.SlowCommandThreshold = TimeSpan.FromSeconds(1);
 		});
-		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor));
+		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor) && !s.IsKeyedService);
+		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor) && s.IsKeyedService);
 	}
 
 	[Fact]
@@ -247,7 +249,8 @@ public sealed class ServiceCollectionExtensionsTests
 	{
 		var services = new ServiceCollection();
 		services.AddXDataCommandInterceptor<DataCommandInterceptor>();
-		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor));
+		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor) && !s.IsKeyedService);
+		Assert.Single(services, s => s.ServiceType == typeof(IDataCommandInterceptor) && s.IsKeyedService);
 	}
 
 	[Fact]

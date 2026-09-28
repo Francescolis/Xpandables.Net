@@ -1164,6 +1164,18 @@ injected repositories wrote.
 **Migration.** Resolve repositories either way: they now share the unit of work's scope. Register
 `AddXDataCommandInterceptor()` if you relied on `AddXDataUnitOfWork()` adding the logging interceptor.
 
+### Interceptors form a chain: `AddXDataCommandInterceptor<T>` adds instead of replacing (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `AddXDataCommandInterceptor<T>()` replaced the registered `IDataCommandInterceptor`: only the last one ran | Every interceptor added runs, in registration order, through a `DataCommandInterceptorChain` registered as the `IDataCommandInterceptor` |
+| An interceptor that threw was traced by the repository | The chain logs it with `ILogger<DataCommandInterceptorChain>` (warning, EventId 10; a cancellation at Debug, EventId 11) and still runs the next interceptor |
+
+**Why.** Logging, auditing and metrics are separate concerns; each needs its own interceptor.
+
+**Migration.** Remove workarounds that combined interceptors by hand. An interceptor registered directly as
+`IDataCommandInterceptor` (without `AddXDataCommandInterceptor`) is replaced by the chain once one is added through it.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
