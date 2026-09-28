@@ -368,6 +368,11 @@
   before (a COUNT), during (from the first row) and after enumeration — it used to be unknown while the page streamed.
   DISTINCT, GROUP BY and compiled queries count before the page is read; an empty page counts after it. The page and
   size come from `Pagination.FromSkipTake`.
+- **Fixed** interceptor isolation (a throwing interceptor is traced and ignored; the failure callback gets
+  `CancellationToken.None`), one read loop for every query method, `ArgumentNullException` for a null accessor, and
+  readable log text: `DataLoggingCommandInterceptor` templates used U+FFFD where a dash was meant, and
+  `IDataCommandInterceptor.cs` was saved as Windows-1252; both are UTF-8 now. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

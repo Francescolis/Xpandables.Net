@@ -17,7 +17,7 @@ public sealed class DataRepositoryTests
 	{
 		using var scope = new DataConnectionScope(new FakeRepoConnection(), SqlDialect.SqlServer);
 
-		Assert.Throws<NullReferenceException>(() =>
+		Assert.Throws<ArgumentNullException>(() =>
 			new DataRepository<RepoEntity>(scope, null!));
 	}
 
@@ -363,6 +363,8 @@ public sealed class FakeRepoConnection : DbConnection
 			return scalar;
 		});
 	}
+
+	public void SetNextFailure(Exception exception) => _behaviors.Enqueue(_ => throw exception);
 
 	public void SetNextNonQuery(int rows)
 	{

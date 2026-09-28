@@ -1035,6 +1035,22 @@ unmatched query must select columns named after its properties.
 **Migration.** None for correct code. A caller that relied on `QuerySingleAsync` reading every row gets the same
 exception on the second row. Oracle `BuildInsertBatch` emits `INSERT ALL … SELECT 1 FROM DUAL`.
 
+### An interceptor that throws no longer fails the command (Xpandables.Data)
+
+`DataRepository` runs every command between the `IDataCommandInterceptor` callbacks through one helper:
+
+- an exception thrown by `CommandExecutingAsync`, `CommandExecutedAsync` or `CommandFailedAsync` is written to
+  `System.Diagnostics.Trace` (without SQL text or parameter values) and ignored. Before, a throwing
+  `CommandExecutedAsync` turned a successful command into a failure, called `CommandFailedAsync` for it and leaked the
+  open reader;
+- `CommandFailedAsync` receives `CancellationToken.None`, so a cancelled command is still reported;
+- `new DataRepository<T>(scope, null)` throws `ArgumentNullException` (was `NullReferenceException`).
+
+**Why.** Logging and telemetry observe a command; they must not decide its outcome.
+
+**Migration.** An interceptor used to veto commands must throw from somewhere else (for example validate before
+calling the repository). Listen to `Trace` to see interceptor failures.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
