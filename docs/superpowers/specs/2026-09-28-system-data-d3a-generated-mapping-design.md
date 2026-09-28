@@ -13,8 +13,9 @@ not the application is published with Native AOT; publishing with AOT is the app
 
 After D3a:
 
-- System.Data has no `[RequiresUnreferencedCode]`, `[RequiresDynamicCode]` or `[DynamicallyAccessedMembers]` in its
-  public API, and builds with `IsAotCompatible=true`;
+- System.Data has no `[RequiresUnreferencedCode]` or `[RequiresDynamicCode]` in its public API, and no
+  `[DynamicallyAccessedMembers]` except `PublicConstructors` on the implementation types it hands to
+  Microsoft.Extensions.DependencyInjection (which requires it); it builds with `IsAotCompatible=true`;
 - entity and result types are described by generated metadata (`[DataRecord]`);
 - rows are read by generated readers, with column ordinals resolved once per reader;
 - repositories can update and delete an entity by its key with optimistic concurrency;
@@ -96,6 +97,8 @@ public abstract class DataRecordMetadata            // non-generic view, for joi
     public string? Schema { get; }
     public IReadOnlyList<DataColumnMetadata> Columns { get; }
     public IReadOnlyList<DataColumnMetadata> Keys { get; }
+    public IReadOnlyList<DataConstructorMetadata> Constructors { get; }   // public constructors with parameters
+    public bool HasParameterlessConstructor { get; }
     public abstract object ReadObject(DbDataReader reader, DataRecordPlan plan);
     public abstract object? GetValueObject(object record, int column);
 }
@@ -107,7 +110,10 @@ public abstract class DataRecordMetadata<T> : DataRecordMetadata
 }
 public sealed record DataColumnMetadata(
     string PropertyName, string ColumnName, Type ClrType, string? SqlTypeName, bool IsNullable,
-    bool IsKey, DataColumnGeneration Generation, bool IsConcurrencyToken);
+    bool IsKey, DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite);
+public sealed record DataConstructorMetadata(
+    IReadOnlyList<string> ParameterNames,
+    IReadOnlyList<int> ParameterColumns);   // index in Columns of the property named like the parameter, or -1
 public enum DataColumnGeneration { None, Identity, Computed, RowVersion }
 public static class DataRecords
 {
@@ -116,7 +122,13 @@ public static class DataRecords
     public static DataRecordMetadata Get(Type recordType);
     public static bool TryGet(Type recordType, [NotNullWhen(true)] out DataRecordMetadata? metadata);
 }
-public sealed class DataRecordPlan { /* column ordinal per metadata column, -1 when absent */ }
+public sealed class DataRecordPlan
+{
+    public static DataRecordPlan Create(DataRecordMetadata metadata, DbDataReader reader, int start = 0, int end = -1);
+    public int Constructor { get; }                 // -1: parameterless; else index in metadata.Constructors
+    public ReadOnlySpan<int> ArgumentOrdinals { get; }
+    public ReadOnlySpan<int> ColumnOrdinals { get; } // per metadata column; -1 when absent or set by the constructor
+}
 public static class DataRecordValue { public static T Read<T>(DbDataReader reader, int ordinal); } // the converter generated code calls
 ```
 
@@ -129,7 +141,8 @@ public static class DataRecordValue { public static T Read<T>(DbDataReader reade
 - `XDR001`: the type has no constructor the reader can use.
 - `XDR002`: a mapped property's type is not a supported column type (the scalar set of `DataScalarConverter`).
 - `XDR003`: the type is generic, abstract, or not accessible from the assembly that declares the attribute.
-- `XDR004`: a `[ConcurrencyCheck]` property is not an `int`/`long` with a setter (Section 4).
+- `XDR004`: a `[ConcurrencyCheck]` property is not an `int`/`long` with a setter, or is declared on a struct (the
+  repository only holds a copy, so it cannot increment the caller's value) (Section 4).
 
 ## Section 2 — Reading rows
 
@@ -142,9 +155,10 @@ public static class DataRecordValue { public static T Read<T>(DbDataReader reade
 - **Scalars.** `MapToScalar` and scalar results are unchanged.
 - **`MapToResult<TResult>(reader)`** (raw SQL): a scalar goes through the converter; any other type goes through
   `DataRecords.Get<TResult>()` and throws the G1 error when it is not a record.
-- **Server-evaluated projections.** The SQL already selects each translated member under an alias. The selector is
-  rewritten into `Func<DbDataReader, TResult>`: each translated member becomes a read of its aliased column through
-  the non-generic converter, the rest of the selector body (`new { … }`, `new Dto { … }`, arithmetic) is kept. The
+- **Server-evaluated projections.** The SQL selects the selector's arguments in order (constructor arguments, then
+  member bindings; an entity-typed binding expands to all its columns). The selector is rewritten into
+  `Func<DbDataReader, TResult>`: each argument becomes a read of the column at its position through the non-generic
+  converter, an entity-typed binding a read of its column range through the entity's metadata, the rest of the selector body (`new { … }`, `new Dto { … }`, arithmetic) is kept. The
   rewritten lambda is built with `Expression.Lambda<TDelegate>` and compiled. Anonymous types and DTOs therefore need
   no `[DataRecord]`.
 - **Client-evaluated projections.** The entity is read through its metadata, then the compiled selector runs on it.
@@ -153,8 +167,8 @@ public static class DataRecordValue { public static T Read<T>(DbDataReader reade
 - **Compiled-selector cache.** Compiled selectors (client-evaluated projectors and rewritten server readers) are
   cached process-wide by expression shape. Constants are lifted into an argument array before compiling, so two
   selectors that differ only in constant values share one delegate and never share values. A query rebuilt on every
-  call compiles once per shape instead of once per reader. The cache is bounded (least-recently-added eviction past
-  a fixed size) so an application that builds unbounded distinct shapes does not grow without limit.
+  call compiles once per shape instead of once per reader. The cache is bounded: it is cleared when it passes 1,024
+  shapes, so an application that builds unbounded distinct shapes does not grow without limit.
 
 ## Section 3 — SQL builder and repository on metadata
 
@@ -164,7 +178,8 @@ public static class DataRecordValue { public static T Read<T>(DbDataReader reade
   `protected virtual bool IsDatabaseGeneratedIdentity(DataColumnMetadata column)`.
 - `protected virtual IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(Type entityType)` keeps its
   signature and reads metadata.
-- Every `[DynamicallyAccessedMembers]`, `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]` is removed from
+- Every `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`, and every `[DynamicallyAccessedMembers]` except
+  `PublicConstructors` on a DI implementation type parameter, is removed from
   `IDataSqlBuilder`, `DataSqlBuilderBase` and the dialects, `IDataSqlMapper`/`DataSqlMapper`,
   `IDataRepository`/`DataRepository`, `IDataUnitOfWork`/`DataUnitOfWork`, `IDataQuery`/`DataQuery`,
   `CompiledDataQuery*`, `DataQuerySource` and the DI extensions.
@@ -200,16 +215,15 @@ Added to `IDataRepository<TData>` and implemented by `DataRepository<TData>`.
 
 ## Section 5 — Generators and packaging
 
-**System.Data.csproj**
+**System.Data.csproj** (`IsAotCompatible` is already `true` for every library through `Directory.Build.props`)
 
 ```xml
-<IsAotCompatible>true</IsAotCompatible>
 <ProjectReference Include="..\System.Generators\System.Generators.csproj"
                   OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="none" />
 ```
 
 `IsAotCompatible` turns on the trim, AOT and single-file analyzers; with `TreatWarningsAsErrors`, any reflection that
-comes back fails the build.
+comes back fails the build once the annotations that silence it today are removed.
 
 **System.Generators.csproj**: remove `<DevelopmentDependency>true</DevelopmentDependency>`, so the package is a normal
 dependency and its analyzer flows to the consumers of Xpandables.Data.
@@ -236,8 +250,9 @@ to System.Generators.
   (4 operations × 9 arities). A consumer never has the marker, so it never gets them. The hand-written file is
   deleted.
 - Repository registrations: `ServiceRegistrationGenerator` gains a discovery for non-abstract, sealed classes
-  implementing `IDataRepository` and emits `AddX{Assembly}DataRepositories(this IServiceCollection, ServiceLifetime)`,
-  registering each class under each of its repository interfaces with `TryAdd`, as the scanning method did.
+  implementing `IDataRepository` declared in the compilation and, when there is at least one, emits
+  `internal static IServiceCollection AddXDataRepositoriesGenerated(this IServiceCollection, ServiceLifetime lifetime =
+  ServiceLifetime.Scoped)` (the repo's `AddX…Generated` convention, like `AddXServicesGenerated`), registering each class under each of its repository interfaces with `TryAdd`, as the scanning method did.
   `AddXDataRepositories(ServiceLifetime, params IEnumerable<Assembly>)` is removed.
 
 ## Section 6 — Documentation and other libraries
@@ -260,9 +275,11 @@ to System.Generators.
    `IDataSqlBuilder`, `IDataRepository<TData>` or `IDataUnitOfWork` remove them from their implementations.
 3. `DataSqlBuilderBase.IsDatabaseGeneratedIdentity(PropertyInfo)` becomes `IsDatabaseGeneratedIdentity(DataColumnMetadata)`.
 4. `AddXDataRepositories(ServiceLifetime, params IEnumerable<Assembly>)` is removed; call the generated
-   `AddX{Assembly}DataRepositories(lifetime)`.
+   `AddXDataRepositoriesGenerated(lifetime)`.
 5. `IDataRepository<TData>` gains `UpdateAsync(TData, CancellationToken)` and `DeleteAsync(TData, CancellationToken)`.
 6. Xpandables.Data depends on Xpandables.Generators; Xpandables.Generators is no longer a development dependency.
+7. `IDataSqlBuilder` gains `BuildUpdate<TEntity>(TEntity entity)` and `BuildDelete<TEntity>(TEntity entity)` (the
+   statements of Section 4), implemented by `DataSqlBuilderBase`.
 
 ## Section 7 — Tests
 
