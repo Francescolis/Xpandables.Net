@@ -74,4 +74,23 @@ public interface IDataSqlMapper
 		IDataQuery<TData, TResult> query,
 		DbDataReader reader)
 		where TData : class;
+
+	/// <summary>
+	/// Maps the current row according to <paramref name="query"/>, reading each parameter of a client-evaluated
+	/// selector over joined entities from the column range <paramref name="projectionLayout"/> gives it
+	/// (<see cref="SqlQueryResult.ProjectionLayout"/>). The default implementation ignores the layout.
+	/// </summary>
+	/// <typeparam name="TData">The type of the data that the query operates on.</typeparam>
+	/// <typeparam name="TResult">The type of the result produced by the mapping process.</typeparam>
+	/// <param name="query">The data query that defines how to map the row.</param>
+	/// <param name="reader">The data reader positioned on the row.</param>
+	/// <param name="projectionLayout">The start ordinal of each selector parameter, or <see langword="null"/>.</param>
+	/// <returns>The mapped result.</returns>
+	[Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+	[Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
+	TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+		IDataQuery<TData, TResult> query,
+		DbDataReader reader,
+		IReadOnlyList<int>? projectionLayout)
+		where TData : class => MapToResult(query, reader);
 }

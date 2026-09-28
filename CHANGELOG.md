@@ -324,6 +324,11 @@
 - **Added** `IDataSqlBuilder.BuildSelect(query, int? limit)` (a row limit merged with the query's own) and
   `IDataSqlBuilder.BuildExists(query)` (`SELECT CASE WHEN EXISTS (…) THEN 1 ELSE 0 END`), as default interface members
   implemented by every built-in dialect.
+- **Fixed** a self-join bound both sides of its `ON` predicate to the base table (wrong rows, no error): join
+  predicates bind by position (`BuildJoinBindings`). **Fixed** a client-evaluated projection over joined entities with
+  columns of the same name gave each entity the last table's values: the SELECT now carries
+  `SqlQueryResult.ProjectionLayout`, and the new `IDataSqlMapper.MapToResult(query, reader, projectionLayout)` reads each
+  entity from its own columns. Table aliases must be identifiers and unique (`ArgumentException`).
 
 ## v10.0.15 - 2026-09-12
 

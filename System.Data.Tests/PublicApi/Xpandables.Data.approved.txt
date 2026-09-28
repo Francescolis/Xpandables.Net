@@ -631,6 +631,7 @@ namespace System.Data
             where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
+        protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildJoinBindings(System.Data.IJoinClause join, int joinIndex, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
         protected virtual string BuildOrderClause(System.Data.OrderClause orderSpec, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildParameterBindings(System.Linq.Expressions.LambdaExpression expression, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Data.IJoinClause? join = null) { }
         public virtual System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
@@ -756,6 +757,11 @@ namespace System.Data
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
             "ely.")]
         public TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
+            where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
+            "ely.")]
+        public TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
             where TData :  class { }
         public TResult MapToScalar<TResult>(System.Data.Common.DbDataReader reader) { }
     }
@@ -1015,6 +1021,11 @@ namespace System.Data
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
             "ely.")]
         TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
+            where TData :  class;
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
+            "ely.")]
+        TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
             where TData :  class;
         TResult MapToScalar<TResult>(System.Data.Common.DbDataReader reader);
     }
@@ -1302,6 +1313,7 @@ namespace System.Data
     {
         public SqlQueryResult(string Sql, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters) { }
         public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; init; }
+        public System.Collections.Generic.IReadOnlyList<int>? ProjectionLayout { get; init; }
         public string Sql { get; init; }
         public static System.Data.SqlQueryResult Empty { get; }
         public void ApplyParameters(System.Data.Common.DbCommand command, System.Data.SqlDialect dialect) { }

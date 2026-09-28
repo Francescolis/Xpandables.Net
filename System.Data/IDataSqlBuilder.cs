@@ -33,6 +33,14 @@ public readonly record struct SqlQueryResult(string Sql, IReadOnlyList<SqlParame
 	public static SqlQueryResult Empty => new(string.Empty, []);
 
 	/// <summary>
+	/// Gets, for a client-evaluated selector over joined entities, the ordinal of the first column of each selector
+	/// parameter, in parameter order (each parameter's columns run up to the next start, or to the last column).
+	/// <see langword="null"/> for every other statement. The mapper uses it to read each entity from its own columns
+	/// when joined tables share column names.
+	/// </summary>
+	public IReadOnlyList<int>? ProjectionLayout { get; init; }
+
+	/// <summary>
 	/// Applies the parameters to a <see cref="DbCommand"/>, setting all parameter metadata including type, direction, size, precision, and scale.
 	/// </summary>
 	/// <param name="command">The command to add parameters to.</param>

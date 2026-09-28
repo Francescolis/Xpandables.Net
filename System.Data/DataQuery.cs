@@ -18,6 +18,8 @@ using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 
+using System.Runtime.CompilerServices;
+
 namespace System.Data;
 
 /// <summary>
@@ -515,6 +517,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
+		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Inner, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
@@ -529,6 +532,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
+		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Left, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
@@ -543,6 +547,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
+		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Right, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
@@ -557,6 +562,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(onExpression);
+		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Full, onExpression, tableAlias);
 		_joins.Add(join);
 		return this;
@@ -568,6 +574,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	public DataQueryBuilder<TData> CrossJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(string? tableAlias = null)
 		where TJoin : class
 	{
+		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Cross, null, tableAlias);
 		_joins.Add(join);
 		return this;
@@ -743,6 +750,29 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 		_take = pageSize;
 		return this;
 	}
+
+	/// <summary>
+	/// Rejects a table alias that is not a plain identifier: the alias is written into the SQL as is.
+	/// </summary>
+	private static void ThrowIfInvalidAlias(string? tableAlias, [CallerArgumentExpression(nameof(tableAlias))] string? name = null)
+	{
+		if (tableAlias is null)
+		{
+			return;
+		}
+
+		bool valid = tableAlias.Length > 0
+			&& (char.IsAsciiLetter(tableAlias[0]) || tableAlias[0] == '_')
+			&& tableAlias.AsSpan(1).IndexOfAnyExcept(IdentifierCharacters) < 0;
+		if (!valid)
+		{
+			throw new ArgumentException(
+				$"The table alias '{tableAlias}' is not an identifier (a letter or underscore, then letters, digits or underscores).", name);
+		}
+	}
+
+	private static readonly Buffers.SearchValues<char> IdentifierCharacters =
+		Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
 
 	/// <summary>
 	/// Rejects a value computed, outside the expression tree, from the marker of a compiled-query argument slot.

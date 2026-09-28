@@ -324,7 +324,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(query);
 		var parameters = new List<SqlParameter>();
-		return new SqlQueryResult(BuildSelectInto(query, parameters), parameters);
+		string sql = BuildSelectInto(query, parameters, limit: null, forExists: false, out IReadOnlyList<int>? layout);
+		return new SqlQueryResult(sql, parameters) { ProjectionLayout = layout };
 	}
 
 	/// <inheritdoc />
@@ -340,7 +341,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		var parameters = new List<SqlParameter>();
-		return new SqlQueryResult(BuildSelectInto(query, parameters, limit, forExists: false), parameters);
+		string sql = BuildSelectInto(query, parameters, limit, forExists: false, out IReadOnlyList<int>? layout);
+		return new SqlQueryResult(sql, parameters) { ProjectionLayout = layout };
 	}
 
 	/// <inheritdoc />
@@ -350,7 +352,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(query);
 		var parameters = new List<SqlParameter>();
-		string select = BuildSelectInto(query, parameters, limit: null, forExists: true);
+		string select = BuildSelectInto(query, parameters, limit: null, forExists: true, out _);
 		return new SqlQueryResult($"SELECT CASE WHEN EXISTS ({select}) THEN 1 ELSE 0 END{ExistsFromClause}", parameters);
 	}
 
@@ -370,13 +372,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected internal string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		List<SqlParameter> parameters) where TEntity : class =>
-		BuildSelectInto(query, parameters, limit: null, forExists: false);
+		BuildSelectInto(query, parameters, limit: null, forExists: false, out _);
 
 	private string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		List<SqlParameter> parameters,
 		int? limit,
-		bool forExists)
+		bool forExists,
+		out IReadOnlyList<int>? projectionLayout)
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
@@ -408,6 +411,9 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<TableBinding> bindings = BuildTableBindings<TEntity, TResult>(query, baseColumns);
 		IReadOnlyDictionary<ParameterExpression, TableBinding> selectorParameters = BuildParameterBindings(query.Selector, bindings);
 		string columns = BuildSelectColumns(query.Selector, selectorParameters, parameters, query.SelectorEvaluation);
+		projectionLayout = query.SelectorEvaluation == SelectorEvaluation.Client && query.Selector.Parameters.Count > 1
+			? ClientProjectionLayout(selectorParameters)
+			: null;
 
 		// SELECT
 		sql.Append("SELECT ");
@@ -969,11 +975,19 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		{
 			new(typeof(TEntity), "t0", baseColumns)
 		};
+		var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "t0" };
 
 		for (int i = 0; i < query.Joins.Count; i++)
 		{
 			IJoinClause join = query.Joins[i];
 			string alias = join.TableAlias ?? $"t{i + 1}";
+			if (!aliases.Add(alias))
+			{
+				throw new ArgumentException(
+					$"The table alias '{alias}' is used twice in the query; every joined table needs its own alias.",
+					nameof(query));
+			}
+
 			IReadOnlyDictionary<string, ColumnBinding> columns = GetColumnBindingsForType(join.RightType);
 			bindings.Add(new TableBinding(join.RightType, alias, columns));
 		}
@@ -1021,7 +1035,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 				continue;
 			}
 
-			// For subsequent parameters, resolve by type
+			// A parameter in the same position as a binding of its type is that binding (join order): this is what
+			// lets a self-join tell its two sides apart. Otherwise resolve by type.
+			if (i < bindings.Count && bindings[i].EntityType == paramType)
+			{
+				map[param] = bindings[i];
+				continue;
+			}
+
 			TableBinding[] candidates = [.. bindings.Where(b => b.EntityType == paramType)];
 
 			map[param] = candidates.Length switch
@@ -1075,12 +1096,54 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 					throw new InvalidOperationException("Join predicate is required for non-cross joins.");
 				}
 
-				IReadOnlyDictionary<ParameterExpression, TableBinding> onBindings = BuildParameterBindings(join.OnExpression, bindings, join);
+				IReadOnlyDictionary<ParameterExpression, TableBinding> onBindings = BuildJoinBindings(join, i, bindings);
 				string onClause = TranslateBooleanOperand(join.OnExpression.Body, onBindings, parameters);
 				sql.Append(" ON ");
 				sql.Append(onClause);
 			}
 		}
+	}
+
+	/// <summary>
+	/// Maps the two parameters of the <c>ON</c> predicate of the join at <paramref name="joinIndex"/>: the right side
+	/// is that join's own table, the left side the closest table before it of the join's left type (the base table,
+	/// or an earlier join). Resolving by position, not by type alone, keeps the sides of a self-join apart.
+	/// </summary>
+	/// <param name="join">The join.</param>
+	/// <param name="joinIndex">The zero-based index of the join in the query.</param>
+	/// <param name="bindings">The table bindings: the base table, then one per join.</param>
+	/// <returns>The parameter bindings of the <c>ON</c> predicate.</returns>
+	protected virtual IReadOnlyDictionary<ParameterExpression, TableBinding> BuildJoinBindings(
+		IJoinClause join,
+		int joinIndex,
+		IReadOnlyList<TableBinding> bindings)
+	{
+		ArgumentNullException.ThrowIfNull(join);
+		ArgumentNullException.ThrowIfNull(bindings);
+		LambdaExpression on = join.OnExpression ?? throw new InvalidOperationException("Join predicate is required for non-cross joins.");
+
+		if (on.Parameters.Count != 2)
+		{
+			return BuildParameterBindings(on, bindings, join);
+		}
+
+		TableBinding right = bindings[joinIndex + 1];
+		TableBinding? left = null;
+		for (int i = joinIndex; i >= 0; i--)
+		{
+			if (bindings[i].EntityType == join.LeftType)
+			{
+				left = bindings[i];
+				break;
+			}
+		}
+
+		return new Dictionary<ParameterExpression, TableBinding>
+		{
+			[on.Parameters[0]] = left ?? throw new InvalidOperationException(
+				$"No table of type '{join.LeftType.Name}' precedes the join to '{join.RightType.Name}'."),
+			[on.Parameters[1]] = right,
+		};
 	}
 
 	/// <summary>
@@ -1239,6 +1302,24 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// Builds a SELECT column list containing all mapped columns from all table bindings.
 	/// Used for client-side selector evaluation.
 	/// </summary>
+	/// <summary>
+	/// The start ordinal of each binding's columns in <see cref="BuildAllColumns"/>, which lists them binding by binding
+	/// in selector-parameter order.
+	/// </summary>
+	private static int[] ClientProjectionLayout(IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
+	{
+		int[] starts = new int[bindings.Count];
+		int next = 0;
+		int index = 0;
+		foreach (TableBinding binding in bindings.Values)
+		{
+			starts[index++] = next;
+			next += binding.Columns.Count;
+		}
+
+		return starts;
+	}
+
 	private string BuildAllColumns(IReadOnlyDictionary<ParameterExpression, TableBinding> bindings)
 	{
 		var columns = new List<string>();

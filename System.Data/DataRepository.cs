@@ -141,7 +141,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			{
 				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 				{
-					yield return _sqlMapper.MapToResult(query, reader);
+					yield return _sqlMapper.MapToResult(query, reader, queryResult.ProjectionLayout);
 				}
 			}
 		}
@@ -211,7 +211,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					{
 						while (await reader.ReadAsync(token).ConfigureAwait(false))
 						{
-							yield return _sqlMapper.MapToResult(query, reader);
+							yield return _sqlMapper.MapToResult(query, reader, selectResult.ProjectionLayout);
 						}
 					}
 				}

@@ -53,6 +53,16 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		IDataQuery<TData, TResult> query,
 		DbDataReader reader)
+		where TData : class =>
+		MapToResult(query, reader, projectionLayout: null);
+
+	/// <inheritdoc/>
+	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
+	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+		IDataQuery<TData, TResult> query,
+		DbDataReader reader,
+		IReadOnlyList<int>? projectionLayout)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
@@ -88,7 +98,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		// flat reader and invoke the selector with all of them.
 		if (query.Selector.Parameters.Count > 1)
 		{
-			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(query.Selector, reader);
+			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(query.Selector, reader, projectionLayout ?? []);
 			return (TResult)multi.Invoke(reader);
 		}
 
@@ -157,10 +167,11 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			   || underlying == typeof(decimal);
 	}
 
-	private static Dictionary<string, int> BuildColumnLookup(DbDataReader reader)
+	private static Dictionary<string, int> BuildColumnLookup(DbDataReader reader, int start = 0, int end = -1)
 	{
-		var columns = new Dictionary<string, int>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
-		for (int i = 0; i < reader.FieldCount; i++)
+		end = end < 0 ? reader.FieldCount : end;
+		var columns = new Dictionary<string, int>(end - start, StringComparer.OrdinalIgnoreCase);
+		for (int i = start; i < end; i++)
 		{
 			columns.TryAdd(reader.GetName(i), i);
 		}
@@ -222,10 +233,11 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 	[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-	private static RowPlan BuildRowPlan(Type resultType, DbDataReader reader, bool forceParameterless)
+	private static RowPlan BuildRowPlan(Type resultType, DbDataReader reader, bool forceParameterless, int start = 0, int end = -1)
 	{
+		end = end < 0 ? reader.FieldCount : end;
 		TypeMetadata metadata = GetOrCreateTypeMetadata(resultType);
-		Dictionary<string, int> columns = BuildColumnLookup(reader);
+		Dictionary<string, int> columns = BuildColumnLookup(reader, start, end);
 
 		Func<object?[], object>? factory = null;
 		int[] ctorOrdinals = [];
@@ -261,7 +273,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		List<PropertyBinding> bindings = [];
 
-		for (int i = 0; i < reader.FieldCount; i++)
+		for (int i = start; i < end; i++)
 		{
 			string columnName = reader.GetName(i);
 
@@ -467,10 +479,10 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	}
 
 	/// <summary>One parameter of a join projection: a scalar, an entity, or absent from the result set.</summary>
-	private sealed class ParameterPlan(RowPlan? row, Type? scalarType, Func<object>? missing)
+	private sealed class ParameterPlan(RowPlan? row, Type? scalarType, Func<object>? missing, int ordinal = 0)
 	{
 		public object? Materialize(DbDataReader reader) =>
-			scalarType is not null ? DataScalarConverter.Convert(reader.GetValue(0), scalarType)
+			scalarType is not null ? DataScalarConverter.Convert(reader.GetValue(ordinal), scalarType)
 			: row is not null ? row.Materialize(reader)
 			: missing?.Invoke();
 	}
@@ -620,7 +632,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		[RequiresDynamicCode("Compiles the selector expression at run time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-		public MultiSelectorPlan GetMultiSelectorPlan(LambdaExpression selector, DbDataReader reader)
+		public MultiSelectorPlan GetMultiSelectorPlan(LambdaExpression selector, DbDataReader reader, IReadOnlyList<int> layout)
 		{
 			if (_multiSelectors.TryGetValue(selector, out MultiSelectorPlan? plan))
 			{
@@ -628,9 +640,12 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			}
 
 			var parameters = new ParameterPlan[selector.Parameters.Count];
+			bool windowed = layout.Count == parameters.Length;
 			for (int i = 0; i < parameters.Length; i++)
 			{
-				parameters[i] = BuildParameterPlan(selector.Parameters[i].Type, reader);
+				parameters[i] = windowed
+					? BuildParameterPlan(selector.Parameters[i].Type, reader, layout[i], i + 1 < layout.Count ? layout[i + 1] : reader.FieldCount)
+					: BuildParameterPlan(selector.Parameters[i].Type, reader, 0, -1);
 			}
 
 			if (!_sharedInvokers.TryGetValue(selector, out Func<object?[], object>? invoker))
@@ -646,27 +661,31 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
-		private ParameterPlan BuildParameterPlan(Type parameterType, DbDataReader reader)
+		private ParameterPlan BuildParameterPlan(Type parameterType, DbDataReader reader, int start, int end)
 		{
+			bool windowed = end >= 0;
+			end = windowed ? end : reader.FieldCount;
+
 			if (IsScalarType(parameterType))
 			{
-				return new ParameterPlan(row: null, parameterType, missing: null);
+				return new ParameterPlan(row: null, parameterType, missing: null, ordinal: start);
 			}
 
 			TypeMetadata metadata = GetOrCreateTypeMetadata(parameterType);
 
 			// A parameter whose entity contributes no column to the result set is not present
 			// in the join at all; it yields null, or the default for a value type.
-			for (int i = 0; i < reader.FieldCount; i++)
+			for (int i = start; i < end; i++)
 			{
 				string columnName = reader.GetName(i);
 				if (metadata.PropertyByName.ContainsKey(columnName)
 					|| metadata.PropertyByColumnName.ContainsKey(columnName))
 				{
-					return new ParameterPlan(
-						GetRowPlan(parameterType, reader, forceParameterless: true),
-						scalarType: null,
-						missing: null);
+					// A windowed plan reads only its own columns, so it is not shared through the per-type cache.
+					RowPlan row = windowed
+						? BuildRowPlan(parameterType, reader, forceParameterless: true, start, end)
+						: GetRowPlan(parameterType, reader, forceParameterless: true);
+					return new ParameterPlan(row, scalarType: null, missing: null);
 				}
 			}
 
