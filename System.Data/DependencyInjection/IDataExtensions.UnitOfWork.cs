@@ -58,11 +58,17 @@ public static partial class IDataExtensions
 		services.TryAddScoped(static provider => provider.GetRequiredService<IDataConnectionScopeFactory>().CreateScope());
 		services.TryAddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
 
-		return services.AddScoped<IDataUnitOfWork>(static provider => new DataUnitOfWork(
-			provider.GetRequiredService<IDataConnectionScope>(),
-			provider.GetRequiredService<IDataSqlServiceAccessor>(),
-			provider.GetService<IDataCommandInterceptor>()));
+		return services.AddScoped<IDataUnitOfWork>(static provider => CreateUnitOfWork(provider, databaseKey: null));
 	}
+
+	/// <summary>
+	/// Builds a <see cref="DataUnitOfWork"/> over a database's scope. Its two three-parameter constructors are
+	/// ambiguous for the container, so every registration of the type goes through here.
+	/// </summary>
+	private static DataUnitOfWork CreateUnitOfWork(IServiceProvider provider, object? databaseKey) => new(
+		DatabaseService<IDataConnectionScope>(provider, databaseKey),
+		DatabaseService<IDataSqlServiceAccessor>(provider, databaseKey),
+		OptionalDatabaseService<IDataCommandInterceptor>(provider, databaseKey));
 
 	/// <summary>
 	/// Registers the specified unit of work implementation as a scoped service in the dependency injection
@@ -99,7 +105,9 @@ public static partial class IDataExtensions
 		where TUnitOfWork : class, IDataUnitOfWork
 	{
 		ArgumentNullException.ThrowIfNull(key);
-		return services.AddKeyedScoped<IDataUnitOfWork, TUnitOfWork>(key);
+		return typeof(TUnitOfWork) == typeof(DataUnitOfWork)
+			? services.AddKeyedScoped<IDataUnitOfWork>(key, static (provider, serviceKey) => CreateUnitOfWork(provider, DatabaseKeyOf(provider, serviceKey)))
+			: services.AddKeyedScoped<IDataUnitOfWork, TUnitOfWork>(key);
 	}
 
 	/// <summary>
@@ -116,7 +124,9 @@ public static partial class IDataExtensions
 	public static IServiceCollection AddXDataUnitOfWork<TInterface, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
 		where TInterface : class, IDataUnitOfWork
 		where TImplementation : class, TInterface =>
-		services.AddScoped<TInterface, TImplementation>();
+		typeof(TImplementation) == typeof(DataUnitOfWork)
+			? services.AddScoped<TInterface>(static provider => (TInterface)(object)CreateUnitOfWork(provider, databaseKey: null))
+			: services.AddScoped<TInterface, TImplementation>();
 
 	/// <summary>
 	/// Registers a keyed, scoped service for a specified data unit of work interface and its implementation in the
@@ -136,6 +146,8 @@ public static partial class IDataExtensions
 		where TImplementation : class, TInterface
 	{
 		ArgumentNullException.ThrowIfNull(key);
-		return services.AddKeyedScoped<TInterface, TImplementation>(key);
+		return typeof(TImplementation) == typeof(DataUnitOfWork)
+			? services.AddKeyedScoped<TInterface>(key, static (provider, serviceKey) => (TInterface)(object)CreateUnitOfWork(provider, DatabaseKeyOf(provider, serviceKey)))
+			: services.AddKeyedScoped<TInterface, TImplementation>(key);
 	}
 }

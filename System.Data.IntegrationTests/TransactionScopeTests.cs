@@ -22,6 +22,25 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 		Assert.Equal(1, note.Id);
 	}
 
+	[Fact]
+	public async Task TransactionScope_AfterTheConnectionOpened_EnlistsIt()
+	{
+		await db.RecreateAsync("TsLate", "CREATE TABLE [TsLate] ([Id] int PRIMARY KEY, [Text] nvarchar(50) NOT NULL)");
+		await using var connection = new SqlConnection(db.FullConnectionString);
+		await using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
+		using var repository = new DataRepository<TsLate>(scope, new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
+		_ = await repository.CountAsync(DataQuery.For<TsLate>().Build());                 // opens the connection first
+
+		using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+		{
+			await using IDataTransaction transaction = await scope.BeginTransactionAsync();
+			await repository.InsertAsync(new TsLate { Id = 1, Text = "x" });
+			await transaction.CommitAsync();
+		}                                                                                 // not completed: rolled back
+
+		Assert.Equal(0, await db.Repository<TsLate>().CountAsync(DataQuery.For<TsLate>().Build()));
+	}
+
 	private async Task InsertAsync(int id, bool complete)
 	{
 		using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
@@ -44,6 +63,14 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 
 [Table("TsNotes")]
 public sealed class TsNote
+{
+	public int Id { get; set; }
+
+	public string Text { get; set; } = "";
+}
+
+[Table("TsLate")]
+public sealed class TsLate
 {
 	public int Id { get; set; }
 

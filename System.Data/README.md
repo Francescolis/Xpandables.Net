@@ -311,7 +311,8 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   the work done since, and the transaction can still commit. Without an active transaction it begins one.
 - **`TransactionScope`.** Inside an ambient `System.Transactions` transaction the connection enlists in it;
   `BeginTransaction(Async)` returns a handle whose commit does nothing (call `Complete()` on the scope) and whose
-  rollback rolls the ambient transaction back.
+  rollback — or disposal without a commit — aborts the ambient transaction. A connection opened before the scope is
+  enlisted then; Microsoft.Data.Sqlite cannot enlist and throws `NotSupportedException`.
 - **One command at a time.** A scope wraps one ADO.NET connection, which runs one command at a time (MARS is
   provider-specific): do not run queries of the same scope concurrently.
 

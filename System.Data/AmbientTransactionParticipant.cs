@@ -73,10 +73,36 @@ internal sealed class AmbientTransactionParticipant(Transactions.Transaction amb
 		_isRolledBack = true;
 	}
 
-	// The ambient TransactionScope decides the outcome when it is disposed.
-	public void Dispose() { }
+	/// <summary>
+	/// Disposed without a commit, the handle refuses the work like a rolled-back participant: it aborts the ambient
+	/// transaction, so <c>TransactionScope.Complete()</c> cannot commit it (disposing the scope then throws
+	/// <see cref="Transactions.TransactionAbortedException"/>).
+	/// </summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Disposal must not throw; a failed abort is traced.")]
+	public void Dispose()
+	{
+		if (IsCompleted)
+		{
+			return;
+		}
 
-	public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+		_isRolledBack = true;
+		try
+		{
+			ambient.Rollback();
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Aborting the ambient transaction on disposal failed: {exception}");
+		}
+	}
+
+	public ValueTask DisposeAsync()
+	{
+		Dispose();
+		return ValueTask.CompletedTask;
+	}
 
 	private void ThrowIfCompleted()
 	{

@@ -2,6 +2,8 @@
 using System.Data.Common;
 using System.Transactions;
 
+using Microsoft.Data.Sqlite;
+
 using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
@@ -101,14 +103,25 @@ public sealed class DataSavepointTests
 	[Fact]
 	public async Task AmbientTransaction_BeginReturnsAParticipant()
 	{
+		// Opened inside the ambient transaction (SQLite cannot enlist a connection opened before it).
+		await using var scope = new DataConnectionScope(new SqliteConnection("Data Source=:memory:"), SqlDialect.SQLite);
+
+		using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+		await using IDataTransaction transaction = await scope.BeginTransactionAsync();
+
+		Assert.False(scope.HasActiveTransaction);
+		Assert.Throws<InvalidOperationException>(() => transaction.DbTransaction);
+		await transaction.CommitAsync();
+	}
+
+	[Fact]
+	public async Task AmbientTransaction_OnAnOpenConnectionThatCannotEnlist_Throws()
+	{
 		await using SqliteDb db = await CreateAsync();
 
 		using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
-		await using IDataTransaction transaction = await db.Scope.BeginTransactionAsync();
 
-		Assert.False(db.Scope.HasActiveTransaction);
-		Assert.Throws<InvalidOperationException>(() => transaction.DbTransaction);
-		await transaction.CommitAsync();
+		await Assert.ThrowsAsync<NotSupportedException>(() => db.Scope.BeginTransactionAsync());
 	}
 
 	[Fact]

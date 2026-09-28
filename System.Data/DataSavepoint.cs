@@ -20,16 +20,17 @@ namespace System.Data;
 
 /// <summary>
 /// A savepoint in an active transaction: rolling it back undoes only the work done since it was set, and the
-/// transaction can still commit; committing it releases it. Disposing it without either rolls it back.
+/// transaction can still commit; committing it releases it. Disposing it without either rolls it back — unless its
+/// transaction already completed, which decided for it — and never throws.
 /// </summary>
-internal sealed class DataSavepoint(DbTransaction transaction, string name) : IDataTransaction
+internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataTransaction
 {
 	private bool _isCommitted;
 	private bool _isRolledBack;
 
-	public DbTransaction DbTransaction => transaction;
+	public DbTransaction DbTransaction => owner.DbTransaction;
 
-	public IsolationLevel IsolationLevel => transaction.IsolationLevel;
+	public IsolationLevel IsolationLevel => owner.IsolationLevel;
 
 	public bool IsCompleted => _isCommitted || _isRolledBack;
 
@@ -40,49 +41,77 @@ internal sealed class DataSavepoint(DbTransaction transaction, string name) : ID
 	public async Task CommitAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfCompleted();
-		await transaction.ReleaseAsync(name, cancellationToken).ConfigureAwait(false);
+		await owner.DbTransaction.ReleaseAsync(name, cancellationToken).ConfigureAwait(false);
 		_isCommitted = true;
 	}
 
 	public void Commit()
 	{
 		ThrowIfCompleted();
-		transaction.Release(name);
+		owner.DbTransaction.Release(name);
 		_isCommitted = true;
 	}
 
 	public async Task RollbackAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfCompleted();
-		await transaction.RollbackAsync(name, cancellationToken).ConfigureAwait(false);
+		await owner.DbTransaction.RollbackAsync(name, cancellationToken).ConfigureAwait(false);
 		_isRolledBack = true;
 	}
 
 	public void Rollback()
 	{
 		ThrowIfCompleted();
-		transaction.Rollback(name);
+		owner.DbTransaction.Rollback(name);
 		_isRolledBack = true;
 	}
 
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Disposal must not throw: it would hide the exception that is unwinding; a failed rollback is traced.")]
 	public void Dispose()
 	{
-		if (!IsCompleted)
+		if (IsCompleted || owner.IsCompleted)
+		{
+			return;
+		}
+
+		try
 		{
 			Rollback();
 		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Rolling back to the savepoint '{name}' on disposal failed: {exception}");
+		}
 	}
 
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "Disposal must not throw: it would hide the exception that is unwinding; a failed rollback is traced.")]
 	public async ValueTask DisposeAsync()
 	{
-		if (!IsCompleted)
+		if (IsCompleted || owner.IsCompleted)
+		{
+			return;
+		}
+
+		try
 		{
 			await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"Rolling back to the savepoint '{name}' on disposal failed: {exception}");
 		}
 	}
 
 	private void ThrowIfCompleted()
 	{
+		if (owner.IsCompleted)
+		{
+			throw new InvalidOperationException(
+				$"The transaction of the savepoint '{name}' has already been {(owner.IsCommitted ? "committed" : "rolled back")}.");
+		}
+
 		if (IsCompleted)
 		{
 			throw new InvalidOperationException(

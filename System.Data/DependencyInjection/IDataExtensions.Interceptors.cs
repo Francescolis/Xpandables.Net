@@ -92,13 +92,51 @@ public static partial class IDataExtensions
 	internal static IServiceCollection AddInterceptorChain(IServiceCollection services, object? databaseKey, DataTelemetryOptions? telemetry = null)
 	{
 		var membersKey = new DataInterceptorKey(databaseKey);
-		DataCommandInterceptorChain Create(IServiceProvider provider) => new(
+		var chain = new ChainFactory(membersKey, telemetry);
+
+		// An interceptor registered directly as the database's IDataCommandInterceptor becomes a member of the chain
+		// instead of being replaced by it.
+		ServiceDescriptor? existing = services.LastOrDefault(descriptor =>
+			descriptor.ServiceType == typeof(IDataCommandInterceptor) && Equals(descriptor.ServiceKey, databaseKey));
+		if (existing is not null && !ChainFactory.Creates(existing))
+		{
+			services.Add(AsMember(existing, membersKey));
+		}
+
+		return databaseKey is null
+			? services.Replace(ServiceDescriptor.Singleton<IDataCommandInterceptor>(chain.Create))
+			: services.Replace(ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor>(databaseKey, chain.CreateKeyed));
+	}
+
+	private static ServiceDescriptor AsMember(ServiceDescriptor descriptor, DataInterceptorKey membersKey)
+	{
+		if (descriptor.IsKeyedService)
+		{
+			return descriptor.KeyedImplementationInstance is { } keyedInstance
+				? new ServiceDescriptor(typeof(IDataCommandInterceptor), membersKey, keyedInstance)
+				: descriptor.KeyedImplementationFactory is { } keyedFactory
+					? new ServiceDescriptor(typeof(IDataCommandInterceptor), membersKey, (provider, _) => keyedFactory(provider, descriptor.ServiceKey), descriptor.Lifetime)
+					: new ServiceDescriptor(typeof(IDataCommandInterceptor), membersKey, descriptor.KeyedImplementationType!, descriptor.Lifetime);
+		}
+
+		return descriptor.ImplementationInstance is { } instance
+			? new ServiceDescriptor(typeof(IDataCommandInterceptor), membersKey, instance)
+			: descriptor.ImplementationFactory is { } factory
+				? new ServiceDescriptor(typeof(IDataCommandInterceptor), membersKey, (provider, _) => factory(provider), descriptor.Lifetime)
+				: new ServiceDescriptor(typeof(IDataCommandInterceptor), membersKey, descriptor.ImplementationType!, descriptor.Lifetime);
+	}
+
+	/// <summary>Creates a database's chain; its methods mark the descriptors the library registered.</summary>
+	private sealed class ChainFactory(DataInterceptorKey membersKey, DataTelemetryOptions? telemetry)
+	{
+		public static bool Creates(ServiceDescriptor descriptor) =>
+			(descriptor.IsKeyedService ? descriptor.KeyedImplementationFactory?.Target : descriptor.ImplementationFactory?.Target) is ChainFactory;
+
+		public DataCommandInterceptorChain Create(IServiceProvider provider) => new(
 			provider.GetKeyedServices<IDataCommandInterceptor>(membersKey),
 			provider.GetService<ILogger<DataCommandInterceptorChain>>(),
 			telemetry ?? provider.GetService<IOptions<DataTelemetryOptions>>()?.Value);
 
-		return databaseKey is null
-			? services.Replace(ServiceDescriptor.Singleton<IDataCommandInterceptor>(Create))
-			: services.Replace(ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor>(databaseKey, (provider, _) => Create(provider)));
+		public DataCommandInterceptorChain CreateKeyed(IServiceProvider provider, object? key) => Create(provider);
 	}
 }

@@ -310,4 +310,23 @@ public static partial class IDataExtensions
 		ArgumentNullException.ThrowIfNull(factory);
 		return services.AddScoped(factory);
 	}
+
+	/// <summary>
+	/// The database a flat keyed registration targets: the database registered with <c>AddXData(key, …)</c> when one
+	/// exists under that key, otherwise the default database.
+	/// </summary>
+	internal static object? DatabaseKeyOf(IServiceProvider provider, object? key) =>
+		key is not null && provider.GetService<IServiceProviderIsKeyedService>()?.IsKeyedService(typeof(IDataConnectionScope), key) == true
+			? key
+			: null;
+
+	/// <summary>Resolves a service of a database (keyed when <paramref name="databaseKey"/> is not null).</summary>
+	internal static T DatabaseService<T>(IServiceProvider provider, object? databaseKey)
+		where T : notnull =>
+		databaseKey is null ? provider.GetRequiredService<T>() : provider.GetRequiredKeyedService<T>(databaseKey);
+
+	/// <summary>Resolves an optional service of a database (keyed when <paramref name="databaseKey"/> is not null).</summary>
+	internal static T? OptionalDatabaseService<T>(IServiceProvider provider, object? databaseKey)
+		where T : class =>
+		databaseKey is null ? provider.GetService<T>() : provider.GetKeyedService<T>(databaseKey);
 }

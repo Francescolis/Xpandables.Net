@@ -1142,6 +1142,8 @@ Compare connection strings through `DataSource.ConnectionString` rather than the
 |---|---|
 | `BeginTransaction(Async)` inside a `TransactionScope` started a local transaction on an enlisted connection (SqlClient: `InvalidOperationException`) | It returns a handle of the ambient transaction: `Commit` does nothing (the scope's `Complete()` decides), `Rollback` rolls the ambient transaction back, `DbTransaction` throws |
 | A batch insert inside a `TransactionScope` began its own transaction | It takes part in the ambient transaction |
+| — | A handle disposed without a commit aborts the ambient transaction, like a rolled-back participant: `Complete()` can no longer commit the work it refused (disposing the scope throws `TransactionAbortedException`) |
+| — | A connection opened before the `TransactionScope` is enlisted in it by `BeginTransaction(Async)`; a provider that cannot enlist (Microsoft.Data.Sqlite) throws `NotSupportedException` instead of running the commands outside the transaction |
 
 **Why.** A connection opened inside a `TransactionScope` is enlisted in it; a local transaction on top conflicts with
 the enlistment.
@@ -1174,7 +1176,7 @@ injected repositories wrote.
 **Why.** Logging, auditing and metrics are separate concerns; each needs its own interceptor.
 
 **Migration.** Remove workarounds that combined interceptors by hand. An interceptor registered directly as
-`IDataCommandInterceptor` (without `AddXDataCommandInterceptor`) is replaced by the chain once one is added through it.
+`IDataCommandInterceptor` (without `AddXDataCommandInterceptor`) becomes a member of the chain.
 
 ## 10.0.15
 

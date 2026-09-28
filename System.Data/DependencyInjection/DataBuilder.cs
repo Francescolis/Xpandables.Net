@@ -148,10 +148,29 @@ public sealed class DataBuilder
 		where TImplementation : class, TService
 	{
 		object? key = Key;
+
+		// ActivatorUtilities rejects an argument no constructor takes: pass only the database services the repository
+		// asks for (read from its public constructors, which the type parameter keeps).
+		Type[] parameterTypes = [.. typeof(TImplementation).GetConstructors().SelectMany(constructor => constructor.GetParameters()).Select(parameter => parameter.ParameterType)];
+		bool Takes(Type type) => parameterTypes.Any(parameterType => parameterType.IsAssignableFrom(type) && parameterType != typeof(object));
+		bool takesScope = Takes(typeof(IDataConnectionScope));
+		bool takesAccessor = Takes(typeof(IDataSqlServiceAccessor));
+		bool takesInterceptor = Takes(typeof(IDataCommandInterceptor));
+
 		_registrations.Add(services => Add(services, key, typeof(TService), ServiceLifetime.Scoped, provider =>
 		{
-			List<object> arguments = [Required<IDataConnectionScope>(provider, key), Required<IDataSqlServiceAccessor>(provider, key)];
-			if (Optional<IDataCommandInterceptor>(provider, key) is { } interceptor)
+			List<object> arguments = [];
+			if (takesScope)
+			{
+				arguments.Add(Required<IDataConnectionScope>(provider, key));
+			}
+
+			if (takesAccessor)
+			{
+				arguments.Add(Required<IDataSqlServiceAccessor>(provider, key));
+			}
+
+			if (takesInterceptor && Optional<IDataCommandInterceptor>(provider, key) is { } interceptor)
 			{
 				arguments.Add(interceptor);
 			}

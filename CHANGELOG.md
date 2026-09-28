@@ -426,6 +426,14 @@
   callers; `DbProviders.TryGetFactory` annotates its `out` factory `[NotNullWhen(true)]`.
 - **Fixed** trimmed and Native AOT applications without Oracle got an IL2035 warning from a `DynamicDependency` naming
   ODP.NET (added for `BindByName` earlier in 10.1.0); it is removed.
+- **Fixed** (final review) an ambient-transaction handle disposed without a commit now aborts the ambient transaction;
+  a connection opened before a `TransactionScope` is enlisted by `BeginTransaction(Async)` (it ran outside the
+  transaction before; verified on SQL Server); an unreleased savepoint disposed after its transaction completed no longer
+  throws; every `DataUnitOfWork` DI overload resolves (constructor ambiguity); `DataBuilder.AddRepository<TService,
+  TImplementation>` passes only the arguments the repository takes; flat `AddXDataRepositoryKeyed<T>(key)` and
+  `AddXDataUnitOfWorkKeyed<DataUnitOfWork>(key)` use the `AddXData(key, …)` database when one exists; a directly
+  registered interceptor joins the chain instead of being replaced; `DataConnectionFactoryProvider` builds each factory
+  once and disposes them with itself.
 
 ## v10.0.15 - 2026-09-12
 

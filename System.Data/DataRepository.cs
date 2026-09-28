@@ -594,7 +594,7 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 
 		// Several statements are one insert: without a transaction of the caller's, this call owns one, so a failing
 		// statement leaves no row behind. Inside the caller's transaction the statements simply take part in it.
-		IDataTransaction? owned = ConnectionScope.HasActiveTransaction || Transactions.Transaction.Current is not null
+		IDataTransaction? owned = ConnectionScope.HasActiveTransaction
 			? null
 			: await ConnectionScope.BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
 		try

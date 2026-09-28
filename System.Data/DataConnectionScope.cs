@@ -37,6 +37,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private readonly DbConnection _connection = connection ?? throw new ArgumentNullException(nameof(connection));
 	private DataTransaction? _currentTransaction;
 	private int _savepointCount;
+	private Transactions.Transaction? _enlistedIn;
 	private bool _isDisposed;
 	private readonly SemaphoreSlim _openLock = new(1, 1);
 
@@ -86,6 +87,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			}
 
 			await _connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+			// Opening enlists the connection in the ambient transaction, if there is one.
+			_enlistedIn = Transactions.Transaction.Current;
 		}
 		finally
 		{
@@ -130,6 +134,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			}
 
 			_connection.Open();
+			_enlistedIn = Transactions.Transaction.Current;
 		}
 		finally
 		{
@@ -157,10 +162,10 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		await EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 
-		// Opening enlisted the connection in the ambient transaction: a local one would conflict with it.
+		// Inside an ambient transaction the connection takes part in it; a local one would conflict with it.
 		if (Transactions.Transaction.Current is { } ambient)
 		{
-			return new AmbientTransactionParticipant(ambient);
+			return JoinAmbient(ambient);
 		}
 
 		DbTransaction transaction = await _connection
@@ -185,7 +190,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		if (Transactions.Transaction.Current is { } ambient)
 		{
-			return new AmbientTransactionParticipant(ambient);
+			return JoinAmbient(ambient);
 		}
 
 		DbTransaction transaction = _connection.BeginTransaction(isolationLevel);
@@ -204,7 +209,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		string savepoint = SavepointName(name);
 		await outer.DbTransaction.SaveAsync(savepoint, cancellationToken).ConfigureAwait(false);
-		return new DataSavepoint(outer.DbTransaction, savepoint);
+		return new DataSavepoint(outer, savepoint);
 	}
 
 	/// <inheritdoc />
@@ -218,7 +223,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 
 		string savepoint = SavepointName(name);
 		outer.DbTransaction.Save(savepoint);
-		return new DataSavepoint(outer.DbTransaction, savepoint);
+		return new DataSavepoint(outer, savepoint);
 	}
 
 	/// <summary>
@@ -313,6 +318,21 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private void ThrowIfDisposed()
 	{
 		ObjectDisposedException.ThrowIf(_isDisposed, this);
+	}
+
+	/// <summary>
+	/// Returns a handle of the ambient transaction, enlisting the connection first when it was opened outside it (a
+	/// connection enlists only when it opens): otherwise its commands would run outside the transaction.
+	/// </summary>
+	private AmbientTransactionParticipant JoinAmbient(Transactions.Transaction ambient)
+	{
+		if (!ambient.Equals(_enlistedIn))
+		{
+			_connection.EnlistTransaction(ambient);
+			_enlistedIn = ambient;
+		}
+
+		return new AmbientTransactionParticipant(ambient);
 	}
 
 	/// <summary>

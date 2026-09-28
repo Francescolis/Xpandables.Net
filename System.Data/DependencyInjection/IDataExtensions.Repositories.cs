@@ -114,7 +114,16 @@ public static partial class IDataExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(key);
-		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, typeof(DataRepository<TData>), serviceLifetime));
+
+		// The repository works on the database registered with AddXData(key, …) when there is one, else on the default.
+		services.Add(new ServiceDescriptor(typeof(IDataRepository<TData>), key, static (provider, serviceKey) =>
+		{
+			object? database = DatabaseKeyOf(provider, serviceKey);
+			return new DataRepository<TData>(
+				DatabaseService<IDataConnectionScope>(provider, database),
+				DatabaseService<IDataSqlServiceAccessor>(provider, database),
+				OptionalDatabaseService<IDataCommandInterceptor>(provider, database));
+		}, serviceLifetime));
 		return services;
 	}
 

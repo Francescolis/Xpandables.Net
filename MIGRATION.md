@@ -113,6 +113,9 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | Comparing `DataConnectionFactory.ConnectionString` with the configured text | Compare `DataSource.ConnectionString` (providers may normalise it) |
 | Catching `ObjectDisposedException` from a second commit/rollback | Catch `InvalidOperationException` |
 | `new DataUnitOfWork(null!, accessor)` | Cast `null` to `IDataConnectionScope` or `IDataConnectionScopeFactory` |
+| A `DataUnitOfWork` subclass whose constructor chains to `base(IDataConnectionScopeFactory, …)` | Chain to `base(IDataConnectionScope, …)` and take the scope from DI: the old constructor still opens a second connection |
+| `new DataConnectionFactory(provider, connectionString)` created per call | Keep one per database and dispose it: it owns a `DbDataSource` and, with Npgsql and MySqlConnector, a connection pool |
+| SQLite inside a `TransactionScope` | Microsoft.Data.Sqlite does not enlist: use a local transaction (`BeginTransactionAsync` outside any `TransactionScope`) |
 | Several `AddXData*` calls per database, or keyed registrations assembled by hand | `services.AddXData(data => data.UsePostgreSql(cs).AddRepository<Order>())`, keyed with `AddXData("key", …)` |
 
 Results change where they were wrong: string `+`, `Math.Log`, PostgreSQL `Millisecond`/`Second`, SQLite and Oracle case

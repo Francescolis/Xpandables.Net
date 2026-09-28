@@ -33,7 +33,8 @@ namespace System.Data;
 public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvider, IDisposable
 {
 	private readonly IConfiguration _configuration;
-	private readonly ConcurrentDictionary<string, IDataConnectionFactory> _factories;
+	private readonly ConcurrentDictionary<string, Lazy<IDataConnectionFactory>> _factories;
+	private readonly ConcurrentBag<Lazy<IDataConnectionFactory>> _built = [];
 	private readonly IDisposable _reloadSubscription;
 
 	/// <summary>
@@ -43,7 +44,7 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 	public DataConnectionFactoryProvider(IConfiguration configuration)
 	{
 		_configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-		_factories = new ConcurrentDictionary<string, IDataConnectionFactory>(StringComparer.OrdinalIgnoreCase);
+		_factories = new ConcurrentDictionary<string, Lazy<IDataConnectionFactory>>(StringComparer.OrdinalIgnoreCase);
 
 		_reloadSubscription = ChangeToken.OnChange(
 			() => _configuration.GetReloadToken(),
@@ -91,8 +92,7 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 		(string resolvedProvider, string providerConnectionString) = ResolveProvider(name, connectionString, null);
 		string cacheKey = $"{name}|{resolvedProvider}";
 
-		factory = _factories.GetOrAdd(cacheKey,
-			_ => new DataConnectionFactory(resolvedProvider, providerConnectionString));
+		factory = Cached(cacheKey, () => new DataConnectionFactory(resolvedProvider, providerConnectionString));
 
 		return true;
 	}
@@ -112,14 +112,39 @@ public sealed class DataConnectionFactoryProvider : IDataConnectionFactoryProvid
 		(string resolvedProvider, string providerConnectionString) = ResolveProvider(name, connectionString, providerInvariantName);
 		string cacheKey = $"{name}|{resolvedProvider}";
 
-		factory = _factories.GetOrAdd(cacheKey,
-			_ => new DataConnectionFactory(resolvedProvider, providerConnectionString));
+		factory = Cached(cacheKey, () => new DataConnectionFactory(resolvedProvider, providerConnectionString));
 
 		return true;
 	}
 
 	/// <inheritdoc />
-	public void Dispose() => _reloadSubscription.Dispose();
+	/// <remarks>
+	/// Disposes every factory the provider built, and with it the <see cref="DbDataSource"/> — and connection pool — it
+	/// owns. A reload of the configuration does not dispose them: factories handed out stay usable.
+	/// </remarks>
+	public void Dispose()
+	{
+		_reloadSubscription.Dispose();
+		foreach (Lazy<IDataConnectionFactory> factory in _built)
+		{
+			if (factory.IsValueCreated && factory.Value is IDisposable disposable)
+			{
+				disposable.Dispose();
+			}
+		}
+	}
+
+	/// <summary>Builds a factory once per key, even when two callers ask at the same time.</summary>
+	private IDataConnectionFactory Cached(string cacheKey, Func<IDataConnectionFactory> create)
+	{
+		Lazy<IDataConnectionFactory> factory = _factories.GetOrAdd(cacheKey, _ =>
+		{
+			var built = new Lazy<IDataConnectionFactory>(create, LazyThreadSafetyMode.ExecutionAndPublication);
+			_built.Add(built);
+			return built;
+		});
+		return factory.Value;
+	}
 
 	/// <summary>
 	/// Resolves the provider of a connection string: the explicit invariant name, else its <c>Provider=</c> keyword.
