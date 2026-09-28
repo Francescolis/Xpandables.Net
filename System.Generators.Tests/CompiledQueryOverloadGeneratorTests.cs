@@ -1,0 +1,85 @@
+﻿namespace System.Generators.Tests;
+
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+public sealed class CompiledQueryOverloadGeneratorTests
+{
+	private const string Marker = """
+		namespace System.Data
+		{
+			[System.AttributeUsage(System.AttributeTargets.Class)]
+			internal sealed class GenerateCompiledQueryOverloadsAttribute : System.Attribute { }
+		}
+
+		""";
+
+	[Fact]
+	public void Marker_EmitsThe36Overloads()
+	{
+		(string output, IReadOnlyList<Diagnostic> errors) = Run(Marker + """
+			namespace App
+			{
+				[System.Data.GenerateCompiledQueryOverloads]
+				public static partial class Extensions { }
+			}
+			""");
+
+		Assert.Empty(errors);
+		Assert.Contains("public static partial class Extensions", output);
+		Assert.Equal(36, Regex.Matches(output, @"^\s*public static (?!partial)", RegexOptions.Multiline).Count);
+		Assert.Contains("""
+				public static global::System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TResult>(
+					this global::System.Data.IDataRepository<TData> repository,
+					global::System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query,
+					TArg1 arg1,
+					TArg2 arg2,
+					TArg3 arg3,
+					global::System.Threading.CancellationToken cancellationToken = default)
+					where TData : class
+			""".Replace("\r\n", "\n", StringComparison.Ordinal), output.Replace("\r\n", "\n", StringComparison.Ordinal));
+		Assert.Contains("return repository.CountAsync(query.Bind(arg), cancellationToken);", output);
+		Assert.Contains("/// <param name=\"arg8\">The value bound to the query's eighth argument slot.</param>", output);
+	}
+
+	[Fact]
+	public void ConsumerWithoutMarker_GetsNoOverloads()
+	{
+		(string output, _) = Run("namespace App { public static partial class Extensions { } }");
+
+		Assert.Empty(output);
+	}
+
+	private static (string Output, IReadOnlyList<Diagnostic> Errors) Run(string source)
+	{
+		string runtimeDirectory = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+		MetadataReference[] references = [.. new[]
+		{
+			typeof(object).Assembly.Location,
+			typeof(DataRecordMetadata).Assembly.Location,
+			typeof(DbDataReader).Assembly.Location,
+			typeof(IAsyncEnumerable<>).Assembly.Location,
+			System.IO.Path.Combine(runtimeDirectory, "System.Runtime.dll"),
+			System.IO.Path.Combine(runtimeDirectory, "System.Collections.dll"),
+			System.IO.Path.Combine(runtimeDirectory, "System.Threading.Tasks.dll"),
+			System.IO.Path.Combine(runtimeDirectory, "netstandard.dll"),
+		}.Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path))];
+
+		var compilation = CSharpCompilation.Create(
+			"App",
+			[CSharpSyntaxTree.ParseText(source)],
+			references,
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		CSharpGeneratorDriver.Create(new CompiledQueryOverloadGenerator())
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out _);
+
+		string output = string.Concat(updated.SyntaxTrees.Skip(1).Select(tree => tree.ToString()));
+		return (output, [.. updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)]);
+	}
+}
