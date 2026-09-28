@@ -319,10 +319,14 @@ public static class DataQueryArgs
 	/// </summary>
 	public const int MaxArity = 64;
 
-	// Markers occupy [int.MinValue, int.MinValue + 64 + 64*64): one per slot, then one per
-	// (slot x slot) pair for Page(index, size). All are far below any legal paging value.
+	// Markers are spaced Stride apart in [int.MinValue, ReservedEnd): one per slot, then one per (slot x slot) pair for
+	// Page(index, size). All are far below any legal paging value. The spacing keeps small arithmetic applied to a
+	// marker outside the expression tree (Skip(args.Offset + 1)) from landing on another slot's marker: such a value
+	// falls between markers and is rejected instead of silently binding the wrong argument.
+	private const int Stride = 1 << 16;
 	private const int SingleBase = int.MinValue;
-	private const int ProductBase = int.MinValue + MaxArity;
+	private const int ProductBase = int.MinValue + (MaxArity * Stride);
+	private const int ReservedEnd = ProductBase + (MaxArity * MaxArity * Stride);
 
 	private static readonly ConcurrentDictionary<Type, Registration> _registrations = new();
 
@@ -390,7 +394,7 @@ public static class DataQueryArgs
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(index);
 		ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, MaxArity);
-		return SingleBase + index;
+		return SingleBase + (index * Stride);
 	}
 
 	/// <summary>
@@ -398,7 +402,7 @@ public static class DataQueryArgs
 	/// records the offset it will compute at bind time.
 	/// </summary>
 	internal static int PagingProductMarker(int indexSlot, int sizeSlot) =>
-		ProductBase + (indexSlot * MaxArity) + sizeSlot;
+		ProductBase + (((indexSlot * MaxArity) + sizeSlot) * Stride);
 
 	/// <summary>
 	/// Decodes a paging value: <see langword="true"/> when it is a marker, giving the slot that
@@ -406,24 +410,47 @@ public static class DataQueryArgs
 	/// </summary>
 	public static bool TryGetPagingSlot(int value, out int slot, out int multiplierSlot)
 	{
-		if (value >= SingleBase && value < ProductBase)
-		{
-			slot = value - SingleBase;
-			multiplierSlot = -1;
-			return true;
-		}
-
-		if (value >= ProductBase && value < ProductBase + (MaxArity * MaxArity))
-		{
-			int offset = value - ProductBase;
-			slot = offset / MaxArity;
-			multiplierSlot = offset % MaxArity;
-			return true;
-		}
-
 		slot = -1;
 		multiplierSlot = -1;
-		return false;
+		if (value >= ReservedEnd)
+		{
+			return false;
+		}
+
+		long offset = (long)value - SingleBase;
+		if (offset % Stride != 0)
+		{
+			return false;
+		}
+
+		int index = (int)(offset / Stride);
+		if (index < MaxArity)
+		{
+			slot = index;
+			return true;
+		}
+
+		int pair = index - MaxArity;
+		slot = pair / MaxArity;
+		multiplierSlot = pair % MaxArity;
+		return true;
+	}
+
+	/// <summary>
+	/// Returns <see langword="true"/> when <paramref name="value"/> lies in the marker range without being a marker:
+	/// arithmetic was applied, outside the expression tree, to the marker of <paramref name="slot"/>.
+	/// </summary>
+	internal static bool IsDerivedFromMarker(int value, out int slot)
+	{
+		slot = -1;
+		if (value >= ReservedEnd || TryGetPagingSlot(value, out _, out _))
+		{
+			return false;
+		}
+
+		int index = (int)(((long)value - SingleBase) / Stride);
+		slot = index < MaxArity ? index : (index - MaxArity) / MaxArity;
+		return true;
 	}
 
 	/// <summary>

@@ -1398,6 +1398,19 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return $"({right} IS NOT NULL)";
 		}
 
+		// A nullable compiled-query argument may be bound to null at execution time; it then compares like a null
+		// constant (IS NULL), which a plain `col = @p` would not do.
+		if (binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+			&& IsNullableArgumentSlot(binary.Left) != IsNullableArgumentSlot(binary.Right))
+		{
+			bool slotOnLeft = IsNullableArgumentSlot(binary.Left);
+			string slot = slotOnLeft ? left : right;
+			string other = slotOnLeft ? right : left;
+			return binary.NodeType == ExpressionType.Equal
+				? $"(({other} = {slot}) OR ({other} IS NULL AND {slot} IS NULL))"
+				: $"(({other} <> {slot}) OR ({other} IS NULL AND {slot} IS NOT NULL) OR ({other} IS NOT NULL AND {slot} IS NULL))";
+		}
+
 		if (Options.UseRelationalNullSemantics
 			&& binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual)
 		{
@@ -1426,6 +1439,33 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		return $"({left} {op} {right})";
+	}
+
+	/// <summary>
+	/// Returns <see langword="true"/> when <paramref name="operand"/> reads a compiled-query argument slot that can be
+	/// bound to <see langword="null"/>: a <see cref="Nullable{T}"/> slot, a reference-type slot of a generic argument
+	/// holder, or a reference-type slot whose property is not annotated as non-nullable.
+	/// </summary>
+	private static bool IsNullableArgumentSlot(Expression operand)
+	{
+		while (operand is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert)
+		{
+			operand = convert.Operand;
+		}
+
+		if (operand is not MemberExpression { Member: PropertyInfo property } || !DataQueryArgs.TryGetSlot(property, out _))
+		{
+			return false;
+		}
+
+		Type type = property.PropertyType;
+		if (type.IsValueType)
+		{
+			return Nullable.GetUnderlyingType(type) is not null;
+		}
+
+		return property.DeclaringType is { IsGenericType: true }
+			|| new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull;
 	}
 
 	/// <summary>

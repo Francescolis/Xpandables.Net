@@ -716,6 +716,9 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 			throw new InvalidOperationException("TOP cannot be combined with Page.");
 		}
 
+		ThrowIfDerivedFromMarker(pageIndex);
+		ThrowIfDerivedFromMarker(pageSize);
+
 		bool indexIsSlot = DataQueryArgs.TryGetPagingSlot(pageIndex, out int indexSlot, out _);
 		bool sizeIsSlot = DataQueryArgs.TryGetPagingSlot(pageSize, out int sizeSlot, out _);
 
@@ -742,11 +745,27 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	}
 
 	/// <summary>
+	/// Rejects a value computed, outside the expression tree, from the marker of a compiled-query argument slot.
+	/// </summary>
+	private static void ThrowIfDerivedFromMarker(int value)
+	{
+		if (DataQueryArgs.IsDerivedFromMarker(value, out int slot))
+		{
+			throw new InvalidOperationException(
+				$"A paging value is computed from compiled-query argument slot {slot} outside the expression tree " +
+				"(for example Skip(args.Offset + 1)); the arithmetic would run on a placeholder, not on the bound value. " +
+				"Pass the computed value as an argument of its own.");
+		}
+	}
+
+	/// <summary>
 	/// Rejects a negative paging value, unless it is the marker an <see cref="int"/> argument slot
 	/// of a compiled query evaluates to.
 	/// </summary>
 	private static void ThrowIfNegativePagingValue(int count)
 	{
+		ThrowIfDerivedFromMarker(count);
+
 		if (count < 0 && !DataQueryArgs.IsPagingMarker(count))
 		{
 			throw new ArgumentOutOfRangeException(nameof(count), count, "The paging value must be non-negative.");

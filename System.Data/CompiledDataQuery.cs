@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -171,22 +171,35 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 	}
 
 	/// <summary>
-	/// The statements produced for one builder. Each is built on first use; a race between two
-	/// threads on a cold plan builds the same statement twice, which is harmless.
+	/// The statements produced for one builder. Each is built on first use and published atomically: a race between
+	/// two threads on a cold plan builds the same statement twice and keeps the first, and no reader ever observes a
+	/// half-written statement (a <see cref="Nullable{T}"/> of a multi-field struct is not written atomically).
 	/// </summary>
 	private sealed class Plan(IDataSqlBuilder builder, IDataQuery<TData, TResult> template, int arity)
 	{
-		private SqlQueryResult? _select;
-		private SqlQueryResult? _count;
-		private SqlQueryResult? _delete;
+		private StrongBox<SqlQueryResult>? _select;
+		private StrongBox<SqlQueryResult>? _count;
+		private StrongBox<SqlQueryResult>? _delete;
 
-		public SqlQueryResult Select => _select ??= CheckArity(builder.BuildSelect(template), arity);
+		public SqlQueryResult Select => Publish(ref _select, () => CheckArity(builder.BuildSelect(template), arity));
 
-		public SqlQueryResult Count => _count ??= CheckArity(builder.BuildCount(template), arity);
+		public SqlQueryResult Count => Publish(ref _count, () => CheckArity(builder.BuildCount(template), arity));
 
-		public SqlQueryResult Delete => _delete ??= template is IDataQuery<TData, TData> identity
+		public SqlQueryResult Delete => Publish(ref _delete, () => template is IDataQuery<TData, TData> identity
 			? CheckArity(builder.BuildDelete(identity), arity)
-			: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE.");
+			: throw new InvalidOperationException("Only a query projecting the entity itself can drive a DELETE."));
+
+		private static SqlQueryResult Publish(ref StrongBox<SqlQueryResult>? slot, Func<SqlQueryResult> build)
+		{
+			StrongBox<SqlQueryResult>? current = Volatile.Read(ref slot);
+			if (current is null)
+			{
+				var built = new StrongBox<SqlQueryResult>(build());
+				current = Interlocked.CompareExchange(ref slot, built, null) ?? built;
+			}
+
+			return current.Value;
+		}
 
 		public static SqlQueryResult CheckArity(SqlQueryResult result, int arity)
 		{

@@ -310,6 +310,10 @@
 - **Changed** the version of Xpandables.Data to 10.1.0.
 - **Changed** tests: System.Data.Tests executes the generated SQL against an in-memory SQLite database, and the
   public API is pinned by a snapshot test.
+- **Fixed** compiled-query plans were published through a non-atomic `Nullable<SqlQueryResult>`: concurrent first use
+  of a shared compiled query threw `NullReferenceException`. A nullable argument bound to `null` now matches `NULL`
+  rows, and arithmetic on a paging argument outside the expression throws instead of binding another argument. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

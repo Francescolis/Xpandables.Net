@@ -925,6 +925,20 @@ under `System.Handlers.Generated`), and `services.AddMediator()` by `services.Ad
 open-generic `AddX…Behavior()` methods in an AOT application. Code compiled against 10.0.x generated code that called a
 `*PipelineCache` type must be recompiled with Xpandables.Generators 10.1.0.
 
+### Compiled queries: a nullable argument bound to `null` matches `NULL`; arithmetic on a paging argument throws (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `Where(p => p.ParentId == args.Value)` bound with `null` emitted `ParentId = @p` and matched no row | It emits `((ParentId = @p) OR (ParentId IS NULL AND @p IS NULL))` and matches the `NULL` rows, like the non-compiled `p.ParentId == null` |
+| `Skip(args.Value1 + 1)` silently bound argument 2 (the markers of consecutive slots were consecutive integers) | `InvalidOperationException` naming the slot: the arithmetic ran on a placeholder |
+| `DataQueryArgs.PagingMarker(i)` returned `int.MinValue + i` | It returns `int.MinValue + i * 65536` |
+
+**Why.** A compiled query must mean what the same query means uncompiled; a misbound paging argument returned the
+wrong page without an error.
+
+**Migration.** Compute paging values before binding and pass them as arguments. Code comparing marker values with
+literals uses `DataQueryArgs.PagingMarker(i)` / `IsPagingMarker` instead.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

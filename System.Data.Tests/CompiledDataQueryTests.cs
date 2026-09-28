@@ -190,7 +190,7 @@ public sealed class CompiledDataQueryTests
 	}
 
 	[Fact]
-	public void Nullable_Slot_Should_Bind_Underlying_Type()
+	public void Nullable_Slot_Should_Bind_Underlying_Type_And_Compare_Null_Aware()
 	{
 		var builder = new MsDataSqlBuilder();
 		CompiledDataQuery<CompiledProduct, int?, CompiledProduct> compiled =
@@ -202,7 +202,8 @@ public sealed class CompiledDataQueryTests
 		SqlParameter parameter = Assert.Single(bound.Parameters);
 		Assert.Equal(11, parameter.Value);
 		Assert.Equal(typeof(int), parameter.Type);
-		Assert.DoesNotContain("IS NULL", bound.Sql, StringComparison.Ordinal);
+		// A nullable slot may be bound to null: it compares like a null constant.
+		Assert.Contains($"(t0.[ParentId] IS NULL AND @{parameter.Name} IS NULL)", bound.Sql, StringComparison.Ordinal);
 	}
 
 	[Fact]
