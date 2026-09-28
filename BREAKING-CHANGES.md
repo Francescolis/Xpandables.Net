@@ -883,6 +883,23 @@ must not see `ArgumentNullException` rethrows it.
 the cache directly with `request.CacheKey` prefixes it with the request type's full name and a colon. Override
 `ShouldCache` to cache failed results again.
 
+### Registration: built-ins added once, open-generic built-ins marked `[RequiresDynamicCode]`, scanning table-driven (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| `AddXExceptionBehavior()` (and authorization, caching) called twice ran the behavior twice | A second call adds nothing (`TryAddEnumerable`) |
+| The open-generic `AddXExceptionBehavior()`, `AddXAuthorizationBehavior()`, `AddXCachingBehavior()` compiled without warning under Native AOT, then threw at run time for a value-type response or item | They are `[RequiresDynamicCode]` (IL3050 in an AOT build). New closed, AOT-safe overloads: `AddXExceptionBehavior<TRequest>()`, `<TRequest, TResponse>()`, `AddXStreamExceptionBehavior<,>()`, `AddXStreamPagedExceptionBehavior<,>()`, the same four for authorization, `AddXCachingBehavior<TRequest>()`, `<TRequest, TResponse>()` |
+| No typed registration of a stream or paged exception handler | `AddXStreamRequestHandlerException<TRequest, TResponse, THandler>()`, `AddXStreamPagedRequestHandlerException<TRequest, TResponse, THandler>()` |
+| `AddXRequestHandlers`/`AddXPipelineBehaviors` scanned sealed classes only, registered the first matching handler interface of a class, and registered an open generic behavior as a malformed closed service | Every non-abstract class, every implemented interface; a generic behavior forwarding its type parameters is registered as an open generic; scanning twice adds no duplicate behavior |
+
+**Why.** Under Native AOT the container cannot close an open generic over a value type: the application compiled and
+published without a warning and failed on the first request. A duplicated registration silently doubled a
+behavior.
+
+**Migration.** In an AOT application, replace `AddXExceptionBehavior()` by the closed overloads per request (or the
+generated `AddX{Assembly}Handlers(HandlerBehaviors.Exception)`). A non-sealed handler class is now found by scanning;
+exclude it from the scanned assemblies if it must not be registered.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

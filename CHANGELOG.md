@@ -287,6 +287,10 @@
   served from the cache, a size-limited `IMemoryCache` threw on every write, and a failed `Result` stayed cached.
   **Added** `ICacheableRequest.ShouldCache(object?)`. The void `CachingBehavior<TRequest>` is documented as command
   de-duplication. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** closed, Native-AOT-safe overloads for the built-in behaviors and typed stream/paged exception-handler
+  registrations; the open-generic built-in registrations are `[RequiresDynamicCode]` and idempotent. Assembly scanning
+  runs over one rule table shared by `AddXRequestHandlers` and `AddXPipelineBehaviors`. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

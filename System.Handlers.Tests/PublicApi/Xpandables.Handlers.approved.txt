@@ -2,9 +2,24 @@
 {
     public static class HandlerServiceCollectionExtensions
     {
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode(@"Registers the built-in behavior as an open generic: under Native AOT the container cannot close it over a value-type response or item and throws at resolution. Register it per request with the closed overloads (AddXExceptionBehavior<TRequest, TResponse>() and the like) or the generated AddX{Assembly}Handlers(HandlerBehaviors).")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXAuthorizationBehavior(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXAuthorizationBehavior<TRequest>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IRequest, System.Handlers.IAuthorizedRequest { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXAuthorizationBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IRequest<TResponse>, System.Handlers.IAuthorizedRequest { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode(@"Registers the built-in behavior as an open generic: under Native AOT the container cannot close it over a value-type response or item and throws at resolution. Register it per request with the closed overloads (AddXExceptionBehavior<TRequest, TResponse>() and the like) or the generated AddX{Assembly}Handlers(HandlerBehaviors).")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCachingBehavior(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCachingBehavior<TRequest>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IRequest, System.Handlers.ICacheableRequest { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCachingBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IRequest<TResponse>, System.Handlers.ICacheableRequest { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode(@"Registers the built-in behavior as an open generic: under Native AOT the container cannot close it over a value-type response or item and throws at resolution. Register it per request with the closed overloads (AddXExceptionBehavior<TRequest, TResponse>() and the like) or the generated AddX{Assembly}Handlers(HandlerBehaviors).")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXExceptionBehavior(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXExceptionBehavior<TRequest>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IRequest { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXExceptionBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IRequest<TResponse> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXHandlerOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.Handlers.HandlerOptions, System.Handlers.HandlerOptions> configure) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXHandlerOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Handlers.HandlerOptions options) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXMediator(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
@@ -14,14 +29,8 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXPipelineBehavior<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBehavior>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IRequest<TResponse>
             where TBehavior :  class, System.Handlers.IPipelineBehavior<TRequest, TResponse> { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments" +
-            " at run time, which requires code generation when a response type is a value typ" +
-            "e. Register behaviors explicitly with AddXPipelineBehavior<,,>() for AOT applica" +
-            "tions.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cann" +
-            "ot see which behaviors are used, so they may be removed. For a trim-safe and AOT" +
-            "-safe application, register behaviors explicitly with AddXPipelineBehavior<,,>()" +
-            ".")]
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode(@"Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Use the Xpandables source generator or register behaviors explicitly with AddXPipelineBehavior<,,>() for AOT applications.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(@"Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which behaviors are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator or register behaviors explicitly with AddXPipelineBehavior<,,>().")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXPipelineBehaviors(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXPipelinePostBehavior<TRequest, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBehavior>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IRequest
@@ -47,10 +56,18 @@
         [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments" +
             " at run time, which requires code generation when a response type is a value typ" +
             "e. Use the Xpandables source generator for AOT applications.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(@"Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which handlers are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator instead — it emits the equivalent explicit AddXRequestHandler<,,>() calls at compile time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode(@"Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which handlers are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator instead — it emits the equivalent explicit registrations at compile time.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXRequestHandlers(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXRequestResolver<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IRequest<TResponse> { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamAuthorizationBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IStreamRequest<TResponse>, System.Handlers.IAuthorizedRequest { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamExceptionBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IStreamRequest<TResponse> { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPagedAuthorizationBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>, System.Handlers.IAuthorizedRequest { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPagedExceptionBehavior<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPagedPipelineBehavior<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBehavior>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>
             where TBehavior :  class, System.Handlers.IStreamPagedPipelineBehavior<TRequest, TResponse> { }
@@ -60,6 +77,9 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPagedRequestHandler<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>
             where THandler :  class, System.Handlers.IStreamPagedRequestHandler<TRequest, TResponse> { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPagedRequestHandlerException<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TExceptionHandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>
+            where TExceptionHandler :  class, System.Handlers.IRequestHandlerException<TRequest, TResponse> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPagedRequestResolver<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamPipelineBehavior<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBehavior>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
@@ -71,6 +91,9 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamRequestHandler<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IStreamRequest<TResponse>
             where THandler :  class, System.Handlers.IStreamRequestHandler<TRequest, TResponse> { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamRequestHandlerException<TRequest, TResponse, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TExceptionHandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TRequest :  class, System.Handlers.IStreamRequest<TResponse>
+            where TExceptionHandler :  class, System.Handlers.IRequestHandlerException<TRequest, TResponse> { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXStreamRequestResolver<TRequest, TResponse>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TRequest :  class, System.Handlers.IStreamRequest<TResponse> { }
     }
