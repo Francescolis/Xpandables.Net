@@ -417,6 +417,36 @@ public interface IDataSqlBuilder
 		where TEntity : class;
 
 	/// <summary>
+	/// Builds a SELECT query that returns at most <paramref name="limit"/> rows. A <c>Take</c> or <c>Top</c> of the
+	/// query that is smaller wins. The default implementation ignores the limit.
+	/// </summary>
+	/// <typeparam name="TEntity">The entity type to query.</typeparam>
+	/// <typeparam name="TResult">The result type after projection.</typeparam>
+	/// <param name="query">The query.</param>
+	/// <param name="limit">The maximum number of rows, or <see langword="null"/> for no limit.</param>
+	/// <returns>The SQL query result with parameterized query.</returns>
+	SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query,
+		int? limit)
+		where TEntity : class => BuildSelect(query);
+
+	/// <summary>
+	/// Builds a query returning <c>1</c> when the query matches at least one row and <c>0</c> otherwise, without
+	/// counting the rows.
+	/// </summary>
+	/// <typeparam name="TEntity">The entity type to query.</typeparam>
+	/// <typeparam name="TResult">The result type after projection.</typeparam>
+	/// <param name="query">The query.</param>
+	/// <returns>The SQL query result with parameterized query.</returns>
+	SqlQueryResult BuildExists<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query)
+		where TEntity : class
+	{
+		SqlQueryResult select = BuildSelect(query);
+		return select with { Sql = $"SELECT CASE WHEN EXISTS ({select.Sql}) THEN 1 ELSE 0 END" };
+	}
+
+	/// <summary>
 	/// Builds a COUNT query from a query.
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type to query.</typeparam>

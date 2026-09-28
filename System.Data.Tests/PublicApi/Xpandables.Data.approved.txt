@@ -607,6 +607,7 @@ namespace System.Data
         protected DataSqlBuilderBase() { }
         protected DataSqlBuilderBase(System.Data.DataSqlBuilderOptions? options) { }
         public abstract System.Data.SqlDialect Dialect { get; }
+        protected virtual string ExistsFromClause { get; }
         protected virtual string FalseBooleanLiteral { get; }
         protected abstract bool LimitBeforeColumns { get; }
         protected abstract string LimitKeyword { get; }
@@ -617,10 +618,12 @@ namespace System.Data
         protected string AddPatternParameter(System.Linq.Expressions.Expression valueExpr, System.Func<string, string> pattern, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected string AddSourceParameter(object? value, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected abstract void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take);
+        protected abstract void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy);
         public virtual System.Data.SqlQueryResult BuildCount<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildDelete<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildExists<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildInsert<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(TEntity entity)
             where TEntity :  class { }
@@ -631,6 +634,8 @@ namespace System.Data
         protected virtual string BuildOrderClause(System.Data.OrderClause orderSpec, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildParameterBindings(System.Linq.Expressions.LambdaExpression expression, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Data.IJoinClause? join = null) { }
         public virtual System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
             where TEntity :  class { }
         protected virtual string BuildSelectColumnExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, string? columnAlias) { }
         protected virtual string BuildSelectColumns(System.Linq.Expressions.LambdaExpression selector, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.SelectorEvaluation evaluation) { }
@@ -979,6 +984,8 @@ namespace System.Data
             where TEntity :  class;
         System.Data.SqlQueryResult BuildDelete<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
             where TEntity :  class;
+        System.Data.SqlQueryResult BuildExists<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class;
         System.Data.SqlQueryResult BuildInsert<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(TEntity entity)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildInsertBatch<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
@@ -986,6 +993,8 @@ namespace System.Data
         System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class;
         System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildUpdate<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class;
@@ -1082,7 +1091,7 @@ namespace System.Data
         protected override int MaxInClauseValues { get; }
         public override string ParameterPrefix { get; }
         protected override void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
@@ -1109,7 +1118,7 @@ namespace System.Data
         protected override int MaxInClauseValues { get; }
         public override string ParameterPrefix { get; }
         protected override string TrueBooleanLiteral { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override string QuoteIdentifier(string identifier) { }
         protected override string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
@@ -1126,7 +1135,7 @@ namespace System.Data
         protected override string LimitKeyword { get; }
         protected override int MaxInClauseValues { get; }
         public override string ParameterPrefix { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
@@ -1146,11 +1155,12 @@ namespace System.Data
         public OracleDataSqlBuilder() { }
         public OracleDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
         public override System.Data.SqlDialect Dialect { get; }
+        protected override string ExistsFromClause { get; }
         protected override bool LimitBeforeColumns { get; }
         protected override string LimitKeyword { get; }
         protected override int MaxInClauseValues { get; }
         public override string ParameterPrefix { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
@@ -1184,7 +1194,7 @@ namespace System.Data
         protected override int MaxInClauseValues { get; }
         public override string ParameterPrefix { get; }
         protected override string TrueBooleanLiteral { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }

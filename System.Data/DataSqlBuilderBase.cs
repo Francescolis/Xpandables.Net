@@ -327,6 +327,38 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return new SqlQueryResult(BuildSelectInto(query, parameters), parameters);
 	}
 
+	/// <inheritdoc />
+	public virtual SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query,
+		int? limit)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(query);
+		if (limit is < 0)
+		{
+			throw new ArgumentOutOfRangeException(nameof(limit), limit, "The row limit must be non-negative.");
+		}
+
+		var parameters = new List<SqlParameter>();
+		return new SqlQueryResult(BuildSelectInto(query, parameters, limit, forExists: false), parameters);
+	}
+
+	/// <inheritdoc />
+	public virtual SqlQueryResult BuildExists<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(query);
+		var parameters = new List<SqlParameter>();
+		string select = BuildSelectInto(query, parameters, limit: null, forExists: true);
+		return new SqlQueryResult($"SELECT CASE WHEN EXISTS ({select}) THEN 1 ELSE 0 END{ExistsFromClause}", parameters);
+	}
+
+	/// <summary>
+	/// Gets the clause a dialect needs after a SELECT without a table (Oracle before 23ai: <c> FROM DUAL</c>).
+	/// </summary>
+	protected virtual string ExistsFromClause => string.Empty;
+
 	/// <summary>
 	/// Translates a SELECT statement, appending its parameters to a list the caller owns. This is
 	/// how a query becomes the derived table of another (<see cref="DataQuerySource.Subquery{TData, TResult}(IDataQuery{TData, TResult})"/>):
@@ -337,12 +369,39 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <returns>The SELECT statement text.</returns>
 	protected internal string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
-		List<SqlParameter> parameters)
+		List<SqlParameter> parameters) where TEntity : class =>
+		BuildSelectInto(query, parameters, limit: null, forExists: false);
+
+	private string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query,
+		List<SqlParameter> parameters,
+		int? limit,
+		bool forExists)
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
 		ArgumentNullException.ThrowIfNull(parameters);
 		var sql = new StringBuilder();
+
+		// A row limit merges with a literal Take/Top (the smaller wins); a Take/Top read from a compiled-query argument
+		// is a placeholder whose value is unknown here, so it is kept and the limit is not applied.
+		int? top = query.Top;
+		int? take = query.Take;
+		if (limit is int rows)
+		{
+			if (top is null && take is null)
+			{
+				take = rows;
+			}
+			else if (top is int t && !DataQueryArgs.IsPagingMarker(t))
+			{
+				top = Math.Min(t, rows);
+			}
+			else if (take is int k && !DataQueryArgs.IsPagingMarker(k))
+			{
+				take = Math.Min(k, rows);
+			}
+		}
 
 		string tableName = GetTableName<TEntity>();
 		IReadOnlyDictionary<string, ColumnBinding> baseColumns = GetColumnBindingsForType(typeof(TEntity));
@@ -359,12 +418,12 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		// Handle TOP for SQL Server
-		bool limitBeforeColumns = LimitBeforeColumns && (query.Top.HasValue || query.Take.HasValue && !query.Skip.HasValue);
+		bool limitBeforeColumns = LimitBeforeColumns && (top.HasValue || take.HasValue && !query.Skip.HasValue);
 		if (limitBeforeColumns)
 		{
-			string limit = RenderPagingValue(query.Top ?? query.Take!.Value, parameters, out bool isParameter);
+			string rendered = RenderPagingValue(top ?? take!.Value, parameters, out bool isParameter);
 			// TOP 10 is valid; TOP @p0 is not — a parameter needs the parenthesised form.
-			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {(isParameter ? $"({limit})" : limit)} ");
+			sql.Append(CultureInfo.InvariantCulture, $"{LimitKeyword} {(isParameter ? $"({rendered})" : rendered)} ");
 		}
 
 		sql.Append(FormatColumnList(columns));
@@ -404,8 +463,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(havingClause);
 		}
 
-		// ORDER BY
-		if (query.OrderBy.Count > 0)
+		// ORDER BY — omitted inside EXISTS when nothing is paged: it cannot change the answer, and SQL Server rejects
+		// ORDER BY in a subquery without TOP/OFFSET.
+		bool paged = query.Skip.HasValue || take.HasValue || top.HasValue;
+		bool hasOrderBy = query.OrderBy.Count > 0 && (!forExists || paged);
+		if (hasOrderBy)
 		{
 			sql.Append("\nORDER BY ");
 			IEnumerable<string> orderClauses = query.OrderBy.Select(o => BuildOrderClause(o, bindings, parameters));
@@ -418,7 +480,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		AppendPaging(
 			sql,
 			query.Skip is int skip ? RenderPagingValue(skip, parameters, out _) : null,
-			!limitBeforeColumns && (query.Take ?? query.Top) is int take ? RenderPagingValue(take, parameters, out _) : null);
+			!limitBeforeColumns && (take ?? top) is int fetch ? RenderPagingValue(fetch, parameters, out _) : null,
+			hasOrderBy);
 
 		return sql.ToString();
 	}
@@ -445,7 +508,18 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		sql.Append("SELECT ");
-		sql.Append(requiresSubquery ? "1" : "COUNT(*)");
+		if (query.IsDistinct)
+		{
+			// DISTINCT applies to the projected columns: counting "SELECT 1" rows would count duplicates.
+			IReadOnlyDictionary<ParameterExpression, TableBinding> selectorParameters = BuildParameterBindings(query.Selector, bindings);
+			sql.Append("DISTINCT ");
+			sql.Append(FormatColumnList(BuildSelectColumns(query.Selector, selectorParameters, parameters, query.SelectorEvaluation)));
+		}
+		else
+		{
+			sql.Append(requiresSubquery ? "1" : "COUNT(*)");
+		}
+
 		sql.Append("\nFROM ");
 		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
 		AppendJoins(sql, query.Joins, bindings, parameters);
@@ -775,7 +849,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <param name="sql">The statement being built.</param>
 	/// <param name="skip">The rendered number of rows to skip, or <see langword="null"/>.</param>
 	/// <param name="take">The rendered maximum number of rows, or <see langword="null"/>.</param>
-	protected abstract void AppendPaging(StringBuilder sql, string? skip, string? take);
+	/// <param name="hasOrderBy"><see langword="true"/> when the statement has an <c>ORDER BY</c> clause, which a
+	/// dialect whose paging requires one does not have to search for in the text (a subquery source may contain its
+	/// own).</param>
+	protected abstract void AppendPaging(StringBuilder sql, string? skip, string? take, bool hasOrderBy);
 
 	/// <summary>
 	/// Renders a paging value as a SQL operand: the literal itself, or — when the value is the

@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -142,13 +142,16 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
+	protected override string ExistsFromClause => " FROM DUAL";
+
+	/// <inheritdoc />
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take, bool hasOrderBy)
 	{
 		// Oracle 12c+ uses OFFSET/FETCH NEXT (requires ORDER BY)
 		if (skip is not null || take is not null)
 		{
 			// OFFSET/FETCH requires an ORDER BY clause in Oracle
-			if (!sql.ToString().Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
+			if (!hasOrderBy)
 			{
 				sql.Append(" ORDER BY NULL");
 			}

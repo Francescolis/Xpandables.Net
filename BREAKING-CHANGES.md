@@ -939,6 +939,17 @@ wrong page without an error.
 **Migration.** Compute paging values before binding and pass them as arguments. Code comparing marker values with
 literals uses `DataQueryArgs.PagingMarker(i)` / `IsPagingMarker` instead.
 
+### `DataSqlBuilderBase.AppendPaging` receives whether the statement is ordered (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `protected abstract void AppendPaging(StringBuilder sql, string? skip, string? take)`; SQL Server and Oracle searched the statement text for `ORDER BY` | `protected abstract void AppendPaging(StringBuilder sql, string? skip, string? take, bool hasOrderBy)` |
+
+**Why.** A subquery source containing `ORDER BY` suppressed the outer `ORDER BY (SELECT NULL)` (SQL Server) / `ORDER BY
+NULL` (Oracle), producing invalid SQL; the search also copied the whole statement on every build.
+
+**Migration.** A custom dialect adds the `bool hasOrderBy` parameter and uses it instead of searching the text.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

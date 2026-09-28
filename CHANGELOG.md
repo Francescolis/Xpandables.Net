@@ -317,6 +317,13 @@
 - **Fixed** `Contains` over an enum or nullable array threw `NotSupportedException` on .NET 10 (C# 14 binds it to
   `MemoryExtensions.Contains` with a comparer argument). A `null` inside a `Contains` set now matches `NULL` rows
   (`IN (…) OR col IS NULL`), as the same C# expression does.
+- **Fixed** `BuildCount` of a `Distinct()` query counted rows instead of distinct rows (paged totals were wrong on
+  every dialect). **Fixed** paging over a subquery source containing `ORDER BY` produced invalid SQL on SQL Server and
+  Oracle; `AppendPaging` receives an `hasOrderBy` flag (breaking for custom dialects, see
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md)).
+- **Added** `IDataSqlBuilder.BuildSelect(query, int? limit)` (a row limit merged with the query's own) and
+  `IDataSqlBuilder.BuildExists(query)` (`SELECT CASE WHEN EXISTS (…) THEN 1 ELSE 0 END`), as default interface members
+  implemented by every built-in dialect.
 
 ## v10.0.15 - 2026-09-12
 

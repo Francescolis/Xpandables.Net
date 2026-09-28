@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -165,14 +165,14 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, string? skip, string? take)
+	protected override void AppendPaging(StringBuilder sql, string? skip, string? take, bool hasOrderBy)
 	{
 		// SQL Server uses OFFSET/FETCH (requires ORDER BY)
 		// For TOP without offset, it's already handled in BuildSelect
 		if (skip is not null)
 		{
 			// OFFSET/FETCH requires an ORDER BY clause
-			if (!sql.ToString().Contains("ORDER BY", StringComparison.OrdinalIgnoreCase))
+			if (!hasOrderBy)
 			{
 				sql.Append(" ORDER BY (SELECT NULL)");
 			}
