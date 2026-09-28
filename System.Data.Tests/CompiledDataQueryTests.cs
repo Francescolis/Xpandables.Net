@@ -594,6 +594,7 @@ public enum CompiledStatus
 }
 
 [Table("Products")]
+[DataRecord]
 public sealed class CompiledProduct
 {
 	public int Id { get; set; }

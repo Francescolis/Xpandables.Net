@@ -158,12 +158,14 @@ public sealed class Clash
 	public string Code { get; set; } = "";
 }
 
+[DataRecord]
 public sealed record ClashRecord(
 	int Id,
 	[property: Column("full_name")] string Name,
 	[property: Column("Name")] string Code);
 
 [Table("Items")]
+[DataRecord]
 public sealed class Secretive
 {
 	public int Id { get; set; }
@@ -172,4 +174,5 @@ public sealed class Secretive
 	public string Name { get; set; } = "hidden";
 }
 
+[DataRecord]
 public sealed record Counted(string Label, int Total);

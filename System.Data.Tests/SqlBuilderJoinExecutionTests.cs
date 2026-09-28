@@ -62,6 +62,7 @@ public sealed class SqlBuilderJoinExecutionTests
 }
 
 [Table("Categories")]
+[DataRecord]
 public sealed class Category
 {
 	public int Id { get; set; }
@@ -72,6 +73,7 @@ public sealed class Category
 }
 
 [Table("People")]
+[DataRecord]
 public sealed class Person
 {
 	public int Id { get; set; }
@@ -80,6 +82,7 @@ public sealed class Person
 }
 
 [Table("Orders")]
+[DataRecord]
 public sealed class Order
 {
 	public int Id { get; set; }

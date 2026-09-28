@@ -192,6 +192,7 @@ public sealed class DataRepositoryWriteTests
 }
 
 [Table("Guests")]
+[DataRecord]
 public sealed class Guest
 {
 	[Key]

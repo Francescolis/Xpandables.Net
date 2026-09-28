@@ -301,6 +301,7 @@ public sealed class DataRepositoryTests
 		=> new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper());
 }
 
+[DataRecord]
 public sealed class RepoEntity
 {
 	public int Id { get; set; }

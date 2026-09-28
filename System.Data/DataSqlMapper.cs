@@ -85,7 +85,11 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				return DataScalarConverter.Convert<TResult>(reader.GetValue(ordinal));
 			}
 
-			return MapEntity<TResult>(plans, reader);
+			// A record (the entity itself, or a declared result type) reads through its generated metadata; any other
+			// type is a projection built from the selector.
+			return DataRecords.TryGet(typeof(TResult), out _)
+				? ReadRecord<TResult>(plans, reader)
+				: MapEntity<TResult>(plans, reader);
 		}
 
 		// Client-side evaluation: all entity columns were selected.
@@ -101,7 +105,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			return (TResult)multi.Invoke(reader);
 		}
 
-		TData entity = MapEntity<TData>(plans, reader);
+		TData entity = ReadRecord<TData>(plans, reader);
 
 		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(query.Selector);
 
@@ -126,7 +130,14 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		ReaderPlans plans = _readerPlans.GetOrCreateValue(reader);
 		plans.EnsureShape(reader);
 
-		return MapEntity<TResult>(plans, reader);
+		return ReadRecord<TResult>(plans, reader);
+	}
+
+	/// <summary>Reads one row into the data record <typeparamref name="T"/> through its generated metadata.</summary>
+	private static T ReadRecord<T>(ReaderPlans plans, DbDataReader reader)
+	{
+		DataRecordMetadata<T> metadata = DataRecords.Get<T>();
+		return metadata.Read(reader, plans.GetRecordPlan(metadata, reader, 0, -1));
 	}
 
 	/// <summary>
@@ -481,12 +492,12 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	}
 
 	/// <summary>One parameter of a join projection: a scalar, an entity, or absent from the result set.</summary>
-	private sealed class ParameterPlan(RowPlan? row, Type? scalarType, Func<object>? missing, int ordinal = 0)
+	private sealed class ParameterPlan(DataRecordMetadata? metadata, DataRecordPlan? plan, Type? scalarType, object? missing, int ordinal = 0)
 	{
 		public object? Materialize(DbDataReader reader) =>
 			scalarType is not null ? DataScalarConverter.Convert(reader.GetValue(ordinal), scalarType)
-			: row is not null ? row.Materialize(reader)
-			: missing?.Invoke();
+			: metadata is not null ? metadata.ReadObject(reader, plan!)
+			: missing;
 	}
 
 	/// <summary>
@@ -497,7 +508,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	private sealed class ReaderPlans
 	{
 		private readonly Dictionary<Type, RowPlan> _rows = [];
-		private readonly Dictionary<Type, RowPlan> _parameterlessRows = [];
+		private readonly Dictionary<(DataRecordMetadata Metadata, int Start, int End), DataRecordPlan> _recordPlans = [];
 		private readonly Dictionary<MemberInfo, int> _scalarOrdinals = [];
 		private readonly Dictionary<LambdaExpression, object?> _projectors = new(ReferenceEqualityComparer.Instance);
 		private readonly Dictionary<LambdaExpression, MultiSelectorPlan> _multiSelectors = new(ReferenceEqualityComparer.Instance);
@@ -546,7 +557,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 			_shape = names;
 			_rows.Clear();
-			_parameterlessRows.Clear();
+			_recordPlans.Clear();
 			_scalarOrdinals.Clear();
 			_multiSelectors.Clear();
 
@@ -557,12 +568,22 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		[RequiresUnreferencedCode("Reads members of the mapped type reflectively; the trimmer cannot see which members are used.")]
 		public RowPlan GetRowPlan(Type resultType, DbDataReader reader, bool forceParameterless)
 		{
-			Dictionary<Type, RowPlan> cache = forceParameterless ? _parameterlessRows : _rows;
-
-			if (!cache.TryGetValue(resultType, out RowPlan? plan))
+			if (!_rows.TryGetValue(resultType, out RowPlan? plan))
 			{
 				plan = BuildRowPlan(resultType, reader, forceParameterless);
-				cache[resultType] = plan;
+				_rows[resultType] = plan;
+			}
+
+			return plan;
+		}
+
+		/// <summary>The plan of a record over the columns <c>[start, end)</c> of this reader, built once per shape.</summary>
+		public DataRecordPlan GetRecordPlan(DataRecordMetadata metadata, DbDataReader reader, int start, int end)
+		{
+			if (!_recordPlans.TryGetValue((metadata, start, end), out DataRecordPlan? plan))
+			{
+				plan = DataRecordPlan.Create(metadata, reader, start, end);
+				_recordPlans[(metadata, start, end)] = plan;
 			}
 
 			return plan;
@@ -669,31 +690,29 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 			if (ScalarTypes.IsScalar(parameterType))
 			{
-				return new ParameterPlan(row: null, parameterType, missing: null, ordinal: start);
+				return new ParameterPlan(metadata: null, plan: null, parameterType, missing: null, ordinal: start);
 			}
 
-			TypeMetadata metadata = GetOrCreateTypeMetadata(parameterType);
+			DataRecordMetadata metadata = DataRecords.Get(parameterType);
 
 			// A parameter whose entity contributes no column to the result set is not present
 			// in the join at all; it yields null, or the default for a value type.
 			for (int i = start; i < end; i++)
 			{
 				string columnName = reader.GetName(i);
-				if (metadata.PropertyByName.ContainsKey(columnName)
-					|| metadata.PropertyByColumnName.ContainsKey(columnName))
+				if (metadata.Columns.Any(column =>
+					string.Equals(column.ColumnName, columnName, StringComparison.OrdinalIgnoreCase)
+					|| string.Equals(column.PropertyName, columnName, StringComparison.OrdinalIgnoreCase)))
 				{
-					// A windowed plan reads only its own columns, so it is not shared through the per-type cache.
-					RowPlan row = windowed
-						? BuildRowPlan(parameterType, reader, forceParameterless: true, start, end)
-						: GetRowPlan(parameterType, reader, forceParameterless: true);
-					return new ParameterPlan(row, scalarType: null, missing: null);
+					return new ParameterPlan(metadata, GetRecordPlan(metadata, reader, start, windowed ? end : -1), scalarType: null, missing: null);
 				}
 			}
 
 			return new ParameterPlan(
-				row: null,
+				metadata: null,
+				plan: null,
 				scalarType: null,
-				parameterType.IsValueType ? GetCompiledActivator(parameterType) : null);
+				parameterType.IsValueType ? metadata.ReadObject(reader, DataRecordPlan.Unbound(metadata)) : null);
 		}
 
 		/// <summary>

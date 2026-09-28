@@ -90,6 +90,10 @@ public sealed class DataRecordPlan
 		return Build(metadata, ordinals);
 	}
 
+	/// <summary>A plan that binds nothing: the parameterless constructor and no column (a default value type).</summary>
+	internal static DataRecordPlan Unbound(DataRecordMetadata metadata) =>
+		new(-1, [], [.. Enumerable.Repeat(-1, metadata.Columns.Count)]);
+
 	// The rules of the reflection mapper this replaces: the parameterless constructor when there is one, else the widest
 	// constructor whose every parameter resolves; each writable column by its column name, then by its property name.
 	private static DataRecordPlan Build(DataRecordMetadata metadata, Dictionary<string, int> ordinals)

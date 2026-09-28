@@ -189,14 +189,17 @@ public sealed class DataSqlMapperTests
         new DataTableReader(CreateTable(columnNames, values));
 }
 
+[DataRecord]
 public sealed class MapEntity
 {
     public int Id { get; set; }
     public string? Name { get; set; }
 }
 
+[DataRecord]
 public sealed record MapRecord(int Id, string Name);
 
+[DataRecord]
 public sealed class ColumnAttributedEntity
 {
     [Column("user_id")]

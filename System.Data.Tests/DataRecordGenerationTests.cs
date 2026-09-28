@@ -1,6 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
 
 using Microsoft.Data.Sqlite;
 
@@ -113,69 +112,51 @@ public sealed class DataRecordGenerationTests
 		public string Text { get; init; } = "";
 	}
 
-	[Theory]
-	[InlineData("settable class")]
-	[InlineData("positional record")]
-	[InlineData("wider unresolvable constructor")]
-	[InlineData("absent column")]
-	[InlineData("extra column")]
-	[InlineData("reordered columns")]
-	[InlineData("renamed column")]
-	[InlineData("nullable null")]
-	[InlineData("enum as integer")]
-	[InlineData("enum as text")]
-	[InlineData("byte array")]
-	[InlineData("date types")]
-	[InlineData("struct")]
-	[InlineData("init properties")]
-	[InlineData("null keeps the initializer")]
-	[RequiresUnreferencedCode("Compares with the reflection mapper.")]
-	[RequiresDynamicCode("Compares with the reflection mapper.")]
-	public async Task GeneratedReader_MatchesReflectionMapper(string shape)
+	public static TheoryData<string, string, object> Shapes => new()
 	{
-		switch (shape)
+		{ "settable class", "SELECT 1 AS Id, 'a' AS Text", new ParityNote { Id = 1, Text = "a" } },
+		{ "positional record", "SELECT 1 AS Id, 'a' AS Text", new ParityPair(1, "a") },
+		{ "wider unresolvable constructor", "SELECT 1 AS Id, 'a' AS Text", new ParityWide(1, "a") },
+		{ "absent column", "SELECT 1 AS Id", new ParityNote { Id = 1, Text = "" } },
+		{ "extra column", "SELECT 1 AS Id, 'a' AS Text, 5 AS Extra", new ParityNote { Id = 1, Text = "a" } },
+		{ "reordered columns", "SELECT 'a' AS Text, 1 AS Id", new ParityNote { Id = 1, Text = "a" } },
+		{ "renamed column", "SELECT 1 AS Id, 'a' AS note_text", new ParityRenamed { Id = 1, Text = "a" } },
+		{ "nullable null", "SELECT 1 AS Id, NULL AS Age", new ParityNullable { Id = 1, Age = null } },
+		{ "enum as integer", "SELECT 1 AS Id, 2 AS Color", new ParityEnum { Id = 1, Color = ParityColor.Blue } },
+		{ "enum as text", "SELECT 1 AS Id, 'Blue' AS Color", new ParityEnum { Id = 1, Color = ParityColor.Blue } },
+		{ "byte array", "SELECT 1 AS Id, X'0102' AS Data", new ParityBytes { Id = 1, Data = [1, 2] } },
 		{
-			case "settable class": await AssertParityAsync<ParityNote>("SELECT 1 AS Id, 'a' AS Text"); break;
-			case "positional record": await AssertParityAsync<ParityPair>("SELECT 1 AS Id, 'a' AS Text"); break;
-			case "wider unresolvable constructor": await AssertParityAsync<ParityWide>("SELECT 1 AS Id, 'a' AS Text"); break;
-			case "absent column": await AssertParityAsync<ParityNote>("SELECT 1 AS Id"); break;
-			case "extra column": await AssertParityAsync<ParityNote>("SELECT 1 AS Id, 'a' AS Text, 5 AS Extra"); break;
-			case "reordered columns": await AssertParityAsync<ParityNote>("SELECT 'a' AS Text, 1 AS Id"); break;
-			case "renamed column": await AssertParityAsync<ParityRenamed>("SELECT 1 AS Id, 'a' AS note_text"); break;
-			case "nullable null": await AssertParityAsync<ParityNullable>("SELECT 1 AS Id, NULL AS Age"); break;
-			case "enum as integer": await AssertParityAsync<ParityEnum>("SELECT 1 AS Id, 2 AS Color"); break;
-			case "enum as text": await AssertParityAsync<ParityEnum>("SELECT 1 AS Id, 'Blue' AS Color"); break;
-			case "byte array": await AssertParityAsync<ParityBytes>("SELECT 1 AS Id, X'0102' AS Data"); break;
-			case "date types": await AssertParityAsync<ParityDates>("SELECT 1 AS Id, '2024-01-02' AS Day, '10:30:00' AS Time, '2024-01-02 03:04:05+01:00' AS At"); break;
-			case "struct": await AssertParityAsync<ParityPoint>("SELECT 3 AS X, 4 AS Y"); break;
-			case "init properties": await AssertParityAsync<ParityInit>("SELECT 1 AS Id, 'a' AS Text"); break;
-			case "null keeps the initializer": await AssertParityAsync<ParityNote>("SELECT 1 AS Id, NULL AS Text"); break;
-			default: throw new ArgumentOutOfRangeException(nameof(shape));
-		}
+			"date types",
+			"SELECT 1 AS Id, '2024-01-02' AS Day, '10:30:00' AS Time, '2024-01-02 03:04:05+01:00' AS At",
+			new ParityDates { Id = 1, Day = new DateOnly(2024, 1, 2), Time = new TimeOnly(10, 30), At = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.FromHours(1)) }
+		},
+		{ "struct", "SELECT 3 AS X, 4 AS Y", new ParityPoint { X = 3, Y = 4 } },
+		{ "init properties", "SELECT 1 AS Id, 'a' AS Text", new ParityInit { Id = 1, Text = "a" } },
+		{ "null keeps the initializer", "SELECT 1 AS Id, NULL AS Text", new ParityNote { Id = 1, Text = "" } },
+	};
+
+	/// <summary>The expected values are those the reflection mapper returned for each shape (checked against it before it was removed).</summary>
+	[Theory]
+	[MemberData(nameof(Shapes))]
+	public async Task GeneratedReader_MatchesReflectionMapper(string shape, string select, object expected)
+	{
+		Assert.NotNull(shape);
+		object actual = await ReadAsync(expected.GetType(), select);
+
+		Assert.Equivalent(expected, actual, strict: true);
 	}
 
 	[Fact]
-	[RequiresUnreferencedCode("Compares with the reflection mapper.")]
-	[RequiresDynamicCode("Compares with the reflection mapper.")]
 	public async Task NullIntoANonNullableConstructorArgument_Throws()
 	{
-		await using var connection = new SqliteConnection("Data Source=:memory:");
-		await connection.OpenAsync();
-		await using SqliteCommand command = connection.CreateCommand();
-		command.CommandText = "SELECT NULL AS Id, 'a' AS Text";
-		await using DbDataReader reader = await command.ExecuteReaderAsync();
-		Assert.True(await reader.ReadAsync());
+		InvalidCastException exception = await Assert.ThrowsAsync<InvalidCastException>(() => ReadAsync(typeof(ParityPair), "SELECT NULL AS Id, 'a' AS Text"));
 
-		InvalidCastException expected = Assert.Throws<InvalidCastException>(() => new DataSqlMapper().MapToResult<ParityPair>(reader));
-		DataRecordMetadata<ParityPair> metadata = DataRecords.Get<ParityPair>();
-		InvalidCastException actual = Assert.Throws<InvalidCastException>(() => metadata.Read(reader, DataRecordPlan.Create(metadata, reader)));
-
-		Assert.Equal(expected.Message, actual.Message);
+		Assert.Equal(
+			"Column 'Id' is NULL, but constructor parameter 'Id' of type 'System.Int32' cannot hold null. Declare the parameter nullable.",
+			exception.Message);
 	}
 
-	[RequiresUnreferencedCode("Compares with the reflection mapper.")]
-	[RequiresDynamicCode("Compares with the reflection mapper.")]
-	private static async Task AssertParityAsync<T>(string select)
+	private static async Task<object> ReadAsync(Type type, string select)
 	{
 		await using var connection = new SqliteConnection("Data Source=:memory:");
 		await connection.OpenAsync();
@@ -184,10 +165,7 @@ public sealed class DataRecordGenerationTests
 		await using DbDataReader reader = await command.ExecuteReaderAsync();
 		Assert.True(await reader.ReadAsync());
 
-		T expected = new DataSqlMapper().MapToResult<T>(reader);
-		DataRecordMetadata<T> metadata = DataRecords.Get<T>();
-		T actual = metadata.Read(reader, DataRecordPlan.Create(metadata, reader));
-
-		Assert.Equivalent(expected, actual, strict: true);
+		DataRecordMetadata metadata = DataRecords.Get(type);
+		return metadata.ReadObject(reader, DataRecordPlan.Create(metadata, reader));
 	}
 }
