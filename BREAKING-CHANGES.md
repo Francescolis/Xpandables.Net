@@ -867,6 +867,22 @@ turned a handler that translates an exception (for example into `KeyNotFoundExce
 must see cancellations of the request cannot; handle them where the token is cancelled. An exception handler that
 must not see `ArgumentNullException` rethrows it.
 
+### Caching: keys are prefixed by the request type; failed results are not cached (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| Cache key = `request.CacheKey` | Cache key = `"{typeof(TRequest).FullName}:{request.CacheKey}"` |
+| Every response was cached, including a failed `Result` | `ICacheableRequest.ShouldCache(object? response)` decides; by default a failed `System.Results.Result` is not cached |
+| A `null` response was cached but never served (the handler ran again) | A `null` response is cached and served |
+| Entries had no size: a cache with `MemoryCacheOptions.SizeLimit` threw on every write | Entries have `Size = 1` |
+
+**Why.** Two request types with the same `CacheKey` served each other's responses (and could throw
+`InvalidCastException`). A transient failure stayed cached for the whole expiration.
+
+**Migration.** Entries written by 10.0.x are not found after the upgrade (they expire on their own). Code that read
+the cache directly with `request.CacheKey` prefixes it with the request type's full name and a colon. Override
+`ShouldCache` to cache failed results again.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

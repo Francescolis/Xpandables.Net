@@ -139,6 +139,7 @@ namespace System.Handlers
     {
         System.TimeSpan AbsoluteExpirationRelativeToNow { get; }
         string CacheKey { get; }
+        bool ShouldCache(object? response);
     }
     public interface IMediator
     {

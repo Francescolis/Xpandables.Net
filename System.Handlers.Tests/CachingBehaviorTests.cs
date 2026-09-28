@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Caching.Memory;
+﻿using Microsoft.Extensions.Caching.Memory;
 
 namespace System.Handlers.Tests;
 
@@ -7,6 +7,9 @@ public sealed class CachingBehaviorTests : IDisposable
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
 
     public void Dispose() => _cache.Dispose();
+
+    // The caching behaviors prefix the request's key with its type.
+    private static string Key<TRequest>(string key) => $"{typeof(TRequest).FullName}:{key}";
 
     [Fact]
     public async Task HandleAsync_NullRequest_ThrowsArgumentNullException()
@@ -30,7 +33,7 @@ public sealed class CachingBehaviorTests : IDisposable
     public async Task HandleAsync_CacheHit_ReturnsCachedValueAndDoesNotCallHandler()
     {
         var request = new CacheRequest("hit_key");
-        _cache.Set("hit_key", "cached_value");
+        _cache.Set(Key<CacheRequest>("hit_key"), "cached_value");
         var behavior = new CachingBehavior<CacheRequest, string>(_cache);
         bool handlerCalled = false;
 
@@ -53,7 +56,7 @@ public sealed class CachingBehaviorTests : IDisposable
         string result = await behavior.HandleAsync(request, () => ValueTask.FromResult("computed"));
 
         Assert.Equal("computed", result);
-        Assert.True(_cache.TryGetValue("miss_key", out string? cached));
+        Assert.True(_cache.TryGetValue(Key<CacheRequest>("miss_key"), out string? cached));
         Assert.Equal("computed", cached);
     }
 
@@ -65,7 +68,7 @@ public sealed class CachingBehaviorTests : IDisposable
 
         await behavior.HandleAsync(request, () => ValueTask.FromResult("value"));
 
-        Assert.True(_cache.TryGetValue("custom_key", out string? _));
+        Assert.True(_cache.TryGetValue(Key<CacheRequest>("custom_key"), out string? _));
     }
 
     [Fact]
@@ -76,7 +79,7 @@ public sealed class CachingBehaviorTests : IDisposable
 
         await behavior.HandleAsync(request, () => ValueTask.FromResult("value"));
 
-        Assert.True(_cache.TryGetValue("exp_key", out string? _));
+        Assert.True(_cache.TryGetValue(Key<CustomExpirationRequest>("exp_key"), out string? _));
     }
 
     [Fact]

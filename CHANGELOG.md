@@ -283,6 +283,10 @@
 - **Fixed** the exception behaviors turned a cancelled request into a normal response, wrapped the handler's exception
   in an `AggregateException` (a 404 became a 500), lost the stack trace of stream failures and never disposed the paged
   source. Stream and paged variants now share one guarded iterator. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** the caching behavior: request types sharing a `CacheKey` shared an entry, a `null` response was never
+  served from the cache, a size-limited `IMemoryCache` threw on every write, and a failed `Result` stayed cached.
+  **Added** `ICacheableRequest.ShouldCache(object?)`. The void `CachingBehavior<TRequest>` is documented as command
+  de-duplication. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
