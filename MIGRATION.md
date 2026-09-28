@@ -66,6 +66,25 @@ See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) 10.1.0 for the rationale of eac
 
 This guide documents breaking changes introduced in version 2.0 of Xpandables.Net, which includes comprehensive architectural enhancements to the Result pattern, REST response handling, and ADO.NET repository infrastructure.
 
+## Migrating to Xpandables.Handlers 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| `services.AddXHandlersGenerated()` / `services.AddMediator()` and the generated `GeneratedMediator` (Xpandables.Generators) | `services.AddXMediator()` then `services.AddX{Assembly}Handlers(HandlerBehaviors…)` from `System.Handlers.Generated`; the old names still compile inside the assembly, `[Obsolete]` |
+| The open-generic `AddXExceptionBehavior()` / `AddXAuthorizationBehavior()` / `AddXCachingBehavior()` in a Native AOT application (IL3050 now) | Pass `HandlerBehaviors.Exception \| Authorization \| Caching` to the generated method, or use the closed overloads `AddXExceptionBehavior<TRequest, TResponse>()`, `AddXStreamExceptionBehavior<,>()`, … per request |
+| Code compiled against a 10.0 generator output that called `RequestPipelineCache<…>` / `StreamPipelineCache<…>` / `StreamPagedPipelineCache<…>` | Recompile with Xpandables.Generators 10.1.0: those types are internal |
+| A custom `HandlerOptions` relying on caching running before authorization | Default order is exception 0, authorization 10, `ValidationBehavior` 20, caching 30, `DataUnitOfWorkBehavior` 40; order behaviors with `PipelineOrder.BehaviorType` |
+| `new HandlerOptions { … }` had to set all three collections (`required`) | Set only the ones you change |
+| Catching `UnauthorizedAccessException` for an unauthenticated caller | Catch `System.Security.Authentication.AuthenticationException` (401); `UnauthorizedAccessException` (403) now means "authenticated, not allowed" |
+| A request with `PolicyName` ran without any policy check | Register an `IPipelinePolicyEvaluator` (ASP.NET Core: bridge to `IAuthorizationService`), or the request is denied |
+| Catching `AggregateException` from an exception handler that failed | Catch the handler's own exception type |
+| An `IRequestHandlerException` returning a fallback for a cancelled request | The cancellation propagates as `OperationCanceledException`; handle it where the token is cancelled |
+| An exception handler that relied on never seeing `ArgumentNullException` | It sees it: rethrow it from the handler |
+| Reading `IMemoryCache` directly with `request.CacheKey`; expecting a failed `Result` to be cached | The key is `"{typeof(TRequest).FullName}:{CacheKey}"`; override `ICacheableRequest.ShouldCache` to cache failures |
+| A stream handler missing until enumeration; pre-behaviors registered for streams that never ran | `CreateStreamAsync` throws at the call; stream and paged pre-behaviors run before the first item |
+| `IRequestProvider.TryGetHandler<TResponse>(Type)` returning `Delegate?` (and the stream/paged forms) | `TryGetHandler<TResponse>(Type, out Func<…>?)` and its stream/paged forms; the untyped members are `[Obsolete]` |
+| Assembly scanning found sealed classes only and the first handler interface of a class | It registers every non-abstract class and every handler interface; exclude types from the scanned assemblies if needed |
+
 ## Overview of Changes
 
 ### Breaking Changes (v1.x → v2.0)

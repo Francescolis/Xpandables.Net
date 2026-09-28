@@ -20,7 +20,7 @@ namespace System.Handlers;
 /// Defines a handler for managing exceptions that occur during the processing of a void request.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request being processed. Must implement <see cref="IRequest"/>.</typeparam>
-[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Public name since 1.0: an exception *handler*, not an exception type; renaming it would break every implementation.")]
 public interface IRequestHandlerException<TRequest>
 	where TRequest : class, IRequest
 {
@@ -43,7 +43,7 @@ public interface IRequestHandlerException<TRequest>
 /// </summary>
 /// <typeparam name="TRequest">The type of the request being processed. Must implement <see cref="IRequest{TResponse}"/>.</typeparam>
 /// <typeparam name="TResponse">The type of the response returned after processing the request.</typeparam>
-[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Public name since 1.0: an exception *handler*, not an exception type; renaming it would break every implementation.")]
 public interface IRequestHandlerException<TRequest, TResponse>
 	where TRequest : class, IRequestBase
 {

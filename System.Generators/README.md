@@ -5,7 +5,7 @@
 [![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 
-**Roslyn incremental source generators for the Xpandables libraries — handler registration and mediator dispatch for Xpandables.Handlers, compiled-query argument types for Xpandables.Data — eliminating runtime reflection and enabling Native AOT**
+**Roslyn incremental source generators for the Xpandables libraries — AOT-safe handler registration for Xpandables.Handlers, compiled-query argument types for Xpandables.Data — eliminating runtime reflection and enabling Native AOT**
 
 [Features](#-key-features) • [Getting Started](#-getting-started)
 
@@ -15,7 +15,7 @@
 
 **Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
 
-- **HandlerSourceGenerator** scans the compilation for request handlers and pipeline behaviors and emits `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` plus an AOT-safe `IMediator`, replacing the reflection-based `AddXRequestHandlers()`.
+- **HandlerSourceGenerator** writes, for each assembly that declares request handlers or pipeline behaviors, `{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(HandlerBehaviors)`: every handler and behavior registered with closed types, the built-in behaviors per request — Native AOT safe, replacing the reflection-based `AddXRequestHandlers()`.
 - **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
 - **ServiceRegistrationGenerator** replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net: from the `IAddService`, `IUseService`, `[CacheType]` and `IEvent` types it finds, it emits `AddXServicesGenerated()`, `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddXCacheTypesGenerated()`.
 - **PagedOperatorGenerator** is a repository tool, not a shipped generator: it writes the paged LINQ overloads of Xpandables.AsyncPaged. See [Paged operators](#-paged-operators-repository-tool).
@@ -33,42 +33,70 @@ dotnet add package Xpandables.Generators
 The generator runs automatically at compile time — no configuration needed.
 
 ```csharp
+using System.Handlers;
+using System.Handlers.Generated;
+
 using Microsoft.Extensions.DependencyInjection;
 
 // Instead of reflection-based assembly scanning:
 // builder.Services.AddXRequestHandlers(typeof(GetOrderHandler).Assembly);
 
-// Use the generator-emitted method instead:
-builder.Services.AddXHandlersGenerated();
+// Use the method generated for the assembly (here "Shop.Orders"):
+builder.Services.AddXMediator();
+builder.Services.AddXShopOrdersHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization);
 ```
 
 ### What gets generated
 
-For each discovered handler and behavior, the generator emits the corresponding strongly-typed registration call. For example, given:
+One file, `{Assembly}HandlerRegistrations.g.cs`, per assembly that declares handlers or behaviors. `{Assembly}` is the
+assembly name as an identifier: dots dropped with each segment capitalized, other characters removed, `_` before a
+leading digit (`Shop.Orders` → `ShopOrders`, `My.App-2` → `MyApp2`). Given:
 
 ```csharp
 public sealed class GetOrderHandler : IRequestHandler<GetOrderQuery, Order> { }
-public sealed class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse> { }
+public sealed class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : class, IRequest<TResponse> { }
 ```
 
-The generator produces:
+the generator produces (namespaces shortened):
 
 ```csharp
-public static class ServiceCollectionGeneratedHandlerExtensions
+namespace System.Handlers.Generated
 {
-    public static IServiceCollection AddXHandlersGenerated(this IServiceCollection services)
+    public static class ShopOrdersHandlerRegistrations
     {
-        services.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>();
-        services.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>();
-        // ... all discovered handlers and behaviors
-        return services;
+        public static IServiceCollection AddXShopOrdersHandlers(
+            this IServiceCollection services, HandlerBehaviors behaviors = HandlerBehaviors.None)
+        {
+            HandlerServiceCollectionExtensions.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>(services);
+            HandlerServiceCollectionExtensions.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>(services);
+
+            if ((behaviors & HandlerBehaviors.Exception) != 0)
+            {
+                HandlerServiceCollectionExtensions.AddXExceptionBehavior<GetOrderQuery, Order>(services);
+            }
+
+            return services;
+        }
     }
 }
 ```
 
-### Built-in behaviors
+- Handlers, behaviors, pre- and post-behaviors and exception handlers of every shape (void, response, stream, paged
+  stream) are registered with closed types; classes and records are both discovered.
+- A generic behavior whose type parameters are those of its pipeline interface is registered for every request of the
+  assembly whose shape and type arguments satisfy its constraints.
+- `HandlerBehaviors` selects the built-in behaviors, registered closed per request: `Exception` for every request,
+  `Authorization` for `IAuthorizedRequest`, `Caching` for void and response `ICacheableRequest`.
+- Behaviors and exception handlers are registered even when the request's handler lives in another assembly.
+- The class and method carry the assembly name, so several assemblies using the generator coexist in one application.
+  The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are still emitted, `internal` and `[Obsolete]`.
 
-The generator recognizes built-in behaviors `ExceptionBehavior<,>`, `CachingBehavior<,>`, and `AuthorizationBehavior<,>` and uses their dedicated registration methods (`AddXExceptionBehavior`, `AddXCachingBehavior`, `AddXAuthorizationBehavior`) instead of the generic pipeline behavior registration.
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XHG001` | Warning | A handler or behavior is not accessible from the generated code (private or protected nested, file-local) and is not registered. |
+| `XHG002` | Warning | A generic behavior matches no request of the assembly and is not registered. |
+| `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered. |
 
 ---
 

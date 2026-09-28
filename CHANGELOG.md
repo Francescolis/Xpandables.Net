@@ -297,6 +297,9 @@
   shape, open-generic behaviors closed per request, and the built-ins selected by the new `HandlerBehaviors` flags. It
   no longer emits `GeneratedMediator`; the pipeline cache types are internal. Diagnostics `XHG001`–`XHG003` replace
   `HNR001`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** documentation: the README of Xpandables.Handlers is rewritten (every sample compiles), the handler section
+  of the Xpandables.Generators README describes the new output, and the `CA1711`/`CA1033` suppressions carry a
+  justification.
 
 ## v10.0.15 - 2026-09-12
 

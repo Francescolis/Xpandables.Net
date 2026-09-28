@@ -1,7 +1,7 @@
 # Pending adjustments
 
-Breakages in other libraries of the repository caused by the 10.1.0 reviews of System.Net (Xpandables.Net) and
-System.AsyncPaged (Xpandables.AsyncPaged). A review does not edit other projects: each row below is fixed during
+Breakages in other libraries of the repository caused by the 10.1.0 reviews of System.Net (Xpandables.Net),
+System.AsyncPaged (Xpandables.AsyncPaged) and System.Handlers (Xpandables.Handlers). A review does not edit other projects: each row below is fixed during
 the review of the library that owns the location, and the row is removed in that same change.
 
 | Project | Location | API | Replacement |
@@ -25,3 +25,7 @@ the review of the library that owns the location, and the row is removed in that
 | AotProbe | AotProbe/Program.cs:164-169 | `paged.Where(…).OrderByDescending(…).ThenBy(…).Select(…)` now binds generated overloads and the rebased ordered type; ThenBy's key runs for every element (B10), output unchanged | No code change expected; re-publish the AOT probe and check zero IL warnings |
 | AspNetCore.AsyncPaged | AspNetCore.AsyncPaged/DependencyInjection/ServiceCollectionExtensions.cs:43 | doc "Adds asynchronous paged result support with Pagination headers" — no header is ever written (the pagination is in the JSON body, `AsyncPagedResult`) | Fix the doc (or implement the headers) during the AspNetCore.AsyncPaged review |
 | System.AsyncPaged | System.AsyncPaged/AsyncPagedEnumerable.cs (`AsyncPagedFactoryEnumerable<T>.WithStrategy`, its `Enumerator.MoveNextAsync`) | A `WithStrategy` view stores the strategy but enumerates the factory's source with the source's own strategy (and re-invokes the factory per view, see the System.AsyncPaged final review) | Apply the view's strategy to the created source (`_inner.WithStrategy(_strategy)`) and share one factory call across views; System.Handlers uses its own `DeferredPagedEnumerable<T>` meanwhile |
+| AspNetCore.Net | (new) | No `IPipelinePrincipalAccessor` implementation: the Xpandables.Handlers authorization behaviors cannot resolve one in an ASP.NET Core app | Add an `IHttpContextAccessor`-based accessor returning `HttpContext.User`, and its registration |
+| AspNetCore.Net | (new) | `IPipelinePolicyEvaluator` (Xpandables.Handlers 10.1.0): a request with `PolicyName` is denied when none is registered | Add an evaluator that calls `IAuthorizationService.AuthorizeAsync(principal, request, policyName)`, and its registration |
+| AspNetCore.Net | AspNetCore.Net/Behaviors/ValidationBehavior.cs:29, AspNetCore.Net/Behaviors/DataUnitOfWorkBehavior.cs:31 | `HandlerOptions.Default` orders them by name (`ValidationBehavior` 20, `DataUnitOfWorkBehavior` 40); being declared in AspNetCore.Net, the generated `AddX{Assembly}Handlers` of an application does not close them | Keep the type names; add closed, AOT-safe registrations (`AddXValidationBehavior<TRequest, TResponse>()`, `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()`) |
+| AotProbe | AotProbe/Program.cs:95-130 | Covers neither the built-in behaviors with value-type responses nor the generated registration | Dispatch `int` requests, an `int` stream and a paged stream with the built-ins registered through the closed overloads and through the generated `AddXAotProbeHandlers(HandlerBehaviors.Exception \| HandlerBehaviors.Authorization \| HandlerBehaviors.Caching)`; publish (0 IL warnings) and run |
