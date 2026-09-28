@@ -126,6 +126,7 @@ public sealed class DataSqlMapperRulesTests
 }
 
 [Table("Items")]
+[DataRecord]
 public sealed class Item
 {
 	public int Id { get; set; }

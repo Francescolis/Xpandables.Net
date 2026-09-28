@@ -122,9 +122,7 @@ public sealed class DataBuilder
 	/// <summary>Registers a scoped <see cref="IDataRepository{TData}"/> over this database's scope.</summary>
 	/// <typeparam name="TData">The entity type.</typeparam>
 	/// <returns>The builder.</returns>
-	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-	public DataBuilder AddRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
+	public DataBuilder AddRepository<TData>()
 		where TData : class
 	{
 		object? key = Key;

@@ -97,6 +97,7 @@ public sealed class ReviewFindingsTests
 }
 
 [System.ComponentModel.DataAnnotations.Schema.Table("Guests2")]
+[DataRecord]
 public sealed class Guest2
 {
 	public int Id { get; set; }

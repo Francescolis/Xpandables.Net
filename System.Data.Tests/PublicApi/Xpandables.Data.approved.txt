@@ -5,9 +5,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>()
             where TInterceptor :  class, System.Data.IDataCommandInterceptor { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddLogging(System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-        public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>()
+        public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TData>()
             where TData :  class { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TService, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
             where TService :  class, System.Data.IDataRepository
@@ -24,13 +22,7 @@
     }
     public static class IDataExtensions
     {
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper, repositories and unit of work compile code at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper, repositories and unit of work map rows to entities reflect" +
-            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXData(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Microsoft.Extensions.DependencyInjection.DataBuilder> configure) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper, repositories and unit of work compile code at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper, repositories and unit of work map rows to entities reflect" +
-            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXData(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Action<Microsoft.Extensions.DependencyInjection.DataBuilder> configure) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
@@ -56,19 +48,12 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMsSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMySqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataPostgreSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Scanning assemblies for repository types reads their interfaces reflectively.")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "InterfaceType",
                 "ImplementationType"})] params System.ValueTuple<System.Type, System.Type>[] repositoryRegistrations) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TRepository :  class, System.Data.IDataRepository
@@ -76,13 +61,9 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TRepository :  class, System.Data.IDataRepository
             where TImplementation :  class, TRepository { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TData :  class { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
             where TRepository :  class, System.Data.IDataRepository
@@ -93,17 +74,9 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TBuilder :  class, System.Data.IDataSqlBuilder { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilderOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataSqlBuilderOptions>? configure = null) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run " +
-            "time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper reads the result types\' constructors and properties reflect" +
-            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TSqlMapper :  class, System.Data.IDataSqlMapper { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run " +
-            "time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper reads the result types\' constructors and properties reflect" +
-            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TSqlBuilder :  class, System.Data.IDataSqlBuilder { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlBuilder, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
@@ -112,13 +85,7 @@
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TFactory :  class, System.Data.IDataSqlServiceAccessorFactory { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run " +
-            "time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper reads the result types\' constructors and properties reflect" +
-            "ively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Data.SqlDialect sqlDialect) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered unit of work maps rows to entities with code compiled at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TUnitOfWork :  class, System.Data.IDataUnitOfWork { }
@@ -134,7 +101,7 @@
 }
 namespace System.Data
 {
-    public abstract class CompiledDataQueryBase<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>
+    public abstract class CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IDataQuery<TData, TResult> Template { get; }
@@ -142,228 +109,120 @@ namespace System.Data
     }
     public static class CompiledDataQueryExtensions
     {
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<long> CountAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
             where TData :  class { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind() { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg arg) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6) { }
     }
-    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+    public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
         where TData :  class
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7) { }
@@ -500,32 +359,32 @@ namespace System.Data
     }
     public static class DataQuery
     {
-        public static System.Data.CompiledDataQuery<TData, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(System.Func<System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TResult> Compile<TData, TResult>(System.Func<System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(System.Func<System.Data.DataQueryArgs<TArg>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg, TResult> Compile<TData, TArg, TResult>(System.Func<System.Data.DataQueryArgs<TArg>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArgs, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArgs, TResult>(System.Func<TArgs, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArgs, TResult> Compile<TData, TArgs, TResult>(System.Func<TArgs, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class
             where TArgs : System.Data.IDataQueryArgs { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> Compile<TData, TArg1, TArg2, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> Compile<TData, TArg1, TArg2, TArg3, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>, System.Data.DataQuery<TData, TResult>> factory)
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
-        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, System.Data.DataQuery<TData, TResult>> factory)
-            where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
-        public static System.Data.DataQueryBuilder<TData> For<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>()
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, System.Data.DataQuery<TData, TResult>> factory)
             where TData :  class { }
         [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
-        public static System.Data.DataQueryBuilder<TData> For<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(System.Data.DataQuerySource source)
+        public static System.Data.DataQueryBuilder<TData> For<TData>()
+            where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.DynamicDependency(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
+        public static System.Data.DataQueryBuilder<TData> For<TData>(System.Data.DataQuerySource source)
             where TData :  class { }
     }
     public static class DataQueryArgs
@@ -618,14 +477,14 @@ namespace System.Data
         public T8 Value8 { get; }
         public object?[] ReadSlots() { }
     }
-    public sealed class DataQueryBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>
+    public sealed class DataQueryBuilder<TData>
         where TData :  class
     {
         public System.Data.DataQuery<TData, TData> Build() { }
-        public System.Data.DataQueryBuilder<TData> CrossJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(string? tableAlias = null)
+        public System.Data.DataQueryBuilder<TData> CrossJoin<TJoin>(string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> Distinct() { }
-        public System.Data.DataQueryBuilder<TData> FullJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+        public System.Data.DataQueryBuilder<TData> FullJoin<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
         public System.Data.DataQueryBuilder<TData> GroupBy<TJoin, TKey>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TKey>> keySelector)
@@ -633,9 +492,9 @@ namespace System.Data
         public System.Data.DataQueryBuilder<TData> Having(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
         public System.Data.DataQueryBuilder<TData> Having<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
             where TJoin :  class { }
-        public System.Data.DataQueryBuilder<TData> InnerJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+        public System.Data.DataQueryBuilder<TData> InnerJoin<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
-        public System.Data.DataQueryBuilder<TData> LeftJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+        public System.Data.DataQueryBuilder<TData> LeftJoin<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> OrWhere(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
         public System.Data.DataQueryBuilder<TData> OrWhere<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
@@ -647,7 +506,7 @@ namespace System.Data
         public System.Data.DataQueryBuilder<TData> OrderByDescending<TJoin, TKey>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TKey>> keySelector)
             where TJoin :  class { }
         public System.Data.DataQueryBuilder<TData> Page(int pageIndex, int pageSize) { }
-        public System.Data.DataQueryBuilder<TData> RightJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+        public System.Data.DataQueryBuilder<TData> RightJoin<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
             where TJoin :  class { }
         public System.Data.DataQuery<TData, TResult> Select<TResult>(System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector) { }
         public System.Data.DataQuery<TData, TResult> Select<TJoin, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TResult>> selector)
@@ -739,7 +598,7 @@ namespace System.Data
         protected abstract string Render(System.Data.DataSqlBuilderBase builder, System.Collections.Generic.List<System.Data.SqlParameter> parameters);
         public static System.Data.DataQuerySource Raw(System.FormattableString sql) { }
         public static System.Data.DataQuerySource Subquery(System.FormattableString sql) { }
-        public static System.Data.DataQuerySource Subquery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(System.Data.IDataQuery<TData, TResult> query)
+        public static System.Data.DataQuerySource Subquery<TData, TResult>(System.Data.IDataQuery<TData, TResult> query)
             where TData :  class { }
         public static System.Data.DataQuerySource Table(string name, string? schema = null) { }
     }
@@ -809,7 +668,7 @@ namespace System.Data
         public static void Register<T>(System.Data.DataRecordMetadata<T> metadata) { }
         public static bool TryGet(System.Type recordType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.DataRecordMetadata? metadata) { }
     }
-    public class DataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData> : System.Data.IDataRepository, System.Data.IDataRepository<TData>, System.Data.IDisposableCheck, System.IAsyncDisposable, System.IDisposable
+    public class DataRepository<TData> : System.Data.IDataRepository, System.Data.IDataRepository<TData>, System.Data.IDisposableCheck, System.IAsyncDisposable, System.IDisposable
         where TData :  class
     {
         public DataRepository(System.Data.IDataConnectionScope connectionScope, System.Data.IDataSqlServiceAccessor dataSqlService, System.Data.IDataCommandInterceptor? interceptor = null) { }
@@ -824,47 +683,15 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> entities, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
         public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Threading.Tasks.Task<TResult> QuerySingleAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        public virtual System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         protected void ThrowIfDisposed() { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
     }
@@ -887,51 +714,51 @@ namespace System.Data
         protected string AddSourceParameter(object? value, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected abstract void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy);
-        public virtual System.Data.SqlQueryResult BuildCount<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        public virtual System.Data.SqlQueryResult BuildCount<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildDelete<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+        public virtual System.Data.SqlQueryResult BuildDelete<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildExists<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        public virtual System.Data.SqlQueryResult BuildExists<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildInsert<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(TEntity entity)
+        public virtual System.Data.SqlQueryResult BuildInsert<TEntity>(TEntity entity)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildInsertBatch<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
+        public virtual System.Data.SqlQueryResult BuildInsertBatch<TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+        public virtual System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class { }
         protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildJoinBindings(System.Data.IJoinClause join, int joinIndex, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
         protected virtual string BuildOrderClause(System.Data.OrderClause orderSpec, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildParameterBindings(System.Linq.Expressions.LambdaExpression expression, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Data.IJoinClause? join = null) { }
-        public virtual System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        public virtual System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
+        public virtual System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
             where TEntity :  class { }
         protected virtual string BuildSelectColumnExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, string? columnAlias) { }
         protected virtual string BuildSelectColumns(System.Linq.Expressions.LambdaExpression selector, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.SelectorEvaluation evaluation) { }
-        protected string BuildSelectInto<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
+        protected string BuildSelectInto<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
             where TEntity :  class { }
         protected virtual string BuildSetClause<TEntity>(System.Data.IDataPropertyUpdate<TEntity> update, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
             where TEntity :  class { }
         protected virtual System.Collections.Generic.List<System.Data.DataSqlBuilderBase.TableBinding> BuildTableBindings<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> baseColumns)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildUpdate<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+        public virtual System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class { }
         protected virtual System.Data.SqlParameter CreateSqlParameter(string name, object? value, System.Data.DataSqlBuilderBase.ColumnBinding? column) { }
         protected virtual string EscapeStringLiteral(string value) { }
         protected virtual System.Collections.Generic.IReadOnlyList<object?> ExtractCollectionValues(System.Linq.Expressions.Expression expression) { }
         protected virtual object? ExtractConstantValue(System.Linq.Expressions.Expression expression) { }
         protected virtual object? ExtractValueFromMemberExpression(System.Linq.Expressions.MemberExpression member) { }
-        protected virtual System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> GetColumnBindingsForType([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] System.Type entityType) { }
-        public virtual System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+        protected virtual System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> GetColumnBindingsForType(System.Type entityType) { }
+        public virtual System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
             where TEntity :  class { }
         [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
                 "ColumnExpression",
                 "ValueExpression"})]
         protected virtual System.ValueTuple<System.Linq.Expressions.Expression, System.Linq.Expressions.Expression> GetStringMethodOperands(System.Linq.Expressions.MethodCallExpression methodCall) { }
-        public virtual string GetTableName<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+        public virtual string GetTableName<TEntity>()
             where TEntity :  class { }
         protected virtual string GetTableNameForType(System.Type entityType) { }
-        protected virtual bool IsDatabaseGeneratedIdentity(System.Reflection.PropertyInfo property) { }
+        protected virtual bool IsDatabaseGeneratedIdentity(System.Data.DataColumnMetadata column) { }
         public abstract string QuoteIdentifier(string identifier);
         protected string RenderPagingValue(int value, System.Collections.Generic.List<System.Data.SqlParameter> parameters, out bool isParameter) { }
         protected virtual string ResolveMemberColumn(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
@@ -1024,20 +851,10 @@ namespace System.Data
     public sealed class DataSqlMapper : System.Data.IDataSqlMapper
     {
         public DataSqlMapper() { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run ti" +
-            "me.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
-            "ely.")]
-        public TResult MapToResult<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.Common.DbDataReader reader) { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
-            "ely.")]
-        public TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
+        public TResult MapToResult<TResult>(System.Data.Common.DbDataReader reader) { }
+        public TResult MapToResult<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
             where TData :  class { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
-            "ely.")]
-        public TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
+        public TResult MapToResult<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
             where TData :  class { }
         public TResult MapToScalar<TResult>(System.Data.Common.DbDataReader reader) { }
     }
@@ -1083,11 +900,11 @@ namespace System.Data
         public bool HasActiveTransaction { get; }
         public virtual System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1) { }
         public virtual System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default) { }
-        protected virtual System.Data.IDataRepository<TEntity> CreateRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+        protected virtual System.Data.IDataRepository<TEntity> CreateRepository<TEntity>()
             where TEntity :  class { }
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
-        public virtual System.Data.IDataRepository<TEntity> GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+        public virtual System.Data.IDataRepository<TEntity> GetRepository<TEntity>()
             where TEntity :  class { }
         protected void ThrowIfDisposed() { }
     }
@@ -1242,7 +1059,7 @@ namespace System.Data
         int? Top { get; }
     }
     public interface IDataRepository : System.IAsyncDisposable, System.IDisposable { }
-    public interface IDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData> : System.Data.IDataRepository, System.IAsyncDisposable, System.IDisposable
+    public interface IDataRepository<TData> : System.Data.IDataRepository, System.IAsyncDisposable, System.IDisposable
         where TData :  class
     {
         System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
@@ -1252,69 +1069,37 @@ namespace System.Data
         System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData data, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Threading.Tasks.Task<TResult> QueryFirstAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Threading.Tasks.Task<TResult> QuerySingleAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run tim" +
-            "e.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising rows reads the result type\'s constructors and properties reflective" +
-            "ly.")]
-        System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default);
     }
     public interface IDataSqlBuilder
     {
         System.Data.SqlDialect Dialect { get; }
-        System.Data.SqlQueryResult BuildCount<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        System.Data.SqlQueryResult BuildCount<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildDelete<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+        System.Data.SqlQueryResult BuildDelete<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildExists<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        System.Data.SqlQueryResult BuildExists<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildInsert<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(TEntity entity)
+        System.Data.SqlQueryResult BuildInsert<TEntity>(TEntity entity)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildInsertBatch<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
+        System.Data.SqlQueryResult BuildInsertBatch<TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+        System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class;
-        System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
+        System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
             where TEntity :  class;
-        System.Data.SqlQueryResult BuildUpdate<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+        System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class;
     }
     public interface IDataSqlBuilderFactory
@@ -1324,20 +1109,10 @@ namespace System.Data
     }
     public interface IDataSqlMapper
     {
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run ti" +
-            "me.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
-            "ely.")]
-        TResult MapToResult<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.Common.DbDataReader reader);
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
-            "ely.")]
-        TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
+        TResult MapToResult<TResult>(System.Data.Common.DbDataReader reader);
+        TResult MapToResult<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
             where TData :  class;
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
-            "ely.")]
-        TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
+        TResult MapToResult<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
             where TData :  class;
         TResult MapToScalar<TResult>(System.Data.Common.DbDataReader reader);
     }
@@ -1370,7 +1145,7 @@ namespace System.Data
         bool HasActiveTransaction { get; }
         System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = -1);
         System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = -1, System.Threading.CancellationToken cancellationToken = default);
-        System.Data.IDataRepository<TEntity> GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+        System.Data.IDataRepository<TEntity> GetRepository<TEntity>()
             where TEntity :  class;
     }
     public interface IDataUnitOfWorkFactory
@@ -1385,10 +1160,8 @@ namespace System.Data
     public interface IJoinClause
     {
         System.Data.SqlJoinType JoinType { get; }
-        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
         System.Type LeftType { get; }
         System.Linq.Expressions.LambdaExpression? OnExpression { get; }
-        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
         System.Type RightType { get; }
         string? TableAlias { get; }
     }
@@ -1416,7 +1189,7 @@ namespace System.Data
         public override string ParameterPrefix { get; }
         protected override void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
         protected override string TranslateConcat(string left, string right) { }
@@ -1465,7 +1238,7 @@ namespace System.Data
         public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class { }
         protected override string EscapeStringLiteral(string value) { }
         public override string QuoteIdentifier(string identifier) { }
@@ -1496,7 +1269,7 @@ namespace System.Data
         public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
         protected override string TranslateBitwiseAnd(string left, string right) { }
@@ -1537,7 +1310,7 @@ namespace System.Data
         public override string ParameterPrefix { get; }
         protected override string TrueBooleanLiteral { get; }
         protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
         protected override string TranslateBitwiseXor(string left, string right) { }

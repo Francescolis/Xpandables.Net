@@ -3,14 +3,9 @@ using System.Reflection;
 
 namespace System.Data.Tests;
 
-/// <summary>The package depends on abstractions only, and the members that reach the reflection mapper say so.</summary>
+/// <summary>The package depends on abstractions only, and nothing in it requires unreferenced or dynamic code.</summary>
 public sealed class DataPackagingTests
 {
-	private const DynamicallyAccessedMemberTypes Mapped =
-		DynamicallyAccessedMemberTypes.PublicConstructors
-		| DynamicallyAccessedMemberTypes.PublicParameterlessConstructor
-		| DynamicallyAccessedMemberTypes.PublicProperties;
-
 	[Fact]
 	public void Package_DependsOnAbstractionsOnly()
 	{
@@ -25,23 +20,61 @@ public sealed class DataPackagingTests
 		Assert.Contains("\"Microsoft.Extensions.Options\"", project, StringComparison.Ordinal);
 	}
 
-	[Theory]
-	[InlineData(typeof(IDataRepository<>))]
-	[InlineData(typeof(DataRepository<>))]
-	public void ReflectionMapperMembers_AreAnnotated(Type repository)
+	/// <summary>
+	/// Nothing in the public or protected surface requires unreferenced or dynamic code, and the only
+	/// DynamicallyAccessedMembers left is PublicConstructors on an implementation type handed to the DI container.
+	/// </summary>
+	[Fact]
+	public void NoPublicMember_CarriesTrimOrAotRequirements()
 	{
-		MethodInfo[] mapping = [.. repository.GetMethods(BindingFlags.Public | BindingFlags.Instance)
-			.Where(method => method.Name is "QueryAsync" or "QueryPagedAsync" or "QuerySingleAsync" or "QueryFirstAsync"
-				|| (method.Name == "QueryRawAsync" && method.GetParameters()[1].ParameterType != typeof(Func<,>).MakeGenericType(typeof(Common.DbDataReader), method.GetGenericArguments()[0])))];
+		List<string> offenders = [];
+		const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-		Assert.Equal(6, mapping.Length);
-		Assert.All(mapping, method =>
+		foreach (Type type in typeof(IDataQuery<,>).Assembly.GetExportedTypes())
 		{
-			Assert.NotNull(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-			Assert.NotNull(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
-		});
-		Assert.Equal(Mapped, repository.GetGenericArguments()[0].GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
-		Assert.Null(repository.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-		Assert.Null(repository.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+			CheckRequirements(type, type.FullName!);
+			CheckGenericParameters(type.IsGenericTypeDefinition ? type.GetGenericArguments() : [], type.FullName!);
+
+			foreach (MethodBase method in type.GetMethods(All).Cast<MethodBase>().Concat(type.GetConstructors(All)))
+			{
+				if (!(method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly))
+				{
+					continue;
+				}
+
+				string name = $"{type.FullName}.{method.Name}";
+				CheckRequirements(method, name);
+				CheckGenericParameters(method.IsGenericMethodDefinition ? method.GetGenericArguments() : [], name);
+				foreach (ParameterInfo parameter in method.GetParameters())
+				{
+					if (parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>() is { } annotation)
+					{
+						offenders.Add($"{name}({parameter.Name}): {annotation.MemberTypes}");
+					}
+				}
+			}
+		}
+
+		Assert.Empty(offenders);
+
+		void CheckRequirements(MemberInfo member, string name)
+		{
+			if (member.IsDefined(typeof(RequiresUnreferencedCodeAttribute), inherit: false) || member.IsDefined(typeof(RequiresDynamicCodeAttribute), inherit: false))
+			{
+				offenders.Add($"{name}: requires unreferenced or dynamic code");
+			}
+		}
+
+		void CheckGenericParameters(Type[] parameters, string owner)
+		{
+			foreach (Type parameter in parameters)
+			{
+				if (parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>() is { } annotation
+					&& annotation.MemberTypes != DynamicallyAccessedMemberTypes.PublicConstructors)
+				{
+					offenders.Add($"{owner}<{parameter.Name}>: {annotation.MemberTypes}");
+				}
+			}
+		}
 	}
 }

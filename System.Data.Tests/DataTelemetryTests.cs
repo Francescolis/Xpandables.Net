@@ -150,6 +150,7 @@ public sealed class Beacon
 }
 
 [Table("Flares")]
+[DataRecord]
 public sealed class Flare
 {
 	public int Id { get; set; }

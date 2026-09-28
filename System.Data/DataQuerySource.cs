@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -98,7 +98,7 @@ public abstract class DataQuerySource
 	/// <typeparam name="TData">The inner query's entity type.</typeparam>
 	/// <typeparam name="TResult">The inner query's projection; its columns are what the outer query reads.</typeparam>
 	/// <param name="query">The inner query.</param>
-	public static DataQuerySource Subquery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+	public static DataQuerySource Subquery<TData, TResult>(
 		IDataQuery<TData, TResult> query)
 		where TData : class
 	{
@@ -144,7 +144,7 @@ public abstract class DataQuerySource
 		}
 	}
 
-	private sealed class QuerySource<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(IDataQuery<TData, TResult> query) : DataQuerySource
+	private sealed class QuerySource<TData, TResult>(IDataQuery<TData, TResult> query) : DataQuerySource
 		where TData : class
 	{
 		protected internal override string Render(DataSqlBuilderBase builder, List<SqlParameter> parameters) =>

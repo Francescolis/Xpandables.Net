@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations.Schema;
 
 namespace System.Data.Tests;
 
@@ -200,6 +200,7 @@ public sealed class DataQuerySourceTests
 }
 
 [Table("Products")]
+[DataRecord]
 public sealed class SourceProduct
 {
 	public int Id { get; set; }

@@ -167,13 +167,13 @@ public interface IJoinClause
 	/// <summary>
 	/// Gets the left side entity type of the join.
 	/// </summary>
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+	
 	Type LeftType { get; }
 
 	/// <summary>
 	/// Gets the right side entity type of the join.
 	/// </summary>
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+	
 	Type RightType { get; }
 
 	/// <summary>

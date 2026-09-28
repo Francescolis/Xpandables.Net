@@ -130,7 +130,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	}
 
 	/// <inheritdoc />
-	public virtual IDataRepository<TEntity> GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	public virtual IDataRepository<TEntity> GetRepository<TEntity>()
 		where TEntity : class
 	{
 		ThrowIfDisposed();
@@ -178,7 +178,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <returns>A new repository instance.</returns>
-	protected virtual IDataRepository<TEntity> CreateRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	protected virtual IDataRepository<TEntity> CreateRepository<TEntity>()
 		where TEntity : class
 	{
 		return new DataRepository<TEntity>(_connectionScope, _sqlServiceAccessor, _interceptor);

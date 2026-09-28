@@ -47,8 +47,6 @@ public static partial class IDataExtensions
 	/// <param name="configure">Configures the database; exactly one <c>Use…</c> call is required.</param>
 	/// <returns>The service collection.</returns>
 	/// <exception cref="InvalidOperationException">The builder has no <c>Use…</c> call, or more than one.</exception>
-	[RequiresUnreferencedCode("The registered mapper, repositories and unit of work map rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered mapper, repositories and unit of work compile code at run time.")]
 	public static IServiceCollection AddXData(this IServiceCollection services, Action<DataBuilder> configure) =>
 		AddDatabase(services, key: null, configure);
 
@@ -62,8 +60,6 @@ public static partial class IDataExtensions
 	/// <param name="configure">Configures the database; exactly one <c>Use…</c> call is required.</param>
 	/// <returns>The service collection.</returns>
 	/// <exception cref="InvalidOperationException">The builder has no <c>Use…</c> call, or more than one.</exception>
-	[RequiresUnreferencedCode("The registered mapper, repositories and unit of work map rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered mapper, repositories and unit of work compile code at run time.")]
 	public static IServiceCollection AddXData(this IServiceCollection services, string key, Action<DataBuilder> configure)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(key);

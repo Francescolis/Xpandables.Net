@@ -38,8 +38,6 @@ public static partial class IDataExtensions
 	/// registered yet.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XData unit of work service registered.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
-	[RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered unit of work maps rows to entities with code compiled at run time.")]
 	public static IServiceCollection AddXDataUnitOfWork(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);

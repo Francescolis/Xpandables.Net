@@ -420,7 +420,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TResult">The result type after projection.</typeparam>
 	/// <param name="query">The query.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	SqlQueryResult BuildSelect<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class;
 
@@ -433,7 +433,7 @@ public interface IDataSqlBuilder
 	/// <param name="query">The query.</param>
 	/// <param name="limit">The maximum number of rows, or <see langword="null"/> for no limit.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	SqlQueryResult BuildSelect<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		int? limit)
 		where TEntity : class => BuildSelect(query);
@@ -446,7 +446,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TResult">The result type after projection.</typeparam>
 	/// <param name="query">The query.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildExists<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	SqlQueryResult BuildExists<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
@@ -461,7 +461,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TResult">The result type (used for query compatibility).</typeparam>
 	/// <param name="query">The query.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	SqlQueryResult BuildCount<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class;
 
@@ -471,7 +471,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <param name="entity">The entity to insert.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildInsert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	SqlQueryResult BuildInsert<TEntity>(
 		TEntity entity)
 		where TEntity : class;
 
@@ -483,7 +483,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TIdentity">The type of the identity value to be returned. Can be any type (struct or reference) supported by the backing data store.</typeparam>
 	/// <param name="data">The data instance to insert into the database. Cannot be null.</param>
 	/// <returns>A SqlQueryResult representing the insert statement and the retrieval of the generated identity value.</returns>
-	SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
+	SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
 		where TData : class;
 
 	/// <summary>
@@ -492,7 +492,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <param name="entities">The entities to insert.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildInsertBatch<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	SqlQueryResult BuildInsertBatch<TEntity>(
 		IEnumerable<TEntity> entities)
 		where TEntity : class;
 
@@ -503,7 +503,7 @@ public interface IDataSqlBuilder
 	/// <param name="query">The query defining which entities to update.</param>
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildUpdate<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	SqlQueryResult BuildUpdate<TEntity>(
 		IDataQuery<TEntity, TEntity> query,
 		DataUpdater<TEntity> updater)
 		where TEntity : class;
@@ -514,7 +514,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <param name="query">The query defining which entities to delete.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	SqlQueryResult BuildDelete<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	SqlQueryResult BuildDelete<TEntity>(
 		IDataQuery<TEntity, TEntity> query)
 		where TEntity : class;
 }

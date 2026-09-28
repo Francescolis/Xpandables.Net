@@ -183,7 +183,7 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	public override SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
+	public override SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
 	{
 		ArgumentNullException.ThrowIfNull(data);
 

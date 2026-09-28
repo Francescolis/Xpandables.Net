@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
+﻿using System.ComponentModel.DataAnnotations.Schema;
 
 namespace System.Data.Tests;
 
@@ -237,6 +237,7 @@ public sealed record UnregisteredFilter(int Top) : IDataQueryArgs
 }
 
 [Table("Products")]
+[DataRecord]
 public sealed class TypedProduct
 {
 	public int Id { get; set; }

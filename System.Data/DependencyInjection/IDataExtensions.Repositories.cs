@@ -39,9 +39,7 @@ public static partial class IDataExtensions
 	/// accessible at runtime.</typeparam>
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
-	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
+	public static IServiceCollection AddXDataRepository<TData>(
 		this IServiceCollection services,
 		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
 		where TData : class
@@ -64,9 +62,7 @@ public static partial class IDataExtensions
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
 	/// <returns>The IServiceCollection instance, allowing for method chaining during service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="factory"/> is null.</exception>
-	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-	public static IServiceCollection AddXDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
+	public static IServiceCollection AddXDataRepository<TData>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataConnectionScope> factory,
 		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
@@ -104,9 +100,7 @@ public static partial class IDataExtensions
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
 	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="key"/> is null.</exception>
-	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
+	public static IServiceCollection AddXDataRepositoryKeyed<TData>(
 		this IServiceCollection services,
 		string key,
 		ServiceLifetime serviceLifetime = ServiceLifetime.Transient)
@@ -142,9 +136,7 @@ public static partial class IDataExtensions
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
 	/// <returns>The updated IServiceCollection instance, allowing for method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="key"/>, or <paramref name="factory"/> is null.</exception>
-	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
-	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-	public static IServiceCollection AddXDataRepositoryKeyed<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(
+	public static IServiceCollection AddXDataRepositoryKeyed<TData>(
 		this IServiceCollection services,
 		string key,
 		Func<IServiceProvider, IDataConnectionScope> factory,
@@ -348,54 +340,6 @@ public static partial class IDataExtensions
 			}
 
 			services.TryAdd(new ServiceDescriptor(interfaceType, implementationType, lifetime));
-		}
-
-		return services;
-	}
-
-	/// <summary>
-	/// Registers all data repository implementations found in the specified assemblies with the provided service
-	/// lifetime.
-	/// </summary>
-	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method scans each provided assembly for non-abstract, sealed classes that
-	/// implement IDataRepository and registers them, along with their interfaces, in the service collection. Ensure
-	/// that the assemblies contain the desired repository implementations. If no assemblies are provided, the
-	/// calling assembly is scanned.</remarks>
-	/// <param name="lifetime">The lifetime with which to register the discovered repository services. Determines how instances are managed
-	/// by the dependency injection container.</param>
-	/// <param name="assemblies">An array of assemblies to scan for classes implementing the IDataRepository interface. If no assemblies are
-	/// specified, the calling assembly is used by default.</param>
-	/// <returns>The IServiceCollection instance with the repository services registered, enabling method chaining.</returns>
-	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="assemblies"/> is null.</exception>
-	[RequiresUnreferencedCode("Scanning assemblies for repository types reads their interfaces reflectively.")]
-	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
-	public static IServiceCollection AddXDataRepositories(
-		this IServiceCollection services,
-		ServiceLifetime lifetime,
-		params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(assemblies);
-
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		foreach (Assembly assembly in assembliesArray)
-		{
-			Type[] types = assembly.GetTypes();
-			IEnumerable<Type> repositoryTypes = types
-				.Where(t => t.IsClass && t.IsSealed && !t.IsAbstract && typeof(IDataRepository).IsAssignableFrom(t));
-
-			foreach (Type? implementationType in repositoryTypes)
-			{
-				IEnumerable<Type> interfaceTypes = implementationType.GetInterfaces()
-					.Where(i => i != typeof(IDataRepository) && typeof(IDataRepository).IsAssignableFrom(i));
-				foreach (Type? interfaceType in interfaceTypes)
-				{
-					services.TryAdd(new ServiceDescriptor(interfaceType, implementationType, lifetime));
-				}
-			}
 		}
 
 		return services;

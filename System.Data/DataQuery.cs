@@ -47,7 +47,7 @@ public static class DataQuery
 	/// <typeparam name="TData">The type of data to query.</typeparam>
 	/// <returns>A new query builder instance.</returns>
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
-	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
+	public static DataQueryBuilder<TData> For<TData>()
 		where TData : class
 		=> new(
 			source: null,
@@ -75,7 +75,7 @@ public static class DataQuery
 	/// </param>
 	/// <returns>A new query builder instance.</returns>
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
-	public static DataQueryBuilder<TData> For<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(DataQuerySource source)
+	public static DataQueryBuilder<TData> For<TData>(DataQuerySource source)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -100,7 +100,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+	public static CompiledDataQuery<TData, TResult> Compile<TData, TResult>(
 		Func<DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -130,7 +130,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
+	public static CompiledDataQuery<TData, TArg, TResult> Compile<TData, TArg, TResult>(
 		Func<DataQueryArgs<TArg>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -156,7 +156,7 @@ public static class DataQuery
 	/// compiled with the <c>Xpandables.Generators</c> package nor registered by hand — or its
 	/// <see cref="IDataQueryArgs.ReadSlots"/> disagrees with the registered slot order.
 	/// </exception>
-	public static CompiledDataQuery<TData, TArgs, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArgs, TResult>(
+	public static CompiledDataQuery<TData, TArgs, TResult> Compile<TData, TArgs, TResult>(
 		Func<TArgs, DataQuery<TData, TResult>> factory)
 		where TData : class
 		where TArgs : IDataQueryArgs
@@ -179,7 +179,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TResult> Compile<TData, TArg1, TArg2, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -200,7 +200,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> Compile<TData, TArg1, TArg2, TArg3, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2, TArg3>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -222,7 +222,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -245,7 +245,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -269,7 +269,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -294,7 +294,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -320,7 +320,7 @@ public static class DataQuery
 	/// <typeparam name="TResult">The type of the projected result.</typeparam>
 	/// <param name="factory">Builds the query from the argument placeholders. It runs once, now.</param>
 	/// <returns>The compiled query; keep it in a static field and bind it at execution time.</returns>
-	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
+	public static CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
 		Func<DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, DataQuery<TData, TResult>> factory)
 		where TData : class
 	{
@@ -333,7 +333,7 @@ public static class DataQuery
 /// A fluent builder for constructing queries.
 /// </summary>
 /// <typeparam name="TData">The type of entity to query.</typeparam>
-public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>
+public sealed class DataQueryBuilder<TData>
 	where TData : class
 {
 	private readonly DataQuerySource? _source;
@@ -490,7 +490,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <summary>
 	/// Adds an inner join to the query.
 	/// </summary>
-	public DataQueryBuilder<TData> InnerJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> InnerJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -505,7 +505,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <summary>
 	/// Adds a left join to the query.
 	/// </summary>
-	public DataQueryBuilder<TData> LeftJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> LeftJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -520,7 +520,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <summary>
 	/// Adds a right join to the query.
 	/// </summary>
-	public DataQueryBuilder<TData> RightJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> RightJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -535,7 +535,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <summary>
 	/// Adds a full outer join to the query.
 	/// </summary>
-	public DataQueryBuilder<TData> FullJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(
+	public DataQueryBuilder<TData> FullJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
 		where TJoin : class
@@ -550,7 +550,7 @@ public sealed class DataQueryBuilder<[DynamicallyAccessedMembers(DynamicallyAcce
 	/// <summary>
 	/// Adds a cross join to the query.
 	/// </summary>
-	public DataQueryBuilder<TData> CrossJoin<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TJoin>(string? tableAlias = null)
+	public DataQueryBuilder<TData> CrossJoin<TJoin>(string? tableAlias = null)
 		where TJoin : class
 	{
 		ThrowIfInvalidAlias(tableAlias);
@@ -1314,17 +1314,17 @@ public sealed record DataQuery<TData, TResult> : IDataQuery<TData, TResult>
 /// Represents a join clause for a SQL query.
 /// </summary>
 internal sealed record JoinClause<
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TLeft,
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TRight>(
+	TLeft,
+	TRight>(
 	SqlJoinType JoinType,
 	LambdaExpression? OnExpression,
 	string? TableAlias) : IJoinClause
 	where TLeft : class
 	where TRight : class
 {
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+	
 	public Type LeftType => typeof(TLeft);
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
+	
 	public Type RightType => typeof(TRight);
 }
 

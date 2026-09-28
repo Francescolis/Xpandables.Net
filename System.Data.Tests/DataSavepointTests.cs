@@ -198,6 +198,7 @@ public sealed class DataSavepointTests
 }
 
 [Table("Tags")]
+[DataRecord]
 public sealed class Tag
 {
 	public int Id { get; set; }

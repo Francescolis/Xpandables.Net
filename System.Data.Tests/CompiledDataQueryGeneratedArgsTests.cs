@@ -1,4 +1,4 @@
-namespace System.Data.Tests;
+﻿namespace System.Data.Tests;
 
 /// <summary>
 /// Covers argument types whose <see cref="IDataQueryArgs"/> plumbing is emitted by the
@@ -82,6 +82,7 @@ public static partial class Outer
 	public sealed partial record NestedFilter(int Top);
 }
 
+[DataRecord]
 public sealed class GeneratedProduct
 {
 	public int Id { get; set; }

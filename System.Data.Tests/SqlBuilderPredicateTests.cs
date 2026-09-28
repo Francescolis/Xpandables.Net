@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace System.Data.Tests;
 
@@ -271,6 +271,7 @@ public enum TestPermissions
 	Delete = 4
 }
 
+[DataRecord]
 public sealed class PredicateEntity
 {
 	public int Id { get; set; }

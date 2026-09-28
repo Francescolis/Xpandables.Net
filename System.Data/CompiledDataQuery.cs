@@ -74,7 +74,7 @@ public interface IBoundDataQuery<TData, TResult> : IDataQuery<TData, TResult>
 /// <see cref="DataQueryArgs{T1}"/> slots vary between executions.
 /// </para>
 /// </remarks>
-public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>
+public abstract class CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	private readonly ConditionalWeakTable<IDataSqlBuilder, Plan> _plans = [];
@@ -223,7 +223,7 @@ public abstract class CompiledDataQueryBase<[DynamicallyAccessedMembers(Dynamica
 /// </summary>
 /// <typeparam name="TData">The type of data to query.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 0) { }
@@ -255,7 +255,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// }
 /// </code>
 /// </example>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	private readonly Func<TArg, object?[]> _toArguments;
@@ -283,7 +283,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg1">The first argument type.</typeparam>
 /// <typeparam name="TArg2">The second argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 2) { }
@@ -303,7 +303,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg2">The second argument type.</typeparam>
 /// <typeparam name="TArg3">The third argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 3) { }
@@ -324,7 +324,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg3">The third argument type.</typeparam>
 /// <typeparam name="TArg4">The fourth argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 4) { }
@@ -346,7 +346,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg4">The fourth argument type.</typeparam>
 /// <typeparam name="TArg5">The fifth argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 5) { }
@@ -369,7 +369,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg5">The fifth argument type.</typeparam>
 /// <typeparam name="TArg6">The sixth argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 6) { }
@@ -393,7 +393,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg6">The sixth argument type.</typeparam>
 /// <typeparam name="TArg7">The seventh argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 7) { }
@@ -418,7 +418,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// <typeparam name="TArg7">The seventh argument type.</typeparam>
 /// <typeparam name="TArg8">The eighth argument type.</typeparam>
 /// <typeparam name="TResult">The type of the projected result.</typeparam>
-public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> : CompiledDataQueryBase<TData, TResult>
+public sealed class CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> : CompiledDataQueryBase<TData, TResult>
 	where TData : class
 {
 	internal CompiledDataQuery(IDataQuery<TData, TResult> template) : base(template, arity: 8) { }
@@ -436,7 +436,7 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 /// markers resolved, so a paged read sees the real page — and the bound statements through
 /// <see cref="IBoundDataQuery{TData, TResult}"/> so the repository skips translation.
 /// </summary>
-internal sealed class BoundDataQuery<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(CompiledDataQueryBase<TData, TResult> compiled, object?[] arguments)
+internal sealed class BoundDataQuery<TData, TResult>(CompiledDataQueryBase<TData, TResult> compiled, object?[] arguments)
 	: IBoundDataQuery<TData, TResult>
 	where TData : class
 {

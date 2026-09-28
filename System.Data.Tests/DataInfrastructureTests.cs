@@ -73,23 +73,6 @@ public sealed class DataInfrastructureTests
 		Assert.IsType<KeyedRepository>(provider.GetRequiredKeyedService<IKeyedRepository>("orders"));
 	}
 
-	[Fact]
-	public void AddXDataSqlServiceAccessorFor_IsAnnotated()
-	{
-		MethodInfo[] methods = typeof(IDataExtensions).GetMethods(BindingFlags.Public | BindingFlags.Static);
-		MethodInfo accessorFor = methods.Single(method => method.Name == nameof(IDataExtensions.AddXDataSqlServiceAccessorFor));
-		MethodInfo mapper = methods.Single(method => method.Name == nameof(IDataExtensions.AddXDataSqlMapper) && !method.IsGenericMethod);
-
-		Assert.All(new[] { accessorFor, mapper }, method =>
-		{
-			Assert.NotNull(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-			Assert.NotNull(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
-		});
-		Assert.All(
-			methods.Where(method => method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>() is not null),
-			method => Assert.True(method.GetCustomAttribute<RequiresDynamicCodeAttribute>() is not null, method.ToString()));
-	}
-
 	public interface IKeyedRepository : IDataRepository;
 
 	public sealed class KeyedRepository : IKeyedRepository

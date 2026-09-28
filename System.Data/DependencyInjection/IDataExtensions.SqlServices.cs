@@ -57,8 +57,6 @@ public static partial class IDataExtensions
 	/// <returns>The IServiceCollection instance with the SqlMapper services registered. This enables method chaining for
 	/// further service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
-	[RequiresUnreferencedCode("The registered mapper reads the result types' constructors and properties reflectively.")]
-	[RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run time.")]
 	public static IServiceCollection AddXDataSqlMapper(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -222,8 +220,6 @@ public static partial class IDataExtensions
 	/// and have a public constructor.</typeparam>
 	/// <param name="services">The service collection to which the SQL data access services will be added. Cannot be null.</param>
 	/// <returns>The same IServiceCollection instance so that additional calls can be chained.</returns>
-	[RequiresUnreferencedCode("The registered mapper reads the result types' constructors and properties reflectively.")]
-	[RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run time.")]
 	public static IServiceCollection AddXDataSqlServiceAccessor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TSqlBuilder>(this IServiceCollection services)
 		where TSqlBuilder : class, IDataSqlBuilder
 	{
@@ -244,8 +240,6 @@ public static partial class IDataExtensions
 	/// enumeration.</param>
 	/// <returns>The same IServiceCollection instance so that additional calls can be chained.</returns>
 	/// <exception cref="ArgumentException">Thrown if the specified sqlDialect is not supported.</exception>
-	[RequiresUnreferencedCode("The registered mapper reads the result types' constructors and properties reflectively.")]
-	[RequiresDynamicCode("The registered mapper compiles property setters and constructor factories at run time.")]
 	public static IServiceCollection AddXDataSqlServiceAccessorFor(this IServiceCollection services, SqlDialect sqlDialect)
 	{
 		ArgumentNullException.ThrowIfNull(services);

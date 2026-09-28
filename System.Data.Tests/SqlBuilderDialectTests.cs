@@ -611,6 +611,7 @@ public enum TestStatus
     Activated = 4
 }
 
+[DataRecord]
 public sealed class DialectTestEntity
 {
     public int Id { get; set; }
@@ -620,11 +621,13 @@ public sealed class DialectTestEntity
 }
 
 [Table("MyTable")]
+[DataRecord]
 public sealed class TableAttributedEntity
 {
     public int Id { get; set; }
 }
 
+[DataRecord]
 public sealed class StringEnumEntity
 {
     public int Id { get; set; }

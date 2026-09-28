@@ -1,4 +1,4 @@
-namespace System.Data.Tests;
+﻿namespace System.Data.Tests;
 
 /// <summary>
 /// Covers the predicate-composition API: filtering on joined entities, OR/NOT combinators, and the
@@ -257,6 +257,7 @@ public sealed class DataQueryPredicateTests
 	}
 }
 
+[DataRecord]
 public sealed class JoinedEntity
 {
 	public int Id { get; set; }

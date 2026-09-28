@@ -73,7 +73,7 @@ public interface IDataUnitOfWork : IDisposable, IAsyncDisposable
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <returns>A repository instance for the entity type.</returns>
-	IDataRepository<TEntity> GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	IDataRepository<TEntity> GetRepository<TEntity>()
 		where TEntity : class;
 
 	/// <summary>

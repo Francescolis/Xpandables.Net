@@ -40,18 +40,14 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	private static readonly ConditionalWeakTable<DbDataReader, ReaderPlans> _readerPlans = [];
 
 	/// <inheritdoc/>
-	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
-	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
-	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+	public TResult MapToResult<TData, TResult>(
 		IDataQuery<TData, TResult> query,
 		DbDataReader reader)
 		where TData : class =>
 		MapToResult(query, reader, projectionLayout: null);
 
 	/// <inheritdoc/>
-	[RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
-	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
-	public TResult MapToResult<TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
+	public TResult MapToResult<TData, TResult>(
 		IDataQuery<TData, TResult> query,
 		DbDataReader reader,
 		IReadOnlyList<int>? projectionLayout)
@@ -99,9 +95,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	}
 
 	/// <inheritdoc/>
-	[RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run time.")]
-	[RequiresUnreferencedCode("Materialising a row reads the result type's constructors and properties reflectively.")]
-	public TResult MapToResult<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(DbDataReader reader)
+	public TResult MapToResult<TResult>(DbDataReader reader)
 	{
 		ArgumentNullException.ThrowIfNull(reader);
 

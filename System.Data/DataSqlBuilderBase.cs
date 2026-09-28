@@ -298,74 +298,35 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	protected virtual int MaxInClauseValues => 1000;
 
 	/// <inheritdoc />
-	public virtual IReadOnlyDictionary<string, string> GetColumnMappings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	public virtual IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
 		where TEntity : class
 	{
 		return _columnMappingsCache.GetOrAdd(typeof(TEntity), _ => BuildColumnMappings<TEntity>());
 	}
 
-	private static Dictionary<string, string> BuildColumnMappings<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	private static Dictionary<string, string> BuildColumnMappings<TEntity>()
 		where TEntity : class
 	{
 		var mappings = new Dictionary<string, string>();
-		foreach (PropertyInfo property in typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+		foreach (DataColumnMetadata column in DataRecords.Get<TEntity>().Columns)
 		{
-			if (EntityColumns.GetColumnName(property) is { } column)
-			{
-				mappings[property.Name] = column;
-			}
+			mappings[column.PropertyName] = column.ColumnName;
 		}
 
 		return mappings;
 	}
 
-	private static Dictionary<string, ColumnBinding> BuildColumnBindingsFromType(
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
+	// The record's generated metadata: [NotMapped] properties are already left out, [Column] names and type names and
+	// the nullability (annotations and [Required]) were read at compile time.
+	private static Dictionary<string, ColumnBinding> BuildColumnBindingsFromType(Type type)
 	{
-		PropertyInfo[] properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
 		var mappings = new Dictionary<string, ColumnBinding>();
-
-		foreach (PropertyInfo property in properties)
+		foreach (DataColumnMetadata column in DataRecords.Get(type).Columns)
 		{
-			if (EntityColumns.GetColumnName(property) is { } columnName)
-			{
-				string? typeName = property.GetCustomAttribute<ColumnAttribute>()?.TypeName;
-				mappings[property.Name] = new(columnName, property.PropertyType, typeName, IsNullableProperty(property));
-			}
+			mappings[column.PropertyName] = new(column.ColumnName, column.ClrType, column.SqlTypeName, column.IsNullable);
 		}
 
 		return mappings;
-	}
-
-	// NullabilityInfoContext is not thread-safe, and this runs inside a ConcurrentDictionary.GetOrAdd
-	// that can execute concurrently for different entity types on a cold cache.
-	[ThreadStatic]
-	private static NullabilityInfoContext? _nullabilityContext;
-
-	/// <summary>
-	/// Determines whether a mapped property can hold <c>NULL</c>.
-	/// </summary>
-	/// <remarks>
-	/// Reference-type nullability is a compile-time construct: an entity assembly compiled with
-	/// <c>&lt;Nullable&gt;disable&lt;/Nullable&gt;</c> reports <see cref="NullabilityState.Unknown"/> for every
-	/// reference-typed property. Unknown is treated as nullable, which over-expands a comparison into a
-	/// longer, less SARGable predicate but never returns wrong rows. <c>[Required]</c> is the explicit
-	/// escape hatch.
-	/// </remarks>
-	private static bool IsNullableProperty(PropertyInfo property)
-	{
-		if (property.GetCustomAttribute<RequiredAttribute>() is not null)
-		{
-			return false;
-		}
-
-		if (property.PropertyType.IsValueType)
-		{
-			return Nullable.GetUnderlyingType(property.PropertyType) is not null;
-		}
-
-		_nullabilityContext ??= new NullabilityInfoContext();
-		return _nullabilityContext.Create(property).ReadState != NullabilityState.NotNull;
 	}
 
 	/// <summary>
@@ -379,7 +340,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// requirement flowing from this method's own annotated parameter.
 	/// </remarks>
 	protected virtual IReadOnlyDictionary<string, ColumnBinding> GetColumnBindingsForType(
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type entityType)
+		Type entityType)
 	{
 		if (_columnBindingsCache.TryGetValue(entityType, out IReadOnlyDictionary<string, ColumnBinding>? cached))
 		{
@@ -390,7 +351,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	public virtual SqlQueryResult BuildSelect<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
@@ -401,7 +362,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	public virtual SqlQueryResult BuildSelect<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		int? limit)
 		where TEntity : class
@@ -418,7 +379,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildExists<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	public virtual SqlQueryResult BuildExists<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
@@ -441,7 +402,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <param name="query">The query to translate.</param>
 	/// <param name="parameters">The parameter list to append to.</param>
 	/// <returns>The SELECT statement text.</returns>
-	protected internal string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	protected internal string BuildSelectInto<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		List<SqlParameter> parameters) where TEntity : class =>
 		BuildSelectInto(query, parameters, limit: null, forExists: false, out _);
@@ -456,7 +417,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// Builds the SELECT of a paged query with the total of matching rows as its last column
 	/// (<c>COUNT(*) OVER()</c>, evaluated before OFFSET/LIMIT), so the page carries its own total.
 	/// </summary>
-	internal SqlQueryResult BuildSelectWithTotal<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	internal SqlQueryResult BuildSelectWithTotal<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
@@ -465,7 +426,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return new SqlQueryResult(sql, parameters) { ProjectionLayout = layout };
 	}
 
-	private string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	private string BuildSelectInto<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		List<SqlParameter> parameters,
 		int? limit,
@@ -590,7 +551,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildCount<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+	public virtual SqlQueryResult BuildCount<TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query)
 		where TEntity : class
 	{
@@ -667,7 +628,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildInsert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	public virtual SqlQueryResult BuildInsert<TEntity>(
 		TEntity entity)
 		where TEntity : class
 	{
@@ -676,7 +637,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc/>
-	public virtual SqlQueryResult BuildInsertWithIdentity<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TIdentity>(TData data)
+	public virtual SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(data);
@@ -700,7 +661,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildInsertBatch<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	public virtual SqlQueryResult BuildInsertBatch<TEntity>(
 		IEnumerable<TEntity> entities)
 		where TEntity : class
 	{
@@ -727,7 +688,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// Splits a batch insert into statements that stay within <see cref="MaxParametersPerCommand"/> and
 	/// <see cref="MaxRowsPerInsert"/>.
 	/// </summary>
-	internal IEnumerable<SqlQueryResult> BuildInsertBatches<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(IReadOnlyList<TEntity> entities)
+	internal IEnumerable<SqlQueryResult> BuildInsertBatches<TEntity>(IReadOnlyList<TEntity> entities)
 		where TEntity : class
 	{
 		InsertColumn[] columns = GetInsertColumns(typeof(TEntity));
@@ -747,7 +708,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	internal virtual string RenderInsertBatch(string table, string columns, IReadOnlyList<string> rows) =>
 		$"INSERT INTO {table} {columns} VALUES {string.Join(", ", rows)}";
 
-	private SqlQueryResult RenderInsert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(IReadOnlyList<TEntity> entities, int start, int count, InsertColumn[] columns)
+	private SqlQueryResult RenderInsert<TEntity>(IReadOnlyList<TEntity> entities, int start, int count, InsertColumn[] columns)
 		where TEntity : class
 	{
 		var parameters = new List<SqlParameter>(count * columns.Length);
@@ -765,8 +726,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return new SqlQueryResult(sql, parameters);
 	}
 
-	/// <summary>A column an INSERT writes, with the property that supplies its value.</summary>
-	private protected readonly record struct InsertColumn(PropertyInfo Property, ColumnBinding Column);
+	/// <summary>A column an INSERT writes, with the record metadata and the column index that supply its value.</summary>
+	private protected readonly record struct InsertColumn(DataRecordMetadata Metadata, int Index, ColumnBinding Column);
 
 	/// <summary>The parts of a single-row INSERT whose generated key the statement returns.</summary>
 	internal readonly record struct IdentityInsert(
@@ -781,28 +742,26 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// The columns an INSERT writes: readable and mapped, and not generated by the database — an identity, a
 	/// <see cref="DatabaseGeneratedOption.Computed"/> column or a <see cref="TimestampAttribute"/> row version.
 	/// </summary>
-	private protected InsertColumn[] GetInsertColumns([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] Type type)
+	private protected InsertColumn[] GetInsertColumns(Type type)
 	{
 		if (_insertColumnsCache.TryGetValue(type, out InsertColumn[]? cached))
 		{
 			return cached;
 		}
 
+		DataRecordMetadata metadata = DataRecords.Get(type);
+		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(type);
 		var columns = new List<InsertColumn>();
-		foreach ((string propertyName, ColumnBinding column) in GetColumnBindingsForType(type))
+		for (int i = 0; i < metadata.Columns.Count; i++)
 		{
-			PropertyInfo? property = type.GetProperty(propertyName);
-			if (property is { CanRead: true } && !IsDatabaseGeneratedIdentity(property) && !IsGeneratedOnWrite(property))
+			DataColumnMetadata column = metadata.Columns[i];
+			if (!IsDatabaseGeneratedIdentity(column) && column.Generation is not (DataColumnGeneration.Computed or DataColumnGeneration.RowVersion))
 			{
-				columns.Add(new InsertColumn(property, column));
+				columns.Add(new InsertColumn(metadata, i, bindings[column.PropertyName]));
 			}
 		}
 
 		return _insertColumnsCache.GetOrAdd(type, [.. columns]);
-
-		static bool IsGeneratedOnWrite(PropertyInfo property) =>
-			property.IsDefined(typeof(TimestampAttribute), inherit: true)
-			|| property.GetCustomAttribute<DatabaseGeneratedAttribute>()?.DatabaseGeneratedOption == DatabaseGeneratedOption.Computed;
 	}
 
 	/// <summary>Renders the parenthesized column list of an INSERT.</summary>
@@ -816,7 +775,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		for (int i = 0; i < columns.Length; i++)
 		{
 			string name = NextParameterName(parameters);
-			parameters.Add(CreateSqlParameter(name, columns[i].Property.GetValue(entity), columns[i].Column));
+			parameters.Add(CreateSqlParameter(name, columns[i].Metadata.GetValueObject(entity, columns[i].Index), columns[i].Column));
 			values[i] = $"{ParameterPrefix}{name}";
 		}
 
@@ -824,16 +783,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>Renders the INSERT of <paramref name="data"/> and names its identity column, for the dialect to add the clause that returns it.</summary>
-	internal IdentityInsert PrepareIdentityInsert<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData>(TData data)
+	internal IdentityInsert PrepareIdentityInsert<TData>(TData data)
 		where TData : class
 	{
-		PropertyInfo identity = typeof(TData).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+		DataColumnMetadata identity = DataRecords.Get<TData>().Columns
 			.FirstOrDefault(IsDatabaseGeneratedIdentity)
 			?? throw new InvalidOperationException(
 				$"'{typeof(TData).Name}' has no property marked [DatabaseGenerated(DatabaseGeneratedOption.Identity)].");
-		string identityColumn = GetColumnBindingsForType(typeof(TData)).TryGetValue(identity.Name, out ColumnBinding? mapped)
-			? mapped.Name
-			: identity.Name;
+		string identityColumn = identity.ColumnName;
 
 		InsertColumn[] columns = GetInsertColumns(typeof(TData));
 		var parameters = new List<SqlParameter>();
@@ -843,12 +800,12 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			RenderInsertColumns(columns),
 			values,
 			QuoteIdentifier(identityColumn),
-			identity.PropertyType,
+			identity.ClrType,
 			parameters);
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildUpdate<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	public virtual SqlQueryResult BuildUpdate<TEntity>(
 		IDataQuery<TEntity, TEntity> query,
 		DataUpdater<TEntity> updater)
 		where TEntity : class
@@ -900,7 +857,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual SqlQueryResult BuildDelete<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>(
+	public virtual SqlQueryResult BuildDelete<TEntity>(
 		IDataQuery<TEntity, TEntity> query)
 		where TEntity : class
 	{
@@ -938,18 +895,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <summary>
 	/// Determines whether the specified property is configured to have a database-generated identity value.
 	/// </summary>
-	/// <remarks>This method inspects the DatabaseGeneratedAttribute applied to the property to determine its
-	/// configuration. It specifically checks if the DatabaseGeneratedOption is set to Identity, which indicates that
-	/// the database will generate the value for this property.</remarks>
-	/// <param name="property">The property to check for database generation configuration. This should be a valid PropertyInfo object
-	/// representing a property of an entity.</param>
-	/// <returns>true if the property is configured to use a database-generated identity; otherwise, false.</returns>
-	[SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "'property' is a keyword in Visual Basic only; renaming the parameter of a public virtual method breaks named arguments.")]
-	protected virtual bool IsDatabaseGeneratedIdentity(PropertyInfo property)
+	/// <remarks>The generator reads <c>[DatabaseGenerated(DatabaseGeneratedOption.Identity)]</c> into
+	/// <see cref="DataColumnMetadata.Generation"/>; override to treat other columns as identities.</remarks>
+	/// <param name="column">The column to check.</param>
+	/// <returns>true if the database generates the column's value on insert; otherwise, false.</returns>
+	protected virtual bool IsDatabaseGeneratedIdentity(DataColumnMetadata column)
 	{
-		ArgumentNullException.ThrowIfNull(property);
-		DatabaseGeneratedAttribute? attribute = property.GetCustomAttribute<DatabaseGeneratedAttribute>();
-		return attribute?.DatabaseGeneratedOption == DatabaseGeneratedOption.Identity;
+		ArgumentNullException.ThrowIfNull(column);
+		return column.Generation == DataColumnGeneration.Identity;
 	}
 
 	/// <summary>
@@ -1296,7 +1249,7 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <inheritdoc />
-	public virtual string GetTableName<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	public virtual string GetTableName<TEntity>()
 		where TEntity : class =>
 		GetTableNameForType(typeof(TEntity));
 
@@ -1307,14 +1260,9 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		return _tableNameCache.GetOrAdd(entityType, type =>
 		{
-			TableAttribute? tableAttr = type.GetCustomAttribute<TableAttribute>();
-			if (tableAttr != null)
-			{
-				string schema = string.IsNullOrEmpty(tableAttr.Schema) ? string.Empty : $"{QuoteIdentifier(tableAttr.Schema)}.";
-				return $"{schema}{QuoteIdentifier(tableAttr.Name)}";
-			}
-
-			return QuoteIdentifier(type.Name);
+			DataRecordMetadata metadata = DataRecords.Get(type);
+			string schema = string.IsNullOrEmpty(metadata.Schema) ? string.Empty : $"{QuoteIdentifier(metadata.Schema)}.";
+			return $"{schema}{QuoteIdentifier(metadata.Table)}";
 		});
 	}
 
@@ -1794,7 +1742,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return Nullable.GetUnderlyingType(type) is not null;
 		}
 
+		// NullabilityInfoContext is off in trimmed applications (it throws unless the feature switch enables it): the
+		// annotation is then unknown, and unknown is treated as nullable - a longer predicate, never a wrong row.
 		return property.DeclaringType is { IsGenericType: true }
+			|| (AppContext.TryGetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", out bool supported) && !supported)
 			|| new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull;
 	}
 
