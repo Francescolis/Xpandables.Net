@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
-using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
@@ -76,13 +75,13 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		// intermediate TData entity.
 		if (query.SelectorEvaluation == SelectorEvaluation.Server)
 		{
-			// Scalar member projection (e.g., p => p.Name): read the column by name
-			// since the result set may contain it at any ordinal. The name and the
-			// ordinal behind it are resolved once per reader.
-			if (IsScalarType(typeof(TResult))
-				&& query.Selector.Body is MemberExpression scalarMember)
+			// A scalar projection: a member (p => p.Name) is read by its column name, resolved once per reader;
+			// any other expression (arithmetic, a function, an aggregate) is the only column of the result set.
+			if (ScalarTypes.IsScalar(typeof(TResult)))
 			{
-				int ordinal = plans.GetScalarOrdinal(scalarMember.Member, reader);
+				int ordinal = query.Selector.Body is MemberExpression scalarMember
+					? plans.GetScalarOrdinal(scalarMember.Member, reader)
+					: 0;
 				return DataScalarConverter.Convert<TResult>(reader.GetValue(ordinal));
 			}
 
@@ -119,7 +118,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		Type resultType = typeof(TResult);
 
-		if (IsScalarType(resultType))
+		if (ScalarTypes.IsScalar(resultType))
 		{
 			return MapScalar<TResult>(reader);
 		}
@@ -149,23 +148,6 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 	private static TResult MapScalar<TResult>(DbDataReader reader) =>
 		DataScalarConverter.Convert<TResult>(reader.GetValue(0));
-
-	private static bool IsScalarType(Type type)
-	{
-		if (type == typeof(string))
-		{
-			return true;
-		}
-
-		Type underlying = Nullable.GetUnderlyingType(type) ?? type;
-
-		return underlying.IsPrimitive
-			   || underlying.IsEnum
-			   || underlying == typeof(Guid)
-			   || underlying == typeof(DateTime)
-			   || underlying == typeof(DateTimeOffset)
-			   || underlying == typeof(decimal);
-	}
 
 	private static Dictionary<string, int> BuildColumnLookup(DbDataReader reader, int start = 0, int end = -1)
 	{
@@ -213,22 +195,19 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	}
 
 	/// <summary>
-	/// Resolves a constructor parameter name to a column ordinal, matching the column name
-	/// directly first and then the <see cref="ColumnAttribute"/> name of the property that
-	/// shares the parameter's name. Returns -1 when neither matches.
+	/// Resolves a constructor parameter name to a column ordinal: the column of the property that shares the
+	/// parameter's name first (<see cref="EntityColumns"/>), then a column named like the parameter. Returns -1 when
+	/// neither matches.
 	/// </summary>
 	private static int ResolveOrdinal(TypeMetadata metadata, Dictionary<string, int> columns, string parameterName)
 	{
-		if (columns.TryGetValue(parameterName, out int ordinal))
+		if (metadata.PropertyByName.TryGetValue(parameterName, out PropertyInfo? property)
+			&& columns.TryGetValue(EntityColumns.GetColumnName(property)!, out int ordinal))
 		{
 			return ordinal;
 		}
 
-		return metadata.PropertyByName.TryGetValue(parameterName, out PropertyInfo? property)
-			&& property.GetCustomAttribute<ColumnAttribute>() is { Name: { } columnName }
-			&& columns.TryGetValue(columnName, out ordinal)
-			? ordinal
-			: -1;
+		return columns.TryGetValue(parameterName, out ordinal) ? ordinal : -1;
 	}
 
 	[RequiresDynamicCode("Builds and compiles an expression tree at run time; the generated delegate cannot be produced ahead of time.")]
@@ -242,6 +221,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		Func<object?[], object>? factory = null;
 		int[] ctorOrdinals = [];
 		Type[] ctorTypes = [];
+		string[] ctorNames = [];
 		HashSet<string>? ctorParamNames = null;
 
 		if (!forceParameterless && !metadata.HasParameterlessConstructor)
@@ -253,6 +233,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			ParameterInfo[] parameters = constructor.GetParameters();
 			ctorOrdinals = new int[parameters.Length];
 			ctorTypes = new Type[parameters.Length];
+			ctorNames = new string[parameters.Length];
 
 			for (int i = 0; i < parameters.Length; i++)
 			{
@@ -265,6 +246,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 						$"Constructor parameter '{parameter.Name}' could not be resolved to a column.");
 
 				ctorTypes[i] = parameter.ParameterType;
+				ctorNames[i] = parameter.Name!;
 			}
 
 			factory = GetCompiledCtorFactory(constructor);
@@ -277,9 +259,9 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		{
 			string columnName = reader.GetName(i);
 
-			// Try property name first, then fall back to ColumnAttribute name.
-			if (!metadata.PropertyByName.TryGetValue(columnName, out PropertyInfo? property)
-				&& !metadata.PropertyByColumnName.TryGetValue(columnName, out property))
+			// The mapped column name first, then the property name (EntityColumns).
+			if (!metadata.PropertyByColumnName.TryGetValue(columnName, out PropertyInfo? property)
+				&& !metadata.PropertyByName.TryGetValue(columnName, out property))
 			{
 				continue;
 			}
@@ -292,11 +274,20 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			bindings.Add(new PropertyBinding(i, property.PropertyType, GetCompiledSetter(property)));
 		}
 
+		// A type that receives no column would come back as a default instance, indistinguishable from real data.
+		if (factory is null && bindings.Count == 0 && !forceParameterless)
+		{
+			throw new InvalidOperationException(
+				$"No column of the result set maps to a writable property of '{resultType.FullName}'. " +
+				"Name the columns after the properties, or map them with [Column].");
+		}
+
 		return new RowPlan(
 			factory,
 			factory is null ? GetCompiledActivator(resultType) : null,
 			ctorOrdinals,
 			ctorTypes,
+			ctorNames,
 			[.. bindings]);
 	}
 
@@ -374,12 +365,14 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			var propertyByColumnName = new Dictionary<string, PropertyInfo>(properties.Length, StringComparer.OrdinalIgnoreCase);
 			foreach (PropertyInfo prop in properties)
 			{
-				propertyByName.TryAdd(prop.Name, prop);
+				// The builder's rule: [Column] name, else the property name; [NotMapped] is never bound.
+				if (EntityColumns.GetColumnName(prop) is not { } column)
+				{
+					continue;
+				}
 
-				// Also index by ColumnAttribute.Name so that the mapper can resolve
-				// database column names that differ from the CLR property name.
-				ColumnAttribute? columnAttr = prop.GetCustomAttribute<ColumnAttribute>();
-				propertyByColumnName.TryAdd(columnAttr?.Name ?? prop.Name, prop);
+				propertyByName.TryAdd(prop.Name, prop);
+				propertyByColumnName.TryAdd(column, prop);
 			}
 
 			ConstructorInfo[] constructors = t.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
@@ -424,6 +417,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		Func<object>? activator,
 		int[] ctorOrdinals,
 		Type[] ctorTypes,
+		string[] ctorNames,
 		PropertyBinding[] bindings)
 	{
 		public object Materialize(DbDataReader reader)
@@ -435,7 +429,15 @@ public sealed class DataSqlMapper : IDataSqlMapper
 				object?[] args = new object?[ctorOrdinals.Length];
 				for (int i = 0; i < args.Length; i++)
 				{
-					args[i] = DataScalarConverter.Convert(reader.GetValue(ctorOrdinals[i]), ctorTypes[i]);
+					object value = reader.GetValue(ctorOrdinals[i]);
+					if (value == DBNull.Value && ctorTypes[i].IsValueType && Nullable.GetUnderlyingType(ctorTypes[i]) is null)
+					{
+						throw new InvalidCastException(
+							$"Column '{reader.GetName(ctorOrdinals[i])}' is NULL, but constructor parameter '{ctorNames[i]}' " +
+							$"of type '{ctorTypes[i]}' cannot hold null. Declare the parameter nullable.");
+					}
+
+					args[i] = DataScalarConverter.Convert(value, ctorTypes[i]);
 				}
 
 				instance = factory(args);
@@ -571,8 +573,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			if (!_scalarOrdinals.TryGetValue(member, out int ordinal))
 			{
 				string columnName = member is PropertyInfo property
-					&& property.GetCustomAttribute<ColumnAttribute>() is { Name: { } attributeName }
-					? attributeName
+					? EntityColumns.GetColumnName(property) ?? member.Name
 					: member.Name;
 
 				ordinal = reader.GetOrdinal(columnName);
@@ -666,7 +667,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			bool windowed = end >= 0;
 			end = windowed ? end : reader.FieldCount;
 
-			if (IsScalarType(parameterType))
+			if (ScalarTypes.IsScalar(parameterType))
 			{
 				return new ParameterPlan(row: null, parameterType, missing: null, ordinal: start);
 			}

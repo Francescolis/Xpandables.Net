@@ -347,6 +347,13 @@
   safe (constant folding interprets, it does not compile). `DataQuery.For` roots the `decimal` operators, so
   `p => p.Price > 15m` works after trimming. Two joined predicates naming different entities must be written in one
   lambda. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** scalar mapping: `DateOnly`, `TimeOnly`, `TimeSpan`, `byte[]`, `char`, `Int128`, `UInt128` and `Half` are
+  scalars for the mapper and for the classification of selectors, and a server-evaluated scalar selector of any shape
+  (`p.Price * 2`, `SqlFunctions.Count()`, `p.Name.ToUpper()`) reads its value instead of returning the default. The
+  mapper resolves columns with the builder's rule (`[Column]` first, `[NotMapped]` never bound), throws when a result
+  type receives no column or a `NULL` meets a non-nullable constructor parameter, converts enums from
+  `decimal`/`double` and `DateOnly` from `DateTimeOffset`, and reports every conversion failure as
+  `InvalidCastException`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

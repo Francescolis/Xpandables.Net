@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -89,12 +89,26 @@ internal static class DataScalarConverter
 
 	private static object ConvertToType(object value, Type target)
 	{
+		try
+		{
+			return ConvertCore(value, target);
+		}
+		catch (Exception exception) when (exception is FormatException or OverflowException or ArgumentException)
+		{
+			throw new InvalidCastException(
+				$"Cannot convert a database value of type '{value.GetType()}' to '{target}': {exception.Message}", exception);
+		}
+	}
+
+	private static object ConvertCore(object value, Type target)
+	{
 		if (target.IsEnum)
 		{
-			// A provider stores an enum as its numeric column type, but a text column round-trips as a name.
+			// A provider stores an enum as its numeric column type (a decimal on Oracle, a double from some
+			// drivers), but a text column round-trips as a name.
 			return value is string name
 				? Enum.Parse(target, name, ignoreCase: true)
-				: Enum.ToObject(target, value);
+				: Enum.ToObject(target, System.Convert.ChangeType(value, Enum.GetUnderlyingType(target), CultureInfo.InvariantCulture));
 		}
 
 		if (target == typeof(Guid))
@@ -119,7 +133,8 @@ internal static class DataScalarConverter
 				DateTime { Kind: DateTimeKind.Unspecified } naive =>
 					new DateTimeOffset(DateTime.SpecifyKind(naive, DateTimeKind.Utc)),
 				DateTime dateTime => new DateTimeOffset(dateTime),
-				string text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture),
+				// Text without an offset is UTC, as an unspecified DateTime is above.
+				string text => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal),
 				_ => throw Incompatible(value, target)
 			};
 		}
@@ -139,6 +154,7 @@ internal static class DataScalarConverter
 			return value switch
 			{
 				DateTime dateTime => DateOnly.FromDateTime(dateTime),
+				DateTimeOffset offset => DateOnly.FromDateTime(offset.DateTime),
 				string text => DateOnly.Parse(text, CultureInfo.InvariantCulture),
 				_ => throw Incompatible(value, target)
 			};
@@ -158,6 +174,22 @@ internal static class DataScalarConverter
 		if (target == typeof(byte[]))
 		{
 			return value is byte[] bytes ? bytes : throw Incompatible(value, target);
+		}
+
+		// Neither implements IConvertible: text is parsed, a number goes through decimal (or double for Half).
+		if (target == typeof(Int128))
+		{
+			return value is string int128 ? Int128.Parse(int128, CultureInfo.InvariantCulture) : (Int128)System.Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+		}
+
+		if (target == typeof(UInt128))
+		{
+			return value is string uint128 ? UInt128.Parse(uint128, CultureInfo.InvariantCulture) : (UInt128)System.Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+		}
+
+		if (target == typeof(Half))
+		{
+			return value is string half ? Half.Parse(half, CultureInfo.InvariantCulture) : (Half)System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
 		}
 
 		// Covers every primitive plus string, decimal and DateTime, including the widening a provider

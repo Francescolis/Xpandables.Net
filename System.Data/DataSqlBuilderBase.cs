@@ -309,13 +309,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		var mappings = new Dictionary<string, string>();
 		foreach (PropertyInfo property in typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance))
 		{
-			if (property.GetCustomAttribute<NotMappedAttribute>() is not null)
+			if (EntityColumns.GetColumnName(property) is { } column)
 			{
-				continue;
+				mappings[property.Name] = column;
 			}
-
-			ColumnAttribute? column = property.GetCustomAttribute<ColumnAttribute>();
-			mappings[property.Name] = column?.Name ?? property.Name;
 		}
 
 		return mappings;
@@ -329,15 +326,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 
 		foreach (PropertyInfo property in properties)
 		{
-			// Skip properties marked as not mapped
-			if (property.GetCustomAttribute<NotMappedAttribute>() != null)
+			if (EntityColumns.GetColumnName(property) is { } columnName)
 			{
-				continue;
+				string? typeName = property.GetCustomAttribute<ColumnAttribute>()?.TypeName;
+				mappings[property.Name] = new(columnName, property.PropertyType, typeName, IsNullableProperty(property));
 			}
-
-			ColumnAttribute? columnAttr = property.GetCustomAttribute<ColumnAttribute>();
-			string columnName = columnAttr?.Name ?? property.Name;
-			mappings[property.Name] = new(columnName, property.PropertyType, columnAttr?.TypeName, IsNullableProperty(property));
 		}
 
 		return mappings;

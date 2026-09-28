@@ -1451,16 +1451,7 @@ file sealed class SelectorTranslatabilityVisitor : ExpressionVisitor
 			return false;
 		}
 
-		Type type = Nullable.GetUnderlyingType(param.Type) ?? param.Type;
-		return !type.IsPrimitive
-			   && !type.IsEnum
-			   && type != typeof(string)
-			   && type != typeof(Guid)
-			   && type != typeof(DateTime)
-			   && type != typeof(DateTimeOffset)
-			   && type != typeof(DateOnly)
-			   && type != typeof(TimeOnly)
-			   && type != typeof(decimal);
+		return !ScalarTypes.IsScalar(param.Type);
 	}
 
 	protected override Expression VisitInvocation(InvocationExpression node)

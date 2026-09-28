@@ -1003,6 +1003,22 @@ different joined entities, for example `.Where<Order>((p, o) => …).Where<Categ
 
 **Migration.** Write the condition in one lambda: `.Where<Order, Category>((p, o, c) => … && …)`.
 
+### The mapper follows the builder's column rule and fails on rows it cannot map (Xpandables.Data)
+
+| Situation | Before | After |
+|---|---|---|
+| A result column matches one property's `[Column]` name and another property's name | bound to the property of that name | bound to the property whose `[Column]` names it; a constructor parameter reads its property's `[Column]` first too |
+| A `[NotMapped]` property named like a result column | set by the mapper | never bound, as the builder never selects it |
+| A result type that receives no column (`QueryRawAsync<Dto>` with unrelated column names) | a default instance per row | `InvalidOperationException` |
+| `NULL` for a non-nullable value-type constructor parameter | `NullReferenceException` | `InvalidCastException` naming the column and the parameter |
+| A value that fails to convert (bad text, overflow, unknown enum name) | `FormatException`, `OverflowException` or `ArgumentException` | `InvalidCastException` with the original as `InnerException` |
+| `DateTimeOffset` read from text without an offset | the host's local offset | UTC |
+
+**Why.** A row mapped to the wrong property, or to an empty object, is wrong data without an error.
+
+**Migration.** Catch `InvalidCastException` for conversion failures. A DTO that relied on an empty instance for an
+unmatched query must select columns named after its properties.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`
