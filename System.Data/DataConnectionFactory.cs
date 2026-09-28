@@ -19,38 +19,75 @@ using System.Data.Common;
 namespace System.Data;
 
 /// <summary>
-/// Provides a default implementation of <see cref="IDataConnectionFactory"/> that creates 
-/// database connections using <see cref="DbProviderFactories"/>.
+/// Provides the default <see cref="IDataConnectionFactory"/>: connections come from a <see cref="DbDataSource"/>.
 /// </summary>
 /// <remarks>
-/// This factory uses the registered <see cref="DbProviderFactory"/> to create connections.
-/// Ensure the provider is registered before using this factory by calling 
-/// <c>DbProviderFactories.RegisterFactory</c>.
+/// <para>Give it a data source you built — for example an <c>NpgsqlDataSource</c> with its pooling and type mapping —
+/// and it borrows it; give it a provider invariant name and a connection string and it builds one with
+/// <see cref="DbProviderFactory.CreateDataSource(string)"/> and owns it. Register the provider first with
+/// <c>DbProviderFactories.RegisterFactory</c>.</para>
+/// <para>Disposing the factory disposes a data source it built, never one it was given.</para>
 /// </remarks>
-/// <param name="providerInvariantName">The invariant name of the database provider
-/// (e.g., <see cref="DbProviders.MsSqlServer.InvariantName"/>).</param>
-/// <param name="connectionString">The connection string to use when creating connections.</param>
-/// <param name="dialect">The SQL dialect the provider speaks.</param>
-/// <exception cref="ArgumentException">
-/// Thrown when <paramref name="providerInvariantName"/> or <paramref name="connectionString"/> is null or empty.
-/// </exception>
-public sealed class DataConnectionFactory(string providerInvariantName, string connectionString, SqlDialect dialect)
-	: IDataConnectionFactory
+public sealed class DataConnectionFactory : IDataConnectionFactory, IDisposable, IAsyncDisposable
 {
-	private readonly DbProviderFactory _providerFactory = DbProviders.GetFactory(providerInvariantName);
+	private readonly bool _ownsDataSource;
 
 	/// <summary>
-	/// Initializes a factory whose dialect is inferred from <paramref name="providerInvariantName"/>.
+	/// Initializes a factory over a data source the caller owns.
 	/// </summary>
-	/// <param name="providerInvariantName">The invariant name of the database provider.</param>
-	/// <param name="connectionString">The connection string to use when creating connections.</param>
+	/// <param name="dataSource">The data source that creates the connections. It is not disposed by the factory.</param>
+	/// <param name="dialect">The SQL dialect the data source's provider speaks.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="dataSource"/> is null.</exception>
+	public DataConnectionFactory(DbDataSource dataSource, SqlDialect dialect)
+	{
+		DataSource = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
+		Dialect = dialect;
+		ProviderInvariantName = dialect switch
+		{
+			SqlDialect.SqlServer => DbProviders.MsSqlServer.InvariantName,
+			SqlDialect.PostgreSql => DbProviders.PostgreSql.InvariantName,
+			SqlDialect.MySql => DbProviders.MySql.InvariantName,
+			SqlDialect.Oracle => DbProviders.Oracle.InvariantName,
+			SqlDialect.SQLite => DbProviders.SQLite.InvariantName,
+			_ => dialect.ToString()
+		};
+	}
+
+	/// <summary>
+	/// Initializes a factory that builds, and owns, a data source for a registered provider.
+	/// </summary>
+	/// <param name="providerInvariantName">The invariant name of the registered provider
+	/// (e.g., <see cref="DbProviders.MsSqlServer.InvariantName"/>).</param>
+	/// <param name="connectionString">The connection string.</param>
+	/// <param name="dialect">The SQL dialect the provider speaks.</param>
 	/// <exception cref="ArgumentException">
-	/// Thrown when either argument is null or empty, or when the provider is not one this library can map
-	/// to a dialect. Inference previously fell back to <see cref="SqlDialect.SqlServer"/> for anything
-	/// unrecognised, so a typo in the provider name produced T-SQL against whatever engine was actually
-	/// connected — a failure that surfaces far from its cause. Use the overload that takes an explicit
-	/// <see cref="SqlDialect"/> for a custom provider.
+	/// <paramref name="providerInvariantName"/> or <paramref name="connectionString"/> is null or empty.
 	/// </exception>
+	public DataConnectionFactory(string providerInvariantName, string connectionString, SqlDialect dialect)
+	{
+		// ArgumentException for null too, as before: ThrowIfNullOrWhiteSpace would throw ArgumentNullException.
+		if (string.IsNullOrWhiteSpace(providerInvariantName))
+		{
+			throw new ArgumentException("Provider invariant name cannot be null or empty.", nameof(providerInvariantName));
+		}
+
+		if (string.IsNullOrWhiteSpace(connectionString))
+		{
+			throw new ArgumentException("Connection string cannot be null or empty.", nameof(connectionString));
+		}
+
+		ProviderInvariantName = providerInvariantName;
+		Dialect = dialect;
+		DataSource = DbProviders.GetFactory(providerInvariantName).CreateDataSource(connectionString);
+		_ownsDataSource = true;
+	}
+
+	/// <summary>
+	/// Initializes a factory that builds, and owns, a data source for a registered provider whose dialect is inferred
+	/// from its invariant name.
+	/// </summary>
+	/// <param name="providerInvariantName">The invariant name of the registered provider.</param>
+	/// <param name="connectionString">The connection string.</param>
 	public DataConnectionFactory(string providerInvariantName, string connectionString)
 		: this(providerInvariantName, connectionString, ResolveDialect(providerInvariantName))
 	{
@@ -64,62 +101,40 @@ public sealed class DataConnectionFactory(string providerInvariantName, string c
 		return DbProviders.GetDialect(providerInvariantName);
 	}
 
-	/// <inheritdoc />
-	public string ProviderInvariantName { get; } = !string.IsNullOrWhiteSpace(providerInvariantName)
-		? providerInvariantName
-		: throw new ArgumentException("Provider invariant name cannot be null or empty.", nameof(providerInvariantName));
+	/// <summary>
+	/// Gets the data source the connections come from.
+	/// </summary>
+	public DbDataSource DataSource { get; }
 
 	/// <inheritdoc />
-	public string ConnectionString { get; } = !string.IsNullOrWhiteSpace(connectionString)
-		? connectionString
-		: throw new ArgumentException("Connection string cannot be null or empty.", nameof(connectionString));
+	public string ProviderInvariantName { get; }
 
 	/// <inheritdoc />
-	public SqlDialect Dialect { get; } = dialect;
+	/// <remarks>The data source's connection string; a provider may normalise it.</remarks>
+	public string ConnectionString => DataSource.ConnectionString;
 
 	/// <inheritdoc />
-	public DbConnection CreateConnection()
+	public SqlDialect Dialect { get; }
+
+	/// <inheritdoc />
+	public DbConnection CreateConnection() => DataSource.CreateConnection();
+
+	/// <inheritdoc />
+	public async Task<DbConnection> CreateOpenConnectionAsync(CancellationToken cancellationToken = default) =>
+		await DataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+	/// <inheritdoc />
+	public DbConnection CreateOpenConnection() => DataSource.OpenConnection();
+
+	/// <inheritdoc />
+	public void Dispose()
 	{
-		DbConnection connection = _providerFactory.CreateConnection()
-			?? throw new InvalidOperationException(
-				$"The provider '{ProviderInvariantName}' returned a null connection. " +
-				$"Ensure the provider factory is correctly implemented.");
-
-		connection.ConnectionString = ConnectionString;
-		return connection;
-	}
-
-	/// <inheritdoc />
-	public async Task<DbConnection> CreateOpenConnectionAsync(CancellationToken cancellationToken = default)
-	{
-		DbConnection connection = CreateConnection();
-
-		try
+		if (_ownsDataSource)
 		{
-			await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-			return connection;
-		}
-		catch
-		{
-			await connection.DisposeAsync().ConfigureAwait(false);
-			throw;
+			DataSource.Dispose();
 		}
 	}
 
 	/// <inheritdoc />
-	public DbConnection CreateOpenConnection()
-	{
-		DbConnection connection = CreateConnection();
-
-		try
-		{
-			connection.Open();
-			return connection;
-		}
-		catch
-		{
-			connection.Dispose();
-			throw;
-		}
-	}
+	public ValueTask DisposeAsync() => _ownsDataSource ? DataSource.DisposeAsync() : ValueTask.CompletedTask;
 }

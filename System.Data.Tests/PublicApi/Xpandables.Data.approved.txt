@@ -367,16 +367,20 @@ namespace System.Data
         Scalar = 1,
         NonQuery = 2,
     }
-    public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory
+    public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory, System.IAsyncDisposable, System.IDisposable
     {
+        public DataConnectionFactory(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
         public DataConnectionFactory(string providerInvariantName, string connectionString) { }
         public DataConnectionFactory(string providerInvariantName, string connectionString, System.Data.SqlDialect dialect) { }
         public string ConnectionString { get; }
+        public System.Data.Common.DbDataSource DataSource { get; }
         public System.Data.SqlDialect Dialect { get; }
         public string ProviderInvariantName { get; }
         public System.Data.Common.DbConnection CreateConnection() { }
         public System.Data.Common.DbConnection CreateOpenConnection() { }
         public System.Threading.Tasks.Task<System.Data.Common.DbConnection> CreateOpenConnectionAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
     }
     public sealed class DataConnectionFactoryProvider : System.Data.IDataConnectionFactoryProvider, System.IDisposable
     {

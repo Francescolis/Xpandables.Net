@@ -1107,6 +1107,20 @@ annotates (or suppresses with a justification) the members that call the mapping
 
 **Migration.** Round `double` values and format non-string values in C#; compare enum values rather than their text.
 
+### `DataConnectionFactory` is backed by a `DbDataSource` (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `CreateConnection` called `DbProviderFactory.CreateConnection()` and set `ConnectionString` | Connections come from `DbDataSource.CreateConnection()` / `OpenConnection(Async)` |
+| `ConnectionString` returned the string given to the constructor | It returns `DataSource.ConnectionString`, which a provider may normalise |
+| The factory was not disposable | It is `IDisposable`/`IAsyncDisposable`; it disposes a data source it built, never one it was given |
+
+**Why.** `DbDataSource` is the BCL's connection factory (.NET 7+): providers attach pooling, type mapping and
+authentication to it (`NpgsqlDataSource`), and a hand-rolled factory bypassed them.
+
+**Migration.** None for most code. Pass your own data source with `new DataConnectionFactory(dataSource, dialect)`.
+Compare connection strings through `DataSource.ConnectionString` rather than the text you configured.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -36,6 +36,9 @@ public abstract class DatabaseFixture : IAsyncLifetime
 
 	public IDataConnectionScope Scope { get; private set; } = null!;
 
+	/// <summary>The connection string with its password (providers strip it from an opened connection).</summary>
+	public string FullConnectionString { get; private set; } = "";
+
 	/// <summary>The dialect's column types for the shared test tables.</summary>
 	public abstract DialectDdl Ddl { get; }
 
@@ -56,7 +59,8 @@ public abstract class DatabaseFixture : IAsyncLifetime
 		_container = CreateContainer();
 		await _container.StartAsync();
 		_connection = Factory.CreateConnection()!;
-		_connection.ConnectionString = ConnectionString(_container);
+		FullConnectionString = ConnectionString(_container);
+		_connection.ConnectionString = FullConnectionString;
 		await _connection.OpenAsync();
 		Scope = new DataConnectionScope(_connection, Dialect);
 	}

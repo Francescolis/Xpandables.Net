@@ -386,6 +386,12 @@
   Oracle, Oracle `INSERT ALL` batch size, `enum.ToString()` and non-string concatenation (now rejected unless exact),
   `string.Concat` null handling, and paging-slot arithmetic below the first marker. Verified on PostgreSQL, MySQL and
   SQL Server (45 container tests). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+### Xpandables.Data — System.Data review (D2)
+
+- **Changed** `DataConnectionFactory` is backed by a `DbDataSource`: the new `DataConnectionFactory(DbDataSource,
+  SqlDialect)` borrows one you built (for example an `NpgsqlDataSource`); the connection-string constructors build one
+  with `DbProviderFactory.CreateDataSource` and own it. The factory is `IDisposable`/`IAsyncDisposable` and exposes
+  `DataSource`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
