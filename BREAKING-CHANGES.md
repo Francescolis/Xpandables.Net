@@ -1067,6 +1067,25 @@ the call site.
 **Migration.** Add `Provider=Microsoft.Data.SqlClient` (or the right invariant name) to a SQL Server connection string
 that had none, or pass the provider name to `GetFactory(name, provider)`.
 
+### Abstractions-only dependencies; trimming requirements on the members that map rows (Xpandables.Data)
+
+- The package references `Microsoft.Extensions.Configuration.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`,
+  `Microsoft.Extensions.Options` and `Microsoft.Extensions.DependencyInjection.Abstractions` instead of the full
+  `Microsoft.Extensions.Configuration` and `Microsoft.Extensions.Logging` packages. An application that used
+  `ConfigurationBuilder`, `LoggerFactory` or `ServiceCollection` through Xpandables.Data must reference those packages.
+- `DataRepository<TData>`, `DataUnitOfWork` and `DataUnitOfWorkFactory` lose their type-level `[RequiresUnreferencedCode]`
+  and `[RequiresDynamicCode]`. The members that materialise rows through the reflection mapper carry them instead
+  (`QueryAsync`, `QueryPagedAsync`, `QueryFirst*Async`, `QuerySingle*Async`, `QueryRawAsync<TResult>(sql)`,
+  `QueryRawAsync(sql, selector)` and the compiled-query extensions), and the `TData` of `IDataRepository<TData>` and the
+  `TResult` of those members require `DynamicallyAccessedMembers(PublicConstructors | PublicParameterlessConstructor |
+  PublicProperties)`. Inserts, updates, deletes, counts, `ExistsAsync`, `ExecuteAsync` and
+  `QueryRawAsync(sql, mapper)` no longer warn.
+
+**Why.** The warnings now point at the calls that need reflection, not at every use of the repository.
+
+**Migration.** A generic caller forwards the wider `DynamicallyAccessedMembers` on its own type parameters and
+annotates (or suppresses with a justification) the members that call the mapping methods.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

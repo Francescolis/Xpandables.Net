@@ -31,7 +31,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="repository">The repository to execute against.</param>
 	/// <param name="query">The compiled query.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
@@ -48,7 +50,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="repository">The repository to execute against.</param>
 	/// <param name="query">The compiled query.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
@@ -65,7 +69,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="repository">The repository to execute against.</param>
 	/// <param name="query">The compiled query.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
@@ -82,7 +88,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="repository">The repository to execute against.</param>
 	/// <param name="query">The compiled query.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TResult> query,
 		CancellationToken cancellationToken = default)
@@ -100,7 +106,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="query">The compiled query.</param>
 	/// <param name="arg">The value bound to the query's argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg, TResult> query,
 		TArg arg,
@@ -119,7 +127,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="query">The compiled query.</param>
 	/// <param name="arg">The value bound to the query's argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg, TResult> query,
 		TArg arg,
@@ -138,7 +148,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="query">The compiled query.</param>
 	/// <param name="arg">The value bound to the query's argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg, TResult> query,
 		TArg arg,
@@ -157,7 +169,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="query">The compiled query.</param>
 	/// <param name="arg">The value bound to the query's argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg, TResult> query,
 		TArg arg,
@@ -177,7 +189,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg1">The value bound to the query's first argument slot.</param>
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TResult> query,
 		TArg1 arg1,
@@ -198,7 +212,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg1">The value bound to the query's first argument slot.</param>
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TResult> query,
 		TArg1 arg1,
@@ -219,7 +235,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg1">The value bound to the query's first argument slot.</param>
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TResult> query,
 		TArg1 arg1,
@@ -240,7 +258,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg1">The value bound to the query's first argument slot.</param>
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TResult> query,
 		TArg1 arg1,
@@ -262,7 +280,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query,
 		TArg1 arg1,
@@ -285,7 +305,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query,
 		TArg1 arg1,
@@ -308,7 +330,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query,
 		TArg1 arg1,
@@ -331,7 +355,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg2">The value bound to the query's second argument slot.</param>
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query,
 		TArg1 arg1,
@@ -355,7 +379,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query,
 		TArg1 arg1,
@@ -380,7 +406,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query,
 		TArg1 arg1,
@@ -405,7 +433,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query,
 		TArg1 arg1,
@@ -430,7 +460,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg3">The value bound to the query's third argument slot.</param>
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query,
 		TArg1 arg1,
@@ -456,7 +486,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query,
 		TArg1 arg1,
@@ -483,7 +515,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query,
 		TArg1 arg1,
@@ -510,7 +544,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query,
 		TArg1 arg1,
@@ -537,7 +573,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg4">The value bound to the query's fourth argument slot.</param>
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query,
 		TArg1 arg1,
@@ -565,7 +601,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query,
 		TArg1 arg1,
@@ -594,7 +632,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query,
 		TArg1 arg1,
@@ -623,7 +663,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query,
 		TArg1 arg1,
@@ -652,7 +694,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg5">The value bound to the query's fifth argument slot.</param>
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query,
 		TArg1 arg1,
@@ -682,7 +724,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query,
 		TArg1 arg1,
@@ -713,7 +757,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query,
 		TArg1 arg1,
@@ -744,7 +790,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query,
 		TArg1 arg1,
@@ -775,7 +823,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg6">The value bound to the query's sixth argument slot.</param>
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query,
 		TArg1 arg1,
@@ -807,7 +855,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="arg8">The value bound to the query's eighth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query,
 		TArg1 arg1,
@@ -840,7 +890,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="arg8">The value bound to the query's eighth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query,
 		TArg1 arg1,
@@ -873,7 +925,9 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="arg8">The value bound to the query's eighth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	public static Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query,
 		TArg1 arg1,
@@ -906,7 +960,7 @@ public static class CompiledDataQueryExtensions
 	/// <param name="arg7">The value bound to the query's seventh argument slot.</param>
 	/// <param name="arg8">The value bound to the query's eighth argument slot.</param>
 	/// <param name="cancellationToken">The cancellation token.</param>
-	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
+	public static Task<long> CountAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(
 		this IDataRepository<TData> repository,
 		CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query,
 		TArg1 arg1,

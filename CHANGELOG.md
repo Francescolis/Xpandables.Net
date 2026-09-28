@@ -377,6 +377,10 @@
   `AddXDataRepositoryKeyed<TRepository, TImplementation>(key)` registered an unkeyed service; `DataConnectionFactoryProvider`
   strips `Provider=` and requires a provider (no SqlClient fallback); the DI methods registering reflection-based
   services are annotated for trimming and AOT consistently. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** dependencies to the `Microsoft.Extensions.*.Abstractions` and `Options` packages; the trimming and AOT
+  requirements of the reflection mapper moved from the repository and unit-of-work types to the members that
+  materialise rows; stale `GlobalSuppressions` entries and `<Pending>` justifications fixed. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

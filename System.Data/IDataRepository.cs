@@ -40,7 +40,7 @@ public interface IDataRepository : IDisposable, IAsyncDisposable;
 /// </para>
 /// </remarks>
 /// <typeparam name="TData">The type of data to manage. Must be a class with public properties.</typeparam>
-public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TData> : IDataRepository
+public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData> : IDataRepository
 	where TData : class
 {
 	/// <summary>
@@ -50,7 +50,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="query">The query defining filtering, ordering, and paging.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>An async enumerable of matching results.</returns>
-	IAsyncEnumerable<TResult> QueryAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	IAsyncEnumerable<TResult> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Executes an asynchronous, paged query using the specified query and returns a sequence of results.
@@ -63,7 +65,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous query operation.</param>
 	/// <returns>An asynchronous paged enumerable that yields result elements of type TResult according to the specified query
 	/// query.</returns>
-	IAsyncPagedEnumerable<TResult> QueryPagedAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TResult>(
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	IAsyncPagedEnumerable<TResult> QueryPagedAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(
 		IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -74,7 +78,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The single matching result.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when zero or more than one result exists.</exception>
-	Task<TResult> QuerySingleAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	Task<TResult> QuerySingleAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Asynchronously retrieves a single data matching the query, or default if none exists.
@@ -84,7 +90,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The single matching result, or default if none found.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when more than one result exists.</exception>
-	Task<TResult?> QuerySingleOrDefaultAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	Task<TResult?> QuerySingleOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Asynchronously retrieves the first data matching the query.
@@ -94,7 +102,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The first matching result.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when no results exist.</exception>
-	Task<TResult> QueryFirstAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	Task<TResult> QueryFirstAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Asynchronously retrieves the first data matching the query, or default if none exists.
@@ -103,7 +113,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="query">The query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The first matching result, or default if none found.</returns>
-	Task<TResult?> QueryFirstOrDefaultAsync<TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	Task<TResult?> QueryFirstOrDefaultAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(IDataQuery<TData, TResult> query, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Asynchronously counts data matching the query.
@@ -131,7 +143,9 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="parameters">Optional parameters for the query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>An async enumerable of results.</returns>
-	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
+	IAsyncEnumerable<TResult> QueryRawAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TResult>(string sql, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Executes a raw SQL query and maps each row using a custom mapper function.
@@ -177,6 +191,8 @@ public interface IDataRepository<[DynamicallyAccessedMembers(DynamicallyAccessed
 	/// <param name="parameters">Optional parameters for the query.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>An async enumerable of projected results.</returns>
+	[RequiresUnreferencedCode("Materialising rows reads the result type's constructors and properties reflectively.")]
+	[RequiresDynamicCode("Materialising rows compiles property setters and constructor factories at run time.")]
 	IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, Linq.Expressions.Expression<Func<TData, TResult>> selector, IEnumerable<SqlParameter>? parameters = null, CancellationToken cancellationToken = default);
 
 	/// <summary>

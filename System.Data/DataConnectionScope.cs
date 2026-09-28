@@ -189,7 +189,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	}
 
 	/// <inheritdoc/>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "<Pending>")]
+	[Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "The text is built by an IDataSqlBuilder, which binds every value as a parameter.")]
 	public DbCommand CreateCommand(SqlQueryResult queryResult)
 	{
 		DbCommand command = CreateCommand();

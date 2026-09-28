@@ -39,8 +39,6 @@ namespace System.Data;
 /// </para>
 /// </remarks>
 #pragma warning disable CA1063 // Implement IDisposable correctly - simplified for sealed-like behavior
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
-[RequiresUnreferencedCode("Mapping rows to entities reads the entity type's constructors and properties reflectively.")]
 public class DataUnitOfWork : IDataUnitOfWork
 {
 	private readonly IDataConnectionScope _connectionScope;
@@ -101,7 +99,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	}
 
 	/// <inheritdoc />
-	public virtual IDataRepository<TEntity> GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	public virtual IDataRepository<TEntity> GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
 		where TEntity : class
 	{
 		ThrowIfDisposed();
@@ -149,7 +147,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </summary>
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <returns>A new repository instance.</returns>
-	protected virtual IDataRepository<TEntity> CreateRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
+	protected virtual IDataRepository<TEntity> CreateRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TEntity>()
 		where TEntity : class
 	{
 		return new DataRepository<TEntity>(_connectionScope, _sqlServiceAccessor, _interceptor);
