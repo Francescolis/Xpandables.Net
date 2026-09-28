@@ -46,19 +46,15 @@ public sealed class ExceptionBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_ExceptionHandlerThrows_WrapsInAggregateException()
+    public async Task HandleAsync_ExceptionHandlerThrows_PropagatesItsException()
     {
         var handler = new ThrowingExceptionHandler();
         var behavior = new ExceptionBehavior<ExceptionRequest, string>(handler);
 
-		AggregateException ex = await Assert.ThrowsAsync<AggregateException>(() =>
+        await Assert.ThrowsAsync<AccessViolationException>(() =>
             behavior.HandleAsync(
                 new ExceptionRequest(),
                 () => throw new InvalidOperationException("original")).AsTask());
-
-        Assert.Equal(2, ex.InnerExceptions.Count);
-        Assert.IsType<AccessViolationException>(ex.InnerExceptions[0]);
-        Assert.IsType<InvalidOperationException>(ex.InnerExceptions[1]);
     }
 
     [Fact]

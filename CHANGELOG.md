@@ -280,6 +280,9 @@
 - **Changed** an unauthenticated caller gets `AuthenticationException` (401) instead of `UnauthorizedAccessException`
   (403). The four authorization behaviors share one guard that no longer copies the roles or allocates a delegate per
   call.
+- **Fixed** the exception behaviors turned a cancelled request into a normal response, wrapped the handler's exception
+  in an `AggregateException` (a 404 became a 500), lost the stack trace of stream failures and never disposed the paged
+  source. Stream and paged variants now share one guarded iterator. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

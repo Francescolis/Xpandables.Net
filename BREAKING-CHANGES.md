@@ -849,6 +849,24 @@ security check that silently passes must fail closed.
 request that sets `PolicyName` needs an `IPipelinePolicyEvaluator` registration (in ASP.NET Core, a bridge to
 `IAuthorizationService`), or it is now denied.
 
+### Exception behaviors: cancellation is not routed, the handler's exception propagates, `ArgumentNullException` is routed (Xpandables.Handlers)
+
+| Before | After |
+|---|---|
+| An `OperationCanceledException` of a cancelled request went to `IRequestHandlerException`, whose fallback became the response | It propagates: a cancelled request stays cancelled. An `OperationCanceledException` while the request's token is not cancelled (an inner timeout) is still routed |
+| An exception thrown by the exception handler was wrapped: `AggregateException(handlerException, original)` | The handler's exception propagates unchanged; a handler that rethrows the original gets the original with its stack trace |
+| `ArgumentNullException` bypassed the exception handler | It is routed like any other exception (the behavior's own argument checks still throw before the pipeline runs) |
+| Stream/paged: without a handler, the original was rethrown with `throw exception;` (stack trace lost); a failing `GetAsyncEnumerator` was not recovered | The original is rethrown with its stack trace; a failing `GetAsyncEnumerator` is recovered like a failing `MoveNextAsync` |
+| `PagedExceptionBehavior` never disposed its source | Disposing its result disposes the source, once |
+
+**Why.** A cancelled request answered with a fallback hid the cancellation from the caller. The `AggregateException`
+turned a handler that translates an exception (for example into `KeyNotFoundException`, 404) into a 500. The
+`ArgumentNullException` exclusion had no rationale.
+
+**Migration.** Catch the handler's own exception type instead of `AggregateException`. An exception handler that
+must see cancellations of the request cannot; handle them where the token is cancelled. An exception handler that
+must not see `ArgumentNullException` rethrows it.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

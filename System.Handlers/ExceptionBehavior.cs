@@ -14,335 +14,331 @@
  * limitations under the License.
  *
  ********************************************************************************/
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace System.Handlers;
 
 /// <summary>
-/// A pipeline decorator that handles exceptions thrown during the execution
-/// of a void request.
+/// A pipeline behavior that hands a failure of the void request pipeline to
+/// <see cref="IRequestHandlerException{TRequest}"/>.
 /// </summary>
+/// <remarks>
+/// <para>Every exception is routed to the handler except an <see cref="OperationCanceledException"/> raised while the
+/// request's <see cref="CancellationToken"/> is cancelled: a cancelled request stays cancelled.</para>
+/// <para>An exception thrown by the handler propagates unchanged. Without a handler, the original exception
+/// propagates with its stack trace.</para>
+/// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
-/// <param name="exceptionHandler">The optional exception handler.</param>
+/// <param name="exceptionHandler">The exception handler; optional.</param>
 public sealed class ExceptionBehavior<TRequest>(
-    IRequestHandlerException<TRequest>? exceptionHandler = default) :
-    IPipelineBehavior<TRequest>
-    where TRequest : class, IRequest
+	IRequestHandlerException<TRequest>? exceptionHandler = default) :
+	IPipelineBehavior<TRequest>
+	where TRequest : class, IRequest
 {
-    /// <inheritdoc/>
-    public async ValueTask HandleAsync(
-        TRequest request,
-        RequestHandler nextHandler,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(nextHandler);
+	/// <inheritdoc/>
+	public async ValueTask HandleAsync(
+		TRequest request,
+		RequestHandler nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
 
-        try
-        {
-            await nextHandler().ConfigureAwait(false);
-        }
-        catch (Exception exception)
-            when (exception is not ArgumentNullException)
-        {
-            if (exceptionHandler is not null)
-            {
-                try
-                {
-                    await exceptionHandler
-                        .HandleAsync(request, exception, cancellationToken)
-                        .ConfigureAwait(false);
+		try
+		{
+			await nextHandler().ConfigureAwait(false);
+		}
+		catch (Exception exception)
+			when (exceptionHandler is not null && !ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
+		{
+			ExceptionDispatchInfo failure = ExceptionDispatchInfo.Capture(exception);
 
-                    return;
-                }
-                catch (Exception ex)
-                    when (ex is not ArgumentNullException)
-                {
-                    AggregateException aggregateException = new(
-                        "An error occurred while handling the exception.",
-                        ex,
-                        exception);
-
-                    throw aggregateException;
-                }
-            }
-
-            throw;
-        }
-    }
+			try
+			{
+				await exceptionHandler.HandleAsync(request, exception, cancellationToken).ConfigureAwait(false);
+			}
+			catch (Exception rethrown) when (ReferenceEquals(rethrown, exception))
+			{
+				failure.Throw();
+				throw;
+			}
+		}
+	}
 }
 
 /// <summary>
-/// A pipeline decorator that handles exceptions thrown during the execution
-/// of a request.
+/// A pipeline behavior that hands a failure of the request pipeline to
+/// <see cref="IRequestHandlerException{TRequest, TResponse}"/>, whose result becomes the response.
 /// </summary>
+/// <remarks>
+/// <para>Every exception is routed to the handler except an <see cref="OperationCanceledException"/> raised while the
+/// request's <see cref="CancellationToken"/> is cancelled: a cancelled request stays cancelled.</para>
+/// <para>An exception thrown by the handler propagates unchanged. Without a handler, the original exception
+/// propagates with its stack trace.</para>
+/// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
 /// <typeparam name="TResponse">The type of the response.</typeparam>
-/// <param name="exceptionHandler">The optional exception handler.</param>
+/// <param name="exceptionHandler">The exception handler; optional.</param>
 public sealed class ExceptionBehavior<TRequest, TResponse>(
-    IRequestHandlerException<TRequest, TResponse>? exceptionHandler = default) :
-    IPipelineBehavior<TRequest, TResponse>
-    where TRequest : class, IRequest<TResponse>
+	IRequestHandlerException<TRequest, TResponse>? exceptionHandler = default) :
+	IPipelineBehavior<TRequest, TResponse>
+	where TRequest : class, IRequest<TResponse>
 {
-    /// <inheritdoc/>
-    public async ValueTask<TResponse> HandleAsync(
-        TRequest request,
-        RequestHandler<TResponse> nextHandler,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(nextHandler);
+	/// <inheritdoc/>
+	public async ValueTask<TResponse> HandleAsync(
+		TRequest request,
+		RequestHandler<TResponse> nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
 
-        try
-        {
-            return await nextHandler().ConfigureAwait(false);
-        }
-        catch (Exception exception)
-            when (exception is not ArgumentNullException)
-        {
-            if (exceptionHandler is not null)
-            {
-                try
-                {
-                    return await exceptionHandler
-                        .HandleAsync(request, exception, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                    when (ex is not ArgumentNullException)
-                {
-                    AggregateException aggregateException = new(
-                        "An error occurred while handling the exception.",
-                        ex,
-                        exception);
-
-                    throw aggregateException;
-                }
-            }
-
-            throw;
-        }
-    }
+		try
+		{
+			return await nextHandler().ConfigureAwait(false);
+		}
+		catch (Exception exception)
+			when (exceptionHandler is not null && !ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
+		{
+			return await ExceptionRecovery
+				.RecoverAsync(request, ExceptionDispatchInfo.Capture(exception), exceptionHandler, cancellationToken)
+				.ConfigureAwait(false);
+		}
+	}
 }
 
 /// <summary>
-/// A pipeline decorator that handles exceptions thrown during the execution
-/// of a stream request.
+/// A pipeline behavior that replaces a failing stream request with the single item returned by
+/// <see cref="IRequestHandlerException{TRequest, TResponse}"/>.
 /// </summary>
+/// <remarks>
+/// <para>A failure of the handler call, of <c>GetAsyncEnumerator</c> or of any <c>MoveNextAsync</c> ends the stream
+/// with the recovered item; the items already produced stay produced. An <see cref="OperationCanceledException"/>
+/// raised while the enumeration is cancelled is never routed.</para>
+/// <para>An exception thrown by the handler propagates unchanged. Without a handler, the original exception
+/// propagates with its stack trace.</para>
+/// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
-/// <typeparam name="TResponse">The type of items produced by the stream.</typeparam>
-/// <param name="exceptionHandler">The optional exception handler.</param>
+/// <typeparam name="TResponse">The type of the streamed items.</typeparam>
+/// <param name="exceptionHandler">The exception handler; optional.</param>
 public sealed class StreamExceptionBehavior<TRequest, TResponse>(
-    IRequestHandlerException<TRequest, TResponse>? exceptionHandler = default) :
-    IStreamPipelineBehavior<TRequest, TResponse>
-    where TRequest : class, IStreamRequest<TResponse>
+	IRequestHandlerException<TRequest, TResponse>? exceptionHandler = default) :
+	IStreamPipelineBehavior<TRequest, TResponse>
+	where TRequest : class, IStreamRequest<TResponse>
 {
-    /// <inheritdoc/>
-    public IAsyncEnumerable<TResponse> HandleAsync(
-        TRequest request,
-        StreamRequestHandler<TResponse> nextHandler,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(nextHandler);
+	/// <inheritdoc/>
+	public IAsyncEnumerable<TResponse> HandleAsync(
+		TRequest request,
+		StreamRequestHandler<TResponse> nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
 
-        return Impl();
+		IAsyncEnumerable<TResponse>? source = ExceptionRecovery.Call(() => nextHandler(), cancellationToken, out ExceptionDispatchInfo? failure);
 
-        async IAsyncEnumerable<TResponse> Impl()
-        {
-            IAsyncEnumerable<TResponse> source = null!;
-            Exception? factoryException = null;
-            try
-            {
-                source = nextHandler();
-            }
-            catch (Exception exception) when (exception is not ArgumentNullException)
-            {
-                factoryException = exception;
-            }
-
-            if (factoryException is not null)
-            {
-                TResponse recovered = await RecoverAsync(request, factoryException, cancellationToken).ConfigureAwait(false);
-                yield return recovered;
-                yield break;
-            }
-
-            IAsyncEnumerator<TResponse> enumerator = source.GetAsyncEnumerator(cancellationToken);
-            await using (enumerator.ConfigureAwait(false))
-            {
-                while (true)
-                {
-                    bool hasNext = false;
-                    Exception? moveNextException = null;
-                    try
-                    {
-                        hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception exception) when (exception is not ArgumentNullException)
-                    {
-                        moveNextException = exception;
-                    }
-
-                    if (moveNextException is not null)
-                    {
-                        TResponse recovered = await RecoverAsync(request, moveNextException, cancellationToken).ConfigureAwait(false);
-                        yield return recovered;
-                        yield break;
-                    }
-
-                    if (!hasNext)
-                    {
-                        yield break;
-                    }
-
-                    yield return enumerator.Current;
-                }
-            }
-        }
-    }
-
-    private async ValueTask<TResponse> RecoverAsync(
-        TRequest request,
-        Exception exception,
-        CancellationToken cancellationToken)
-    {
-        if (exceptionHandler is not null)
-        {
-            try
-            {
-                return await exceptionHandler
-                    .HandleAsync(request, exception, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-                when (ex is not ArgumentNullException)
-            {
-                throw new AggregateException(
-                    "An error occurred while handling the exception.",
-                    ex,
-                    exception);
-            }
-        }
-
-        throw exception;
-    }
+		return ExceptionRecovery.GuardAsync(request, source, failure, exceptionHandler, cancellationToken);
+	}
 }
 
 /// <summary>
-/// A pipeline decorator that handles exceptions thrown during the execution
-/// of a paged stream request.
+/// A pipeline behavior that replaces a failing paged stream request with the single item returned by
+/// <see cref="IRequestHandlerException{TRequest, TResponse}"/>.
 /// </summary>
+/// <remarks>
+/// <para>A failure of the handler call, of <c>GetAsyncEnumerator</c> or of any <c>MoveNextAsync</c> ends the sequence
+/// with the recovered item; the items already produced stay produced. An <see cref="OperationCanceledException"/>
+/// raised while the enumeration is cancelled is never routed.</para>
+/// <para>The pagination is the source's; when the handler call itself failed, it describes the one recovered item.
+/// After a failure in the middle of the enumeration, the pagination still describes the source. Disposing the result
+/// disposes the source, once.</para>
+/// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
-/// <typeparam name="TResponse">The type of items produced by the paged stream.</typeparam>
-/// <param name="exceptionHandler">The optional exception handler.</param>
+/// <typeparam name="TResponse">The type of the streamed items.</typeparam>
+/// <param name="exceptionHandler">The exception handler; optional.</param>
 public sealed class PagedExceptionBehavior<TRequest, TResponse>(
-    IRequestHandlerException<TRequest, TResponse>? exceptionHandler = default) :
-    IStreamPagedPipelineBehavior<TRequest, TResponse>
-    where TRequest : class, IStreamPagedRequest<TResponse>
+	IRequestHandlerException<TRequest, TResponse>? exceptionHandler = default) :
+	IStreamPagedPipelineBehavior<TRequest, TResponse>
+	where TRequest : class, IStreamPagedRequest<TResponse>
 {
-    /// <inheritdoc/>
-    /// <remarks>
-    /// The inner sequence is resolved here, not at enumeration, and its pagination is forwarded as
-    /// is. Wrapping the stream without a pagination factory made the wrapper fall back to counting
-    /// what it enumerated: a page of 20 out of 200 came back as <c>TotalCount = 20</c>,
-    /// <c>HasNextPage = false</c>, and every consumer trusting the metadata stopped after the first
-    /// page — while the repository's own COUNT never ran. Resolving eagerly matches the rest of the
-    /// pipeline (the mediator builds it under the request scope; the authorization behavior calls
-    /// the next handler inline); a factory failure is still recovered at enumeration, as before.
-    /// </remarks>
-    public IAsyncPagedEnumerable<TResponse> HandleAsync(
-        TRequest request,
-        StreamPagedRequestHandler<TResponse> nextHandler,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(nextHandler);
+	/// <inheritdoc/>
+	public IAsyncPagedEnumerable<TResponse> HandleAsync(
+		TRequest request,
+		StreamPagedRequestHandler<TResponse> nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
 
-        IAsyncPagedEnumerable<TResponse>? source = null;
-        Exception? factoryException = null;
-        try
-        {
-            source = nextHandler();
-        }
-        catch (Exception exception) when (exception is not ArgumentNullException)
-        {
-            factoryException = exception;
-        }
+		IAsyncPagedEnumerable<TResponse>? source = ExceptionRecovery.Call(() => nextHandler(), cancellationToken, out ExceptionDispatchInfo? failure);
+		IAsyncEnumerable<TResponse> items = ExceptionRecovery.GuardAsync(request, source, failure, exceptionHandler, cancellationToken);
 
-        return AsyncPagedEnumerable.Create(Impl(), PaginationAsync);
+		return new SourceOwningPagedEnumerable<TResponse>(items, source);
+	}
+}
 
-        // A failed factory yields the one recovered item, so the pagination says exactly that.
-        ValueTask<Pagination> PaginationAsync(CancellationToken ct) =>
-            source is null
-                ? ValueTask.FromResult(Pagination.FromTotalCount(1))
-                : new ValueTask<Pagination>(source.GetPaginationAsync(ct));
+/// <summary>
+/// The recovery logic shared by the exception behaviors.
+/// </summary>
+internal static class ExceptionRecovery
+{
+	/// <summary>
+	/// Returns whether <paramref name="exception"/> is the cancellation of the operation observing
+	/// <paramref name="cancellationToken"/>, which is never handed to an exception handler.
+	/// </summary>
+	internal static bool IsCancellationOf(Exception exception, CancellationToken cancellationToken) =>
+		exception is OperationCanceledException && cancellationToken.IsCancellationRequested;
 
-        async IAsyncEnumerable<TResponse> Impl()
-        {
-            if (factoryException is not null)
-            {
-                TResponse recovered = await RecoverAsync(request, factoryException, cancellationToken).ConfigureAwait(false);
-                yield return recovered;
-                yield break;
-            }
+	/// <summary>Calls <paramref name="factory"/>, capturing a failure that is not a cancellation.</summary>
+	internal static T? Call<T>(Func<T> factory, CancellationToken cancellationToken, out ExceptionDispatchInfo? failure)
+		where T : class
+	{
+		try
+		{
+			failure = null;
+			return factory();
+		}
+		catch (Exception exception) when (!IsCancellationOf(exception, cancellationToken))
+		{
+			failure = ExceptionDispatchInfo.Capture(exception);
+			return null;
+		}
+	}
 
-            IAsyncEnumerator<TResponse> enumerator = source!.GetAsyncEnumerator(cancellationToken);
-            await using (enumerator.ConfigureAwait(false))
-            {
-                while (true)
-                {
-                    bool hasNext = false;
-                    Exception? moveNextException = null;
-                    try
-                    {
-                        hasNext = await enumerator.MoveNextAsync().ConfigureAwait(false);
-                    }
-                    catch (Exception exception) when (exception is not ArgumentNullException)
-                    {
-                        moveNextException = exception;
-                    }
+	/// <summary>Calls <paramref name="handler"/>, or rethrows <paramref name="failure"/> with its stack when there is none.</summary>
+	internal static async ValueTask<TResponse> RecoverAsync<TRequest, TResponse>(
+		TRequest request,
+		ExceptionDispatchInfo failure,
+		IRequestHandlerException<TRequest, TResponse>? handler,
+		CancellationToken cancellationToken)
+		where TRequest : class, IRequestBase
+	{
+		if (handler is null)
+		{
+			failure.Throw();
+		}
 
-                    if (moveNextException is not null)
-                    {
-                        TResponse recovered = await RecoverAsync(request, moveNextException, cancellationToken).ConfigureAwait(false);
-                        yield return recovered;
-                        yield break;
-                    }
+		try
+		{
+			return await handler.HandleAsync(request, failure.SourceException, cancellationToken).ConfigureAwait(false);
+		}
+		catch (Exception rethrown) when (ReferenceEquals(rethrown, failure.SourceException))
+		{
+			// "throw exception;" in the handler reset the original stack trace; restore it.
+			failure.Throw();
+			throw;
+		}
+	}
 
-                    if (!hasNext)
-                    {
-                        yield break;
-                    }
+	/// <summary>
+	/// Enumerates <paramref name="source"/>; a failure that is not a cancellation ends the sequence with the recovered item.
+	/// </summary>
+	internal static async IAsyncEnumerable<TResponse> GuardAsync<TRequest, TResponse>(
+		TRequest request,
+		IAsyncEnumerable<TResponse>? source,
+		ExceptionDispatchInfo? failure,
+		IRequestHandlerException<TRequest, TResponse>? handler,
+		[EnumeratorCancellation] CancellationToken cancellationToken)
+		where TRequest : class, IRequestBase
+	{
+		if (failure is null)
+		{
+			IAsyncEnumerator<TResponse>? enumerator = Call(() => source!.GetAsyncEnumerator(cancellationToken), cancellationToken, out failure);
 
-                    yield return enumerator.Current;
-                }
-            }
-        }
-    }
+			if (enumerator is not null)
+			{
+				await using (enumerator.ConfigureAwait(false))
+				{
+					while (true)
+					{
+						bool moved;
 
-    private async ValueTask<TResponse> RecoverAsync(
-        TRequest request,
-        Exception exception,
-        CancellationToken cancellationToken)
-    {
-        if (exceptionHandler is not null)
-        {
-            try
-            {
-                return await exceptionHandler
-                    .HandleAsync(request, exception, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-                when (ex is not ArgumentNullException)
-            {
-                throw new AggregateException(
-                    "An error occurred while handling the exception.",
-                    ex,
-                    exception);
-            }
-        }
+						try
+						{
+							moved = await enumerator.MoveNextAsync().ConfigureAwait(false);
+						}
+						catch (Exception exception) when (!IsCancellationOf(exception, cancellationToken))
+						{
+							failure = ExceptionDispatchInfo.Capture(exception);
+							break;
+						}
 
-        throw exception;
-    }
+						if (!moved)
+						{
+							break;
+						}
+
+						yield return enumerator.Current;
+					}
+				}
+			}
+		}
+
+		if (failure is not null)
+		{
+			yield return await RecoverAsync(request, failure, handler, cancellationToken).ConfigureAwait(false);
+		}
+	}
+}
+
+/// <summary>
+/// The paged result of <see cref="PagedExceptionBehavior{TRequest, TResponse}"/>: the guarded items, the source's
+/// pagination, and the source's disposal.
+/// </summary>
+/// <typeparam name="T">The element type.</typeparam>
+internal sealed class SourceOwningPagedEnumerable<T> : IAsyncPagedEnumerable<T>
+{
+	private readonly IAsyncPagedEnumerable<T> _view;
+	private readonly IAsyncPagedEnumerable<T>? _source;
+	private readonly StrongBox<int> _disposed;
+
+	/// <summary>Wraps <paramref name="items"/>; <paramref name="source"/> is null when the handler call failed.</summary>
+	internal SourceOwningPagedEnumerable(IAsyncEnumerable<T> items, IAsyncPagedEnumerable<T>? source)
+	{
+		_view = AsyncPagedEnumerable.Create(items, PaginationOf(source));
+		_source = source;
+		_disposed = new StrongBox<int>();
+	}
+
+	private SourceOwningPagedEnumerable(IAsyncPagedEnumerable<T> view, IAsyncPagedEnumerable<T>? source, StrongBox<int> disposed)
+	{
+		_view = view;
+		_source = source;
+		_disposed = disposed;
+	}
+
+	/// <inheritdoc />
+	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+		_view.GetAsyncEnumerator(cancellationToken);
+
+	/// <inheritdoc />
+	public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
+		_view.GetPaginationAsync(cancellationToken);
+
+	/// <inheritdoc />
+	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
+		new SourceOwningPagedEnumerable<T>(_view.WithStrategy(strategy), _source, _disposed);
+
+	/// <inheritdoc />
+	public async ValueTask DisposeAsync()
+	{
+		if (Interlocked.Exchange(ref _disposed.Value, 1) != 0)
+		{
+			return;
+		}
+
+		await _view.DisposeAsync().ConfigureAwait(false);
+
+		if (_source is not null)
+		{
+			await _source.DisposeAsync().ConfigureAwait(false);
+		}
+	}
+
+	// A failed handler call yields the one recovered item, so the pagination says exactly that.
+	private static Func<CancellationToken, ValueTask<Pagination>> PaginationOf(IAsyncPagedEnumerable<T>? source) =>
+		source is null
+			? static _ => ValueTask.FromResult(Pagination.FromTotalCount(1))
+			: cancellationToken => new ValueTask<Pagination>(source.GetPaginationAsync(cancellationToken));
 }
