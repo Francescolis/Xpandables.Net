@@ -800,6 +800,7 @@ namespace System.Data
     public static class DataRecordValue
     {
         public static T Read<T>(System.Data.Common.DbDataReader reader, int ordinal) { }
+        public static T ReadArgument<T>(System.Data.Common.DbDataReader reader, int ordinal, string parameterName) { }
         public static object? ReadObject(System.Data.Common.DbDataReader reader, int ordinal, System.Type type) { }
     }
     public static class DataRecords

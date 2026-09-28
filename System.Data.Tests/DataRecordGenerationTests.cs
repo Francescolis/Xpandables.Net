@@ -128,6 +128,7 @@ public sealed class DataRecordGenerationTests
 	[InlineData("date types")]
 	[InlineData("struct")]
 	[InlineData("init properties")]
+	[InlineData("null keeps the initializer")]
 	[RequiresUnreferencedCode("Compares with the reflection mapper.")]
 	[RequiresDynamicCode("Compares with the reflection mapper.")]
 	public async Task GeneratedReader_MatchesReflectionMapper(string shape)
@@ -148,8 +149,28 @@ public sealed class DataRecordGenerationTests
 			case "date types": await AssertParityAsync<ParityDates>("SELECT 1 AS Id, '2024-01-02' AS Day, '10:30:00' AS Time, '2024-01-02 03:04:05+01:00' AS At"); break;
 			case "struct": await AssertParityAsync<ParityPoint>("SELECT 3 AS X, 4 AS Y"); break;
 			case "init properties": await AssertParityAsync<ParityInit>("SELECT 1 AS Id, 'a' AS Text"); break;
+			case "null keeps the initializer": await AssertParityAsync<ParityNote>("SELECT 1 AS Id, NULL AS Text"); break;
 			default: throw new ArgumentOutOfRangeException(nameof(shape));
 		}
+	}
+
+	[Fact]
+	[RequiresUnreferencedCode("Compares with the reflection mapper.")]
+	[RequiresDynamicCode("Compares with the reflection mapper.")]
+	public async Task NullIntoANonNullableConstructorArgument_Throws()
+	{
+		await using var connection = new SqliteConnection("Data Source=:memory:");
+		await connection.OpenAsync();
+		await using SqliteCommand command = connection.CreateCommand();
+		command.CommandText = "SELECT NULL AS Id, 'a' AS Text";
+		await using DbDataReader reader = await command.ExecuteReaderAsync();
+		Assert.True(await reader.ReadAsync());
+
+		InvalidCastException expected = Assert.Throws<InvalidCastException>(() => new DataSqlMapper().MapToResult<ParityPair>(reader));
+		DataRecordMetadata<ParityPair> metadata = DataRecords.Get<ParityPair>();
+		InvalidCastException actual = Assert.Throws<InvalidCastException>(() => metadata.Read(reader, DataRecordPlan.Create(metadata, reader)));
+
+		Assert.Equal(expected.Message, actual.Message);
 	}
 
 	[RequiresUnreferencedCode("Compares with the reflection mapper.")]

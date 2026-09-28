@@ -52,7 +52,7 @@ public sealed class DataRecordGeneratorTests
 		Assert.Contains("new(\"Name\", \"order_name\", typeof(string), \"varchar(50)\", false, false, global::System.Data.DataColumnGeneration.None, false, true),", output);
 		Assert.Contains("new(\"Total\", \"Total\", typeof(decimal?), null, true, false, global::System.Data.DataColumnGeneration.None, false, true),", output);
 		Assert.DoesNotContain("\"Display\"", output);
-		Assert.Contains("if (c[1] >= 0) record.Name = global::System.Data.DataRecordValue.Read<string>(reader, c[1]);", output);
+		Assert.Contains("if (c[1] >= 0 && !reader.IsDBNull(c[1])) record.Name = global::System.Data.DataRecordValue.Read<string>(reader, c[1]);", output);
 		Assert.Contains("global::System.Data.DataRecords.Register(new global::System.Data.Generated.App_OrderDataRecordMetadata());", run.Source("DataRecords.Registrations.g.cs"));
 	}
 
@@ -69,7 +69,7 @@ public sealed class DataRecordGeneratorTests
 		Assert.Empty(run.Errors);
 		string output = run.Source("App.Pair.DataRecord.g.cs");
 		Assert.Contains("new(new string[] { \"Id\", \"Text\" }, new int[] { 0, 1 }),", output);
-		Assert.Contains("record = new global::App.Pair(global::System.Data.DataRecordValue.Read<int>(reader, a[0]), global::System.Data.DataRecordValue.Read<string>(reader, a[1]));", output);
+		Assert.Contains("record = new global::App.Pair(global::System.Data.DataRecordValue.ReadArgument<int>(reader, a[0], \"Id\"), global::System.Data.DataRecordValue.ReadArgument<string>(reader, a[1], \"Text\"));", output);
 		Assert.Contains("false)", output);
 	}
 

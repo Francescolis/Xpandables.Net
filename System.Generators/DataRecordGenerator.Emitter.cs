@@ -141,7 +141,7 @@ public sealed partial class DataRecordGenerator
 			{
 				ConstructorModel constructor = record.Constructors[c];
 				string arguments = string.Join(", ", constructor.Parameters.Items.Select(static (p, i) =>
-					$"global::System.Data.DataRecordValue.Read<{p.TypeName}>(reader, a[{i.ToString(CultureInfo.InvariantCulture)}])"));
+					$"global::System.Data.DataRecordValue.ReadArgument<{p.TypeName}>(reader, a[{i.ToString(CultureInfo.InvariantCulture)}], {Literal(p.Name)})"));
 				sb.Append("                case ").Append(c.ToString(CultureInfo.InvariantCulture)).AppendLine(":");
 				sb.Append("                    record = ")
 					.Append(constructor.IsUnsafe ? $"__New{c.ToString(CultureInfo.InvariantCulture)}(" : $"new {type}(")
@@ -176,10 +176,10 @@ public sealed partial class DataRecordGenerator
 					switch (column.Setter)
 					{
 						case SetterKind.Direct:
-							sb.Append("            if (c[").Append(index).Append("] >= 0) record.").Append(column.PropertyName).Append(" = ").Append(value).AppendLine(";");
+							sb.Append("            if (c[").Append(index).Append("] >= 0 && !reader.IsDBNull(c[").Append(index).Append("])) record.").Append(column.PropertyName).Append(" = ").Append(value).AppendLine(";");
 							break;
 						case SetterKind.UnsafeAccessor:
-							sb.Append("            if (c[").Append(index).Append("] >= 0) __Set_").Append(column.PropertyName).Append('(').Append(reference).Append(", ").Append(value).AppendLine(");");
+							sb.Append("            if (c[").Append(index).Append("] >= 0 && !reader.IsDBNull(c[").Append(index).Append("])) __Set_").Append(column.PropertyName).Append('(').Append(reference).Append(", ").Append(value).AppendLine(");");
 							break;
 						default:
 							break;

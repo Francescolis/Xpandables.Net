@@ -36,6 +36,31 @@ public static class DataRecordValue
 		return DataScalarConverter.Convert<T>(reader.GetValue(ordinal));
 	}
 
+	/// <summary>
+	/// Reads the column <paramref name="ordinal"/> as the constructor argument <paramref name="parameterName"/>: a
+	/// <c>NULL</c> for a parameter that cannot hold null is an error rather than a silent default.
+	/// </summary>
+	/// <typeparam name="T">The parameter type.</typeparam>
+	/// <param name="reader">The reader, positioned on a row.</param>
+	/// <param name="ordinal">The column ordinal.</param>
+	/// <param name="parameterName">The parameter name, for the error message.</param>
+	/// <returns>The value.</returns>
+	/// <exception cref="InvalidCastException">The value is <c>NULL</c> and <typeparamref name="T"/> is a non-nullable value
+	/// type, or the value cannot be converted.</exception>
+	public static T ReadArgument<T>(DbDataReader reader, int ordinal, string parameterName)
+	{
+		ArgumentNullException.ThrowIfNull(reader);
+		object value = reader.GetValue(ordinal);
+		if (value == DBNull.Value && typeof(T).IsValueType && Nullable.GetUnderlyingType(typeof(T)) is null)
+		{
+			throw new InvalidCastException(
+				$"Column '{reader.GetName(ordinal)}' is NULL, but constructor parameter '{parameterName}' " +
+				$"of type '{typeof(T)}' cannot hold null. Declare the parameter nullable.");
+		}
+
+		return DataScalarConverter.Convert<T>(value);
+	}
+
 	/// <summary>Reads the column <paramref name="ordinal"/> as <paramref name="type"/>.</summary>
 	/// <param name="reader">The reader, positioned on a row.</param>
 	/// <param name="ordinal">The column ordinal.</param>
