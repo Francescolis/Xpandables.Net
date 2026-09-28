@@ -18,3 +18,7 @@ XPG004 | Usage | Error | Operator claimed twice
 XHG001 | Usage | Warning | Handler type not accessible from generated code
 XHG002 | Usage | Warning | Open-generic behavior matches no request
 XHG003 | Usage | Info | Request has no handler in this assembly
+XDR001 | Usage | Error | Data record has no usable constructor
+XDR002 | Usage | Error | Data record column type not supported
+XDR003 | Usage | Error | Data record type not supported
+XDR004 | Usage | Error | Concurrency check column not supported
