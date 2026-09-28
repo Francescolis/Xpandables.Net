@@ -1,5 +1,6 @@
-namespace System.Data.Benchmarks;
+﻿namespace System.Data.Benchmarks;
 
+[DataRecord]
 public sealed class Product
 {
 	public int Id { get; set; }
