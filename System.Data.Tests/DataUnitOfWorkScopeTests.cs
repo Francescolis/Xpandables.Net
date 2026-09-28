@@ -3,40 +3,14 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
+using System.Data.Tests.Support;
+
 namespace System.Data.Tests;
 
 /// <summary>S1: one DI scope, one connection scope — shared by the unit of work and every repository.</summary>
 public sealed class DataUnitOfWorkScopeTests
 {
-	/// <summary>A named in-memory database that lives while the keeper connection is open.</summary>
-	private sealed class SharedDatabase : IDisposable
-	{
-		private readonly SqliteConnection _keeper;
-
-		public SharedDatabase()
-		{
-			DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
-			ConnectionString = $"Data Source=d2-{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
-			_keeper = new SqliteConnection(ConnectionString);
-			_keeper.Open();
-			using SqliteCommand create = _keeper.CreateCommand();
-			create.CommandText = "CREATE TABLE Notes (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL)";
-			create.ExecuteNonQuery();
-		}
-
-		public string ConnectionString { get; }
-
-		public long Count()
-		{
-			using SqliteCommand count = _keeper.CreateCommand();
-			count.CommandText = "SELECT COUNT(*) FROM Notes";
-			return (long)count.ExecuteScalar()!;
-		}
-
-		public void Dispose() => _keeper.Dispose();
-	}
-
-	private static ServiceProvider Services(SharedDatabase database)
+	private static ServiceProvider Services(SharedSqliteDatabase database)
 	{
 		var services = new ServiceCollection();
 		services.AddSingleton<IDataConnectionFactory>(new DataConnectionFactory("Microsoft.Data.Sqlite", database.ConnectionString));
@@ -49,7 +23,7 @@ public sealed class DataUnitOfWorkScopeTests
 	[Fact]
 	public async Task MixedResolution_UsesOneConnection()
 	{
-		using var database = new SharedDatabase();
+		using var database = new SharedSqliteDatabase();
 		await using ServiceProvider provider = Services(database);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
@@ -71,7 +45,7 @@ public sealed class DataUnitOfWorkScopeTests
 	[Fact]
 	public async Task UnitOfWorkDisposal_DoesNotDisposeTheContainerScope()
 	{
-		using var database = new SharedDatabase();
+		using var database = new SharedSqliteDatabase();
 		await using ServiceProvider provider = Services(database);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
@@ -85,7 +59,7 @@ public sealed class DataUnitOfWorkScopeTests
 	[Fact]
 	public async Task ScopeDisposal_RollsBackAnOpenTransaction()
 	{
-		using var database = new SharedDatabase();
+		using var database = new SharedSqliteDatabase();
 		await using ServiceProvider provider = Services(database);
 
 		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
@@ -101,7 +75,7 @@ public sealed class DataUnitOfWorkScopeTests
 	[Fact]
 	public async Task UnitOfWorkFactory_OwnsItsScope()
 	{
-		using var database = new SharedDatabase();
+		using var database = new SharedSqliteDatabase();
 		var connections = new DataConnectionScopeFactory(new DataConnectionFactory("Microsoft.Data.Sqlite", database.ConnectionString));
 		var accessors = new DataSqlServiceAccessorFactory(new DataSqlMapper(), new DataSqlBuilderFactory());
 		var factory = new DataUnitOfWorkFactory(connections, accessors, "Microsoft.Data.Sqlite");
@@ -118,7 +92,7 @@ public sealed class DataUnitOfWorkScopeTests
 	[Fact]
 	public void AddXDataUnitOfWork_ResolvesAlone()
 	{
-		using var database = new SharedDatabase();
+		using var database = new SharedSqliteDatabase();
 		var services = new ServiceCollection();
 		services.AddSingleton<IDataConnectionFactory>(new DataConnectionFactory("Microsoft.Data.Sqlite", database.ConnectionString));
 		services.AddSingleton<IDataSqlServiceAccessor>(new DataSqlServiceAccessor(new LiteDataSqlBuilder(), new DataSqlMapper()));
@@ -132,7 +106,7 @@ public sealed class DataUnitOfWorkScopeTests
 	[Fact]
 	public async Task GetRepository_ReplacesADisposedRepository()
 	{
-		using var database = new SharedDatabase();
+		using var database = new SharedSqliteDatabase();
 		await using ServiceProvider provider = Services(database);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();

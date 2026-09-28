@@ -1,4 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations.Schema;
+
+using Microsoft.Extensions.DependencyInjection;
 using System.Data.IntegrationTests.Support;
 
 namespace System.Data.IntegrationTests;
@@ -175,6 +177,27 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 		Entry kept = Assert.Single(await entries.QueryAsync(DataQuery.For<Entry>().Build()).ToListAsync());
 		Assert.Equal("kept", kept.Name);
+	}
+
+	[Fact]
+	public async Task Builder_OnEachDialect_RoundTrips()
+	{
+		DataRepository<Entry> entries = await EntriesAsync();
+		var services = new ServiceCollection();
+		services.AddXData(data => data
+			.UseDataSource(Db.ProviderFactory.CreateDataSource(Db.FullConnectionString), Db.Dialect)
+			.AddRepository<Entry>());
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+			await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync();
+			await scope.ServiceProvider.GetRequiredService<IDataRepository<Entry>>().InsertAsync(new Entry { Name = "built", Qty = 1 });
+			await transaction.CommitAsync();
+		}
+
+		Assert.Equal("built", Assert.Single(await entries.QueryAsync(DataQuery.For<Entry>().Build()).ToListAsync()).Name);
 	}
 
 	[Fact]

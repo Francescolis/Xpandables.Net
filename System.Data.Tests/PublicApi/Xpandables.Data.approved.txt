@@ -1,7 +1,37 @@
 ﻿namespace Microsoft.Extensions.DependencyInjection
 {
+    public sealed class DataBuilder
+    {
+        public Microsoft.Extensions.DependencyInjection.DataBuilder AddInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>()
+            where TInterceptor :  class, System.Data.IDataCommandInterceptor { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder AddLogging(System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+        public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>()
+            where TData :  class { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder AddRepository<TService, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>()
+            where TService :  class, System.Data.IDataRepository
+            where TImplementation :  class, TService { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureSqlBuilder(System.Action<System.Data.DataSqlBuilderOptions> configure) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder ConfigureTelemetry(System.Action<System.Data.DataTelemetryOptions> configure) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseConnectionStringName(string name) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseDataSource(System.Data.Common.DbDataSource dataSource, System.Data.SqlDialect dialect) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseMySql(string connectionString) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseOracle(string connectionString) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UsePostgreSql(string connectionString) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlServer(string connectionString) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlite(string connectionString) { }
+    }
     public static class IDataExtensions
     {
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper, repositories and unit of work compile code at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper, repositories and unit of work map rows to entities reflect" +
+            "ively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXData(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Microsoft.Extensions.DependencyInjection.DataBuilder> configure) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The registered mapper, repositories and unit of work compile code at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered mapper, repositories and unit of work map rows to entities reflect" +
+            "ively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXData(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Action<Microsoft.Extensions.DependencyInjection.DataBuilder> configure) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TInterceptor :  class, System.Data.IDataCommandInterceptor { }

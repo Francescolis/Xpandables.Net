@@ -1,0 +1,257 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+#pragma warning disable IDE0130 // Namespace does not match folder structure
+namespace Microsoft.Extensions.DependencyInjection;
+#pragma warning restore IDE0130 // Namespace does not match folder structure
+
+/// <summary>
+/// Configures one database for <see cref="IDataExtensions.AddXData(IServiceCollection, Action{DataBuilder})"/>: where
+/// its connections come from (exactly one <c>Use…</c> call), its SQL builder options, repositories, interceptors and
+/// telemetry.
+/// </summary>
+/// <remarks>
+/// <para>Per database, <c>AddXData</c> registers the connection factory, the scope factory, a scoped
+/// <see cref="IDataConnectionScope"/> (one connection per DI scope), the SQL service accessor — its SQL builder follows
+/// the dialect of the connection factory — a scoped <see cref="IDataUnitOfWork"/> over that scope, the repositories
+/// added, and the interceptor chain. A keyed database registers all of them under its key: its unit of work,
+/// repositories and interceptors never see another database's scope.</para>
+/// </remarks>
+public sealed class DataBuilder
+{
+	private readonly List<Action<IServiceCollection>> _registrations = [];
+	private readonly DataSqlBuilderOptions _sqlBuilderOptions = new();
+	private readonly DataTelemetryOptions _telemetry = new();
+	private Func<IServiceProvider, IDataConnectionFactory>? _connectionFactory;
+	private bool _readsConfiguration;
+
+	internal DataBuilder(object? key) => Key = key;
+
+	/// <summary>Gets the key of the database, or <see langword="null"/> for the default one.</summary>
+	internal object? Key { get; }
+
+	/// <summary>
+	/// Takes connections from a data source you built (for example an <c>NpgsqlDataSource</c>). The data source is not
+	/// disposed by the library.
+	/// </summary>
+	/// <param name="dataSource">The data source.</param>
+	/// <param name="dialect">The SQL dialect of its provider.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseDataSource(DbDataSource dataSource, SqlDialect dialect)
+	{
+		ArgumentNullException.ThrowIfNull(dataSource);
+		return Use(_ => new DataConnectionFactory(dataSource, dialect));
+	}
+
+	/// <summary>Connects to SQL Server (<c>Microsoft.Data.SqlClient</c>, registered in <c>DbProviderFactories</c>).</summary>
+	/// <param name="connectionString">The connection string.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseSqlServer(string connectionString) => UseProvider(DbProviders.MsSqlServer.InvariantName, connectionString);
+
+	/// <summary>Connects to PostgreSQL (<c>Npgsql</c>, registered in <c>DbProviderFactories</c>).</summary>
+	/// <param name="connectionString">The connection string.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UsePostgreSql(string connectionString) => UseProvider(DbProviders.PostgreSql.InvariantName, connectionString);
+
+	/// <summary>Connects to MySQL (<c>MySqlConnector</c>, registered in <c>DbProviderFactories</c>).</summary>
+	/// <param name="connectionString">The connection string.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseMySql(string connectionString) => UseProvider(DbProviders.MySql.InvariantName, connectionString);
+
+	/// <summary>Connects to Oracle (<c>Oracle.ManagedDataAccess.Client</c>, registered in <c>DbProviderFactories</c>).</summary>
+	/// <param name="connectionString">The connection string.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseOracle(string connectionString) => UseProvider(DbProviders.Oracle.InvariantName, connectionString);
+
+	/// <summary>Connects to SQLite (<c>Microsoft.Data.Sqlite</c>, registered in <c>DbProviderFactories</c>).</summary>
+	/// <param name="connectionString">The connection string.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseSqlite(string connectionString) => UseProvider(DbProviders.SQLite.InvariantName, connectionString);
+
+	/// <summary>
+	/// Reads the connection string <paramref name="name"/> from <c>IConfiguration</c>; it names its provider with
+	/// <c>Provider=</c>, which also gives the dialect.
+	/// </summary>
+	/// <param name="name">The connection string name.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseConnectionStringName(string name)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(name);
+		_readsConfiguration = true;
+		return Use(provider => provider.GetRequiredService<IDataConnectionFactoryProvider>().GetFactory(name));
+	}
+
+	/// <summary>Configures the SQL builder of this database.</summary>
+	/// <param name="configure">Sets the options.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ConfigureSqlBuilder(Action<DataSqlBuilderOptions> configure)
+	{
+		ArgumentNullException.ThrowIfNull(configure);
+		configure(_sqlBuilderOptions);
+		return this;
+	}
+
+	/// <summary>Configures the traces and metrics of this database's commands.</summary>
+	/// <param name="configure">Sets the options.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder ConfigureTelemetry(Action<DataTelemetryOptions> configure)
+	{
+		ArgumentNullException.ThrowIfNull(configure);
+		configure(_telemetry);
+		return this;
+	}
+
+	/// <summary>Registers a scoped <see cref="IDataRepository{TData}"/> over this database's scope.</summary>
+	/// <typeparam name="TData">The entity type.</typeparam>
+	/// <returns>The builder.</returns>
+	[RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+	[RequiresDynamicCode("The registered repository maps rows to entities with code compiled at run time.")]
+	public DataBuilder AddRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TData>()
+		where TData : class
+	{
+		object? key = Key;
+		_registrations.Add(services => Add(services, key, typeof(IDataRepository<TData>), ServiceLifetime.Scoped, provider =>
+			new DataRepository<TData>(
+				Required<IDataConnectionScope>(provider, key),
+				Required<IDataSqlServiceAccessor>(provider, key),
+				Optional<IDataCommandInterceptor>(provider, key))));
+		return this;
+	}
+
+	/// <summary>
+	/// Registers a scoped custom repository: its constructor receives this database's scope, SQL service accessor and
+	/// interceptor chain, other parameters coming from the container.
+	/// </summary>
+	/// <typeparam name="TService">The repository service type.</typeparam>
+	/// <typeparam name="TImplementation">The repository implementation.</typeparam>
+	/// <returns>The builder.</returns>
+	public DataBuilder AddRepository<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>()
+		where TService : class, IDataRepository
+		where TImplementation : class, TService
+	{
+		object? key = Key;
+		_registrations.Add(services => Add(services, key, typeof(TService), ServiceLifetime.Scoped, provider =>
+		{
+			List<object> arguments = [Required<IDataConnectionScope>(provider, key), Required<IDataSqlServiceAccessor>(provider, key)];
+			if (Optional<IDataCommandInterceptor>(provider, key) is { } interceptor)
+			{
+				arguments.Add(interceptor);
+			}
+
+			return ActivatorUtilities.CreateInstance<TImplementation>(provider, [.. arguments]);
+		}));
+		return this;
+	}
+
+	/// <summary>Adds an interceptor to this database's chain (once per type).</summary>
+	/// <typeparam name="TInterceptor">The interceptor type.</typeparam>
+	/// <returns>The builder.</returns>
+	public DataBuilder AddInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>()
+		where TInterceptor : class, IDataCommandInterceptor
+	{
+		object? key = Key;
+		_registrations.Add(services => services.TryAddEnumerable(
+			ServiceDescriptor.KeyedSingleton<IDataCommandInterceptor, TInterceptor>(new IDataExtensions.DataInterceptorKey(key))));
+		return this;
+	}
+
+	/// <summary>Adds the logging interceptor (<see cref="DataLoggingCommandInterceptor"/>) to this database's chain.</summary>
+	/// <param name="configure">Sets the logging options, shared by every database.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder AddLogging(Action<DataCommandInterceptorOptions>? configure = null)
+	{
+		_registrations.Add(services => services.Configure(configure ?? (_ => { })));
+		return AddInterceptor<DataLoggingCommandInterceptor>();
+	}
+
+	/// <summary>Registers the database's services; called by <c>AddXData</c> once the builder is configured.</summary>
+	internal void Apply(IServiceCollection services)
+	{
+		Func<IServiceProvider, IDataConnectionFactory> connectionFactory = _connectionFactory ?? throw new InvalidOperationException(
+			"A database needs one Use… call (UseDataSource, UseSqlServer, UsePostgreSql, UseMySql, UseOracle, UseSqlite or UseConnectionStringName).");
+		if (DataSqlBuilderOptions.Validate(_sqlBuilderOptions) is { } invalid)
+		{
+			throw new InvalidOperationException(invalid);
+		}
+
+		object? key = Key;
+		DataSqlBuilderOptions sqlBuilderOptions = _sqlBuilderOptions;
+
+		if (_readsConfiguration)
+		{
+			services.TryAddSingleton<IDataConnectionFactoryProvider, DataConnectionFactoryProvider>();
+		}
+
+		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
+		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
+		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
+			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key)));
+		Add(services, key, typeof(IDataConnectionScope), ServiceLifetime.Scoped, provider =>
+			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
+		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>
+			new DataSqlServiceAccessor(
+				new DataSqlBuilderFactory(sqlBuilderOptions).Create(Required<IDataConnectionFactory>(provider, key).Dialect),
+				provider.GetRequiredService<IDataSqlMapper>()));
+		Add(services, key, typeof(IDataUnitOfWork), ServiceLifetime.Scoped, provider =>
+			new DataUnitOfWork(
+				Required<IDataConnectionScope>(provider, key),
+				Required<IDataSqlServiceAccessor>(provider, key),
+				Optional<IDataCommandInterceptor>(provider, key)));
+
+		foreach (Action<IServiceCollection> registration in _registrations)
+		{
+			registration(services);
+		}
+
+		// Always registered, even empty: it carries this database's telemetry options.
+		IDataExtensions.AddInterceptorChain(services, key, _telemetry);
+	}
+
+	private DataBuilder UseProvider(string providerInvariantName, string connectionString)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+		return Use(_ => new DataConnectionFactory(providerInvariantName, connectionString));
+	}
+
+	private DataBuilder Use(Func<IServiceProvider, IDataConnectionFactory> connectionFactory)
+	{
+		if (_connectionFactory is not null)
+		{
+			throw new InvalidOperationException("A database takes exactly one Use… call; this one is already configured.");
+		}
+
+		_connectionFactory = connectionFactory;
+		return this;
+	}
+
+	private static void Add(IServiceCollection services, object? key, Type serviceType, ServiceLifetime lifetime, Func<IServiceProvider, object> factory) =>
+		services.Add(key is null
+			? new ServiceDescriptor(serviceType, factory, lifetime)
+			: new ServiceDescriptor(serviceType, key, (provider, _) => factory(provider), lifetime));
+
+	private static T Required<T>(IServiceProvider provider, object? key)
+		where T : notnull =>
+		key is null ? provider.GetRequiredService<T>() : provider.GetRequiredKeyedService<T>(key);
+
+	private static T? Optional<T>(IServiceProvider provider, object? key)
+		where T : class =>
+		key is null ? provider.GetService<T>() : provider.GetKeyedService<T>(key);
+}

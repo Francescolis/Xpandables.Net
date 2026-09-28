@@ -49,6 +49,9 @@ public abstract class DatabaseFixture : IAsyncLifetime
 
 	protected abstract DbProviderFactory Factory { get; }
 
+	/// <summary>The provider factory of the dialect under test.</summary>
+	public DbProviderFactory ProviderFactory => Factory;
+
 	protected abstract IContainer CreateContainer();
 
 	protected abstract string ConnectionString(IContainer container);

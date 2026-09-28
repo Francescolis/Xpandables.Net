@@ -414,6 +414,14 @@
   `db.client.operation.duration` measurement per command, with `db.system.name`, `db.operation.name`,
   `db.collection.name` and `error.type`; `db.query.text` only when `DataTelemetryOptions.RecordCommandText` is set.
   Nothing is created without a listener, and a throwing listener never fails a command.
+- **Added** `services.AddXData(data => …)` and keyed `services.AddXData(key, data => …)`: one call registers a database
+  end to end (connection factory, scoped connection scope shared by the unit of work and repositories, SQL service
+  accessor derived from the dialect, repositories, interceptor chain, telemetry). `DataBuilder`: `UseDataSource`,
+  `UseSqlServer`/`UsePostgreSql`/`UseMySql`/`UseOracle`/`UseSqlite`, `UseConnectionStringName`, `ConfigureSqlBuilder`,
+  `AddRepository`, `AddInterceptor`, `AddLogging`, `ConfigureTelemetry`. A keyed database never sees another's scope,
+  SQL builder or interceptors.
+- **Changed** `IDataExtensions` is split into partial files by concern (connections, SQL services, repositories, unit of
+  work, interceptors); every flat `AddXData*` method keeps its signature and behaviour.
 
 ## v10.0.15 - 2026-09-12
 
