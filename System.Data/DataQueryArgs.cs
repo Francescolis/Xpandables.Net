@@ -324,8 +324,9 @@ public static class DataQueryArgs
 	// marker outside the expression tree (Skip(args.Offset + 1)) from landing on another slot's marker: such a value
 	// falls between markers and is rejected instead of silently binding the wrong argument.
 	private const int Stride = 1 << 16;
-	private const int SingleBase = int.MinValue;
-	private const int ProductBase = int.MinValue + (MaxArity * Stride);
+	// One stride is left free below the first marker, so subtracting from it does not wrap to a large positive value.
+	private const int SingleBase = int.MinValue + Stride;
+	private const int ProductBase = SingleBase + (MaxArity * Stride);
 	private const int ReservedEnd = ProductBase + (MaxArity * MaxArity * Stride);
 
 	private static readonly ConcurrentDictionary<Type, Registration> _registrations = new();
@@ -418,7 +419,7 @@ public static class DataQueryArgs
 		}
 
 		long offset = (long)value - SingleBase;
-		if (offset % Stride != 0)
+		if (offset < 0 || offset % Stride != 0)
 		{
 			return false;
 		}
@@ -448,7 +449,7 @@ public static class DataQueryArgs
 			return false;
 		}
 
-		int index = (int)(((long)value - SingleBase) / Stride);
+		int index = Math.Max(0, (int)(((long)value - SingleBase) / Stride));
 		slot = index < MaxArity ? index : (index - MaxArity) / MaxArity;
 		return true;
 	}

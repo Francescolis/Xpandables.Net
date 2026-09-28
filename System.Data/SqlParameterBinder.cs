@@ -46,6 +46,11 @@ internal static class SqlParameterBinder
 	{
 		ArgumentNullException.ThrowIfNull(command);
 
+		if (dialect == SqlDialect.Oracle)
+		{
+			BindByName(command);
+		}
+
 		if (parameters.Count == 0)
 		{
 			return;
@@ -394,6 +399,31 @@ internal static class SqlParameterBinder
 
 		// No unwrapping found
 		return null;
+	}
+
+	private static readonly ConcurrentDictionary<Type, PropertyInfo?> _bindByName = new();
+
+	/// <summary>
+	/// ODP.NET binds parameters by position unless <c>OracleCommand.BindByName</c> is set, so a placeholder used twice
+	/// (<c>(col = :p0 OR (col IS NULL AND :p0 IS NULL))</c>) would take two values. The provider is not referenced here:
+	/// the property is found by name, and the dependency keeps it through trimming.
+	/// </summary>
+	[DynamicDependency("BindByName", "Oracle.ManagedDataAccess.Client.OracleCommand", "Oracle.ManagedDataAccess")]
+	[UnconditionalSuppressMessage("Trimming", "IL2075:Target method return value does not satisfy annotation requirements",
+		Justification = "OracleCommand.BindByName is kept by the DynamicDependency above; another command type without the property is left as is.")]
+	private static void BindByName(DbCommand command)
+	{
+		Type type = command.GetType();
+		if (!_bindByName.TryGetValue(type, out PropertyInfo? property))
+		{
+			property = type.GetProperty("BindByName", BindingFlags.Public | BindingFlags.Instance) is { CanWrite: true } found
+				&& found.PropertyType == typeof(bool)
+				? found
+				: null;
+			_bindByName[type] = property;
+		}
+
+		property?.SetValue(command, true);
 	}
 
 	private static bool IsAdoNetCompatible(Type type)

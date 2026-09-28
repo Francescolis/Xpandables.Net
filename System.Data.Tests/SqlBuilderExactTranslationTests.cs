@@ -87,7 +87,7 @@ public sealed class SqlBuilderExactTranslationTests
 			builder.BuildSelect(DataQuery.For<Label>().Where(l => Math.Round((double)l.Id) > 1).Build()));
 		Assert.Throws<NotSupportedException>(() =>
 			builder.BuildSelect(DataQuery.For<Label>().Where(l => Math.Round((double)l.Id, MidpointRounding.ToZero) > 1).Build()));
-		string sql = builder.BuildSelect(DataQuery.For<Label>().Where(l => Math.Round((double)l.Id, MidpointRounding.AwayFromZero) > 1).Build()).Sql;
+		string sql = builder.BuildSelect(DataQuery.For<Label>().Where(l => Math.Round((decimal)l.Id, MidpointRounding.AwayFromZero) > 1).Build()).Sql;
 
 		Assert.Contains("Round", toEven.Message, StringComparison.Ordinal);
 		Assert.Contains("ROUND(", sql, StringComparison.Ordinal);

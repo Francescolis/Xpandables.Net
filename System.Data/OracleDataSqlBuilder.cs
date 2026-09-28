@@ -216,7 +216,11 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	public override int MaxParametersPerCommand => 65535;
+	/// <remarks>
+	/// Oracle binds up to 65535 variables, but a multitable <c>INSERT ALL</c> — how a batch is inserted — accepts at most
+	/// 999 target columns in all: batches stay below 1000 parameters.
+	/// </remarks>
+	public override int MaxParametersPerCommand => 1000;
 
 	/// <inheritdoc />
 	public override int MaxRowsPerInsert => int.MaxValue;

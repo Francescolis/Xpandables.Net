@@ -121,6 +121,23 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	}
 
 	[Fact]
+	public async Task StringConcat_TreatsNullAsEmpty() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => string.Concat(m.Name, m.Nick) == "abc"));
+
+	[Fact]
+	public async Task DistinctCount_OfAnExpression_AndPagedTotal()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+
+		long distinct = await measures.CountAsync(DataQuery.For<Measure>().Distinct().Select(m => m.Id % 1));
+		IAsyncPagedEnumerable<int> page = measures.QueryPagedAsync(DataQuery.For<Measure>().Distinct().Select(m => m.Id % 1));
+		List<int> rows = await page.ToListAsync();
+
+		Assert.Equal(1, distinct);
+		Assert.Equal(rows.Count, (await page.GetPaginationAsync()).TotalCount);
+	}
+
+	[Fact]
 	public async Task IgnoreCaseContains_MatchesAnyCase() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("Bc", StringComparison.OrdinalIgnoreCase)));
 }

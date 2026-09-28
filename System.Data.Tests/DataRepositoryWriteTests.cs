@@ -179,7 +179,7 @@ public sealed class DataRepositoryWriteTests
 		Assert.Equal(65535, new PostgreDataSqlBuilder().MaxParametersPerCommand);
 		Assert.Equal(65535, new MyDataSqlBuilder().MaxParametersPerCommand);
 		Assert.Equal(999, new LiteDataSqlBuilder().MaxParametersPerCommand);
-		Assert.Equal(65535, new OracleDataSqlBuilder().MaxParametersPerCommand);
+		Assert.Equal(1000, new OracleDataSqlBuilder().MaxParametersPerCommand);
 		Assert.Equal(int.MaxValue, new PostgreDataSqlBuilder().MaxRowsPerInsert);
 	}
 

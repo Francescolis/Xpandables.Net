@@ -107,16 +107,18 @@ DataQuery<Order, Order> query = DataQuery
 | Null | `== null`, `!= null`, `.HasValue`, `!.HasValue` |
 | String | `Contains`, `StartsWith`, `EndsWith`, `Equals`, `ToLower`, `ToUpper`, `Trim`, `TrimStart`, `TrimEnd`, `Substring`, `Replace`, `IndexOf`, `Concat`, `Length`, `IsNullOrEmpty`, `IsNullOrWhiteSpace` |
 | Date | `.Year`, `.Month`, `.Day`, `.Hour`, `.Minute`, `.Second`, `.Millisecond`, `.DayOfYear`, `.DayOfWeek`, `.Date`, `AddYears`/`AddMonths`/`AddDays`/`AddHours`/`AddMinutes`/`AddSeconds`/`AddMilliseconds` |
-| Math | `Abs`, `Ceiling`, `Floor`, `Round` (with `MidpointRounding.AwayFromZero`), `Sqrt`, `Pow`, `Exp`, `Log` (natural), `Log10`, `Sign` |
+| Math | `Abs`, `Ceiling`, `Floor`, `Round` (a `decimal`, with `MidpointRounding.AwayFromZero`), `Sqrt`, `Pow`, `Exp`, `Log` (natural), `Log10`, `Sign` |
 | Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
 | Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
 
-An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs `MidpointRounding.AwayFromZero` (SQL's `ROUND`; C# rounds half to even by default), `IndexOf` takes no start index, MySQL trims a single character only, and `SqlFunctions.Exists(text)` accepts a string literal only.
+An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs a `decimal` and `MidpointRounding.AwayFromZero` (SQL's `ROUND` on exact numbers; C# rounds half to even by default, and databases round floating-point values differently), `IndexOf` takes no start index, MySQL trims a single character only, `enum.ToString()` over a numeric column is only compared with a constant name, concatenation accepts strings, characters and integers only (SQL formats other values differently from C#), and `SqlFunctions.Exists(text)` accepts a string literal only.
 
 String and date functions are emitted per dialect, with the meaning of the C# expression:
 
-- `a + b` on strings concatenates, a `null` operand counting as empty (`CONCAT`, `CONCAT_WS('', …)` on MySQL, `||` on
-  Oracle, `COALESCE(…, '') || …` on SQLite).
+- `a + b` and `string.Concat` concatenate, a `null` operand counting as empty (`CONCAT`, `CONCAT_WS('', …)` on MySQL,
+  `||` on Oracle, `COALESCE(…, '') || …` on SQLite).
+- Oracle commands bind parameters by name (`OracleCommand.BindByName`), so a placeholder the SQL uses twice gets one
+  value.
 - Without a `StringComparison`, `Contains`/`StartsWith`/`EndsWith` follow the column's collation, as `==` does.
   `StringComparison.Ordinal` compares bytes (`COLLATE Latin1_General_100_BIN2` on SQL Server, `COLLATE utf8mb4_bin` on
   MySQL, which therefore needs a `utf8mb4` column); an `*IgnoreCase` comparison compares `LOWER`/`UPPER` (`ILIKE` on
@@ -201,7 +203,7 @@ The SQL is produced the first time the query meets a `IDataSqlBuilder` and reuse
 
 A slot can stand wherever a scalar constant can: comparisons, arithmetic, `Contains`/`StartsWith`/`EndsWith` patterns (wildcards are escaped at bind time), enums against text columns. An `int` slot can also be passed to `Skip`, `Take`, `Top` and `Page`, which then emit `OFFSET @p ROWS` / `LIMIT @p` / `TOP (@p)` instead of a literal; `Page(args.PageIndex, args.PageSize)` binds the offset as `index * size`, so both values must be arguments (or both literals). It cannot supply the set of an `IN` clause — the SQL text depends on the number of values. A nullable slot bound to `null` compares like a `null` constant: `p.ParentId == args.ParentId` matches the rows whose `ParentId` is `NULL`. An unbound placeholder that reaches a command throws rather than running with a missing value.
 
-Outside an expression an `int` slot evaluates to a reserved negative marker (`DataQueryArgs.PagingMarker`), which is how `Skip(args.Value)` is recognised; `compiled.Template.Skip` shows that marker, while a bound query reports the real value.
+Outside an expression an `int` slot evaluates to a reserved negative marker (`DataQueryArgs.PagingMarker`), which is how `Skip(args.Value)` is recognised; `compiled.Template.Skip` shows that marker, while a bound query reports the real value. Adding to or subtracting from a slot (`Take(args.Size - 1)`) is detected and throws; a product of slots (`Skip((args.Page - 1) * args.Size)`) cannot be told from a legal value — use `Page(args.Index, args.Size)` or pass the computed value as an argument.
 
 #### What the generator emits
 

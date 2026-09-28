@@ -616,11 +616,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			// DISTINCT applies to the projected columns: counting "SELECT 1" rows would count duplicates.
 			IReadOnlyDictionary<ParameterExpression, TableBinding> selectorParameters = BuildParameterBindings(query.Selector, bindings);
 			sql.Append("DISTINCT ");
-			sql.Append(FormatColumnList(BuildSelectColumns(query.Selector, selectorParameters, parameters, query.SelectorEvaluation)));
+			sql.Append(FormatColumnList(NameDerivedColumns(BuildSelectColumns(query.Selector, selectorParameters, parameters, query.SelectorEvaluation))));
 		}
 		else
 		{
-			sql.Append(requiresSubquery ? "1" : "COUNT(*)");
+			sql.Append(requiresSubquery ? "1 AS c0" : "COUNT(*)");
 		}
 
 		sql.Append("\nFROM ");
@@ -657,9 +657,10 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			sql.Append(havingClause);
 		}
 
+		// Without AS: Oracle rejects it before a table alias, and every dialect accepts its absence.
 		if (requiresSubquery)
 		{
-			sql.Append(") AS CountQuery");
+			sql.Append(") CountQuery");
 		}
 
 		return new SqlQueryResult(sql.ToString(), parameters);
@@ -1231,22 +1232,17 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return BuildParameterBindings(on, bindings, join);
 		}
 
-		TableBinding right = bindings[joinIndex + 1];
-		TableBinding? left = null;
-		for (int i = joinIndex; i >= 0; i--)
-		{
-			if (bindings[i].EntityType == join.LeftType)
-			{
-				left = bindings[i];
-				break;
-			}
-		}
+		// The first parameter of every ON predicate is the query's root entity: a later join of the root's type (a
+		// self-join) must not capture the joins that follow it.
+		TableBinding left = bindings[0].EntityType == join.LeftType
+			? bindings[0]
+			: throw new InvalidOperationException(
+				$"The join to '{join.RightType.Name}' starts from '{join.LeftType.Name}', which is not the query's root entity.");
 
 		return new Dictionary<ParameterExpression, TableBinding>
 		{
-			[on.Parameters[0]] = left ?? throw new InvalidOperationException(
-				$"No table of type '{join.LeftType.Name}' precedes the join to '{join.RightType.Name}'."),
-			[on.Parameters[1]] = right,
+			[on.Parameters[0]] = left,
+			[on.Parameters[1]] = bindings[joinIndex + 1],
 		};
 	}
 
@@ -1436,6 +1432,54 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 		return string.Join(", ", columns);
 	}
+
+	/// <summary>
+	/// Names every column of a derived table <c>c0</c>, <c>c1</c>… SQL Server requires a derived table's columns to be
+	/// named and unique; an expression, or the same column read from two joined tables, is neither.
+	/// </summary>
+	private static string NameDerivedColumns(string columns)
+	{
+		var named = new List<string>();
+		int depth = 0;
+		int start = 0;
+		char quote = '\0';
+		for (int i = 0; i <= columns.Length; i++)
+		{
+			char c = i < columns.Length ? columns[i] : ',';
+			if (quote != '\0')
+			{
+				quote = c == quote ? '\0' : quote;
+				continue;
+			}
+
+			switch (c)
+			{
+				case '\'' or '"' or '`':
+					quote = c;
+					break;
+				case '[':
+					quote = ']';
+					break;
+				case '(':
+					depth++;
+					break;
+				case ')':
+					depth--;
+					break;
+				case ',' when depth == 0:
+					string column = _existingAlias.Replace(columns[start..i].Trim(), string.Empty);
+					named.Add($"{column} AS c{named.Count}");
+					start = i + 1;
+					break;
+			}
+		}
+
+		return string.Join(", ", named);
+	}
+
+	private static readonly System.Text.RegularExpressions.Regex _existingAlias = new(
+		@"\s+AS\s+(\[[^\]]*\]|""[^""]*""|`[^`]*`|\w+)$",
+		System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
 	private static string FormatColumnList(string columns)
 		=> columns.Contains(", ", StringComparison.Ordinal)
@@ -1649,6 +1693,8 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		// C# compiles string + string to Add with string.Concat as its method; SQL's + is arithmetic.
 		if (binary.NodeType is ExpressionType.Add or ExpressionType.AddChecked && binary.Method?.DeclaringType == typeof(string))
 		{
+			ThrowIfNotConcatenable(binary.Left);
+			ThrowIfNotConcatenable(binary.Right);
 			return TranslateConcat(left, right);
 		}
 
@@ -2447,16 +2493,19 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			};
 		}
 
-		// Handle ToString() on enum types - convert to underlying integer value
+		// Enum.ToString() is the enum's name. A text column (ColumnAttribute.TypeName) stores that name; a numeric column
+		// stores the number, whose text is not the name — outside `== "Name"` (translated above) that has no exact form.
 		if (methodName == "ToString"
 			&& methodCall.Object != null
 			&& methodCall.Arguments.Count == 0
 			&& methodCall.Object.Type is { } objectType
 			&& (Nullable.GetUnderlyingType(objectType) ?? objectType).IsEnum)
 		{
-			// Enum.ToString() returns the enum name, but in SQL we compare against the underlying integer
-			// Translate the enum value directly (which will be converted to its underlying integer)
-			return TranslateExpression(methodCall.Object, bindings, parameters, targetColumn);
+			return IsStringSqlType(TryGetColumnBinding(methodCall.Object, bindings)?.SqlTypeName)
+				? TranslateExpression(methodCall.Object, bindings, parameters, targetColumn)
+				: throw new NotSupportedException(
+					"enum.ToString() over a numeric column is translated only compared with a constant name " +
+					"(e.Status.ToString() == \"Active\"); compare the enum value instead.");
 		}
 
 		// Date arithmetic: p.Created.AddDays(7), p.Created.AddMonths(-1), ...
@@ -2591,6 +2640,14 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			throw new NotSupportedException(
 				"Math.Round is translated only with MidpointRounding.AwayFromZero, which is how SQL's ROUND rounds; " +
 				"C# rounds half to even by default. Use Math.Round(x, MidpointRounding.AwayFromZero) or Math.Round(x, digits, MidpointRounding.AwayFromZero).");
+		}
+
+		// ROUND rounds half away from zero on exact numerics only: floating-point ROUND is half-to-even on MySQL and
+		// Oracle, and PostgreSQL has no round(double precision, integer).
+		if ((Nullable.GetUnderlyingType(methodCall.Arguments[0].Type) ?? methodCall.Arguments[0].Type) != typeof(decimal))
+		{
+			throw new NotSupportedException(
+				"Math.Round is translated for decimal values only: databases round floating-point values differently.");
 		}
 
 		var arguments = new List<string>(2) { TranslateExpression(methodCall.Arguments[0], bindings, parameters) };
@@ -3073,29 +3130,49 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	}
 
 	/// <summary>
-	/// Translates string.Concat to CONCAT(a, b, ...).
+	/// Translates string.Concat (and string interpolation over strings) through <see cref="TranslateConcat"/>, pairwise,
+	/// so every dialect concatenates with the C# meaning.
 	/// </summary>
 	protected virtual string TranslateStringConcat(
 		MethodCallExpression methodCall,
 		IReadOnlyDictionary<ParameterExpression, TableBinding> bindings,
 		List<SqlParameter> parameters)
 	{
-		var parts = new List<string>();
-		foreach (Expression arg in methodCall.Arguments)
+		ArgumentNullException.ThrowIfNull(methodCall);
+		IEnumerable<Expression> operands = methodCall.Arguments.SelectMany(argument =>
+			argument is NewArrayExpression array ? array.Expressions : [argument]);
+
+		string? sql = null;
+		foreach (Expression operand in operands)
 		{
-			if (arg is NewArrayExpression newArray)
-			{
-				foreach (Expression element in newArray.Expressions)
-				{
-					parts.Add(TranslateExpression(element, bindings, parameters));
-				}
-			}
-			else
-			{
-				parts.Add(TranslateExpression(arg, bindings, parameters));
-			}
+			ThrowIfNotConcatenable(operand);
+			string translated = TranslateExpression(operand, bindings, parameters);
+			sql = sql is null ? translated : TranslateConcat(sql, translated);
 		}
-		return $"CONCAT({string.Join(", ", parts)})";
+
+		return sql ?? "''";
+	}
+
+	/// <summary>
+	/// Throws when a concatenated operand's SQL text would differ from its C# text: SQL formats booleans, dates,
+	/// floating-point numbers, decimals, GUIDs and enums differently from <see cref="object.ToString"/>.
+	/// </summary>
+	private static void ThrowIfNotConcatenable(Expression operand)
+	{
+		Expression value = operand is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } convert
+			&& operand.Type == typeof(object)
+				? convert.Operand
+				: operand;
+		Type type = Nullable.GetUnderlyingType(value.Type) ?? value.Type;
+		bool exact = type == typeof(string) || type == typeof(char)
+			|| (type.IsPrimitive && !type.IsEnum && type != typeof(bool) && type != typeof(float) && type != typeof(double)
+				&& type != typeof(IntPtr) && type != typeof(UIntPtr));
+		if (!exact)
+		{
+			throw new NotSupportedException(
+				$"Concatenating a {type.Name} is not supported: SQL formats it differently from C#. Format it in C# first " +
+				"or compare the value itself.");
+		}
 	}
 
 	/// <summary>

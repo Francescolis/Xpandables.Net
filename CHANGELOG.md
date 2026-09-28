@@ -381,6 +381,11 @@
   requirements of the reflection mapper moved from the repository and unit-of-work types to the members that
   materialise rows; stale `GlobalSuppressions` entries and `<Pending>` justifications fixed. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** (final review) joins after a self-join, Oracle positional binding of repeated placeholders
+  (`BindByName`), `Math.Round` on floating-point values (now rejected), COUNT over DISTINCT/GROUP BY on SQL Server and
+  Oracle, Oracle `INSERT ALL` batch size, `enum.ToString()` and non-string concatenation (now rejected unless exact),
+  `string.Concat` null handling, and paging-slot arithmetic below the first marker. Verified on PostgreSQL, MySQL and
+  SQL Server (45 container tests). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

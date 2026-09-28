@@ -90,8 +90,10 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | Changed | Do instead |
 |---|---|
 | A custom builder overriding `AppendPaging(sql, skip, take)` | Override `AppendPaging(sql, skip, take, hasOrderBy)` |
-| `Math.Round(x)`, `Math.Round(x, d)` or another midpoint mode in a predicate (`NotSupportedException` now) | `Math.Round(x, MidpointRounding.AwayFromZero)` / `Math.Round(x, d, MidpointRounding.AwayFromZero)` |
-| `s.IndexOf(v, start)` in a predicate | `s.Substring(start).IndexOf(v)` plus `start`, or filter on the client |
+| `Math.Round(x)`, `Math.Round(x, d)` or another midpoint mode in a predicate (`NotSupportedException` now) | `Math.Round(x, MidpointRounding.AwayFromZero)` / `Math.Round(x, d, MidpointRounding.AwayFromZero)` on a `decimal`; round a `double` on the client |
+| `e.Status.ToString()` over a numeric enum column other than `== "Name"`, or `+` with a `bool`, date, `double`, `decimal`, `Guid` or enum operand (`NotSupportedException` now) | Compare the enum value; format the value in C# before concatenating |
+| Arithmetic on a compiled-query paging slot (`Take(args.Size - 1)`, `Skip((args.Page - 1) * args.Size)`) | Compute the value before binding and pass it as an argument, or use `Page(args.Index, args.Size)` |
+| `s.IndexOf(v, start)` in a predicate | Test containment with `s.Substring(start).Contains(v)`, or compute the position on the client |
 | `s.Trim('a', 'b')` on MySQL | Trim one character, or trim on the client |
 | `SqlFunctions.Exists(text)` with a computed text | A string literal, or `DataQuerySource.Subquery(...)` for a value computed at run time |
 | `.Where<A>(...).Where<B>(...)` over two different joined entities (`NotSupportedException` now) | One lambda: `.Where<A, B>((x, a, b) => ... && ...)` |

@@ -269,9 +269,9 @@ public sealed class CompiledDataQuery<[DynamicallyAccessedMembers(DynamicallyAcc
 	/// property by property when <typeparamref name="TArg"/> is a custom <see cref="IDataQueryArgs"/>.
 	/// </summary>
 	/// <remarks>
-	/// A <see langword="null"/> argument is sent as <c>NULL</c>; a comparison against it follows the
-	/// database's rules, so <c>column = NULL</c> matches nothing. Use a separate query for the
-	/// <c>IS NULL</c> case.
+	/// A <see langword="null"/> argument is sent as <c>NULL</c>. A nullable slot compares like a
+	/// <see langword="null"/> constant: <c>p.ParentId == args.Value</c> bound with <see langword="null"/>
+	/// matches the rows whose <c>ParentId</c> is <c>NULL</c>.
 	/// </remarks>
 	public IBoundDataQuery<TData, TResult> Bind(TArg arg) => BindCore(_toArguments(arg));
 }

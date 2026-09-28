@@ -931,7 +931,11 @@ open-generic `AddX…Behavior()` methods in an AOT application. Code compiled ag
 |---|---|
 | `Where(p => p.ParentId == args.Value)` bound with `null` emitted `ParentId = @p` and matched no row | It emits `((ParentId = @p) OR (ParentId IS NULL AND @p IS NULL))` and matches the `NULL` rows, like the non-compiled `p.ParentId == null` |
 | `Skip(args.Value1 + 1)` silently bound argument 2 (the markers of consecutive slots were consecutive integers) | `InvalidOperationException` naming the slot: the arithmetic ran on a placeholder |
-| `DataQueryArgs.PagingMarker(i)` returned `int.MinValue + i` | It returns `int.MinValue + i * 65536` |
+| `Take(args.Value - 1)` wrapped to `int.MaxValue` and returned every row | `InvalidOperationException` |
+| `DataQueryArgs.PagingMarker(i)` returned `int.MinValue + i` | It returns `int.MinValue + (i + 1) * 65536` |
+
+A product of slots (`Skip((args.Page - 1) * args.Size)`) lands on an ordinary value and cannot be detected: use
+`Page(args.Index, args.Size)` or pass the computed value as an argument.
 
 **Why.** A compiled query must mean what the same query means uncompiled; a misbound paging argument returned the
 wrong page without an error.
@@ -1085,6 +1089,23 @@ that had none, or pass the provider name to `GetFactory(name, provider)`.
 
 **Migration.** A generic caller forwards the wider `DynamicallyAccessedMembers` on its own type parameters and
 annotates (or suppresses with a justification) the members that call the mapping methods.
+
+### Final-review corrections (Xpandables.Data)
+
+| Situation | Before | After |
+|---|---|---|
+| A join after a self-join (`InnerJoin<Category>(…, "par").InnerJoin<Person>(…)`) | the second `ON` read the self-joined copy (`par.…`) | every join's first parameter is the root entity |
+| Oracle, a placeholder used twice (null-aware slots, `Trim(chars)`, `\|`) | ODP.NET bound by position: ORA-01008 | `OracleCommand.BindByName` is set on every command |
+| `Math.Round(double, MidpointRounding.AwayFromZero)` | translated, but MySQL and Oracle round floating-point values half to even and PostgreSQL rejects it | `NotSupportedException`; `decimal` only |
+| COUNT of a DISTINCT expression or of GROUP BY (and paged totals using it) | SQL Server Msg 8155/8156, Oracle ORA-00933 | derived-table columns named `c0…`, table alias without `AS` |
+| Oracle batch inserts | `INSERT ALL` of more than 999 target columns: ORA-24335 | `MaxParametersPerCommand` is 1000 on Oracle |
+| `e.Status.ToString()` over a numeric column, other than `== "Name"` | compared the number's text | `NotSupportedException` |
+| `x.Name + x.Value` with a `bool`, date, `double`, `decimal`, `Guid` or enum operand | SQL's formatting, not C#'s | `NotSupportedException` |
+| `string.Concat(a, b)` (and interpolation over strings) | `CONCAT(…)`: NULL on MySQL for a null argument, error on Oracle for more than two | the dialect's null-as-empty concatenation, like `+` |
+
+**Why.** Each returned wrong rows or failed on a supported dialect.
+
+**Migration.** Round `double` values and format non-string values in C#; compare enum values rather than their text.
 
 ## 10.0.15
 
