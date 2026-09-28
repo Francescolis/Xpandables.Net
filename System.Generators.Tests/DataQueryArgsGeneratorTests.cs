@@ -1,4 +1,4 @@
-namespace System.Generators.Tests;
+﻿namespace System.Generators.Tests;
 
 using System.Collections.Generic;
 using System.Data;
@@ -181,6 +181,36 @@ public sealed class DataQueryArgsGeneratorTests
 		List<Diagnostic> diagnostics = GetDiagnostics(source);
 
 		Assert.Contains(diagnostics, d => d.Id == "XDQ002");
+	}
+
+	[Fact]
+	public void UnchangedInput_IsCached()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial record ProductFilter(decimal MinPrice, int PageIndex, int PageSize);
+			""";
+
+		(Compilation compilation, _) = CreateDriver(source);
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new DataQueryArgsGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		Compilation edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other; public sealed class Unrelated { }"));
+		GeneratorRunResult result = driver.RunGenerators(edited).GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. result.TrackedSteps["DataQueryArgsTypes"], .. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
 	}
 
 	private static string GetGeneratedOutput(string source, string hintName)

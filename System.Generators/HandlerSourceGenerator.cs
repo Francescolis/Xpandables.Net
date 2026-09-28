@@ -15,6 +15,7 @@
  *
  ********************************************************************************/
 using System.Collections.Immutable;
+using System.Generators;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
