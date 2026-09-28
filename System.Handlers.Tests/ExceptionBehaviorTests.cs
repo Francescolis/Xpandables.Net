@@ -208,15 +208,13 @@ public sealed class PagedExceptionBehaviorTests
     }
 
     [Fact]
-    public async Task HandleAsync_FactoryThrowsWithoutHandler_RethrowsAtEnumeration()
+    public void HandleAsync_FactoryThrowsWithoutHandler_ThrowsAtTheCall()
     {
         var behavior = new PagedExceptionBehavior<PagedExceptionRequest, string>();
 
-        IAsyncPagedEnumerable<string> paged = behavior.HandleAsync(
+        Assert.Throws<InvalidOperationException>(() => behavior.HandleAsync(
             new PagedExceptionRequest(),
-            () => throw new InvalidOperationException("fail"));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await paged.ToListAsync());
+            () => throw new InvalidOperationException("fail")));
     }
 
     private static async IAsyncEnumerable<string> Items(params string[] values)

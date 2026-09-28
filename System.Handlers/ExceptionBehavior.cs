@@ -116,8 +116,8 @@ public sealed class ExceptionBehavior<TRequest, TResponse>(
 /// <para>A failure of the handler call, of <c>GetAsyncEnumerator</c> or of any <c>MoveNextAsync</c> ends the stream
 /// with the recovered item; the items already produced stay produced. An <see cref="OperationCanceledException"/>
 /// raised while the enumeration is cancelled is never routed.</para>
-/// <para>An exception thrown by the handler propagates unchanged. Without a handler, the original exception
-/// propagates with its stack trace.</para>
+/// <para>An exception thrown by the handler propagates unchanged. Without a handler, the behavior passes the stream
+/// through untouched.</para>
 /// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
 /// <typeparam name="TResponse">The type of the streamed items.</typeparam>
@@ -136,6 +136,12 @@ public sealed class StreamExceptionBehavior<TRequest, TResponse>(
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
+		// Without an exception handler there is nothing to recover to: the stream is the handler's, failures included.
+		if (exceptionHandler is null)
+		{
+			return nextHandler();
+		}
+
 		IAsyncEnumerable<TResponse>? source = ExceptionRecovery.Call(() => nextHandler(), cancellationToken, out ExceptionDispatchInfo? failure);
 
 		return ExceptionRecovery.GuardAsync(request, source, failure, exceptionHandler, cancellationToken);
@@ -153,6 +159,7 @@ public sealed class StreamExceptionBehavior<TRequest, TResponse>(
 /// <para>The pagination is the source's; when the handler call itself failed, it describes the one recovered item.
 /// After a failure in the middle of the enumeration, the pagination still describes the source. Disposing the result
 /// disposes the source, once.</para>
+/// <para>Without an exception handler, the behavior returns the handler's sequence untouched.</para>
 /// </remarks>
 /// <typeparam name="TRequest">The type of the request.</typeparam>
 /// <typeparam name="TResponse">The type of the streamed items.</typeparam>
@@ -170,6 +177,13 @@ public sealed class PagedExceptionBehavior<TRequest, TResponse>(
 	{
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
+
+		// Without an exception handler there is nothing to recover to: the sequence is the handler's, failures and
+		// pagination included.
+		if (exceptionHandler is null)
+		{
+			return nextHandler();
+		}
 
 		IAsyncPagedEnumerable<TResponse>? source = ExceptionRecovery.Call(() => nextHandler(), cancellationToken, out ExceptionDispatchInfo? failure);
 		IAsyncEnumerable<TResponse> items = ExceptionRecovery.GuardAsync(request, source, failure, exceptionHandler, cancellationToken);

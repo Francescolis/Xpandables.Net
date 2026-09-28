@@ -100,12 +100,24 @@ public sealed class ExceptionRecoveryTests
 	}
 
 	[Fact]
+	public void StreamAndPaged_WithoutExceptionHandler_PassThrough()
+	{
+		IAsyncPagedEnumerable<string> source = Paged(Items());
+
+		Assert.Throws<InvalidOperationException>(() =>
+			new StreamExceptionBehavior<RecoveryStream, string>().HandleAsync(new RecoveryStream(), () => throw new InvalidOperationException("call")));
+		Assert.Throws<InvalidOperationException>(() =>
+			new PagedExceptionBehavior<RecoveryPaged, string>().HandleAsync(new RecoveryPaged(), () => throw new InvalidOperationException("call")));
+		Assert.Same(source, new PagedExceptionBehavior<RecoveryPaged, string>().HandleAsync(new RecoveryPaged(), () => source));
+	}
+
+	[Fact]
 	public async Task PagedDispose_DisposesTheSourceOnce()
 	{
 		var log = new CoreLog();
 		var source = new TrackingPagedEnumerable<string>(Paged(Items()), log);
 
-		IAsyncPagedEnumerable<string> paged = new PagedExceptionBehavior<RecoveryPaged, string>()
+		IAsyncPagedEnumerable<string> paged = new PagedExceptionBehavior<RecoveryPaged, string>(new RecoveryFallback("fallback"))
 			.HandleAsync(new RecoveryPaged(), () => source);
 		Assert.Equal(["a"], await paged.ToListAsync());
 		await paged.DisposeAsync();

@@ -57,7 +57,7 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 				HandlerOptions options = PipelineServices.Options(provider);
 
 				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+				PipelineOrdering.Sort(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders);
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 

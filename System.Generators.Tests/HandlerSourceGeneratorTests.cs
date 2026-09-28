@@ -441,6 +441,63 @@ public sealed class HandlerSourceGeneratorTests
 	}
 
 	[Fact]
+	public void PrivateNestedRequest_IsNeverReferenced()
+	{
+		const string source = Usings + """
+			namespace Nested;
+
+			public sealed record Visible : IRequest<string>;
+
+			public sealed class VisibleHandler : IRequestHandler<Visible, string>
+			{
+				public ValueTask<string> HandleAsync(Visible request, CancellationToken cancellationToken = default) => new("v");
+			}
+
+			public class Tests
+			{
+				private sealed record Ping : IRequest<string>;
+
+				private sealed class PingHandler : IRequestHandler<Ping, string>
+				{
+					public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Nested");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("Tests.Ping", run.Output);
+		Assert.Contains("AddXExceptionBehavior<global::Nested.Visible, string>(services)", run.Output);
+		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
+		Assert.Contains("PingHandler", skipped.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PartialHandler_WithTheBaseListOnALaterPart_IsRegistered()
+	{
+		const string source = Usings + """
+			namespace Partial;
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed partial class PingHandler
+			{
+			}
+
+			public sealed partial class PingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Partial");
+
+		Assert.Empty(run.Errors);
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(run.Output, System.Text.RegularExpressions.Regex.Escape("global::Partial.PingHandler>(services)")));
+	}
+
+	[Fact]
 	public void AbstractHandler_IsSkipped()
 	{
 		const string source = Usings + """

@@ -36,9 +36,11 @@ public sealed partial class HandlerSourceGenerator
 				return null;
 			}
 
-			// A partial type is parsed once, from its first declaration.
+			// A partial type is parsed once, from its first declaration that the syntax filter passes (one with a base
+			// list: the others never reach this method).
 			ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
-			if (declarations.Length > 1 && declarations[0].GetSyntax(cancellationToken) != context.Node)
+			if (declarations.Length > 1
+				&& declarations.Select(declaration => declaration.GetSyntax(cancellationToken)).First(IsCandidate) != context.Node)
 			{
 				return null;
 			}
@@ -53,8 +55,11 @@ public sealed partial class HandlerSourceGenerator
 
 			if (concrete && !open)
 			{
-				requests.AddRange(RequestsOf(type, location));
+				// A request generated code cannot name (a private nested record, say) is never referenced.
+				requests.AddRange(RequestsOf(type, location).Where(IsAccessible));
 			}
+
+			bool hidden = false;
 
 			foreach (INamedTypeSymbol contract in type.AllInterfaces)
 			{
@@ -79,21 +84,25 @@ public sealed partial class HandlerSourceGenerator
 				ITypeSymbol? responseType = contract.TypeArguments.Length > 1 ? contract.TypeArguments[1] : null;
 				RequestModel? request = RequestFor(requestType, responseType, shape);
 
-				if (request is not null)
+				if (request is not null && !IsAccessible(request))
+				{
+					hidden = true;
+				}
+				else if (request is not null)
 				{
 					requests.Add(request);
 					services.Add(new ServiceModel(kind, request, Format(type), location));
 				}
 			}
 
-			if (services.Count == 0 && openBehaviors.Count == 0 && requests.Count == 0)
+			if (services.Count == 0 && openBehaviors.Count == 0 && requests.Count == 0 && !hidden)
 			{
 				return null;
 			}
 
 			string name = type.ToDisplayString(NameFormat);
 
-			if ((services.Count > 0 || openBehaviors.Count > 0) && !IsAccessible(type))
+			if (hidden || ((services.Count > 0 || openBehaviors.Count > 0) && !IsAccessible(type)))
 			{
 				return new TypeModel(name, default, default, default, location);
 			}
@@ -242,7 +251,8 @@ public sealed partial class HandlerSourceGenerator
 				new EquatableArray<string>(convertible.ToImmutable()),
 				type.IsReferenceType,
 				type.IsValueType,
-				constructible);
+				constructible,
+				IsAccessible(type));
 		}
 
 		/// <summary>
@@ -286,6 +296,18 @@ public sealed partial class HandlerSourceGenerator
 				new EquatableArray<TypeParameterModel>(parameters),
 				location);
 		}
+
+		private static bool IsAccessible(RequestModel request) =>
+			request.Request.IsAccessible && request.Response is not { IsAccessible: false };
+
+		/// <summary>Whether generated code in the assembly can name <paramref name="type"/>, type arguments included.</summary>
+		private static bool IsAccessible(ITypeSymbol type) =>
+			type switch
+			{
+				IArrayTypeSymbol array => IsAccessible(array.ElementType),
+				INamedTypeSymbol named => IsAccessible(named) && named.TypeArguments.All(IsAccessible),
+				_ => true,
+			};
 
 		private static bool IsAccessible(INamedTypeSymbol type)
 		{

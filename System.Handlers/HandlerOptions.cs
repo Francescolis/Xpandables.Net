@@ -38,6 +38,8 @@ public sealed record HandlerOptions
 	/// </list>
 	/// <para>Authorization runs before caching, so a cached response is never returned to a caller who is not
 	/// authorized. Behaviors not listed run after these, in registration order. No pre- or post-behavior is ordered.</para>
+	/// <para>Custom options do not need to repeat these entries: a behavior that <see cref="BehaviorOrders"/> does not
+	/// match keeps its order from this default.</para>
 	/// </remarks>
 	public static HandlerOptions Default { get; } = new()
 	{

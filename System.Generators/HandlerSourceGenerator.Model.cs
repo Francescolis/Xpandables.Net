@@ -88,7 +88,8 @@ public sealed partial class HandlerSourceGenerator
 		EquatableArray<string> ConvertibleTo,
 		bool IsReferenceType,
 		bool IsValueType,
-		bool HasParameterlessConstructor);
+		bool HasParameterlessConstructor,
+		bool IsAccessible);
 
 	/// <summary>One shape of one request type.</summary>
 	/// <param name="Shape">The shape.</param>

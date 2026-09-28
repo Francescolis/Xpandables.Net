@@ -127,7 +127,7 @@ public sealed class MaskingPostBehavior : IPipelinePostBehavior<GetOrderQuery, O
 
 | Behavior | Applies to | What it does |
 |----------|------------|--------------|
-| `ExceptionBehavior<>`, `ExceptionBehavior<,>`, `StreamExceptionBehavior<,>`, `PagedExceptionBehavior<,>` | every request | Hands a failure to the request's `IRequestHandlerException<…>`, whose result becomes the response (streams end with that one item). A cancellation of the request is never handed over; an exception the handler throws propagates unchanged; without a handler the original exception propagates with its stack trace. |
+| `ExceptionBehavior<>`, `ExceptionBehavior<,>`, `StreamExceptionBehavior<,>`, `PagedExceptionBehavior<,>` | every request | Hands a failure to the request's `IRequestHandlerException<…>`, whose result becomes the response (streams end with that one item). A cancellation of the request is never handed over; an exception the handler throws propagates unchanged; without a handler the original exception propagates with its stack trace (streams pass through untouched). |
 | `AuthorizationBehavior<>`, `AuthorizationBehavior<,>`, `StreamAuthorizationBehavior<,>`, `PagedAuthorizationBehavior<,>` | `IAuthorizedRequest` | Unauthenticated caller → `AuthenticationException` (401). Caller holding none of `RequiredRoles` → `UnauthorizedAccessException` (403). A `PolicyName` is evaluated by the registered `IPipelinePolicyEvaluator`; without one the request is denied (403). |
 | `CachingBehavior<>`, `CachingBehavior<,>` | `ICacheableRequest` (void and response) | Caches the response in `IMemoryCache` under `"{request type}:{CacheKey}"` for `AbsoluteExpirationRelativeToNow`, when `ShouldCache(response)` allows it (by default, anything but a failed `Result`, `null` included). For a void request, a repeated request within the window is skipped (de-duplication). |
 
@@ -153,7 +153,8 @@ public sealed class OrderPolicyEvaluator : IPipelinePolicyEvaluator
 }
 ```
 
-For streams and paged streams, authentication and roles are checked when the stream is created; a policy is
+For streams and paged streams, authentication and roles are checked when the pipeline is composed — when the stream
+is created, or on the first `MoveNextAsync` (or `GetPaginationAsync`) when the request has pre-behaviors; a policy is
 evaluated on the first `MoveNextAsync` (or `GetPaginationAsync`), before the handler's sequence is requested.
 
 ### Caching
@@ -217,7 +218,8 @@ registration order. The default order, for every shape:
 | 30 | caching behaviors |
 | 40 | a behavior named `DataUnitOfWorkBehavior` |
 
-Authorization runs before caching, so a cached response is never returned to a caller who is not authorized. To
+Authorization runs before caching, so a cached response is never returned to a caller who is not authorized; custom
+options keep these defaults for every behavior they do not list. To
 change the order, register options; match a behavior by type (a generic type definition matches every closed form)
 or, for a type you cannot reference, by simple name:
 

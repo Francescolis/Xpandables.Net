@@ -37,19 +37,31 @@ internal static class PipelineOrdering
 	/// <typeparam name="TBehavior">The behavior type.</typeparam>
 	/// <param name="behaviors">The behaviors to sort, in registration order.</param>
 	/// <param name="orders">The configured orders to match behavior types, then type names, against.</param>
+	/// <param name="defaults">
+	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors keep
+	/// their relative order (authorization before caching) under options that do not list them.
+	/// </param>
 	internal static void Sort<TBehavior>(
 		TBehavior[] behaviors,
-		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders)
+		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
+		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults = null)
 		where TBehavior : class
 	{
+		if (ReferenceEquals(defaults, orders))
+		{
+			defaults = null;
+		}
+
 		// Nothing to reorder, or nothing configured to reorder it by.
-		if (behaviors.Length < 2 || orders.Count == 0)
+		if (behaviors.Length < 2 || (orders.Count == 0 && (defaults is null || defaults.Count == 0)))
 		{
 			return;
 		}
 
 		IReadOnlyList<HandlerOptions.PipelineOrder> ordered =
 			orders as IReadOnlyList<HandlerOptions.PipelineOrder> ?? [.. orders];
+		IReadOnlyList<HandlerOptions.PipelineOrder> fallback =
+			defaults as IReadOnlyList<HandlerOptions.PipelineOrder> ?? [.. defaults ?? []];
 
 		Span<int> keys = behaviors.Length <= StackKeyCapacity
 			? stackalloc int[StackKeyCapacity]
@@ -60,7 +72,9 @@ internal static class PipelineOrdering
 		// The order of a behavior is resolved once per behavior, not once per comparison.
 		for (int i = 0; i < behaviors.Length; i++)
 		{
-			keys[i] = GetOrder(ordered, behaviors[i].GetType());
+			Type behaviorType = behaviors[i].GetType();
+			int order = GetOrder(ordered, behaviorType);
+			keys[i] = order == int.MaxValue ? GetOrder(fallback, behaviorType) : order;
 		}
 
 		// Insertion sort: allocation-free, stable (so registration order breaks ties),

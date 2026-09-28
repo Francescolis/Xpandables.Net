@@ -300,6 +300,10 @@
 - **Changed** documentation: the README of Xpandables.Handlers is rewritten (every sample compiles), the handler section
   of the Xpandables.Generators README describes the new output, and the `CA1711`/`CA1033` suppressions carry a
   justification.
+- **Fixed** (final review) custom `HandlerOptions` that did not list the built-ins lost their order: every behavior the
+  options do not match now keeps its `HandlerOptions.Default` order. The stream and paged exception behaviors pass the
+  handler's sequence through when no exception handler is registered. The generator no longer references a private
+  nested request (CS0122) and no longer drops a partial handler whose base list is on a later declaration.
 
 ## v10.0.15 - 2026-09-12
 

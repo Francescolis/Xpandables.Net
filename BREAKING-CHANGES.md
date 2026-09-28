@@ -804,6 +804,7 @@ meant to. Code that caught a missing-handler exception around the enumeration ca
 |---|---|
 | `HandlerOptions.Default`: `ExceptionBehavior` 0, `CachingBehavior` 1, `AuthorizationBehavior` 2 (matched by simple name) | Exception behaviors 0, authorization behaviors 10, `ValidationBehavior` 20, caching behaviors 30, `DataUnitOfWorkBehavior` 40 |
 | `StreamExceptionBehavior`, `PagedExceptionBehavior`, `StreamAuthorizationBehavior`, `PagedAuthorizationBehavior` unordered (registration order) | Ordered with their request counterparts (exception 0, authorization 10) |
+| Custom `HandlerOptions` that did not list the built-ins ran them in registration order (caching could run before authorization) | A behavior the custom options do not match keeps its order from `HandlerOptions.Default` |
 | `PipelineOrder` matched a behavior by simple type name only | `PipelineOrder.BehaviorType` matches a type or generic type definition; `PipelineName` is the fallback |
 | `HandlerOptions.BehaviorOrders`, `PreBehaviorOrders`, `PostBehaviorOrders` and `PipelineOrder.PipelineName` were `required` | None is `required`; `PipelineName` is `string?` |
 
@@ -835,7 +836,7 @@ version.
 |---|---|
 | No principal, or a principal that is not authenticated → `UnauthorizedAccessException` (403 through `GetHttpStatusCode`) | `System.Security.Authentication.AuthenticationException` (401) |
 | `IAuthorizedRequest.PolicyName` was ignored: the request ran | The policy is evaluated by the registered `IPipelinePolicyEvaluator`; no evaluator, or an evaluator returning `false` → `UnauthorizedAccessException` (403) |
-| Stream and paged authorization threw at the call | Authentication and roles still throw at the call; a policy is evaluated on the first `MoveNextAsync` (paged: or `GetPaginationAsync`) |
+| Stream and paged authorization threw at the call | Authentication and roles still throw when the pipeline is composed — at the call, or on the first `MoveNextAsync` (paged: or `GetPaginationAsync`) when the request has pre-behaviors; a policy is evaluated on the first `MoveNextAsync` (paged: or `GetPaginationAsync`) |
 
 The missing-role case still throws `UnauthorizedAccessException` (403). Roles are checked before the policy. The four
 authorization behaviors gain a constructor `(IPipelinePrincipalAccessor, IPipelinePolicyEvaluator? = null)`; the
@@ -856,7 +857,7 @@ request that sets `PolicyName` needs an `IPipelinePolicyEvaluator` registration 
 | An `OperationCanceledException` of a cancelled request went to `IRequestHandlerException`, whose fallback became the response | It propagates: a cancelled request stays cancelled. An `OperationCanceledException` while the request's token is not cancelled (an inner timeout) is still routed |
 | An exception thrown by the exception handler was wrapped: `AggregateException(handlerException, original)` | The handler's exception propagates unchanged; a handler that rethrows the original gets the original with its stack trace |
 | `ArgumentNullException` bypassed the exception handler | It is routed like any other exception (the behavior's own argument checks still throw before the pipeline runs) |
-| Stream/paged: without a handler, the original was rethrown with `throw exception;` (stack trace lost); a failing `GetAsyncEnumerator` was not recovered | The original is rethrown with its stack trace; a failing `GetAsyncEnumerator` is recovered like a failing `MoveNextAsync` |
+| Stream/paged: without an exception handler, a failure at the call was deferred to the enumeration (the paged result then reported one item), and the original was rethrown with `throw exception;` (stack trace lost); a failing `GetAsyncEnumerator` was not recovered | Without an exception handler the behavior passes the handler's sequence through: a failure at the call throws at the call, the pagination is the source's, the stack trace is kept. With one, a failing `GetAsyncEnumerator` is recovered like a failing `MoveNextAsync` |
 | `PagedExceptionBehavior` never disposed its source | Disposing its result disposes the source, once |
 
 **Why.** A cancelled request answered with a fallback hid the cancellation from the caller. The `AggregateException`

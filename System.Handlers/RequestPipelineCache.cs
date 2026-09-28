@@ -56,7 +56,7 @@ internal static class RequestPipelineCache<TRequest>
 				HandlerOptions options = PipelineServices.Options(provider);
 
 				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+				PipelineOrdering.Sort(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders);
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 
@@ -141,7 +141,7 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 				HandlerOptions options = PipelineServices.Options(provider);
 
 				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-				PipelineOrdering.Sort(behaviors, options.BehaviorOrders);
+				PipelineOrdering.Sort(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders);
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 

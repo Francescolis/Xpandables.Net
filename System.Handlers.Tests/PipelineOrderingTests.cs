@@ -31,6 +31,27 @@ public sealed class PipelineOrderingTests
 	}
 
 	[Fact]
+	public async Task CustomOptions_WithoutBuiltInEntries_StillAuthorizeBeforeCaching()
+	{
+		var principal = new SwitchablePrincipalAccessor { Principal = SwitchablePrincipalAccessor.Admin };
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddXHandlerOptions(new HandlerOptions { BehaviorOrders = [new() { PipelineName = "Unrelated", Order = 1 }] });
+		services.AddSingleton<IPipelinePrincipalAccessor>(principal);
+		services.AddXCachingBehavior<SecretQuery, string>();
+		services.AddXAuthorizationBehavior<SecretQuery, string>();
+		services.AddXRequestHandler<SecretQuery, string, SecretQueryHandler>();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		string first = await provider.GetRequiredService<IMediator>().SendAsync<SecretQuery, string>(new SecretQuery());
+		principal.Principal = null;
+
+		Assert.Equal("SECRET", first);
+		await Assert.ThrowsAsync<System.Security.Authentication.AuthenticationException>(async () =>
+			await provider.GetRequiredService<IMediator>().SendAsync<SecretQuery, string>(new SecretQuery()));
+	}
+
+	[Fact]
 	public async Task StreamBuiltIns_AreOrderedExceptionFirst()
 	{
 		var services = new ServiceCollection();
