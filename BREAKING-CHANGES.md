@@ -4,7 +4,7 @@
 
 Xpandables.Net and Xpandables.Generators 10.1.0 (System.Net review), then Xpandables.AsyncPaged 10.1.0
 (System.AsyncPaged review), then Xpandables.Handlers 10.1.0 (System.Handlers review), then Xpandables.Data 10.1.0 (System.Data review, parts
-D1 and D2): each library's entries
+D1, D2 and D3a): each library's entries
 follow the previous one's and their titles name the package they change. Other libraries of the repository that depend on a changed API are listed in
 [docs/superpowers/pending-adjustments.md](docs/superpowers/pending-adjustments.md).
 
@@ -1177,6 +1177,89 @@ injected repositories wrote.
 
 **Migration.** Remove workarounds that combined interceptors by hand. An interceptor registered directly as
 `IDataCommandInterceptor` (without `AddXDataCommandInterceptor`) becomes a member of the chain.
+
+### Entities and raw-SQL results are data records: `[DataRecord]` (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| Any class with public properties was read and written by reflection (constructors, setters and attributes discovered at run time, setters compiled) | A type is read or written only when it is a data record: `[DataRecord]` on the type, or `[assembly: DataRecord(typeof(T))]`; the generator emits its metadata and row reader at build time |
+| An undeclared entity or raw-SQL result type worked | It throws `InvalidOperationException`: `'T' is not a data record: mark it [DataRecord] or add [assembly: DataRecord(typeof(T))].` |
+| A property of any type was a column unless `[NotMapped]` | A property whose type is not a column type is a build error (`XDR002`) unless `[NotMapped]` |
+
+Projections (anonymous types, DTOs, scalars) need no declaration.
+
+**Why.** Xpandables.Data is AOT-compliant by design: nothing about a type is discovered at run time, so the library
+behaves the same whether or not the application is trimmed or published with Native AOT.
+
+**Migration.** Mark each entity and each type read with `QueryRawAsync<T>(sql)` `[DataRecord]`; list types you do not
+own with `[assembly: DataRecord(typeof(T))]`. Fix the `XDR001`–`XDR004` build errors the generator reports.
+
+### Trimming and AOT annotations removed from the public API (Xpandables.Data)
+
+Every `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]` of Xpandables.Data is gone, with every
+`[DynamicallyAccessedMembers]` except `PublicConstructors` on the implementation types handed to the DI container. This
+reverses the D1 entry *Abstractions-only dependencies; trimming requirements on the members that map rows*.
+
+**Why.** Nothing reflects over user types any more (see the entry above).
+
+**Migration.** Callers: nothing to do; remove annotations and suppressions you added around Xpandables.Data calls.
+Implementers of `IDataSqlMapper`, `IDataSqlBuilder`, `IDataRepository<TData>` or `IDataUnitOfWork` remove them from their
+implementations too (mismatched annotations are trim warnings).
+
+### `DataSqlBuilderBase.IsDatabaseGeneratedIdentity` takes the column metadata (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `protected virtual bool IsDatabaseGeneratedIdentity(PropertyInfo property)` | `protected virtual bool IsDatabaseGeneratedIdentity(DataColumnMetadata column)` |
+
+**Why.** The builder reads columns from the generated metadata, not from `PropertyInfo`.
+
+**Migration.** Override the new signature; `column.PropertyName`, `column.ColumnName` and `column.Generation` replace the
+`PropertyInfo` and its `[DatabaseGenerated]` attribute.
+
+### Assembly scanning `AddXDataRepositories(lifetime, assemblies)` removed (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `services.AddXDataRepositories(ServiceLifetime.Scoped, typeof(OrderRepository).Assembly)` | `services.AddXDataRepositoriesGenerated(ServiceLifetime.Scoped)`, generated in the assembly that declares the repositories |
+
+The generated method registers each sealed, non-generic repository class under each of its repository interfaces with
+`TryAdd`, as the scanning did. `AddXDataRepositories(lifetime, (interface, implementation)[])` is unchanged.
+
+**Why.** Scanning enumerated assemblies and interfaces by reflection, which trimming cannot follow.
+
+**Migration.** Call `AddXDataRepositoriesGenerated` from the assembly that declares the repositories (an assembly
+that declares none has no such method).
+
+### `IDataRepository<TData>` and `IDataSqlBuilder` gain update and delete by entity (Xpandables.Data)
+
+New members: `IDataRepository<TData>.UpdateAsync(TData entity, CancellationToken)` and
+`DeleteAsync(TData entity, CancellationToken)`, `IDataSqlBuilder.BuildUpdateByKey<TEntity>(TEntity)` and
+`BuildDeleteByKey<TEntity>(TEntity)`, implemented by `DataRepository<TData>` and `DataSqlBuilderBase`. They match the
+row by its keys and concurrency tokens and throw `DBConcurrencyException` when no row matches.
+
+**Why.** Updating an entity by key with optimistic concurrency needed a hand-written predicate and updater.
+
+**Migration.** A class implementing the interfaces directly implements the new members (forward to
+`DataRepository<TData>` / `DataSqlBuilderBase`); classes deriving from them need nothing.
+
+### Xpandables.Data depends on Xpandables.Generators, which is no longer a development dependency (Xpandables.Data, Xpandables.Generators)
+
+Installing Xpandables.Data brings Xpandables.Generators with its analyzers, so `[DataRecord]` and `[DataQueryArgs]`
+generation needs no second package. Xpandables.Generators is a normal dependency (`DevelopmentDependency` removed): a
+project that references it passes it on to its own consumers.
+
+**Why.** The library relies on generated code; its consumers must get the generator with it.
+
+**Migration.** Remove an explicit Xpandables.Generators reference that only served Xpandables.Data (keep it to pin a
+version). A project that referenced Xpandables.Generators and does not want its own consumers to get it adds
+`PrivateAssets="all"` to that reference.
+
+### A selector with an entity inside `new { … }` is evaluated on the client (Xpandables.Data)
+
+`Select(o => new { Order = o, o.Id })` was classified as translatable, and the SQL builder then failed on the entity
+argument. Such a selector is now evaluated on the client — all entity columns are selected and the selector runs on the
+materialised entity — as a member initializer with an entity argument already was.
 
 ## 10.0.15
 

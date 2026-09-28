@@ -435,6 +435,37 @@
   registered interceptor joins the chain instead of being replaced; `DataConnectionFactoryProvider` builds each factory
   once and disposes them with itself.
 
+### Xpandables.Data — System.Data review (D3a)
+
+- **Changed** entities and raw-SQL result types are data records: `[DataRecord]` on the type, or
+  `[assembly: DataRecord(typeof(T))]`. Xpandables.Generators generates each record's `DataRecordMetadata<T>` (table,
+  columns, keys, constructors, row reader) and a module initializer registers it in `DataRecords`; nothing is
+  discovered by reflection. Build errors `XDR001`–`XDR004`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `DataRecordAttribute`, `DataRecords`, `DataRecordMetadata`/`DataRecordMetadata<T>`, `DataColumnMetadata`,
+  `DataColumnGeneration`, `DataConstructorMetadata`, `DataRecordPlan` and `DataRecordValue`.
+- **Changed** the mapper reads records through their generated readers, with the constructor and column ordinals
+  resolved once per reader; projections to anonymous types and DTOs are compiled from the selector alone (server
+  projections read their columns by position) and cached by selector shape, with constants passed as arguments, so a
+  query rebuilt on every call compiles once per shape. The reflection mapper is removed.
+- **Changed** the SQL builders take tables, columns, identities and parameter values from the generated metadata;
+  `IsDatabaseGeneratedIdentity(DataColumnMetadata)`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** no public member requires unreferenced or dynamic code; `[DynamicallyAccessedMembers]` remains only as
+  `PublicConstructors` on DI implementation types. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** `IDataRepository<TData>.UpdateAsync(entity)`/`DeleteAsync(entity)` and
+  `IDataSqlBuilder.BuildUpdateByKey`/`BuildDeleteByKey`: match by every key and concurrency token; a `[ConcurrencyCheck]`
+  `int`/`long` version is incremented in the row and on the entity; no matching row throws `DBConcurrencyException`.
+  Verified on PostgreSQL, MySQL and SQL Server (`rowversion`).
+- **Changed** the 36 `CompiledDataQueryExtensions` overloads are generated at build time (same public API).
+- **Changed** `AddXDataRepositories(lifetime, assemblies)` is replaced by the generated
+  `AddXDataRepositoriesGenerated(lifetime)`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** Xpandables.Data depends on Xpandables.Generators (analyzers included); Xpandables.Generators is no longer a
+  development dependency. Verified by packing both and publishing a Native AOT consumer that references Xpandables.Data
+  only: generated metadata, 0 trimming or AOT warnings, correct results.
+- **Fixed** under Native AOT, a compiled-query argument slot's nullability no longer calls `NullabilityInfoContext`
+  (disabled in trimmed applications): the slot is treated as nullable, which gives the NULL-safe comparison.
+- **Fixed** `Select(o => new { Order = o, o.Id })` failed in the SQL builder; a selector with an entity argument inside
+  `new { }` is evaluated on the client.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object

@@ -29,6 +29,9 @@ A connection string read from configuration names its provider with `Provider=` 
 `Host=db;Database=shop;Provider=Npgsql`); the keyword is removed before the string reaches the driver, and a string
 without it is rejected rather than handed to SQL Server's client.
 
+The package brings **Xpandables.Generators**: the code for `[DataRecord]` and `[DataQueryArgs]` types is generated when
+the application builds. There is nothing else to install.
+
 ## Supported Providers
 
 | Dialect | Builder | Identifier quoting | Pagination |
@@ -190,7 +193,7 @@ await foreach (ProductDto dto in repository.QueryAsync(ActiveAbove, new ProductF
 }
 ```
 
-The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours — a `partial` type marked `[DataQueryArgs]`, a positional `record` being the natural fit — and the `Xpandables.Generators` package emits everything the machinery needs: the `IDataQueryArgs` implementation, `ReadSlots()`, and a registration of the slot order with a placeholder factory that calls the real constructor. Nothing about the type is discovered at run time, so there is no reflection to trim and no behaviour that differs under Native AOT. A type written without the generator is registered by hand with `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile`. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
+The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours — a `partial` type marked `[DataQueryArgs]`, a positional `record` being the natural fit — and Xpandables.Generators (a dependency of this package) emits everything the machinery needs: the `IDataQueryArgs` implementation, `ReadSlots()`, and a registration of the slot order with a placeholder factory that calls the real constructor. Nothing about the type is discovered at run time, so there is no reflection to trim and no behaviour that differs under Native AOT. A type written without the generator is registered by hand with `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile`. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
 
 ```csharp
 DataQuery.Compile<Product, decimal, ProductDto>(args =>
@@ -224,9 +227,55 @@ The second pair also applies to a plain `DataQuery` kept in a `static readonly` 
 
 Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`) costs about 40 ns whether `ReadSlots()` is generated or hand-written; the 400 B allocated are the array and the boxed values, which `DbParameter.Value` needs anyway. An earlier reflection-based reader measured 108 ns for the same record and was removed, along with its Native AOT hazards.
 
+## Data Records
+
+Every type the library reads from or writes to a table — an entity, or a type read from raw SQL — is a data record,
+declared with `[DataRecord]`:
+
+```csharp
+[DataRecord]
+[Table("Orders", Schema = "sales")]
+public sealed class Order
+{
+    [Key, DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+    public int Id { get; set; }
+
+    public string Customer { get; set; } = "";
+
+    [ConcurrencyCheck]
+    public int Version { get; set; }
+}
+
+// A type you do not own:
+[assembly: DataRecord(typeof(ThirdParty.Customer))]
+```
+
+Xpandables.Generators reads the attributes when the project builds and generates the record's metadata — table,
+columns, keys, constructors — and its row reader, registered by a module initializer. Nothing is discovered by
+reflection at run time, so the library behaves the same whether or not the application is trimmed or published with
+Native AOT. Using a type that is not a data record throws `InvalidOperationException`
+(`'Order' is not a data record: mark it [DataRecord] or add [assembly: DataRecord(typeof(Order))].`). Declare an
+assembly-level record in the assembly that uses it: its registration runs when that assembly's code first runs.
+
+The type does not need to be `partial`: the reader calls a public constructor, assigns settable properties, and reaches
+`init`, `required` and non-public setters through `UnsafeAccessor`. The generator reports at build time:
+
+| Id | When |
+|---|---|
+| `XDR001` | the type has no public constructor the reader can call |
+| `XDR002` | a mapped property's type is not a column type (mark it `[NotMapped]`) |
+| `XDR003` | the type is generic, abstract or static, or generated code cannot reach it (a private nested or file-local type) |
+| `XDR004` | a `[ConcurrencyCheck]` property is not an `int`/`long` with a `set` accessor, or is declared on a struct |
+
+Projections — anonymous types, DTOs — need no declaration: they are built from the selector itself. In a trimmed or
+Native AOT application prefer a constructor (`Select(o => new OrderView(o.Id, o.Customer))`): the C# compiler builds an
+anonymous type or an object initializer in an expression tree with `Expression.New(…, members)` and
+`Expression.Bind(…)`, which .NET marks `[RequiresUnreferencedCode]`, so the warning appears in your own code whatever
+the LINQ provider; the query still runs.
+
 ## Table and Column Metadata
 
-`TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name, and the builder and the mapper resolve columns with the same rule: the `[Column]` name first, then the property name; a `[NotMapped]` property is never selected nor bound. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it. Inserts skip `[DatabaseGenerated(Identity)]`, `[DatabaseGenerated(Computed)]` and `[Timestamp]` columns.
+`TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name, and the builder and the mapper resolve columns with the same rule: the `[Column]` name first, then the property name; a `[NotMapped]` property is never selected nor bound. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it. Inserts skip `[DatabaseGenerated(Identity)]`, `[DatabaseGenerated(Computed)]` and `[Timestamp]` columns. `[Key]` marks the key — several properties for a composite key — and without one a property named `Id` is the key. A column's nullability comes from the nullable annotations (`[Required]` makes it non-nullable; a reference type in a `#nullable disable` context is nullable).
 
 An enum is stored as its underlying integer, or as its name in a text column declared with `TypeName`:
 
@@ -241,7 +290,7 @@ public sealed class Account
 
 The SQL builder uses this metadata consistently for predicates, joins, inserts, updates, and `Contains` values.
 
-A row maps to a scalar (primitives, enums, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `byte[]`, `Int128`, `UInt128`, `Half`, and their nullable forms) or to a type whose constructor parameters and writable properties match the columns. A result type that receives no column throws `InvalidOperationException`; a `NULL` for a non-nullable value-type constructor parameter, and any value that cannot be converted, throw `InvalidCastException`.
+A row maps to a scalar (primitives, enums, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `byte[]`, `Int128`, `UInt128`, `Half`, and their nullable forms) or to a data record whose constructor parameters and writable properties match the columns; a `NULL` column leaves the property's initial value. A result type that receives no column throws `InvalidOperationException`; a `NULL` for a non-nullable value-type constructor parameter, and any value that cannot be converted, throw `InvalidCastException`.
 
 ## Repository Operations
 
@@ -278,6 +327,24 @@ inserts and identity retrieval:
 
 An `IDataCommandInterceptor` observes every command: an exception it throws is written to `System.Diagnostics.Trace`
 and never changes the command's outcome.
+
+### Update and delete by entity
+
+```csharp
+Order order = await repository.QuerySingleAsync(DataQuery.For<Order>().Where(o => o.Id == id).Build());
+order.Customer = "Ann";
+
+// UPDATE "sales"."Orders" SET "Customer" = @p0, "Version" = "Version" + 1 WHERE "Id" = @p1 AND "Version" = @p2
+await repository.UpdateAsync(order, cancellationToken);
+await repository.DeleteAsync(order, cancellationToken);
+```
+
+The row is matched by every key and every concurrency token the entity holds. A `[ConcurrencyCheck]` column is a
+version number (`int` or `long`): the statement increments it and, on success, the repository increments the entity's,
+so the same instance can be updated again. A `[Timestamp]` row version is written by the database and not refreshed on
+the entity: read the entity again before updating it a second time. When no row matches — it was deleted, or changed
+since it was read — the call throws `DBConcurrencyException`. A record without a key throws `InvalidOperationException`
+before any SQL runs.
 
 ## Unit of Work and Transactions
 
@@ -356,6 +423,10 @@ Exactly one `Use…` call is required. The individual `AddXData*` methods (`AddX
 `AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor. The repository overloads that
 take a scope factory give their repository its own connection, outside the unit of work.
 
+An assembly that declares repository classes (`sealed class OrderRepository : DataRepository<Order>, IOrderRepository`)
+gets a generated `services.AddXDataRepositoriesGenerated(lifetime)` that registers each under its repository
+interfaces, unless one is already registered.
+
 ### Multiple databases
 
 Register each additional database under a key; every service it registers is keyed, so it never shares a scope, a
@@ -392,12 +463,13 @@ parameter values never are.
 
 ### Trimming and Native AOT
 
-Building SQL is AOT-safe: the builders translate expression trees without generating code, and `DataQuery.For` keeps
-the `decimal` operators a predicate such as `p => p.Price > 15m` needs. Materialising rows still goes through a
-reflection mapper, so the members that do it — `QueryAsync`, `QueryPagedAsync`, `QueryFirst*`, `QuerySingle*`,
-`QueryRawAsync` without a mapper, and the compiled-query extensions — carry `[RequiresUnreferencedCode]` and
-`[RequiresDynamicCode]`, as do the DI methods that register the mapper, repositories and units of work. Inserts,
-updates, deletes, counts, `ExistsAsync` and `QueryRawAsync(sql, mapper)` do not.
+Xpandables.Data is trim- and AOT-safe by design: no public member requires unreferenced or dynamic code, and the
+library behaves the same whether or not the application is published with Native AOT. Records are read and written by
+generated code; a projection compiles its selector once per shape (interpreted under Native AOT); the builders translate
+expression trees without generating code, and `DataQuery.For` keeps the `decimal` operators a predicate such as
+`p => p.Price > 15m` needs; repository registrations and the compiled-query overloads are generated. The only warnings a
+trimmed application can see come from its own expression trees that build anonymous types or object initializers (see
+*Data Records*).
 
 ## Main Types
 
@@ -407,6 +479,7 @@ updates, deletes, counts, `ExistsAsync` and `QueryRawAsync(sql, mapper)` do not.
 - `DataTransaction`
 - `DataQuery`, `DataQuerySource`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
 - `DataUpdater<TEntity>`
+- `DataRecordAttribute`, `DataRecords`, `DataRecordMetadata<T>` and `DataRecordPlan`
 - `IDataSqlBuilder` and the five dialect builders
 - `DataSqlMapper`
 - `SqlQueryResult` and `SqlParameter`

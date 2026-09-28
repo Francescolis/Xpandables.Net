@@ -16,6 +16,9 @@
 **Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
 
 - **HandlerSourceGenerator** writes, for each assembly that declares request handlers or pipeline behaviors, `{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(HandlerBehaviors)`: every handler and behavior registered with closed types, the built-in behaviors per request — Native AOT safe, replacing the reflection-based `AddXRequestHandlers()`.
+- **DataRecordGenerator** generates, for each type marked `[DataRecord]` (or listed with `[assembly: DataRecord(typeof(T))]`), the `DataRecordMetadata<T>` Xpandables.Data reads and writes it with — table, columns, keys, constructors, a row reader — and a module initializer registering them.
+- **CompiledQueryOverloadGenerator** writes the compiled-query execution overloads of Xpandables.Data into the class carrying its internal marker; only Xpandables.Data has it.
+- **DataRepositoryRegistrationGenerator** writes `AddXDataRepositoriesGenerated(lifetime)` for an assembly that declares sealed repository classes, replacing assembly scanning.
 - **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
 - **ServiceRegistrationGenerator** replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net: from the `IAddService`, `IUseService`, `[CacheType]` and `IEvent` types it finds, it emits `AddXServicesGenerated()`, `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddXCacheTypesGenerated()`.
 - **PagedOperatorGenerator** is a repository tool, not a shipped generator: it writes the paged LINQ overloads of Xpandables.AsyncPaged. See [Paged operators](#-paged-operators-repository-tool).
@@ -24,7 +27,7 @@
 
 ## 🚀 Getting Started
 
-For **Xpandables.Data** compiled queries, mark a `partial` argument type `[DataQueryArgs]`; the generator emits its `IDataQueryArgs` implementation, `ReadSlots()` and constructor-based placeholder factory. See the Xpandables.Data README, section *Compiled Queries*.
+**Xpandables.Data** depends on this package, so its consumers get the data generators without referencing it: mark entities `[DataRecord]` and compiled-query argument types `[DataQueryArgs]`. See the Xpandables.Data README, sections *Data Records* and *Compiled Queries*. The Xpandables.Data diagnostics are `XDR001`–`XDR004` (data records) and `XDQ001`–`XDQ003` (argument types).
 
 ```bash
 dotnet add package Xpandables.Generators
@@ -165,8 +168,8 @@ of `System.Linq.AsyncEnumerable` it emits the same signature with an `IAsyncPage
 type, whose body calls the BCL operator and wraps the result.
 
 **It is not a registered generator.** The class carries no `[Generator]` attribute, so although the
-Xpandables.Generators package contains it, no consumer's compiler ever runs it, and no library of this repository
-references System.Generators. Xpandables.AsyncPaged builds from the committed files
+Xpandables.Generators package contains it, no consumer's compiler ever runs it, and System.AsyncPaged does not
+reference System.Generators. Xpandables.AsyncPaged builds from the committed files
 `System.AsyncPaged/System.Linq/Generated/{Class}.PagedOperators.g.cs`.
 
 **Who runs it: the drift test** in `System.Generators.Tests` (`PagedOperatorGeneratorTests`). It compiles the
@@ -210,6 +213,7 @@ the variable the test only compares, and fails on any difference.
 | Namespace | Type |
 |-----------|------|
 | `System.Handlers` | `HandlerSourceGenerator` (IIncrementalGenerator) |
+| `System.Data` | `DataRecordGenerator`, `DataQueryArgsGenerator`, `CompiledQueryOverloadGenerator`, `DataRepositoryRegistrationGenerator` (IIncrementalGenerator) |
 | `System.Composition` | `ServiceRegistrationGenerator` (IIncrementalGenerator) |
 | `System.Linq` | `PagedOperatorGenerator` (IIncrementalGenerator, not registered: never runs in a consumer build) |
 

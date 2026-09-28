@@ -305,6 +305,25 @@ Provide provider-agnostic SQL generation, connection management, and repository 
 └─────────────────────────────────────┘
 ```
 
+#### Generated Metadata
+
+Xpandables.Data reflects over no user type. Xpandables.Generators — a dependency of the package, so it runs in every
+consumer build — turns each `[DataRecord]` type into a `DataRecordMetadata<T>`:
+
+```
+[DataRecord] class Order ──build──▶ OrderDataRecordMetadata : DataRecordMetadata<Order>
+                                     (table, columns, keys, constructors, Read, GetValue, IncrementVersion)
+                                                   │ [ModuleInitializer]
+                                                   ▼
+                                              DataRecords  ◀── DataSqlBuilderBase (tables, columns, values)
+                                                           ◀── DataSqlMapper      (rows → records, per-reader DataRecordPlan)
+                                                           ◀── DataRepository     (update/delete by key)
+```
+
+Projections to other types (anonymous types, DTOs) are compiled from the selector alone and cached by the selector's
+shape; the compiled-query overloads and the repository registrations are generated too. The library therefore behaves
+the same whether or not the application is trimmed or published with Native AOT.
+
 #### SQL Builder Strategy
 
 **Why separate SQL builders per dialect?**

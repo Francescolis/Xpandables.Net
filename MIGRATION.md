@@ -103,7 +103,15 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | `QueryRawAsync<Dto>(sql)` whose columns match no property (an empty object per row before) | Alias the columns to the property names or use `[Column]` |
 | A record constructor parameter receiving `NULL` into a non-nullable value type | Declare the parameter nullable |
 | An interceptor that threw to veto a command | Validate before calling the repository; interceptor exceptions are traced and ignored |
-| Generic code over `IDataRepository<T>` in a trimmed or AOT application (IL2091/IL2026/IL3050 now) | Annotate `T` with `DynamicallyAccessedMembers(PublicConstructors \| PublicParameterlessConstructor \| PublicProperties)` and the calling member with `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]` |
+| Trimming annotations or suppressions added around Xpandables.Data calls | Remove them: nothing in Xpandables.Data requires unreferenced or dynamic code any more |
+| An entity or a `QueryRawAsync<T>(sql)` result type used without declaration (`'T' is not a data record` now) | Mark it `[DataRecord]`; for a type you do not own add `[assembly: DataRecord(typeof(T))]` |
+| A mapped property whose type is not a column type (`XDR002` at build time) | Mark it `[NotMapped]` |
+| A `[ConcurrencyCheck]` column that is not an `int`/`long` version (`XDR004`) | Use an `int`/`long` version, or `[Timestamp]` for a database row version |
+| `services.AddXDataRepositories(lifetime, assemblies)` | `services.AddXDataRepositoriesGenerated(lifetime)` in the assembly that declares the repositories |
+| A builder overriding `IsDatabaseGeneratedIdentity(PropertyInfo)` | Override `IsDatabaseGeneratedIdentity(DataColumnMetadata)` |
+| A class implementing `IDataRepository<T>` or `IDataSqlBuilder` directly | Implement `UpdateAsync(T)`/`DeleteAsync(T)` and `BuildUpdateByKey`/`BuildDeleteByKey` (forward to `DataRepository<T>`/`DataSqlBuilderBase`) |
+| A `Where`/`DataUpdater` written to update one entity by its id | `repository.UpdateAsync(entity)` / `DeleteAsync(entity)`, with `DBConcurrencyException` when the row changed |
+| An explicit `Xpandables.Generators` reference added for Xpandables.Data | Remove it: it comes with Xpandables.Data |
 | Relying on `QueryRawAsync(sql, selector)` mapping DTO columns by name | The selector now runs on the materialised entity; select the entity's columns |
 | A unit of work resolved from DI that you expected to have its own connection | It shares the request's `IDataConnectionScope` with injected repositories; register a repository with a scope factory to give it its own connection |
 | `AddXDataUnitOfWork()` relied on to register the logging interceptor | Add `AddXDataCommandInterceptor()` (or `DataBuilder.AddLogging()`) explicitly |
