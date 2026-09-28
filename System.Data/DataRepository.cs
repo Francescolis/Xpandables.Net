@@ -706,6 +706,46 @@ public class DataRepository<TData>(
 	}
 
 	/// <inheritdoc />
+	public virtual async Task UpdateAsync(TData entity, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(entity);
+
+		await ExecuteByKeyAsync(_sqlBuilder.BuildUpdateByKey(entity), entity, cancellationToken).ConfigureAwait(false);
+		DataRecords.Get<TData>().IncrementVersion(entity);
+	}
+
+	/// <inheritdoc />
+	public virtual async Task DeleteAsync(TData entity, CancellationToken cancellationToken = default)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(entity);
+
+		await ExecuteByKeyAsync(_sqlBuilder.BuildDeleteByKey(entity), entity, cancellationToken).ConfigureAwait(false);
+	}
+
+	private async Task ExecuteByKeyAsync(SqlQueryResult queryResult, TData entity, CancellationToken cancellationToken)
+	{
+		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
+		DbCommand command = ConnectionScope.CreateCommand(queryResult);
+		int affected;
+		await using (command.ConfigureAwait(false))
+		{
+			affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+		}
+
+		if (affected == 0)
+		{
+			DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
+			string key = string.Join(", ", metadata.Columns
+				.Select((column, index) => (column, index))
+				.Where(pair => pair.column.IsKey)
+				.Select(pair => $"{pair.column.PropertyName}={metadata.GetValue(entity, pair.index)}"));
+			throw new DBConcurrencyException($"The {typeof(TData).Name} with key {key} was modified or deleted by another user.");
+		}
+	}
+
+	/// <inheritdoc />
 	public virtual async Task<int> DeleteAsync(
 		IDataQuery<TData, TData> query,
 		CancellationToken cancellationToken = default)

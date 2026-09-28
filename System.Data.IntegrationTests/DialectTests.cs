@@ -56,6 +56,30 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		[.. (await measures.QueryAsync(DataQuery.For<Measure>().Where(predicate).Build()).ToListAsync()).Select(m => m.Id).Order()];
 
 	[Fact]
+	public async Task Version_UpdateAndStaleUpdate()
+	{
+		DialectDdl t = Db.Ddl;
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("Versioned", $"CREATE TABLE {q("Versioned")} ({q("Id")} {t.Int} PRIMARY KEY, {q("Name")} {t.Text} NOT NULL, {q("Version")} {t.Int} NOT NULL)");
+		DataRepository<Versioned> versioned = Db.Repository<Versioned>();
+		await versioned.InsertAsync(new Versioned { Id = 1, Name = "a" });
+		IDataQuery<Versioned, Versioned> byId = DataQuery.For<Versioned>().Where(v => v.Id == 1).Build();
+		Versioned mine = await versioned.QuerySingleAsync(byId);
+		Versioned theirs = await versioned.QuerySingleAsync(byId);
+
+		theirs.Name = "b";
+		await versioned.UpdateAsync(theirs);
+		mine.Name = "c";
+		await Assert.ThrowsAsync<DBConcurrencyException>(() => versioned.UpdateAsync(mine));
+		await Assert.ThrowsAsync<DBConcurrencyException>(() => versioned.DeleteAsync(mine));
+
+		Versioned stored = await versioned.QuerySingleAsync(byId);
+		Assert.Equal(("b", 1), (stored.Name, stored.Version));
+		await versioned.DeleteAsync(theirs);
+		Assert.Empty(await versioned.QueryAsync(byId).ToListAsync());
+	}
+
+	[Fact]
 	public async Task StringConcat_ComparesTheConcatenation() =>
 		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Name + "!" == "abc!" && m.Name + m.Nick == "abc"));
 
@@ -210,6 +234,19 @@ public sealed class PostgreSqlTests(PostgreSqlFixture db) : DialectTests<Postgre
 public sealed class MySqlTests(MySqlFixture db) : DialectTests<MySqlFixture>(db);
 
 public sealed class SqlServerTests(SqlServerFixture db) : DialectTests<SqlServerFixture>(db);
+
+[DataRecord]
+[Table("Versioned")]
+public sealed class Versioned
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public int Id { get; set; }
+
+	public string Name { get; set; } = "";
+
+	[System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+	public int Version { get; set; }
+}
 
 [Table("Samples")]
 [DataRecord]

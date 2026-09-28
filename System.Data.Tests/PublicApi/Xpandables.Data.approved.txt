@@ -676,6 +676,7 @@ namespace System.Data
         protected System.Data.IDataConnectionScope ConnectionScope { get; }
         public virtual System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> DeleteAsync(System.Data.IDataQuery<TData, TData> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task DeleteAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }
         public virtual System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
@@ -693,6 +694,7 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
         protected void ThrowIfDisposed() { }
+        public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public abstract class DataSqlBuilderBase : System.Data.IDataSqlBuilder
@@ -718,6 +720,8 @@ namespace System.Data
             where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildDelete<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
             where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity)
+            where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildExists<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildInsert<TEntity>(TEntity entity)
@@ -742,6 +746,8 @@ namespace System.Data
         protected virtual System.Collections.Generic.List<System.Data.DataSqlBuilderBase.TableBinding> BuildTableBindings<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> baseColumns)
             where TEntity :  class { }
         public virtual System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
             where TEntity :  class { }
         protected virtual System.Data.SqlParameter CreateSqlParameter(string name, object? value, System.Data.DataSqlBuilderBase.ColumnBinding? column) { }
         protected virtual string EscapeStringLiteral(string value) { }
@@ -1064,6 +1070,7 @@ namespace System.Data
     {
         System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> DeleteAsync(System.Data.IDataQuery<TData, TData> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task DeleteAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Threading.CancellationToken cancellationToken = default);
@@ -1078,6 +1085,7 @@ namespace System.Data
         System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default);
         System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default);
     }
     public interface IDataSqlBuilder
@@ -1086,6 +1094,8 @@ namespace System.Data
         System.Data.SqlQueryResult BuildCount<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildDelete<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildExists<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class;
@@ -1100,6 +1110,8 @@ namespace System.Data
         System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
             where TEntity :  class;
         System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
             where TEntity :  class;
     }
     public interface IDataSqlBuilderFactory

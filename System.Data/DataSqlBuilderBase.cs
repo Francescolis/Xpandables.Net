@@ -892,6 +892,100 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		return new SqlQueryResult(sql.ToString(), parameters);
 	}
 
+	/// <inheritdoc />
+	public virtual SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(entity);
+
+		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
+		ThrowIfKeyless(metadata);
+		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(typeof(TEntity));
+
+		var parameters = new List<SqlParameter>();
+		var set = new List<string>();
+		for (int i = 0; i < metadata.Columns.Count; i++)
+		{
+			DataColumnMetadata column = metadata.Columns[i];
+			string name = QuoteIdentifier(column.ColumnName);
+			if (column.IsConcurrencyToken && column.Generation == DataColumnGeneration.None)
+			{
+				// A [ConcurrencyCheck] version: the statement increments it, the repository increments the entity.
+				set.Add($"{name} = {name} + 1");
+			}
+			else if (!column.IsKey && !column.IsConcurrencyToken && column.Generation == DataColumnGeneration.None)
+			{
+				set.Add($"{name} = {AddParameter(parameters, metadata.GetValue(entity, i), bindings[column.PropertyName])}");
+			}
+		}
+
+		if (set.Count == 0)
+		{
+			throw new InvalidOperationException($"'{typeof(TEntity).Name}' has no column to update.");
+		}
+
+		string where = MatchByKey(metadata, entity, bindings, parameters);
+		return new SqlQueryResult($"UPDATE {GetTableName<TEntity>()} SET {string.Join(", ", set)} WHERE {where}", parameters);
+	}
+
+	/// <inheritdoc />
+	public virtual SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity)
+		where TEntity : class
+	{
+		ArgumentNullException.ThrowIfNull(entity);
+
+		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
+		ThrowIfKeyless(metadata);
+
+		var parameters = new List<SqlParameter>();
+		string where = MatchByKey(metadata, entity, GetColumnBindingsForType(typeof(TEntity)), parameters);
+		return new SqlQueryResult($"DELETE FROM {GetTableName<TEntity>()} WHERE {where}", parameters);
+	}
+
+	private static void ThrowIfKeyless(DataRecordMetadata metadata)
+	{
+		if (metadata.Keys.Count == 0)
+		{
+			throw new InvalidOperationException($"'{metadata.RecordType.Name}' has no key: mark its key properties with [Key] or name one 'Id'.");
+		}
+	}
+
+	// Every key, then every concurrency token, compared with the value the entity holds; a NULL token matches IS NULL.
+	private string MatchByKey<TEntity>(
+		DataRecordMetadata<TEntity> metadata,
+		TEntity entity,
+		IReadOnlyDictionary<string, ColumnBinding> bindings,
+		List<SqlParameter> parameters)
+	{
+		var conditions = new List<string>();
+		foreach (bool keys in new[] { true, false })
+		{
+			for (int i = 0; i < metadata.Columns.Count; i++)
+			{
+				DataColumnMetadata column = metadata.Columns[i];
+				if (keys ? !column.IsKey : column.IsKey || !column.IsConcurrencyToken)
+				{
+					continue;
+				}
+
+				string name = QuoteIdentifier(column.ColumnName);
+				object? value = metadata.GetValue(entity, i);
+				conditions.Add(value is null
+					? $"{name} IS NULL"
+					: $"{name} = {AddParameter(parameters, value, bindings[column.PropertyName])}");
+			}
+		}
+
+		return string.Join(" AND ", conditions);
+	}
+
+	private string AddParameter(List<SqlParameter> parameters, object? value, ColumnBinding column)
+	{
+		string name = NextParameterName(parameters);
+		parameters.Add(CreateSqlParameter(name, value, column));
+		return $"{ParameterPrefix}{name}";
+	}
+
 	/// <summary>
 	/// Determines whether the specified property is configured to have a database-generated identity value.
 	/// </summary>

@@ -235,4 +235,26 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
 	Task<int> DeleteAsync(IDataQuery<TData, TData> query, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Updates <paramref name="entity"/> by its key, with optimistic concurrency: the row must still hold the concurrency
+	/// tokens the entity holds. Each <c>[ConcurrencyCheck]</c> version is incremented in the row and on the entity.
+	/// </summary>
+	/// <param name="entity">The entity.</param>
+	/// <param name="cancellationToken">The cancellation token.</param>
+	/// <returns>A task that completes when the row is updated.</returns>
+	/// <exception cref="DBConcurrencyException">No row matched: it was deleted, or changed since the entity was read.</exception>
+	/// <exception cref="InvalidOperationException">The record has no key, or nothing to update.</exception>
+	Task UpdateAsync(TData entity, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// Deletes <paramref name="entity"/> by its key, with optimistic concurrency: the row must still hold the concurrency
+	/// tokens the entity holds.
+	/// </summary>
+	/// <param name="entity">The entity.</param>
+	/// <param name="cancellationToken">The cancellation token.</param>
+	/// <returns>A task that completes when the row is deleted.</returns>
+	/// <exception cref="DBConcurrencyException">No row matched: it was already deleted, or changed since the entity was read.</exception>
+	/// <exception cref="InvalidOperationException">The record has no key.</exception>
+	Task DeleteAsync(TData entity, CancellationToken cancellationToken = default);
 }

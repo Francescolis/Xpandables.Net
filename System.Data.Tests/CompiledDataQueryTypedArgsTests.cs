@@ -198,6 +198,12 @@ public sealed class CompiledDataQueryTypedArgsTests
 
 		public SqlQueryResult BuildDelete<TEntity>(IDataQuery<TEntity, TEntity> query) where TEntity : class =>
 			_inner.BuildDelete(query);
+
+		public SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity) where TEntity : class =>
+			_inner.BuildUpdateByKey(entity);
+
+		public SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity) where TEntity : class =>
+			_inner.BuildDeleteByKey(entity);
 	}
 }
 
