@@ -422,6 +422,8 @@
   SQL builder or interceptors.
 - **Changed** `IDataExtensions` is split into partial files by concern (connections, SQL services, repositories, unit of
   work, interceptors); every flat `AddXData*` method keeps its signature and behaviour.
+- **Fixed** `DbProviders.RegisterIfNotExists` could register a provider twice and report `true` to two concurrent
+  callers; `DbProviders.TryGetFactory` annotates its `out` factory `[NotNullWhen(true)]`.
 
 ## v10.0.15 - 2026-09-12
 

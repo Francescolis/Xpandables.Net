@@ -16,6 +16,7 @@
 ********************************************************************************/
 
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 
 namespace System.Data;
 
@@ -233,7 +234,7 @@ public static class DbProviders
 	/// <param name="providerInvariantName">The invariant name of the provider.</param>
 	/// <param name="factory">When this method returns, contains the factory if found; otherwise, null.</param>
 	/// <returns><see langword="true"/> if the factory was found; otherwise, <see langword="false"/>.</returns>
-	public static bool TryGetFactory(string providerInvariantName, out DbProviderFactory? factory)
+	public static bool TryGetFactory(string providerInvariantName, [NotNullWhen(true)] out DbProviderFactory? factory)
 	{
 		if (string.IsNullOrWhiteSpace(providerInvariantName))
 		{
@@ -271,12 +272,18 @@ public static class DbProviders
 		ArgumentException.ThrowIfNullOrWhiteSpace(providerInvariantName);
 		ArgumentNullException.ThrowIfNull(factory);
 
-		if (IsRegistered(providerInvariantName))
+		// Check and register atomically: two callers could otherwise both see the name free and both report true.
+		lock (_registrationLock)
 		{
-			return false;
-		}
+			if (IsRegistered(providerInvariantName))
+			{
+				return false;
+			}
 
-		DbProviderFactories.RegisterFactory(providerInvariantName, factory);
-		return true;
+			DbProviderFactories.RegisterFactory(providerInvariantName, factory);
+			return true;
+		}
 	}
+
+	private static readonly Lock _registrationLock = new();
 }

@@ -1047,7 +1047,7 @@ namespace System.Data
         public static bool IsRegistered(string providerInvariantName) { }
         public static bool RegisterIfNotExists(string providerInvariantName, System.Data.Common.DbProviderFactory factory) { }
         public static bool TryGetDialect(string? providerInvariantName, out System.Data.SqlDialect dialect) { }
-        public static bool TryGetFactory(string providerInvariantName, out System.Data.Common.DbProviderFactory? factory) { }
+        public static bool TryGetFactory(string providerInvariantName, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.Common.DbProviderFactory? factory) { }
         public static class MsSqlServer
         {
             public const string DisplayName = "Microsoft SQL Server";
