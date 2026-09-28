@@ -191,15 +191,30 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		SqlQueryResult selectResult = BuildSelect(query);
+		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT and GROUP BY change
+		// what a row is, and a compiled query keeps its prepared SQL: those count separately, before the page is read.
+		bool totalInRow = _sqlBuilder is DataSqlBuilderBase
+			&& query is not IBoundDataQuery<TData, TResult>
+			&& !query.IsDistinct
+			&& query.GroupBy.Count == 0;
+		SqlQueryResult selectResult = totalInRow
+			? ((DataSqlBuilderBase)_sqlBuilder).BuildSelectWithTotal(query)
+			: BuildSelect(query);
 
-		// The item reader and the COUNT are two commands on one connection. Without MARS a provider
-		// cannot run them at once, so opening the reader while the count is in flight (or vice versa)
-		// either throws or invalidates the reader. This gate keeps them apart; it is never held
-		// across the enumeration itself, so a consumer that asks for pagination mid-stream cannot
-		// deadlock against its own loop.
+		// The page reader and a COUNT are two commands on one connection. Without MARS a provider cannot run them at
+		// once, so the gate keeps them apart; it is never held across the enumeration itself, so a consumer that asks
+		// for the pagination mid-stream cannot deadlock against its own loop. The total is -1 until known.
 		SemaphoreSlim commandGate = new(1, 1);
 		bool readerOpen = false;
+		long total = -1;
+
+		async Task EnsureTotalAsync(CancellationToken token)
+		{
+			if (Interlocked.Read(ref total) < 0)
+			{
+				_ = Interlocked.Exchange(ref total, await CountAsync(query, token).ConfigureAwait(false));
+			}
+		}
 
 		async IAsyncEnumerable<TResult> ReadPagedAsync(
 			CancellationToken outer,
@@ -216,6 +231,11 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 			await commandGate.WaitAsync(token).ConfigureAwait(false);
 			try
 			{
+				if (!totalInRow)
+				{
+					await EnsureTotalAsync(token).ConfigureAwait(false);
+				}
+
 				readerOpen = true;
 			}
 			finally
@@ -233,6 +253,11 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					{
 						while (await reader.ReadAsync(token).ConfigureAwait(false))
 						{
+							if (totalInRow && Interlocked.Read(ref total) < 0)
+							{
+								_ = Interlocked.Exchange(ref total, Convert.ToInt64(reader.GetValue(reader.FieldCount - 1), CultureInfo.InvariantCulture));
+							}
+
 							yield return _sqlMapper.MapToResult(query, reader, selectResult.ProjectionLayout);
 						}
 					}
@@ -250,46 +275,38 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 					_ = commandGate.Release();
 				}
 			}
+
+			// An empty page carries no total.
+			if (Interlocked.Read(ref total) < 0)
+			{
+				await commandGate.WaitAsync(token).ConfigureAwait(false);
+				try
+				{
+					await EnsureTotalAsync(token).ConfigureAwait(false);
+				}
+				finally
+				{
+					_ = commandGate.Release();
+				}
+			}
 		}
 
 		return AsyncPagedEnumerable.Create(
 			ReadPagedAsync(cancellationToken),
 			async ct =>
 			{
-				int pageSize = query.Take ?? 0;
-				int currentPage = pageSize > 0 && query.Skip.HasValue
-					? (query.Skip.Value / pageSize) + 1
-					: pageSize > 0 ? 1 : 0;
-
 				await commandGate.WaitAsync(ct).ConfigureAwait(false);
 				try
 				{
-					if (readerOpen)
+					// Before enumeration nothing streams: count. While the page streams, its first row has the total;
+					// before that row the total is unknown, which Pagination models.
+					if (!readerOpen)
 					{
-						// A reader is streaming on the only connection. Reporting an unknown total is
-						// the honest answer here — Pagination models it, and the alternative is a
-						// provider-level failure or a silently invalidated reader.
-						return Pagination.Create(
-							pageSize: pageSize,
-							currentPage: currentPage,
-							totalCount: null);
+						await EnsureTotalAsync(ct).ConfigureAwait(false);
 					}
 
-					long count = await CountAsync(query, ct).ConfigureAwait(false);
-
-					// A table larger than int.MaxValue rows must not throw from inside a pagination
-					// factory; clamp as the queryable factory does.
-					int totalCount = count switch
-					{
-						< 0 => 0,
-						> int.MaxValue => int.MaxValue,
-						_ => (int)count
-					};
-
-					return Pagination.Create(
-						pageSize: pageSize > 0 ? pageSize : totalCount,
-						currentPage: pageSize > 0 ? currentPage : (totalCount > 0 ? 1 : 0),
-						totalCount: totalCount);
+					long known = Interlocked.Read(ref total);
+					return Pagination.FromSkipTake(query.Skip, query.Take, known < 0 ? null : known);
 				}
 				finally
 				{

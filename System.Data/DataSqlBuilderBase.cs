@@ -446,12 +446,32 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		List<SqlParameter> parameters) where TEntity : class =>
 		BuildSelectInto(query, parameters, limit: null, forExists: false, out _);
 
+	/// <summary>
+	/// The column that <see cref="BuildSelectWithTotal"/> adds last to the SELECT: the number of rows the query matches
+	/// before paging.
+	/// </summary>
+	internal const string TotalCountColumn = "xpandables_total_count";
+
+	/// <summary>
+	/// Builds the SELECT of a paged query with the total of matching rows as its last column
+	/// (<c>COUNT(*) OVER()</c>, evaluated before OFFSET/LIMIT), so the page carries its own total.
+	/// </summary>
+	internal SqlQueryResult BuildSelectWithTotal<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
+		IDataQuery<TEntity, TResult> query)
+		where TEntity : class
+	{
+		var parameters = new List<SqlParameter>();
+		string sql = BuildSelectInto(query, parameters, limit: null, forExists: false, out IReadOnlyList<int>? layout, withTotal: true);
+		return new SqlQueryResult(sql, parameters) { ProjectionLayout = layout };
+	}
+
 	private string BuildSelectInto<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntity, TResult>(
 		IDataQuery<TEntity, TResult> query,
 		List<SqlParameter> parameters,
 		int? limit,
 		bool forExists,
-		out IReadOnlyList<int>? projectionLayout)
+		out IReadOnlyList<int>? projectionLayout,
+		bool withTotal = false)
 		where TEntity : class
 	{
 		ArgumentNullException.ThrowIfNull(query);
@@ -505,6 +525,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		sql.Append(FormatColumnList(columns));
+		if (withTotal)
+		{
+			sql.Append(CultureInfo.InvariantCulture, $", COUNT(*) OVER() AS {QuoteIdentifier(TotalCountColumn)}");
+		}
+
 		sql.Append("\nFROM ");
 		AppendFromSource(sql, query.Source, tableName, bindings[0].Alias, parameters);
 

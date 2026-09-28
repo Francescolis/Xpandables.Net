@@ -192,6 +192,36 @@ public readonly record struct Pagination
     }
 
     /// <summary>
+    /// Creates the pagination of a query that skipped <paramref name="skip"/> rows and took <paramref name="take"/>,
+    /// out of <paramref name="totalCount"/> rows in all.
+    /// </summary>
+    /// <param name="skip">The number of rows skipped, or <see langword="null"/>.</param>
+    /// <param name="take">The page size, or <see langword="null"/> when the query is not paged: the single page then
+    /// holds every row.</param>
+    /// <param name="totalCount">The total number of rows, or <see langword="null"/> or a negative value when it is
+    /// unknown. A total above <see cref="int.MaxValue"/> is clamped to it.</param>
+    /// <returns>The pagination: page <c>skip / take + 1</c> of size <paramref name="take"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="skip"/> or <paramref name="take"/> is negative.</exception>
+    public static Pagination FromSkipTake(int? skip, int? take, long? totalCount)
+    {
+        if (skip.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(skip.Value, nameof(skip));
+        }
+
+        if (take.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(take.Value, nameof(take));
+        }
+
+        int? total = totalCount is >= 0 ? (int)Math.Min(totalCount.Value, int.MaxValue) : null;
+
+        return take is > 0
+            ? Create(take.Value, ((skip ?? 0) / take.Value) + 1, totalCount: total)
+            : Create(total ?? 0, total > 0 ? 1 : 0, totalCount: total);
+    }
+
+    /// <summary>
     /// Creates a new <see cref="Pagination"/> instance by advancing to the next page.
     /// </summary>
     /// <param name="continuationToken">An optional new continuation token for the next page.</param>

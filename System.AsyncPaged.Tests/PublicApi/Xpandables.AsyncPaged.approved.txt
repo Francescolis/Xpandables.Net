@@ -145,6 +145,7 @@
         public System.Collections.Generic.Pagination PreviousPage() { }
         public System.Collections.Generic.Pagination WithTotalCount(int totalCount) { }
         public static System.Collections.Generic.Pagination Create(int pageSize, int currentPage, string? continuationToken = null, int? totalCount = default) { }
+        public static System.Collections.Generic.Pagination FromSkipTake(int? skip, int? take, long? totalCount) { }
         public static System.Collections.Generic.Pagination FromTotalCount(int totalCount) { }
     }
     [System.Text.Json.Serialization.JsonSerializable(typeof(System.Collections.Generic.Pagination))]

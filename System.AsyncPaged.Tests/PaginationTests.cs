@@ -248,4 +248,24 @@ public sealed class PaginationTests
         Assert.Contains("3", str);
         Assert.Contains("50", str);
     }
+
+    [Fact]
+    public void FromSkipTake_ComputesPageAndSize()
+    {
+        Pagination paged = Pagination.FromSkipTake(20, 10, 95);
+        Pagination unpaged = Pagination.FromSkipTake(null, null, 7);
+
+        Assert.Equal((3, 10, 95), (paged.CurrentPage, paged.PageSize, paged.TotalCount));
+        Assert.True(paged.HasNextPage);
+        Assert.Equal((1, 7, 7), (unpaged.CurrentPage, unpaged.PageSize, unpaged.TotalCount));
+    }
+
+    [Fact]
+    public void FromSkipTake_NegativeTotalIsUnknown()
+    {
+        Pagination pagination = Pagination.FromSkipTake(0, 10, -1);
+
+        Assert.True(pagination.IsUnknown);
+        Assert.Equal((1, 10), (pagination.CurrentPage, pagination.PageSize));
+    }
 }

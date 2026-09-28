@@ -254,6 +254,9 @@
 - **Fixed** a synchronous `Dispose()` of a sequence returned by the `Stream` overloads of
   `JsonSerializer.DeserializeAsyncPagedEnumerable` left a faulted background task unobserved when closing the stream
   failed, so the failure surfaced as `TaskScheduler.UnobservedTaskException`; the task is now marked observed.
+- **Added** `Pagination.FromSkipTake(int? skip, int? take, long? totalCount)`: page `skip / take + 1` of size `take`, a
+  negative or missing total is unknown, a total above `int.MaxValue` is clamped. Used by Xpandables.Data for paged
+  queries.
 
 ### Xpandables.Handlers — System.Handlers review
 
@@ -361,6 +364,10 @@
   has none. SQLite batches use statements of 999 parameters (20000 rows: 12 s → 0.5 s). The insert code of the five
   dialects shares one renderer. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** tests: the public API snapshot ignores compiler-generated state-machine attributes.
+- **Fixed** `QueryPagedAsync`: the total is read from a `COUNT(*) OVER()` column of the page itself, so it is known
+  before (a COUNT), during (from the first row) and after enumeration — it used to be unknown while the page streamed.
+  DISTINCT, GROUP BY and compiled queries count before the page is read; an empty page counts after it. The page and
+  size come from `Pagination.FromSkipTake`.
 
 ## v10.0.15 - 2026-09-12
 
