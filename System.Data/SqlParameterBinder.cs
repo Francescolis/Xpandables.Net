@@ -406,11 +406,11 @@ internal static class SqlParameterBinder
 	/// <summary>
 	/// ODP.NET binds parameters by position unless <c>OracleCommand.BindByName</c> is set, so a placeholder used twice
 	/// (<c>(col = :p0 OR (col IS NULL AND :p0 IS NULL))</c>) would take two values. The provider is not referenced here:
-	/// the property is found by name, and the dependency keeps it through trimming.
+	/// the property is found by name on the command's type. No <c>DynamicDependency</c> names ODP.NET: it would warn
+	/// (IL2035) in every trimmed application without Oracle, and ODP.NET itself does not support trimming.
 	/// </summary>
-	[DynamicDependency("BindByName", "Oracle.ManagedDataAccess.Client.OracleCommand", "Oracle.ManagedDataAccess")]
 	[UnconditionalSuppressMessage("Trimming", "IL2075:Target method return value does not satisfy annotation requirements",
-		Justification = "OracleCommand.BindByName is kept by the DynamicDependency above; another command type without the property is left as is.")]
+		Justification = "ODP.NET does not support trimming, so OracleCommand keeps its members; a command type without the property is left as is.")]
 	private static void BindByName(DbCommand command)
 	{
 		Type type = command.GetType();

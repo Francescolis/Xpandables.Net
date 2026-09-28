@@ -424,6 +424,8 @@
   work, interceptors); every flat `AddXData*` method keeps its signature and behaviour.
 - **Fixed** `DbProviders.RegisterIfNotExists` could register a provider twice and report `true` to two concurrent
   callers; `DbProviders.TryGetFactory` annotates its `out` factory `[NotNullWhen(true)]`.
+- **Fixed** trimmed and Native AOT applications without Oracle got an IL2035 warning from a `DynamicDependency` naming
+  ODP.NET (added for `BindByName` earlier in 10.1.0); it is removed.
 
 ## v10.0.15 - 2026-09-12
 
