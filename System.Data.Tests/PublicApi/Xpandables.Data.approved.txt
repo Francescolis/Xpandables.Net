@@ -1,0 +1,1300 @@
+﻿namespace Microsoft.Extensions.DependencyInjection
+{
+    public static class IDataExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataCommandInterceptorOptions>? configure = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataCommandInterceptor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TInterceptor>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TInterceptor :  class, System.Data.IDataCommandInterceptor { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string providerInvariantName, string connectionString) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TFactory :  class, System.Data.IDataConnectionFactory { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactoryProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactoryProvider<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TProvider>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TProvider :  class, System.Data.IDataConnectionFactoryProvider { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionFactoryProviders(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionMsSqlServer(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string connectionString) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionMySql(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string connectionString) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionOracle(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string connectionString) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionPostgreSql(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string connectionString) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionSQLite(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string connectionString) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScope(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScope(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScopeFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScopeFactoryProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataConnectionScopeFactoryProvider<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TProvider>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TProvider :  class, System.Data.IDataConnectionScopeFactoryProvider { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMsSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataMySqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataPostgreSqlBuilder(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Requires unreferenced code.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "InterfaceType",
+                "ImplementationType"})] params System.ValueTuple<System.Type, System.Type>[] repositoryRegistrations) { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TData :  class { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TRepository :  class, System.Data.IDataRepository
+            where TImplementation :  class, TRepository { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TRepository :  class, System.Data.IDataRepository
+            where TImplementation :  class, TRepository { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TData :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered repository maps rows to entities reflectively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TData :  class { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TRepository :  class, System.Data.IDataRepository
+            where TImplementation :  class, TRepository { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataRepositoryKeyed<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key, System.Func<System.IServiceProvider, System.Data.IDataConnectionScope> factory, Microsoft.Extensions.DependencyInjection.ServiceLifetime serviceLifetime = 2)
+            where TRepository :  class, System.Data.IDataRepository
+            where TImplementation :  class, TRepository { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TBuilder :  class, System.Data.IDataSqlBuilder { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlBuilderOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.Data.DataSqlBuilderOptions>? configure = null) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlMapper<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TSqlMapper :  class, System.Data.IDataSqlMapper { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlBuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TSqlBuilder :  class, System.Data.IDataSqlBuilder { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessor<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlBuilder, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TSqlMapper>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TSqlBuilder :  class, System.Data.IDataSqlBuilder
+            where TSqlMapper :  class, System.Data.IDataSqlMapper { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TFactory :  class, System.Data.IDataSqlServiceAccessorFactory { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataSqlServiceAccessorFor(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Data.SqlDialect sqlDialect) { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The registered unit of work maps rows to entities reflectively.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TUnitOfWork :  class, System.Data.IDataUnitOfWork { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWork<TInterface, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TInterface :  class, System.Data.IDataUnitOfWork
+            where TImplementation :  class, TInterface { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWorkKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key)
+            where TUnitOfWork :  class, System.Data.IDataUnitOfWork { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataUnitOfWorkKeyed<TInterface, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key)
+            where TInterface :  class, System.Data.IDataUnitOfWork
+            where TImplementation :  class, TInterface { }
+    }
+}
+namespace System.Data
+{
+    public abstract class CompiledDataQueryBase<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IDataQuery<TData, TResult> Template { get; }
+        public void Prepare(System.Data.IDataSqlBuilder builder) { }
+    }
+    public static class CompiledDataQueryExtensions
+    {
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<long> CountAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg, TResult> query, TArg arg, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> query, TArg1 arg1, TArg2 arg2, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+        public static System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(this System.Data.IDataRepository<TData> repository, System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> query, TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8, System.Threading.CancellationToken cancellationToken = default)
+            where TData :  class { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7, TArg8 arg8) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind() { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg arg) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6) { }
+    }
+    public sealed class CompiledDataQuery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> : System.Data.CompiledDataQueryBase<TData, TResult>
+        where TData :  class
+    {
+        public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7) { }
+    }
+    public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
+    {
+        public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null) { }
+        public string CommandText { get; init; }
+        public string? EntityTypeName { get; init; }
+        public System.Data.DataCommandOperationType OperationType { get; init; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; init; }
+    }
+    public class DataCommandInterceptor : System.Data.IDataCommandInterceptor
+    {
+        public DataCommandInterceptor() { }
+        public static System.Data.DataCommandInterceptor Default { get; }
+        public virtual System.Threading.Tasks.ValueTask CommandExecutedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, int? rowsAffected, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.ValueTask CommandExecutingAsync(System.Data.DataCommandContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.ValueTask CommandFailedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, System.Exception exception, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataCommandInterceptorOptions
+    {
+        public DataCommandInterceptorOptions() { }
+        public string? CategoryName { get; set; }
+        public bool EnableSensitiveDataLogging { get; set; }
+        public System.TimeSpan? SlowCommandThreshold { get; set; }
+    }
+    public enum DataCommandOperationType
+    {
+        Reader = 0,
+        Scalar = 1,
+        NonQuery = 2,
+    }
+    public sealed class DataConnectionFactory : System.Data.IDataConnectionFactory
+    {
+        public DataConnectionFactory(string providerInvariantName, string connectionString) { }
+        public DataConnectionFactory(string providerInvariantName, string connectionString, System.Data.SqlDialect dialect) { }
+        public string ConnectionString { get; }
+        public System.Data.SqlDialect Dialect { get; }
+        public string ProviderInvariantName { get; }
+        public System.Data.Common.DbConnection CreateConnection() { }
+        public System.Data.Common.DbConnection CreateOpenConnection() { }
+        public System.Threading.Tasks.Task<System.Data.Common.DbConnection> CreateOpenConnectionAsync(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataConnectionFactoryProvider : System.Data.IDataConnectionFactoryProvider, System.IDisposable
+    {
+        public DataConnectionFactoryProvider(Microsoft.Extensions.Configuration.IConfiguration configuration) { }
+        public void Dispose() { }
+        public System.Data.IDataConnectionFactory GetFactory(string name) { }
+        public System.Data.IDataConnectionFactory GetFactory(string name, string providerInvariantName) { }
+        public bool TryGetFactory(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory) { }
+        public bool TryGetFactory(string name, string providerInvariantName, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory) { }
+    }
+    public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
+    {
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect) { }
+        public System.Data.Common.DbConnection Connection { get; }
+        public System.Data.IDataTransaction? CurrentTransaction { get; }
+        public System.Data.SqlDialect Dialect { get; }
+        public bool HasActiveTransaction { get; }
+        public System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096) { }
+        public System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Data.Common.DbCommand CreateCommand() { }
+        public System.Data.Common.DbCommand CreateCommand(System.Data.SqlQueryResult queryResult) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public void EnsureOpen() { }
+        public System.Threading.Tasks.ValueTask EnsureOpenAsync(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataConnectionScopeFactory : System.Data.IDataConnectionScopeFactory
+    {
+        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory) { }
+        public System.Data.IDataConnectionScope CreateOpenScope() { }
+        public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Data.IDataConnectionScope CreateScope() { }
+        public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DataConnectionScopeFactoryProvider : System.Data.IDataConnectionScopeFactoryProvider
+    {
+        public DataConnectionScopeFactoryProvider(System.Data.IDataConnectionFactoryProvider factoryProvider) { }
+        public System.Data.IDataConnectionScope CreateScope(string name) { }
+        public System.Data.IDataConnectionScope CreateScope(string name, string providerInvariantName) { }
+        public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, string providerInvariantName, System.Threading.CancellationToken cancellationToken = default) { }
+        public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name) { }
+        public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName) { }
+    }
+    public sealed class DataLoggingCommandInterceptor : System.Data.DataCommandInterceptor
+    {
+        public DataLoggingCommandInterceptor(Microsoft.Extensions.Logging.ILoggerFactory loggerFactory, Microsoft.Extensions.Options.IOptions<System.Data.DataCommandInterceptorOptions> options) { }
+        public override System.Threading.Tasks.ValueTask CommandExecutedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, int? rowsAffected, System.Threading.CancellationToken cancellationToken = default) { }
+        public override System.Threading.Tasks.ValueTask CommandExecutingAsync(System.Data.DataCommandContext context, System.Threading.CancellationToken cancellationToken = default) { }
+        public override System.Threading.Tasks.ValueTask CommandFailedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, System.Exception exception, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public static class DataQuery
+    {
+        public static System.Data.CompiledDataQuery<TData, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(System.Func<System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg, TResult>(System.Func<System.Data.DataQueryArgs<TArg>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArgs, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArgs, TResult>(System.Func<TArgs, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class
+            where TArgs : System.Data.IDataQueryArgs { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.CompiledDataQuery<TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult> Compile<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8, TResult>(System.Func<System.Data.DataQueryArgs<TArg1, TArg2, TArg3, TArg4, TArg5, TArg6, TArg7, TArg8>, System.Data.DataQuery<TData, TResult>> factory)
+            where TData :  class { }
+        public static System.Data.DataQueryBuilder<TData> For<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>()
+            where TData :  class { }
+        public static System.Data.DataQueryBuilder<TData> For<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>(System.Data.DataQuerySource source)
+            where TData :  class { }
+    }
+    public static class DataQueryArgs
+    {
+        public const int MaxArity = 64;
+        public static bool ContainsSlot(System.Linq.Expressions.Expression expression) { }
+        public static TArgs CreatePlaceholder<TArgs>()
+            where TArgs : System.Data.IDataQueryArgs { }
+        public static System.Collections.Generic.IReadOnlyList<string> GetSlotNames(System.Type argsType) { }
+        public static bool IsPagingMarker(int value) { }
+        public static bool IsRegistered(System.Type argsType) { }
+        public static int PagingMarker(int index) { }
+        public static void Register<TArgs>(System.Func<TArgs> placeholder, params string[] slotNames)
+            where TArgs : System.Data.IDataQueryArgs { }
+        public static int? ResolvePaging(int? value, System.Collections.Generic.IReadOnlyList<object?> arguments) { }
+        public static bool TryGetPagingSlot(int value, out int slot, out int multiplierSlot) { }
+        public static bool TryGetSlot(System.Reflection.MemberInfo member, out int index) { }
+        public static bool TryGetSlot(System.Linq.Expressions.Expression expression, out int index, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Type? type) { }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Class | System.AttributeTargets.Struct, AllowMultiple=false, Inherited=false)]
+    public sealed class DataQueryArgsAttribute : System.Attribute
+    {
+        public DataQueryArgsAttribute() { }
+    }
+    public sealed class DataQueryArgs<T1> : System.Data.IDataQueryArgs
+    {
+        public T1 Value { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2, T3> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public T3 Value3 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2, T3, T4> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public T3 Value3 { get; }
+        public T4 Value4 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2, T3, T4, T5> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public T3 Value3 { get; }
+        public T4 Value4 { get; }
+        public T5 Value5 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2, T3, T4, T5, T6> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public T3 Value3 { get; }
+        public T4 Value4 { get; }
+        public T5 Value5 { get; }
+        public T6 Value6 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2, T3, T4, T5, T6, T7> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public T3 Value3 { get; }
+        public T4 Value4 { get; }
+        public T5 Value5 { get; }
+        public T6 Value6 { get; }
+        public T7 Value7 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryArgs<T1, T2, T3, T4, T5, T6, T7, T8> : System.Data.IDataQueryArgs
+    {
+        public T1 Value1 { get; }
+        public T2 Value2 { get; }
+        public T3 Value3 { get; }
+        public T4 Value4 { get; }
+        public T5 Value5 { get; }
+        public T6 Value6 { get; }
+        public T7 Value7 { get; }
+        public T8 Value8 { get; }
+        public object?[] ReadSlots() { }
+    }
+    public sealed class DataQueryBuilder<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData>
+        where TData :  class
+    {
+        public System.Data.DataQuery<TData, TData> Build() { }
+        public System.Data.DataQueryBuilder<TData> CrossJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(string? tableAlias = null)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> Distinct() { }
+        public System.Data.DataQueryBuilder<TData> FullJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> GroupBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
+        public System.Data.DataQueryBuilder<TData> GroupBy<TJoin, TKey>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TKey>> keySelector)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> Having(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
+        public System.Data.DataQueryBuilder<TData> Having<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> InnerJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> LeftJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> OrWhere(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+        public System.Data.DataQueryBuilder<TData> OrWhere<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> OrderBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
+        public System.Data.DataQueryBuilder<TData> OrderBy<TJoin, TKey>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TKey>> keySelector)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> OrderByDescending<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
+        public System.Data.DataQueryBuilder<TData> OrderByDescending<TJoin, TKey>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TKey>> keySelector)
+            where TJoin :  class { }
+        public System.Data.DataQueryBuilder<TData> Page(int pageIndex, int pageSize) { }
+        public System.Data.DataQueryBuilder<TData> RightJoin<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> onExpression, string? tableAlias = null)
+            where TJoin :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TResult>(System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector) { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, TResult>> selector)
+            where TJoin :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class
+            where TJoin5 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class
+            where TJoin5 :  class
+            where TJoin6 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class
+            where TJoin5 :  class
+            where TJoin6 :  class
+            where TJoin7 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class
+            where TJoin5 :  class
+            where TJoin6 :  class
+            where TJoin7 :  class
+            where TJoin8 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class
+            where TJoin5 :  class
+            where TJoin6 :  class
+            where TJoin7 :  class
+            where TJoin8 :  class
+            where TJoin9 :  class { }
+        public System.Data.DataQuery<TData, TResult> Select<TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TJoin10, TResult>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, TJoin4, TJoin5, TJoin6, TJoin7, TJoin8, TJoin9, TJoin10, TResult>> selector)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class
+            where TJoin4 :  class
+            where TJoin5 :  class
+            where TJoin6 :  class
+            where TJoin7 :  class
+            where TJoin8 :  class
+            where TJoin9 :  class
+            where TJoin10 :  class { }
+        public System.Data.DataQueryBuilder<TData> Skip(int count) { }
+        public System.Data.DataQueryBuilder<TData> Take(int count) { }
+        public System.Data.DataQueryBuilder<TData> ThenBy<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
+        public System.Data.DataQueryBuilder<TData> ThenByDescending<TKey>(System.Linq.Expressions.Expression<System.Func<TData, TKey>> keySelector) { }
+        public System.Data.DataQueryBuilder<TData> Top(int count) { }
+        public System.Data.DataQueryBuilder<TData> Where(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+        public System.Data.DataQueryBuilder<TData> Where<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
+            where TJoin :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+        public System.Data.DataQueryBuilder<TData> Where<TJoin1, TJoin2>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, bool>> predicate)
+            where TJoin1 :  class
+            where TJoin2 :  class { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+        public System.Data.DataQueryBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(System.Linq.Expressions.Expression<System.Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
+            where TJoin1 :  class
+            where TJoin2 :  class
+            where TJoin3 :  class { }
+        public System.Data.DataQueryBuilder<TData> WhereNot(System.Linq.Expressions.Expression<System.Func<TData, bool>> predicate) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Combining predicates over joined entities builds a delegate type at runtime.")]
+        public System.Data.DataQueryBuilder<TData> WhereNot<TJoin>(System.Linq.Expressions.Expression<System.Func<TData, TJoin, bool>> predicate)
+            where TJoin :  class { }
+    }
+    public abstract class DataQuerySource
+    {
+        protected abstract string Render(System.Data.DataSqlBuilderBase builder, System.Collections.Generic.List<System.Data.SqlParameter> parameters);
+        public static System.Data.DataQuerySource Raw(System.FormattableString sql) { }
+        public static System.Data.DataQuerySource Subquery(System.FormattableString sql) { }
+        public static System.Data.DataQuerySource Subquery<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TResult>(System.Data.IDataQuery<TData, TResult> query)
+            where TData :  class { }
+        public static System.Data.DataQuerySource Table(string name, string? schema = null) { }
+    }
+    public sealed class DataQuery<TData, TResult> : System.Data.IDataQuery<TData, TResult>, System.IEquatable<System.Data.DataQuery<TData, TResult>>
+        where TData :  class
+    {
+        public System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
+        public System.Linq.Expressions.LambdaExpression? Having { get; }
+        public bool IsDistinct { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> Joins { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.OrderClause> OrderBy { get; }
+        public System.Linq.Expressions.LambdaExpression? Predicate { get; }
+        public System.Linq.Expressions.LambdaExpression Selector { get; }
+        public System.Data.SelectorEvaluation SelectorEvaluation { get; }
+        public int? Skip { get; }
+        public System.Data.DataQuerySource? Source { get; }
+        public int? Take { get; }
+        public int? Top { get; }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Mapping rows to entities reads the entity type\'s constructors and properties refl" +
+        "ectively.")]
+    public class DataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData> : System.Data.IDataRepository, System.Data.IDataRepository<TData>, System.Data.IDisposableCheck, System.IAsyncDisposable, System.IDisposable
+        where TData :  class
+    {
+        public DataRepository(System.Data.IDataConnectionScope connectionScope, System.Data.IDataSqlServiceAccessor dataSqlService, System.Data.IDataCommandInterceptor? interceptor = null) { }
+        public DataRepository(System.Func<System.Data.IDataConnectionScope> connectionScopeFactory, System.Data.IDataSqlServiceAccessor dataSqlService, System.Data.IDataCommandInterceptor? interceptor = null) { }
+        protected System.Data.IDataConnectionScope ConnectionScope { get; }
+        public virtual System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> DeleteAsync(System.Data.IDataQuery<TData, TData> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public virtual System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> entities, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
+        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryAsync>d__13<TResult>))]
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryRawAsync>d__21<TResult>))]
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
+        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryRawAsync>d__22<TResult>))]
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
+        [System.Runtime.CompilerServices.AsyncIteratorStateMachine(typeof(System.Data.DataRepository<TData>.<QueryRawAsync>d__23<TResult>))]
+        public virtual System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, [System.Runtime.CompilerServices.EnumeratorCancellation] System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default) { }
+        protected void ThrowIfDisposed() { }
+        public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    public abstract class DataSqlBuilderBase : System.Data.IDataSqlBuilder
+    {
+        protected DataSqlBuilderBase() { }
+        protected DataSqlBuilderBase(System.Data.DataSqlBuilderOptions? options) { }
+        public abstract System.Data.SqlDialect Dialect { get; }
+        protected virtual string FalseBooleanLiteral { get; }
+        protected abstract bool LimitBeforeColumns { get; }
+        protected abstract string LimitKeyword { get; }
+        protected virtual int MaxInClauseValues { get; }
+        protected System.Data.DataSqlBuilderOptions Options { get; }
+        public abstract string ParameterPrefix { get; }
+        protected virtual string TrueBooleanLiteral { get; }
+        protected string AddPatternParameter(System.Linq.Expressions.Expression valueExpr, System.Func<string, string> pattern, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected string AddSourceParameter(object? value, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected abstract void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take);
+        public virtual System.Data.SqlQueryResult BuildCount<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildDelete<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildInsert<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(TEntity entity)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildInsertBatch<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+            where TData :  class { }
+        protected virtual string BuildOrderClause(System.Data.OrderClause orderSpec, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildParameterBindings(System.Linq.Expressions.LambdaExpression expression, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Data.IJoinClause? join = null) { }
+        public virtual System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class { }
+        protected virtual string BuildSelectColumnExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, string? columnAlias) { }
+        protected virtual string BuildSelectColumns(System.Linq.Expressions.LambdaExpression selector, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.SelectorEvaluation evaluation) { }
+        protected string BuildSelectInto<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
+            where TEntity :  class { }
+        protected virtual string BuildSetClause<TEntity>(System.Data.IDataPropertyUpdate<TEntity> update, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
+            where TEntity :  class { }
+        protected virtual System.Collections.Generic.List<System.Data.DataSqlBuilderBase.TableBinding> BuildTableBindings<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> baseColumns)
+            where TEntity :  class { }
+        public virtual System.Data.SqlQueryResult BuildUpdate<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+            where TEntity :  class { }
+        protected virtual System.Data.SqlParameter CreateSqlParameter(string name, object? value, System.Data.DataSqlBuilderBase.ColumnBinding? column) { }
+        protected virtual System.Collections.Generic.IReadOnlyList<object?> ExtractCollectionValues(System.Linq.Expressions.Expression expression) { }
+        protected virtual object? ExtractConstantValue(System.Linq.Expressions.Expression expression) { }
+        protected virtual object? ExtractValueFromMemberExpression(System.Linq.Expressions.MemberExpression member) { }
+        protected virtual System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> GetColumnBindingsForType([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)] System.Type entityType) { }
+        public virtual System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+            where TEntity :  class { }
+        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "ColumnExpression",
+                "ValueExpression"})]
+        protected virtual System.ValueTuple<System.Linq.Expressions.Expression, System.Linq.Expressions.Expression> GetStringMethodOperands(System.Linq.Expressions.MethodCallExpression methodCall) { }
+        public virtual string GetTableName<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+            where TEntity :  class { }
+        protected virtual string GetTableNameForType(System.Type entityType) { }
+        protected virtual bool IsDatabaseGeneratedIdentity(System.Reflection.PropertyInfo property) { }
+        public abstract string QuoteIdentifier(string identifier);
+        protected string RenderPagingValue(int value, System.Collections.Generic.List<System.Data.SqlParameter> parameters, out bool isParameter) { }
+        protected virtual string ResolveMemberColumn(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
+        protected virtual string TranslateArgumentSlot(int slot, System.Type slotType, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn) { }
+        protected virtual string TranslateBinaryExpression(System.Linq.Expressions.BinaryExpression binary, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateBitwiseXor(string left, string right) { }
+        protected virtual string TranslateBooleanOperand(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateCollectionContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateConditionalExpression(System.Linq.Expressions.ConditionalExpression conditional, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateConstantExpression(System.Linq.Expressions.ConstantExpression constant, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
+        protected virtual string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
+        protected virtual string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
+        protected virtual string TranslateDateTruncate(string operand) { }
+        protected virtual string TranslateExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
+        protected virtual string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateIndexOf(string operand, string search) { }
+        protected virtual string TranslateMemberExpression(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
+        protected virtual string TranslateMethodCallExpression(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
+        protected virtual string TranslateSqlAggregate(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringConcat(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringEquals(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringIndexOf(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringIsNullOrEmpty(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringIsNullOrWhiteSpace(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringLength(string operand) { }
+        protected virtual string TranslateStringReplace(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringSubstring(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringToLower(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringToUpper(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringTrim(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringTrimEnd(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateStringTrimStart(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
+        protected virtual string TranslateTrim(string operand) { }
+        protected virtual string TranslateTrimEnd(string operand) { }
+        protected virtual string TranslateTrimStart(string operand) { }
+        protected virtual string TranslateUnaryExpression(System.Linq.Expressions.UnaryExpression unary, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected bool TryResolveColumnReference(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? column) { }
+        protected static System.StringComparison? ExtractStringComparisonArgument(System.Linq.Expressions.MethodCallExpression methodCall) { }
+        protected static bool IsBooleanExpression(System.Linq.Expressions.Expression expression) { }
+        protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
+        protected static bool IsDateTimeLike(System.Type type) { }
+        protected static bool IsZeroPagingValue(string? operand) { }
+        protected static string NextParameterName(System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected static System.Linq.Expressions.Expression UnwrapToColumnAccess(System.Linq.Expressions.Expression expression) { }
+        protected sealed class ColumnBinding : System.IEquatable<System.Data.DataSqlBuilderBase.ColumnBinding>
+        {
+            public ColumnBinding(string Name, System.Type ClrType, string? SqlTypeName, bool IsNullable = true) { }
+            public System.Type ClrType { get; init; }
+            public bool IsNullable { get; init; }
+            public string Name { get; init; }
+            public string? SqlTypeName { get; init; }
+        }
+        protected sealed class TableBinding : System.IEquatable<System.Data.DataSqlBuilderBase.TableBinding>
+        {
+            public TableBinding(System.Type entityType, string alias, System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> columns) { }
+            public string Alias { get; }
+            public System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> Columns { get; }
+            public System.Type EntityType { get; }
+        }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("SQL builders require dynamic code generation for expression compilation.")]
+    public sealed class DataSqlBuilderFactory : System.Data.IDataSqlBuilderFactory
+    {
+        public DataSqlBuilderFactory() { }
+        public DataSqlBuilderFactory(System.Data.DataSqlBuilderOptions? options) { }
+        public System.Data.IDataSqlBuilder Create(System.Data.SqlDialect dialect) { }
+        public System.Data.IDataSqlBuilder Create(string providerInvariantName) { }
+        public static System.Data.SqlDialect GetDialectFromProvider(string providerInvariantName) { }
+    }
+    public sealed class DataSqlBuilderOptions
+    {
+        public DataSqlBuilderOptions() { }
+        public int CollectionParameterThreshold { get; set; }
+        public int? InClauseBatchSize { get; set; }
+        public System.Collections.Generic.IDictionary<System.Type, string> TableTypeNames { get; }
+        public bool UseCollectionParameters { get; set; }
+        public bool UseRelationalNullSemantics { get; set; }
+    }
+    public sealed class DataSqlMapper : System.Data.IDataSqlMapper
+    {
+        public DataSqlMapper() { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run ti" +
+            "me.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
+            "ely.")]
+        public TResult MapToResult<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.Common.DbDataReader reader) { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
+            "ely.")]
+        public TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
+            where TData :  class { }
+        public TResult MapToScalar<TResult>(System.Data.Common.DbDataReader reader) { }
+    }
+    public sealed class DataSqlServiceAccessor : System.Data.IDataSqlServiceAccessor
+    {
+        public DataSqlServiceAccessor(System.Data.IDataSqlBuilder dataSqlBuilder, System.Data.IDataSqlMapper dataSqlMapper) { }
+        public System.Data.IDataSqlBuilder DataSqlBuilder { get; }
+        public System.Data.IDataSqlMapper DataSqlMapper { get; }
+    }
+    public sealed class DataSqlServiceAccessorFactory : System.Data.IDataSqlServiceAccessorFactory
+    {
+        public DataSqlServiceAccessorFactory(System.Data.IDataSqlMapper sqlMapper, System.Data.IDataSqlBuilderFactory sqlBuilderFactory) { }
+        public System.Data.IDataSqlServiceAccessor Create(System.Data.SqlDialect sqlDialect) { }
+        public System.Data.IDataSqlServiceAccessor Create(string providerInvariantName) { }
+    }
+    public sealed class DataTransaction : System.Data.IDataTransaction, System.IAsyncDisposable, System.IDisposable
+    {
+        public DataTransaction(System.Data.Common.DbTransaction transaction, System.Action? onCompleted = null) { }
+        public System.Data.Common.DbTransaction DbTransaction { get; }
+        public bool IsCommitted { get; }
+        public bool IsCompleted { get; }
+        public bool IsRolledBack { get; }
+        public System.Data.IsolationLevel IsolationLevel { get; }
+        public void Commit() { }
+        public System.Threading.Tasks.Task CommitAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public void Rollback() { }
+        public System.Threading.Tasks.Task RollbackAsync(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Mapping rows to entities reads the entity type\'s constructors and properties refl" +
+        "ectively.")]
+    public class DataUnitOfWork : System.Data.IDataUnitOfWork, System.IAsyncDisposable, System.IDisposable
+    {
+        public DataUnitOfWork(System.Data.IDataConnectionScopeFactory connectionScopeFactory, System.Data.IDataSqlServiceAccessor sqlServiceAccessor, System.Data.IDataCommandInterceptor? interceptor = null) { }
+        public System.Data.IDataConnectionScope ConnectionScope { get; }
+        public System.Data.IDataTransaction? CurrentTransaction { get; }
+        public bool HasActiveTransaction { get; }
+        public virtual System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096) { }
+        public virtual System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default) { }
+        protected virtual System.Data.IDataRepository<TEntity> CreateRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+            where TEntity :  class { }
+        public void Dispose() { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        public virtual System.Data.IDataRepository<TEntity> GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+            where TEntity :  class { }
+        protected void ThrowIfDisposed() { }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Created units of work map rows to entities reflectively.")]
+    public class DataUnitOfWorkFactory : System.Data.IDataUnitOfWorkFactory
+    {
+        public DataUnitOfWorkFactory(System.Data.IDataConnectionScopeFactory connectionScopeFactory, System.Data.IDataSqlServiceAccessorFactory sqlServiceAccessorFactory, string providerInvariantName, System.Data.IDataCommandInterceptor? interceptor = null) { }
+        public System.Data.IDataUnitOfWork Create() { }
+        public System.Threading.Tasks.ValueTask<System.Data.IDataUnitOfWork> CreateAsync(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public abstract class DataUpdater
+    {
+        protected DataUpdater() { }
+        public static System.Data.DataUpdater<TData> For<TData>()
+            where TData :  class { }
+        public static System.Data.DataUpdater<TData> SetProperty<TData, TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> valueExpression)
+            where TData :  class { }
+        public static System.Data.DataUpdater<TData> SetProperty<TData, TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, TProperty value)
+            where TData :  class { }
+    }
+    public sealed class DataUpdater<TData> : System.Data.DataUpdater
+        where TData :  class
+    {
+        public DataUpdater() { }
+        public DataUpdater(System.Data.IDataPropertyUpdate<TData> update) { }
+        public System.Collections.Generic.IReadOnlyList<System.Data.IDataPropertyUpdate<TData>> Updates { get; }
+        public System.Data.DataUpdater<TData> SetProperty<TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> valueExpression) { }
+        public System.Data.DataUpdater<TData> SetProperty<TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, TProperty value) { }
+    }
+    public static class DbProviders
+    {
+        public static System.Data.SqlDialect GetDialect(string providerInvariantName) { }
+        public static System.Data.Common.DbProviderFactory GetFactory(string providerInvariantName) { }
+        public static bool IsRegistered(string providerInvariantName) { }
+        public static bool RegisterIfNotExists(string providerInvariantName, System.Data.Common.DbProviderFactory factory) { }
+        public static bool TryGetDialect(string? providerInvariantName, out System.Data.SqlDialect dialect) { }
+        public static bool TryGetFactory(string providerInvariantName, out System.Data.Common.DbProviderFactory? factory) { }
+        public static class MsSqlServer
+        {
+            public const string DisplayName = "Microsoft SQL Server";
+            public const string InvariantName = "Microsoft.Data.SqlClient";
+        }
+        public static class MySql
+        {
+            public const string DisplayName = "MySQL";
+            public const string InvariantName = "MySqlConnector";
+        }
+        public static class Oracle
+        {
+            public const string DisplayName = "Oracle Database";
+            public const string InvariantName = "Oracle.ManagedDataAccess.Client";
+        }
+        public static class PostgreSql
+        {
+            public const string DisplayName = "PostgreSQL";
+            public const string InvariantName = "Npgsql";
+        }
+        public static class SQLite
+        {
+            public const string DisplayName = "SQLite";
+            public const string InvariantName = "Microsoft.Data.Sqlite";
+        }
+    }
+    public interface IBoundDataQuery<TData, TResult> : System.Data.IDataQuery<TData, TResult>
+        where TData :  class
+    {
+        System.Data.SqlQueryResult BuildCount(System.Data.IDataSqlBuilder builder);
+        System.Data.SqlQueryResult BuildDelete(System.Data.IDataSqlBuilder builder);
+        System.Data.SqlQueryResult BuildSelect(System.Data.IDataSqlBuilder builder);
+        System.Data.SqlQueryResult BuildUpdate(System.Data.IDataSqlBuilder builder, System.Data.DataUpdater<TData> updater);
+    }
+    public interface IDataCommandInterceptor
+    {
+        System.Threading.Tasks.ValueTask CommandExecutedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, int? rowsAffected, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.ValueTask CommandExecutingAsync(System.Data.DataCommandContext context, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.ValueTask CommandFailedAsync(System.Data.DataCommandContext context, System.TimeSpan duration, System.Exception exception, System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDataConnectionFactory
+    {
+        string ConnectionString { get; }
+        System.Data.SqlDialect Dialect { get; }
+        string ProviderInvariantName { get; }
+        System.Data.Common.DbConnection CreateConnection();
+        System.Threading.Tasks.Task<System.Data.Common.DbConnection> CreateConnectionAsync(System.Threading.CancellationToken cancellationToken = default);
+        System.Data.Common.DbConnection CreateOpenConnection();
+        System.Threading.Tasks.Task<System.Data.Common.DbConnection> CreateOpenConnectionAsync(System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDataConnectionFactoryProvider
+    {
+        System.Data.IDataConnectionFactory GetFactory(string name);
+        System.Data.IDataConnectionFactory GetFactory(string name, string providerInvariantName);
+        bool TryGetFactory(string name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory);
+        bool TryGetFactory(string name, string providerInvariantName, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.IDataConnectionFactory? factory);
+    }
+    public interface IDataConnectionScope : System.IAsyncDisposable, System.IDisposable
+    {
+        System.Data.Common.DbConnection Connection { get; }
+        System.Data.IDataTransaction? CurrentTransaction { get; }
+        System.Data.SqlDialect Dialect { get; }
+        bool HasActiveTransaction { get; }
+        System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096);
+        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default);
+        System.Data.Common.DbCommand CreateCommand();
+        System.Data.Common.DbCommand CreateCommand(System.Data.SqlQueryResult queryResult);
+        void EnsureOpen();
+        System.Threading.Tasks.ValueTask EnsureOpenAsync(System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDataConnectionScopeFactory
+    {
+        System.Data.IDataConnectionScope CreateOpenScope();
+        System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default);
+        System.Data.IDataConnectionScope CreateScope();
+        System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDataConnectionScopeFactoryProvider
+    {
+        System.Data.IDataConnectionScope CreateScope(string name);
+        System.Data.IDataConnectionScope CreateScope(string name, string providerInvariantName);
+        System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, string providerInvariantName, System.Threading.CancellationToken cancellationToken = default);
+        System.Data.IDataConnectionScopeFactory GetScopeFactory(string name);
+        System.Data.IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName);
+    }
+    public interface IDataPropertyUpdate<TData>
+        where TData :  class
+    {
+        bool IsConstant { get; }
+        System.Linq.Expressions.LambdaExpression PropertyExpression { get; }
+        System.Type PropertyType { get; }
+        System.Linq.Expressions.Expression ValueExpression { get; }
+        void Apply<TBuilder>(TBuilder builder, System.Data.IPropertyUpdateApplicator<TData, TBuilder> applicator);
+    }
+    public interface IDataQueryArgs
+    {
+        object?[] ReadSlots();
+    }
+    public interface IDataQuery<TData, TResult>
+        where TData :  class
+    {
+        System.Collections.Generic.IReadOnlyList<System.Linq.Expressions.LambdaExpression> GroupBy { get; }
+        System.Linq.Expressions.LambdaExpression? Having { get; }
+        bool IsDistinct { get; }
+        System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> Joins { get; }
+        System.Collections.Generic.IReadOnlyList<System.Data.OrderClause> OrderBy { get; }
+        System.Linq.Expressions.LambdaExpression? Predicate { get; }
+        System.Linq.Expressions.LambdaExpression Selector { get; }
+        System.Data.SelectorEvaluation SelectorEvaluation { get; }
+        int? Skip { get; }
+        System.Data.DataQuerySource? Source { get; }
+        int? Take { get; }
+        int? Top { get; }
+    }
+    public interface IDataRepository : System.IAsyncDisposable, System.IDisposable { }
+    public interface IDataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData> : System.Data.IDataRepository, System.IAsyncDisposable, System.IDisposable
+        where TData :  class
+    {
+        System.Threading.Tasks.Task<long> CountAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> DeleteAsync(System.Data.IDataQuery<TData, TData> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> ExecuteAsync(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<bool> ExistsAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> InsertAsync(System.Collections.Generic.IEnumerable<TData> data, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> InsertAsync(TData data, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TIdentity> InsertAsync<TIdentity>(TData data, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult> QueryFirstAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult?> QueryFirstOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncPagedEnumerable<TResult> QueryPagedAsync<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Func<System.Data.Common.DbDataReader, TResult> mapper, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Collections.Generic.IAsyncEnumerable<TResult> QueryRawAsync<TResult>(string sql, System.Linq.Expressions.Expression<System.Func<TData, TResult>> selector, System.Collections.Generic.IEnumerable<System.Data.SqlParameter>? parameters = null, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult> QuerySingleAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<TResult?> QuerySingleOrDefaultAsync<TResult>(System.Data.IDataQuery<TData, TResult> query, System.Threading.CancellationToken cancellationToken = default);
+        System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDataSqlBuilder
+    {
+        System.Data.SqlDialect Dialect { get; }
+        System.Data.SqlQueryResult BuildCount<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildDelete<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildInsert<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(TEntity entity)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildInsertBatch<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+            where TData :  class;
+        System.Data.SqlQueryResult BuildSelect<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+            where TEntity :  class;
+        System.Data.SqlQueryResult BuildUpdate<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+            where TEntity :  class;
+    }
+    public interface IDataSqlBuilderFactory
+    {
+        System.Data.IDataSqlBuilder Create(System.Data.SqlDialect dialect);
+        System.Data.IDataSqlBuilder Create(string providerInvariantName);
+    }
+    public interface IDataSqlMapper
+    {
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a row compiles property setters and constructor factories at run ti" +
+            "me.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
+            "ely.")]
+        TResult MapToResult<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.Common.DbDataReader reader);
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Materialising a projection compiles the selector expression at run time.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Materialising a row reads the result type\'s constructors and properties reflectiv" +
+            "ely.")]
+        TResult MapToResult<TData, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
+            where TData :  class;
+        TResult MapToScalar<TResult>(System.Data.Common.DbDataReader reader);
+    }
+    public interface IDataSqlServiceAccessor
+    {
+        System.Data.IDataSqlBuilder DataSqlBuilder { get; }
+        System.Data.IDataSqlMapper DataSqlMapper { get; }
+    }
+    public interface IDataSqlServiceAccessorFactory
+    {
+        System.Data.IDataSqlServiceAccessor Create(System.Data.SqlDialect sqlDialect);
+        System.Data.IDataSqlServiceAccessor Create(string providerInvariantName);
+    }
+    public interface IDataTransaction : System.IAsyncDisposable, System.IDisposable
+    {
+        System.Data.Common.DbTransaction DbTransaction { get; }
+        bool IsCommitted { get; }
+        bool IsCompleted { get; }
+        bool IsRolledBack { get; }
+        System.Data.IsolationLevel IsolationLevel { get; }
+        void Commit();
+        System.Threading.Tasks.Task CommitAsync(System.Threading.CancellationToken cancellationToken = default);
+        void Rollback();
+        System.Threading.Tasks.Task RollbackAsync(System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDataUnitOfWork : System.IAsyncDisposable, System.IDisposable
+    {
+        System.Data.IDataConnectionScope ConnectionScope { get; }
+        System.Data.IDataTransaction? CurrentTransaction { get; }
+        bool HasActiveTransaction { get; }
+        System.Data.IDataTransaction BeginTransaction(System.Data.IsolationLevel isolationLevel = 4096);
+        System.Threading.Tasks.Task<System.Data.IDataTransaction> BeginTransactionAsync(System.Data.IsolationLevel isolationLevel = 4096, System.Threading.CancellationToken cancellationToken = default);
+        System.Data.IDataRepository<TEntity> GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TEntity>()
+            where TEntity :  class;
+    }
+    public interface IDataUnitOfWorkFactory
+    {
+        System.Data.IDataUnitOfWork Create();
+        System.Threading.Tasks.ValueTask<System.Data.IDataUnitOfWork> CreateAsync(System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IDisposableCheck
+    {
+        bool IsDisposed { get; }
+    }
+    public interface IJoinClause
+    {
+        System.Data.SqlJoinType JoinType { get; }
+        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
+        System.Type LeftType { get; }
+        System.Linq.Expressions.LambdaExpression? OnExpression { get; }
+        [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
+        System.Type RightType { get; }
+        string? TableAlias { get; }
+    }
+    public interface IPropertyUpdateApplicator<TData, TBuilder>
+        where TData :  class
+    {
+        void ApplyComputed<TProperty>(TBuilder builder, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> valueExpression);
+        void ApplyConstant<TProperty>(TBuilder builder, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, TProperty value);
+    }
+    public interface IRequiresDataUnitOfWork { }
+    public interface ISqlParameterTypeMapper
+    {
+        System.Data.DbType MapClrTypeToDbType(System.Type? clrType);
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    public sealed class LiteDataSqlBuilder : System.Data.DataSqlBuilderBase
+    {
+        public LiteDataSqlBuilder() { }
+        public LiteDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
+        public override System.Data.SqlDialect Dialect { get; }
+        protected override bool LimitBeforeColumns { get; }
+        protected override string LimitKeyword { get; }
+        protected override int MaxInClauseValues { get; }
+        public override string ParameterPrefix { get; }
+        protected override void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+            where TData :  class { }
+        public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
+        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
+        protected override string TranslateDateTruncate(string operand) { }
+        protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringLength(string operand) { }
+        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
+        protected override string TranslateTrim(string operand) { }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    public sealed class MsDataSqlBuilder : System.Data.DataSqlBuilderBase
+    {
+        public MsDataSqlBuilder() { }
+        public MsDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
+        public override System.Data.SqlDialect Dialect { get; }
+        protected override string FalseBooleanLiteral { get; }
+        protected override bool LimitBeforeColumns { get; }
+        protected override string LimitKeyword { get; }
+        protected override int MaxInClauseValues { get; }
+        public override string ParameterPrefix { get; }
+        protected override string TrueBooleanLiteral { get; }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    public sealed class MyDataSqlBuilder : System.Data.DataSqlBuilderBase
+    {
+        public MyDataSqlBuilder() { }
+        public MyDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
+        public override System.Data.SqlDialect Dialect { get; }
+        protected override bool LimitBeforeColumns { get; }
+        protected override string LimitKeyword { get; }
+        protected override int MaxInClauseValues { get; }
+        public override string ParameterPrefix { get; }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+            where TData :  class { }
+        public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
+        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
+        protected override string TranslateDateTruncate(string operand) { }
+        protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringLength(string operand) { }
+        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateTrim(string operand) { }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilderBase
+    {
+        public OracleDataSqlBuilder() { }
+        public OracleDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
+        public override System.Data.SqlDialect Dialect { get; }
+        protected override bool LimitBeforeColumns { get; }
+        protected override string LimitKeyword { get; }
+        protected override int MaxInClauseValues { get; }
+        public override string ParameterPrefix { get; }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+            where TData :  class { }
+        public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateBitwiseXor(string left, string right) { }
+        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
+        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
+        protected override string TranslateDateTruncate(string operand) { }
+        protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringLength(string operand) { }
+        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
+        protected override string TranslateTrim(string operand) { }
+    }
+    public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
+    {
+        public OrderClause(System.Linq.Expressions.LambdaExpression KeySelector, bool Descending) { }
+        public bool Descending { get; init; }
+        public System.Linq.Expressions.LambdaExpression KeySelector { get; init; }
+    }
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
+    public sealed class PostgreDataSqlBuilder : System.Data.DataSqlBuilderBase
+    {
+        public PostgreDataSqlBuilder() { }
+        public PostgreDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
+        public override System.Data.SqlDialect Dialect { get; }
+        protected override string FalseBooleanLiteral { get; }
+        protected override bool LimitBeforeColumns { get; }
+        protected override string LimitKeyword { get; }
+        protected override int MaxInClauseValues { get; }
+        public override string ParameterPrefix { get; }
+        protected override string TrueBooleanLiteral { get; }
+        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take) { }
+        public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
+            where TData :  class { }
+        public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateBitwiseXor(string left, string right) { }
+        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
+        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
+        protected override string TranslateDateTruncate(string operand) { }
+        protected override string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateStringLength(string operand) { }
+        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
+        protected override string TranslateTrim(string operand) { }
+    }
+    public enum SelectorEvaluation
+    {
+        Auto = 0,
+        Server = 1,
+        Client = 2,
+    }
+    public enum SqlDateInterval
+    {
+        Year = 0,
+        Month = 1,
+        Day = 2,
+        Hour = 3,
+        Minute = 4,
+        Second = 5,
+        Millisecond = 6,
+    }
+    public enum SqlDatePart
+    {
+        Year = 0,
+        Month = 1,
+        Day = 2,
+        Hour = 3,
+        Minute = 4,
+        Second = 5,
+        Millisecond = 6,
+        DayOfYear = 7,
+        DayOfWeek = 8,
+        Quarter = 9,
+    }
+    public enum SqlDialect
+    {
+        SqlServer = 0,
+        PostgreSql = 1,
+        MySql = 2,
+        Oracle = 3,
+        SQLite = 4,
+    }
+    public static class SqlFunctions
+    {
+        public static T Avg<T>(T column) { }
+        public static bool Between<T>(T column, T low, T high) { }
+        public static int Count() { }
+        public static int Count<T>(T column) { }
+        public static int CountDistinct<T>(T column) { }
+        public static bool Exists(string subquery) { }
+        public static bool In<T>(T column, System.Collections.Generic.IEnumerable<T> values) { }
+        public static bool InArray<T>(T column, System.Collections.Generic.IEnumerable<T> values) { }
+        public static bool InTable<T>(T column, System.Collections.Generic.IEnumerable<T> values, string tableTypeName) { }
+        public static bool Like(string column, string pattern) { }
+        public static bool Like(string column, string pattern, string escape) { }
+        public static T Max<T>(T column) { }
+        public static T Min<T>(T column) { }
+        public static bool NotLike(string column, string pattern) { }
+        public static T Sum<T>(T column) { }
+    }
+    public enum SqlJoinType
+    {
+        Inner = 0,
+        Left = 1,
+        Right = 2,
+        Full = 3,
+        Cross = 4,
+    }
+    public readonly struct SqlParameter : System.IEquatable<System.Data.SqlParameter>
+    {
+        public SqlParameter() { }
+        public int ArgumentIndex { get; init; }
+        public System.Func<System.Collections.Generic.IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
+        public System.Data.ParameterDirection Direction { get; init; }
+        public System.Type? ElementType { get; init; }
+        public bool IsArgument { get; }
+        public System.Data.SqlParameterKind Kind { get; init; }
+        public required string Name { get; init; }
+        public byte Precision { get; init; }
+        public byte Scale { get; init; }
+        public int Size { get; init; }
+        public System.Type? Type { get; init; }
+        public string? TypeName { get; init; }
+        public object? Value { get; init; }
+        public System.Collections.Generic.IReadOnlyList<object?>? Values { get; init; }
+    }
+    public enum SqlParameterKind
+    {
+        Scalar = 0,
+        Array = 1,
+        TableValued = 2,
+    }
+    public readonly struct SqlQueryResult : System.IEquatable<System.Data.SqlQueryResult>
+    {
+        public SqlQueryResult(string Sql, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters) { }
+        public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; init; }
+        public string Sql { get; init; }
+        public static System.Data.SqlQueryResult Empty { get; }
+        public void ApplyParameters(System.Data.Common.DbCommand command, System.Data.SqlDialect dialect) { }
+    }
+}
+// Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):
