@@ -21,6 +21,25 @@ public sealed class DataPackagingTests
 	}
 
 	/// <summary>
+	/// The package depends on Xpandables.Generators with its analyzers flowing to the consumer, and the generators
+	/// package is a normal dependency, so an application gets [DataRecord] generation by installing Xpandables.Data.
+	/// </summary>
+	[Fact]
+	public void Package_FlowsTheGenerators()
+	{
+		string root = Path.Combine(typeof(DataPackagingTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+			.Single(attribute => attribute.Key == "DataTestsSourceDir").Value!, "..");
+		string data = File.ReadAllText(Path.Combine(root, "System.Data", "System.Data.csproj"));
+		string generators = File.ReadAllText(Path.Combine(root, "System.Generators", "System.Generators.csproj"));
+
+		Assert.Contains(
+			"""<ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />""",
+			data,
+			StringComparison.Ordinal);
+		Assert.DoesNotContain("<DevelopmentDependency>true</DevelopmentDependency>", generators, StringComparison.Ordinal);
+	}
+
+	/// <summary>
 	/// Nothing in the public or protected surface requires unreferenced or dynamic code, and the only
 	/// DynamicallyAccessedMembers left is PublicConstructors on an implementation type handed to the DI container.
 	/// </summary>

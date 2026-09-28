@@ -80,7 +80,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
-    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <!-- Build-time generation for this library, and a package dependency whose analyzer flows to consumers
+         (PrivateAssets="none"): an application gets [DataRecord] generation by installing Xpandables.Data.
+         ReferenceOutputAssembly stays true: restore leaves a ReferenceOutputAssembly="false" project out of the
+         dependency graph, and pack then writes no dependency. Private="false" keeps the generator assembly out of
+         this library's output; nothing in the library uses its types, so the compiled assembly does not reference it. -->
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />
   </ItemGroup>
 
   <ItemGroup>

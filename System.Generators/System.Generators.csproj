@@ -68,9 +68,12 @@
 
       Package validation is off because it checks for lib/ framework assets, which an analyzer package
       deliberately has none of.
+
+      Not a development dependency: libraries (Xpandables.Data) depend on this package so that their
+      consumers get the generation by installing the library alone. DevelopmentDependency=true would make
+      every such dependency private and stop it at the library.
     -->
     <IncludeBuildOutput>false</IncludeBuildOutput>
-    <DevelopmentDependency>true</DevelopmentDependency>
     <IsRoslynComponent>true</IsRoslynComponent>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <EnablePackageValidation>false</EnablePackageValidation>
