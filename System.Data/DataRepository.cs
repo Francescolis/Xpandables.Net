@@ -779,6 +779,8 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
 		await NotifyAsync(() => _interceptor.CommandExecutingAsync(context, cancellationToken), context).ConfigureAwait(false);
 
+		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
+		Activity? activity = DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText);
 		long startTimestamp = Stopwatch.GetTimestamp();
 		T result;
 		try
@@ -788,11 +790,13 @@ public class DataRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMembe
 		catch (Exception exception)
 		{
 			TimeSpan failedAfter = Stopwatch.GetElapsedTime(startTimestamp);
+			DataTelemetry.EndCommand(activity, context, ConnectionScope.Dialect, failedAfter, exception);
 			await NotifyAsync(() => _interceptor.CommandFailedAsync(context, failedAfter, exception, CancellationToken.None), context).ConfigureAwait(false);
 			throw;
 		}
 
 		TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
+		DataTelemetry.EndCommand(activity, context, ConnectionScope.Dialect, duration, failure: null);
 		await NotifyAsync(() => _interceptor.CommandExecutedAsync(context, duration, rowsAffected(result), cancellationToken), context).ConfigureAwait(false);
 		return result;
 	}

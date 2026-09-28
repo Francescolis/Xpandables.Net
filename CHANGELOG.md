@@ -410,6 +410,10 @@
 - **Added** `DataCommandInterceptorChain`: every interceptor added with `AddXDataCommandInterceptor<T>()` (or the
   logging one) runs in order, isolated, failures logged through `ILogger` (cancellations at Debug);
   `DataTelemetryOptions` (`RecordCommandText`). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Added** telemetry: an `ActivitySource` and a `Meter` named `Xpandables.Data` emit one client span and one
+  `db.client.operation.duration` measurement per command, with `db.system.name`, `db.operation.name`,
+  `db.collection.name` and `error.type`; `db.query.text` only when `DataTelemetryOptions.RecordCommandText` is set.
+  Nothing is created without a listener, and a throwing listener never fails a command.
 
 ## v10.0.15 - 2026-09-12
 

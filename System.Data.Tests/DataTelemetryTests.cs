@@ -1,0 +1,157 @@
+﻿using System.Collections.Concurrent;
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+
+using Microsoft.Data.Sqlite;
+
+using System.Data.Tests.Support;
+
+namespace System.Data.Tests;
+
+/// <summary>S5: one client span and one duration measurement per command, following the OpenTelemetry database conventions.</summary>
+public sealed class DataTelemetryTests
+{
+	private const string Source = "Xpandables.Data";
+
+	private static async Task<SqliteDb> CreateAsync() => await SqliteDb.CreateAsync(
+		"CREATE TABLE Beacons (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)",
+		"CREATE TABLE Flares (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL)");
+
+	private sealed class Spans : IDisposable
+	{
+		private readonly ActivityListener _listener;
+
+		public Spans(string entity, Action<Activity>? onStarted = null)
+		{
+			_listener = new ActivityListener
+			{
+				ShouldListenTo = source => source.Name == Source,
+				Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+				ActivityStarted = activity =>
+				{
+					if (Equals(activity.GetTagItem("db.collection.name"), entity))
+					{
+						onStarted?.Invoke(activity);
+					}
+				},
+				ActivityStopped = activity =>
+				{
+					if (Equals(activity.GetTagItem("db.collection.name"), entity))
+					{
+						Stopped.Add(activity);
+					}
+				},
+			};
+			ActivitySource.AddActivityListener(_listener);
+		}
+
+		public ConcurrentBag<Activity> Stopped { get; } = [];
+
+		public void Dispose() => _listener.Dispose();
+	}
+
+	[Fact]
+	public async Task EachCommand_EmitsOneClientSpan_WithTheAttributes()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Beacon));
+		DataRepository<Beacon> beacons = db.Repository<Beacon>();
+
+		await beacons.InsertAsync(new Beacon { Id = 1, Name = "a" });
+		_ = await beacons.QueryAsync(DataQuery.For<Beacon>().Build()).ToListAsync();
+
+		Assert.Equal(2, spans.Stopped.Count);
+		Assert.All(spans.Stopped, span =>
+		{
+			Assert.Equal(ActivityKind.Client, span.Kind);
+			Assert.Equal("sqlite", span.GetTagItem("db.system.name"));
+			Assert.Null(span.GetTagItem("db.query.text"));
+		});
+		Assert.Contains(spans.Stopped, span => Equals(span.GetTagItem("db.operation.name"), "NonQuery"));
+	}
+
+	[Fact]
+	public async Task EachCommand_RecordsOneDuration()
+	{
+		await using SqliteDb db = await CreateAsync();
+		var measurements = new ConcurrentBag<double>();
+		using var listener = new MeterListener
+		{
+			InstrumentPublished = (instrument, meterListener) =>
+			{
+				if (instrument.Meter.Name == Source && instrument.Name == "db.client.operation.duration")
+				{
+					meterListener.EnableMeasurementEvents(instrument);
+				}
+			},
+		};
+		listener.SetMeasurementEventCallback<double>((_, value, tags, _) =>
+		{
+			foreach (KeyValuePair<string, object?> tag in tags)
+			{
+				if (tag.Key == "db.collection.name" && Equals(tag.Value, nameof(Beacon)))
+				{
+					measurements.Add(value);
+				}
+			}
+		});
+		listener.Start();
+
+		await db.Repository<Beacon>().InsertAsync(new Beacon { Id = 1, Name = "a" });
+
+		Assert.True(Assert.Single(measurements) >= 0);
+	}
+
+	[Fact]
+	public async Task FailedCommand_SetsErrorType()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Beacon));
+
+		await Assert.ThrowsAnyAsync<SqliteException>(() => db.Repository<Beacon>().ExecuteAsync("INSERT INTO Missing VALUES (1)"));
+
+		Activity span = Assert.Single(spans.Stopped);
+		Assert.Equal(ActivityStatusCode.Error, span.Status);
+		Assert.Equal(typeof(SqliteException).FullName, span.GetTagItem("error.type"));
+	}
+
+	[Fact]
+	public async Task CommandText_IsRecordedOnlyWhenEnabled()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Beacon));
+		var chain = new DataCommandInterceptorChain([], telemetry: new DataTelemetryOptions { RecordCommandText = true });
+
+		await db.Repository<Beacon>(chain).InsertAsync(new Beacon { Id = 1, Name = "a" });
+		await db.Repository<Beacon>().InsertAsync(new Beacon { Id = 2, Name = "b" });
+
+		Assert.Equal(1, spans.Stopped.Count(span => span.GetTagItem("db.query.text") is string text && text.StartsWith("INSERT", StringComparison.Ordinal)));
+		Assert.Equal(1, spans.Stopped.Count(span => span.GetTagItem("db.query.text") is null));
+	}
+
+	[Fact]
+	public async Task ThrowingActivityListener_DoesNotFailTheCommand()
+	{
+		await using SqliteDb db = await CreateAsync();
+		using var spans = new Spans(nameof(Flare), _ => throw new InvalidOperationException("listener failed"));
+
+		Assert.Equal(1, await db.Repository<Flare>().InsertAsync(new Flare { Id = 1, Name = "a" }));
+	}
+}
+
+[Table("Beacons")]
+public sealed class Beacon
+{
+	public int Id { get; set; }
+
+	public string Name { get; set; } = "";
+}
+
+[Table("Flares")]
+public sealed class Flare
+{
+	public int Id { get; set; }
+
+	public string Name { get; set; } = "";
+}
