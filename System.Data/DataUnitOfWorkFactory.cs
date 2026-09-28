@@ -59,9 +59,7 @@ public class DataUnitOfWorkFactory : IDataUnitOfWorkFactory
 	/// <inheritdoc />
 	public ValueTask<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default)
 	{
-		// The DataUnitOfWork constructor creates its own connection scope from the factory.
-		// Connection pooling makes the synchronous creation effectively non-blocking.
-		// Returning synchronously via ValueTask<T> avoids heap allocation.
+		// Create() opens no connection (the scope opens lazily), so there is nothing to await.
 #pragma warning disable CA2000 // Dispose objects before losing scope
 		return new(Create());
 #pragma warning restore CA2000 // Dispose objects before losing scope
@@ -72,6 +70,7 @@ public class DataUnitOfWorkFactory : IDataUnitOfWorkFactory
 	{
 		IDataSqlServiceAccessor sqlServiceAccessor = _sqlServiceAccessorFactory.Create(_providerInvariantName);
 
-		return new DataUnitOfWork(_connectionScopeFactory, sqlServiceAccessor, _interceptor);
+		// Outside DI nobody else owns the scope: the unit of work does.
+		return new DataUnitOfWork(_connectionScopeFactory.CreateScope(), sqlServiceAccessor, _interceptor, ownsConnectionScope: true);
 	}
 }

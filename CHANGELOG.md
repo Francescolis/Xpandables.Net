@@ -403,6 +403,10 @@
   insert does not open its own. Verified with `TransactionScope` on SQL Server.
 - **Fixed** a batch insert whose rollback failed threw the rollback's exception instead of the insert's; the original is
   rethrown and the rollback failure traced.
+- **Fixed** one connection per request: a DI-resolved unit of work borrows the DI scope's `IDataConnectionScope`, shared
+  with injected repositories and `GetRepository<T>()`; new `DataUnitOfWork(IDataConnectionScope, …)` constructor;
+  `AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor, and no longer forces the
+  logging interceptor. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 

@@ -505,16 +505,25 @@ public static class IDataExtensions
 	public static IServiceCollection AddXDataUnitOfWork(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddXDataCommandInterceptor();
+		return AddDataUnitOfWorkCore(services);
+	}
 
-		// DataUnitOfWork's constructor requires both of these. Registering only the interceptor left
-		// the happy path unresolvable: the call compiled, and the first attempt to resolve
-		// IDataUnitOfWork failed with a missing-dependency error naming a type the caller never
-		// mentioned. TryAdd, so an explicit registration made earlier still wins.
+	/// <summary>
+	/// Registers <see cref="DataUnitOfWork"/> over the DI scope's connection scope, with everything it needs besides a
+	/// connection factory and a SQL service accessor (TryAdd, so an earlier registration wins). The unit of work and
+	/// every repository resolved in a DI scope share that scope's connection, and the container disposes it. No
+	/// interceptor is forced on the caller.
+	/// </summary>
+	private static IServiceCollection AddDataUnitOfWorkCore(IServiceCollection services)
+	{
 		services.TryAddSingleton<IDataConnectionScopeFactory, DataConnectionScopeFactory>();
+		services.TryAddScoped(static provider => provider.GetRequiredService<IDataConnectionScopeFactory>().CreateScope());
 		services.TryAddSingleton<IDataSqlServiceAccessor, DataSqlServiceAccessor>();
 
-		return services.AddXDataUnitOfWork<DataUnitOfWork>();
+		return services.AddScoped<IDataUnitOfWork>(static provider => new DataUnitOfWork(
+			provider.GetRequiredService<IDataConnectionScope>(),
+			provider.GetRequiredService<IDataSqlServiceAccessor>(),
+			provider.GetService<IDataCommandInterceptor>()));
 	}
 
 	/// <summary>
@@ -531,7 +540,10 @@ public static class IDataExtensions
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataUnitOfWork<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUnitOfWork>(this IServiceCollection services)
 		where TUnitOfWork : class, IDataUnitOfWork =>
-		services.AddScoped<IDataUnitOfWork, TUnitOfWork>();
+		// DataUnitOfWork has two three-parameter constructors the container cannot choose between: use the scope one.
+		typeof(TUnitOfWork) == typeof(DataUnitOfWork)
+			? AddDataUnitOfWorkCore(services)
+			: services.AddScoped<IDataUnitOfWork, TUnitOfWork>();
 
 	/// <summary>
 	/// Registers a keyed, scoped unit of work service of the specified type for dependency injection.

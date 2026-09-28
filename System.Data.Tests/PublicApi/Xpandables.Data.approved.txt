@@ -957,6 +957,7 @@ namespace System.Data
     }
     public class DataUnitOfWork : System.Data.IDataUnitOfWork, System.IAsyncDisposable, System.IDisposable
     {
+        public DataUnitOfWork(System.Data.IDataConnectionScope connectionScope, System.Data.IDataSqlServiceAccessor sqlServiceAccessor, System.Data.IDataCommandInterceptor? interceptor = null) { }
         public DataUnitOfWork(System.Data.IDataConnectionScopeFactory connectionScopeFactory, System.Data.IDataSqlServiceAccessor sqlServiceAccessor, System.Data.IDataCommandInterceptor? interceptor = null) { }
         public System.Data.IDataConnectionScope ConnectionScope { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }

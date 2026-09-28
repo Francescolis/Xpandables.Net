@@ -1149,6 +1149,21 @@ the enlistment.
 **Migration.** Call `Complete()` on the `TransactionScope` to commit; do not read `IDataTransaction.DbTransaction` in
 that case.
 
+### A DI-resolved unit of work shares the request's connection scope (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `IDataUnitOfWork` from DI created its own connection scope; repositories injected in the same request used the container's scoped `IDataConnectionScope` — two connections, and writes outside the unit of work's transaction (SQLite: "database is locked") | `AddXDataUnitOfWork()` registers the unit of work over the DI scope's `IDataConnectionScope` (registered scoped when missing): the unit of work, injected repositories and `GetRepository<T>()` share one connection and one transaction |
+| Disposing the unit of work disposed its scope | A unit of work never disposes a scope it borrows (new constructor `DataUnitOfWork(IDataConnectionScope, IDataSqlServiceAccessor, IDataCommandInterceptor?)`); the container disposes the scope, rolling back a transaction left open. The scope-factory constructor and `DataUnitOfWorkFactory` still own the scope they create |
+| `AddXDataUnitOfWork()` also registered the logging interceptor (unresolvable without `ILoggerFactory`) | It registers no interceptor; add one explicitly |
+| `new DataUnitOfWork(null!, accessor)` compiled | It is ambiguous: cast the `null` to the parameter type you mean |
+
+**Why.** One request must use one connection; a unit of work that opened its own could not see — or roll back — what
+injected repositories wrote.
+
+**Migration.** Resolve repositories either way: they now share the unit of work's scope. Register
+`AddXDataCommandInterceptor()` if you relied on `AddXDataUnitOfWork()` adding the logging interceptor.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -44,6 +44,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	private readonly IDataConnectionScope _connectionScope;
 	private readonly IDataSqlServiceAccessor _sqlServiceAccessor;
 	private readonly IDataCommandInterceptor _interceptor;
+	private readonly bool _ownsConnectionScope;
 	private readonly ConcurrentDictionary<Type, object> _repositories = new();
 	private readonly Lock _repositoryLock = new();
 	private volatile bool _isDisposed;
@@ -63,9 +64,39 @@ public class DataUnitOfWork : IDataUnitOfWork
 		IDataCommandInterceptor? interceptor = null)
 	{
 		ArgumentNullException.ThrowIfNull(connectionScopeFactory);
+		_sqlServiceAccessor = sqlServiceAccessor ?? throw new ArgumentNullException(nameof(sqlServiceAccessor));
 		_connectionScope = connectionScopeFactory.CreateScope();
+		_interceptor = interceptor ?? DataCommandInterceptor.Default;
+		_ownsConnectionScope = true;
+	}
+
+	/// <summary>
+	/// Initializes a unit of work over a connection scope it borrows — the scope of the current DI scope, shared with
+	/// every repository resolved there. The unit of work never disposes a borrowed scope.
+	/// </summary>
+	/// <param name="connectionScope">The connection scope, owned by the caller (usually the DI container).</param>
+	/// <param name="sqlServiceAccessor">The SQL builder and mapper.</param>
+	/// <param name="interceptor">The command interceptor, or <see langword="null"/> for none.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="connectionScope"/> or
+	/// <paramref name="sqlServiceAccessor"/> is null.</exception>
+	public DataUnitOfWork(
+		IDataConnectionScope connectionScope,
+		IDataSqlServiceAccessor sqlServiceAccessor,
+		IDataCommandInterceptor? interceptor = null)
+		: this(connectionScope, sqlServiceAccessor, interceptor, ownsConnectionScope: false)
+	{
+	}
+
+	internal DataUnitOfWork(
+		IDataConnectionScope connectionScope,
+		IDataSqlServiceAccessor sqlServiceAccessor,
+		IDataCommandInterceptor? interceptor,
+		bool ownsConnectionScope)
+	{
+		_connectionScope = connectionScope ?? throw new ArgumentNullException(nameof(connectionScope));
 		_sqlServiceAccessor = sqlServiceAccessor ?? throw new ArgumentNullException(nameof(sqlServiceAccessor));
 		_interceptor = interceptor ?? DataCommandInterceptor.Default;
+		_ownsConnectionScope = ownsConnectionScope;
 	}
 
 	/// <inheritdoc />
@@ -182,26 +213,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </summary>
 	/// <param name="repository">The repository to check.</param>
 	/// <returns><see langword="true"/> if the repository is disposed; otherwise, <see langword="false"/>.</returns>
-	private static bool IsDisposed(object repository)
-	{
-		try
-		{
-			// Attempt a lightweight operation that throws ObjectDisposedException if disposed.
-			// CountAsync/QueryAsync all call ThrowIfDisposed() internally, but we use
-			// a direct property access on the connection scope via the repository's interface
-			// to avoid side effects.
-			if (repository is IDisposableCheck check)
-			{
-				return check.IsDisposed;
-			}
-
-			return false;
-		}
-		catch (ObjectDisposedException)
-		{
-			return true;
-		}
-	}
+	private static bool IsDisposed(object repository) => repository is IDisposableCheck { IsDisposed: true };
 
 	/// <inheritdoc />
 	/// <remarks>
@@ -241,7 +253,11 @@ public class DataUnitOfWork : IDataUnitOfWork
 		}
 		finally
 		{
-			_connectionScope.Dispose();
+			// A borrowed scope belongs to its owner (the DI container); only one this unit of work created is released.
+			if (_ownsConnectionScope)
+			{
+				_connectionScope.Dispose();
+			}
 		}
 
 		GC.SuppressFinalize(this);
@@ -292,7 +308,10 @@ public class DataUnitOfWork : IDataUnitOfWork
 		}
 		finally
 		{
-			await _connectionScope.DisposeAsync().ConfigureAwait(false);
+			if (_ownsConnectionScope)
+			{
+				await _connectionScope.DisposeAsync().ConfigureAwait(false);
+			}
 		}
 
 		GC.SuppressFinalize(this);

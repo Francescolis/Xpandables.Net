@@ -10,7 +10,8 @@ public sealed class DataUnitOfWorkTests
 	{
 		var sqlAccessor = new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper());
 
-		Assert.Throws<ArgumentNullException>((Action)(() => new DataUnitOfWork(null!, sqlAccessor)));
+		Assert.Throws<ArgumentNullException>((Action)(() => new DataUnitOfWork((IDataConnectionScopeFactory)null!, sqlAccessor)));
+		Assert.Throws<ArgumentNullException>((Action)(() => new DataUnitOfWork((IDataConnectionScope)null!, sqlAccessor)));
 	}
 
 	[Fact]

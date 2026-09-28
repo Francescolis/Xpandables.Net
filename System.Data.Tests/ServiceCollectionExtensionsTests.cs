@@ -165,7 +165,8 @@ public sealed class ServiceCollectionExtensionsTests
 		services.AddXDataUnitOfWork();
 
 		Assert.Contains(services, s => s.ServiceType == typeof(IDataUnitOfWork));
-		Assert.Contains(services, s => s.ServiceType == typeof(IDataCommandInterceptor));
+		Assert.Contains(services, s => s.ServiceType == typeof(IDataConnectionScope) && s.Lifetime == ServiceLifetime.Scoped);
+		Assert.DoesNotContain(services, s => s.ServiceType == typeof(IDataCommandInterceptor));
 	}
 
 	[Fact]
