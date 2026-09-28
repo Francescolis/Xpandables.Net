@@ -2275,14 +2275,26 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		ColumnBinding? targetColumn = TryGetColumnBinding(unwrappedItem, bindings);
 		IReadOnlyList<object?> values = ExtractCollectionValues(collectionExpr);
 
-		if (values.Count == 0)
+		// SQL never finds NULL in an IN list (NULL = NULL is unknown), while a C# collection holding null contains a
+		// null item: the null is tested with IS NULL, like a null constant.
+		bool hasNull = values.Contains(null);
+		if (hasNull)
 		{
-			return "(1 = 0)";
+			values = [.. values.Where(value => value is not null)];
 		}
 
 		Type elementType = Nullable.GetUnderlyingType(unwrappedItem.Type) ?? unwrappedItem.Type;
+		string? membership = values.Count == 0
+			? null
+			: TranslateInCollection(column, values, elementType, targetColumn, tableTypeName, requireProviderBinding, parameters);
 
-		return TranslateInCollection(column, values, elementType, targetColumn, tableTypeName, requireProviderBinding, parameters);
+		return (membership, hasNull) switch
+		{
+			(null, false) => "(1 = 0)",
+			(null, true) => $"({column} IS NULL)",
+			(_, false) => membership,
+			_ => $"({membership} OR {column} IS NULL)",
+		};
 	}
 
 	/// <summary>
@@ -2752,6 +2764,15 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		if (methodCall.Object == null && methodCall.Arguments.Count == 2)
+		{
+			return (methodCall.Arguments[0], methodCall.Arguments[1]);
+		}
+
+		// C# 14 binds array.Contains(x) to MemoryExtensions.Contains(ReadOnlySpan<T>, T, IEqualityComparer<T>? = null)
+		// when T is not IEquatable<T> (enums, Nullable<T>): the default comparer is the equality SQL applies.
+		if (methodCall.Object == null
+			&& methodCall.Arguments.Count == 3
+			&& methodCall.Arguments[2] is ConstantExpression { Value: null })
 		{
 			return (methodCall.Arguments[0], methodCall.Arguments[1]);
 		}

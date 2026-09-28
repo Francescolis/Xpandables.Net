@@ -314,6 +314,9 @@
   of a shared compiled query threw `NullReferenceException`. A nullable argument bound to `null` now matches `NULL`
   rows, and arithmetic on a paging argument outside the expression throws instead of binding another argument. See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** `Contains` over an enum or nullable array threw `NotSupportedException` on .NET 10 (C# 14 binds it to
+  `MemoryExtensions.Contains` with a comparer argument). A `null` inside a `Contains` set now matches `NULL` rows
+  (`IN (…) OR col IS NULL`), as the same C# expression does.
 
 ## v10.0.15 - 2026-09-12
 
