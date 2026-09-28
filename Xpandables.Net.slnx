@@ -27,6 +27,9 @@
   <Project Path="System.Data.Tests/System.Data.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.Data.IntegrationTests/System.Data.IntegrationTests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Data/System.Data.csproj" Id="b0fbf088-3523-47f9-92ed-1965c52f1c21">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
