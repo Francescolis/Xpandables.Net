@@ -81,12 +81,14 @@ namespace System.Handlers
         where TRequest :  class, System.Handlers.IRequest, System.Handlers.IAuthorizedRequest
     {
         public AuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor) { }
+        public AuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor, System.Handlers.IPipelinePolicyEvaluator? policyEvaluator = null) { }
         public System.Threading.Tasks.ValueTask HandleAsync(TRequest request, System.Handlers.RequestHandler nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class AuthorizationBehavior<TRequest, TResponse> : System.Handlers.IPipelineBehavior<TRequest, TResponse>
         where TRequest :  class, System.Handlers.IRequest<TResponse>, System.Handlers.IAuthorizedRequest
     {
         public AuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor) { }
+        public AuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor, System.Handlers.IPipelinePolicyEvaluator? policyEvaluator = null) { }
         public System.Threading.Tasks.ValueTask<TResponse> HandleAsync(TRequest request, System.Handlers.RequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class CachingBehavior<TRequest> : System.Handlers.IPipelineBehavior<TRequest>
@@ -116,15 +118,16 @@ namespace System.Handlers
     public sealed class HandlerOptions : System.IEquatable<System.Handlers.HandlerOptions>
     {
         public HandlerOptions() { }
-        public required System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> BehaviorOrders { get; init; }
-        public required System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PostBehaviorOrders { get; init; }
-        public required System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PreBehaviorOrders { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> BehaviorOrders { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PostBehaviorOrders { get; init; }
+        public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PreBehaviorOrders { get; init; }
         public static System.Handlers.HandlerOptions Default { get; }
         public sealed class PipelineOrder : System.IEquatable<System.Handlers.HandlerOptions.PipelineOrder>
         {
             public PipelineOrder() { }
+            public System.Type? BehaviorType { get; init; }
             public required int Order { get; init; }
-            public required string PipelineName { get; init; }
+            public string? PipelineName { get; init; }
         }
     }
     public interface IAuthorizedRequest
@@ -160,6 +163,10 @@ namespace System.Handlers
         where TRequest :  class, System.Handlers.IRequest<TResponse>
     {
         System.Threading.Tasks.ValueTask<TResponse> HandleAsync(TRequest context, System.Handlers.RequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken);
+    }
+    public interface IPipelinePolicyEvaluator
+    {
+        System.Threading.Tasks.ValueTask<bool> EvaluateAsync(System.Security.Claims.ClaimsPrincipal principal, string policyName, object request, System.Threading.CancellationToken cancellationToken);
     }
     public interface IPipelinePostBehavior<TRequest>
         where TRequest :  class, System.Handlers.IRequest
@@ -204,10 +211,18 @@ namespace System.Handlers
     }
     public interface IRequestProvider
     {
+        [System.Obsolete("Use the typed TryGetHandler<TResponse>(Type, out ...), TryGetStreamHandler<TRespo" +
+            "nse>(Type, out ...) or TryGetStreamPagedHandler<TResponse>(Type, out ...).")]
         System.Delegate? TryGetHandler(System.Type requestType);
+        [System.Obsolete("Use the typed TryGetHandler<TResponse>(Type, out ...) overload.")]
         System.Delegate? TryGetHandler<TResponse>(System.Type requestType);
+        bool TryGetHandler<TResponse>(System.Type requestType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Func<System.IServiceProvider, System.Handlers.IRequest<TResponse>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResponse>>? handler);
+        [System.Obsolete("Use the typed TryGetStreamHandler<TResponse>(Type, out ...) overload.")]
         System.Delegate? TryGetStreamHandler<TResponse>(System.Type requestType);
+        bool TryGetStreamHandler<TResponse>(System.Type requestType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Func<System.IServiceProvider, System.Handlers.IStreamRequest<TResponse>, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>>? handler);
+        [System.Obsolete("Use the typed TryGetStreamPagedHandler<TResponse>(Type, out ...) overload.")]
         System.Delegate? TryGetStreamPagedHandler<TResponse>(System.Type requestType);
+        bool TryGetStreamPagedHandler<TResponse>(System.Type requestType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Func<System.IServiceProvider, System.Handlers.IStreamPagedRequest<TResponse>, System.Threading.CancellationToken, System.Collections.Generic.IAsyncPagedEnumerable<TResponse>>? handler);
     }
     public interface IRequestResolver
     {
@@ -257,6 +272,7 @@ namespace System.Handlers
         where TRequest :  class, System.Handlers.IStreamPagedRequest<TResponse>, System.Handlers.IAuthorizedRequest
     {
         public PagedAuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor) { }
+        public PagedAuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor, System.Handlers.IPipelinePolicyEvaluator? policyEvaluator = null) { }
         public System.Collections.Generic.IAsyncPagedEnumerable<TResponse> HandleAsync(TRequest request, System.Handlers.StreamPagedRequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class PagedExceptionBehavior<TRequest, TResponse> : System.Handlers.IStreamPagedPipelineBehavior<TRequest, TResponse>
@@ -281,6 +297,7 @@ namespace System.Handlers
         where TRequest :  class, System.Handlers.IStreamRequest<TResponse>, System.Handlers.IAuthorizedRequest
     {
         public StreamAuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor) { }
+        public StreamAuthorizationBehavior(System.Handlers.IPipelinePrincipalAccessor principalAccessor, System.Handlers.IPipelinePolicyEvaluator? policyEvaluator = null) { }
         public System.Collections.Generic.IAsyncEnumerable<TResponse> HandleAsync(TRequest request, System.Handlers.StreamRequestHandler<TResponse> nextHandler, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public sealed class StreamExceptionBehavior<TRequest, TResponse> : System.Handlers.IStreamPipelineBehavior<TRequest, TResponse>
