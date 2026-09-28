@@ -950,6 +950,29 @@ NULL` (Oracle), producing invalid SQL; the search also copied the whole statemen
 
 **Migration.** A custom dialect adds the `bool hasOrderBy` parameter and uses it instead of searching the text.
 
+### SQL functions and operators follow the C# meaning on every dialect (Xpandables.Data)
+
+| Expression | Before | After |
+|---|---|---|
+| `a + b` on strings | arithmetic `+` (MySQL: numeric sum, every row matched; PostgreSQL: error; SQLite: 0) | `CONCAT` (SQL Server, PostgreSQL), `CONCAT_WS('', …)` (MySQL), `\|\|` (Oracle), `COALESCE(…, '') \|\| …` (SQLite); a `null` operand counts as empty, as in C# |
+| `Math.Log(x)` | `LOG(x)`: base 10 on PostgreSQL and SQLite, invalid on Oracle | natural logarithm everywhere (`LN` on PostgreSQL, SQLite, Oracle) |
+| `Math.Log10(x)`, `Math.Ceiling(x)` on Oracle | `LOG10`, `CEILING` (do not exist) | `LOG(10, x)`, `CEIL(x)` |
+| `%`, `&`, `\|` on Oracle | invalid operators | `MOD`, `BITAND`, `a + b - BITAND(a, b)` |
+| `.Millisecond`, `.Second` on PostgreSQL | 12.345 s → 12345 and 12.745 s → 13 | 345 and 12 |
+| `x.Date == d` on SQLite | `date(x)` compared with a `yyyy-MM-dd HH:mm:ss` parameter: never equal | `datetime(date(x))` |
+| `Contains`/`StartsWith`/`EndsWith` with no `StringComparison` on SQLite | `LIKE` (ignores case) | `instr`/`substr` (binary, like `=`) |
+| … with `StringComparison.Ordinal` on SQL Server / MySQL | the column's collation (usually case-insensitive) | `COLLATE Latin1_General_100_BIN2` / `COLLATE utf8mb4_bin` |
+| … with an `*IgnoreCase` comparison on Oracle | case-sensitive | `UPPER(col) LIKE UPPER(@p)` |
+| A `DateTime` parameter on PostgreSQL | `DbType.DateTime` (timestamptz) for every kind: Npgsql rejected unspecified and local values | `timestamp` unless the value is UTC |
+
+Without a `StringComparison`, string methods follow the database collation, as `==` does.
+
+**Why.** The SQL computed something else than the C# expression — silently wrong results on some dialects, errors on
+others.
+
+**Migration.** Results change where they were wrong. A MySQL column that is not `utf8mb4` cannot use
+`StringComparison.Ordinal` (collation mismatch); omit the comparison to use the column's collation.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

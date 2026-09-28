@@ -196,12 +196,15 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
+		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
+		bool caseInsensitive = IsCaseInsensitive(comparison);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: $"({column} LIKE {paramRef})";
+			: comparison == StringComparison.Ordinal
+				? $"({column} COLLATE Latin1_General_100_BIN2 LIKE {paramRef})"
+				: $"({column} LIKE {paramRef})";
 	}
 
 	/// <summary>
@@ -214,12 +217,15 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
+		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
+		bool caseInsensitive = IsCaseInsensitive(comparison);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: $"({column} LIKE {paramRef})";
+			: comparison == StringComparison.Ordinal
+				? $"({column} COLLATE Latin1_General_100_BIN2 LIKE {paramRef})"
+				: $"({column} LIKE {paramRef})";
 	}
 
 	/// <summary>
@@ -232,12 +238,15 @@ public sealed class MsDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
+		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
+		bool caseInsensitive = IsCaseInsensitive(comparison);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
 
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: $"({column} LIKE {paramRef})";
+			: comparison == StringComparison.Ordinal
+				? $"({column} COLLATE Latin1_General_100_BIN2 LIKE {paramRef})"
+				: $"({column} LIKE {paramRef})";
 	}
 
 	/// <summary>

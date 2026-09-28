@@ -668,9 +668,12 @@ namespace System.Data
         protected virtual string ResolveMemberColumn(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
         protected virtual string TranslateArgumentSlot(int slot, System.Type slotType, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn) { }
         protected virtual string TranslateBinaryExpression(System.Linq.Expressions.BinaryExpression binary, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateBitwiseAnd(string left, string right) { }
+        protected virtual string TranslateBitwiseOr(string left, string right) { }
         protected virtual string TranslateBitwiseXor(string left, string right) { }
         protected virtual string TranslateBooleanOperand(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual string TranslateCollectionContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
+        protected virtual string TranslateConcat(string left, string right) { }
         protected virtual string TranslateConditionalExpression(System.Linq.Expressions.ConditionalExpression conditional, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual string TranslateConstantExpression(System.Linq.Expressions.ConstantExpression constant, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
         protected virtual string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
@@ -679,8 +682,10 @@ namespace System.Data
         protected virtual string TranslateExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
         protected virtual string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual string TranslateIndexOf(string operand, string search) { }
+        protected virtual string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
         protected virtual string TranslateMemberExpression(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
         protected virtual string TranslateMethodCallExpression(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
+        protected virtual string TranslateModulo(string left, string right) { }
         protected virtual string TranslateSqlAggregate(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual string TranslateStringConcat(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected virtual string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
@@ -1106,10 +1111,12 @@ namespace System.Data
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateConcat(string left, string right) { }
         protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
         protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
         protected override string TranslateDateTruncate(string operand) { }
         protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
         protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringLength(string operand) { }
@@ -1150,6 +1157,7 @@ namespace System.Data
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateConcat(string left, string right) { }
         protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
         protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
         protected override string TranslateDateTruncate(string operand) { }
@@ -1175,11 +1183,16 @@ namespace System.Data
         public override System.Data.SqlQueryResult BuildInsertWithIdentity<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData, TIdentity>(TData data)
             where TData :  class { }
         public override string QuoteIdentifier(string identifier) { }
+        protected override string TranslateBitwiseAnd(string left, string right) { }
+        protected override string TranslateBitwiseOr(string left, string right) { }
         protected override string TranslateBitwiseXor(string left, string right) { }
+        protected override string TranslateConcat(string left, string right) { }
         protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
         protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
         protected override string TranslateDateTruncate(string operand) { }
         protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
+        protected override string TranslateModulo(string left, string right) { }
         protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringLength(string operand) { }
@@ -1215,6 +1228,7 @@ namespace System.Data
         protected override string TranslateDateTruncate(string operand) { }
         protected override string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateIndexOf(string operand, string search) { }
+        protected override string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
         protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
         protected override string TranslateStringLength(string operand) { }

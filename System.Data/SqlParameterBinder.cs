@@ -91,6 +91,13 @@ internal static class SqlParameterBinder
 				dbParam.DbType = typeMapper.MapClrTypeToDbType(param.Value.GetType());
 			}
 
+			// Npgsql maps DbType.DateTime to timestamptz, which accepts only UTC values, and DbType.DateTime2 to timestamp,
+			// which rejects them: the kind of the value decides.
+			if (dialect == SqlDialect.PostgreSql && dbParam.Value is DateTime { Kind: not DateTimeKind.Utc } && dbParam.DbType == DbType.DateTime)
+			{
+				dbParam.DbType = DbType.DateTime2;
+			}
+
 			// Apply optional metadata only if explicitly set
 			if (param.Size > 0)
 			{

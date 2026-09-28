@@ -71,6 +71,32 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 	protected override string TranslateBitwiseXor(string left, string right) => $"BITXOR({left}, {right})";
 
 	/// <inheritdoc />
+	/// <remarks>Oracle's <c>||</c> treats NULL as the empty string, as C# does.</remarks>
+	protected override string TranslateConcat(string left, string right) => $"({left} || {right})";
+
+	/// <inheritdoc />
+	protected override string TranslateModulo(string left, string right) => $"MOD({left}, {right})";
+
+	/// <inheritdoc />
+	protected override string TranslateBitwiseAnd(string left, string right) => $"BITAND({left}, {right})";
+
+	/// <inheritdoc />
+	protected override string TranslateBitwiseOr(string left, string right) => $"({left} + {right} - BITAND({left}, {right}))";
+
+	/// <inheritdoc />
+	protected override string TranslateMathFunction(string methodName, IReadOnlyList<string> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(arguments);
+		return methodName switch
+		{
+			"Ceiling" => $"CEIL({arguments[0]})",
+			"Log" => $"LN({arguments[0]})",
+			"Log10" => $"LOG(10, {arguments[0]})",
+			_ => base.TranslateMathFunction(methodName, arguments)
+		};
+	}
+
+	/// <inheritdoc />
 	protected override string TranslateStringLength(string operand) => $"LENGTH({operand})";
 
 	/// <inheritdoc />
@@ -241,7 +267,9 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
-		return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		return IsCaseInsensitive(ExtractStringComparisonArgument(methodCall))
+			? $"(UPPER({column}) LIKE UPPER({paramRef}) ESCAPE '\\')"
+			: $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>
@@ -255,7 +283,9 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
-		return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		return IsCaseInsensitive(ExtractStringComparisonArgument(methodCall))
+			? $"(UPPER({column}) LIKE UPPER({paramRef}) ESCAPE '\\')"
+			: $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>
@@ -269,7 +299,9 @@ public sealed class OracleDataSqlBuilder : DataSqlBuilderBase
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
-		return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		return IsCaseInsensitive(ExtractStringComparisonArgument(methodCall))
+			? $"(UPPER({column}) LIKE UPPER({paramRef}) ESCAPE '\\')"
+			: $"({column} LIKE {paramRef} ESCAPE '\\')";
 	}
 
 	/// <summary>

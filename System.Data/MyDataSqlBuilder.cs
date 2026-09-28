@@ -60,6 +60,10 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	public override string ParameterPrefix => "@";
 
 	/// <inheritdoc />
+	/// <remarks>MySQL's <c>CONCAT</c> yields NULL for a NULL argument; <c>CONCAT_WS</c> skips it, as C# does.</remarks>
+	protected override string TranslateConcat(string left, string right) => $"CONCAT_WS('', {left}, {right})";
+
+	/// <inheritdoc />
 	protected override string LimitKeyword => "LIMIT";
 
 	/// <inheritdoc />
@@ -221,11 +225,14 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
+		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
+		bool caseInsensitive = IsCaseInsensitive(comparison);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: $"({column} LIKE {paramRef})";
+			: comparison == StringComparison.Ordinal
+				? $"({column} COLLATE utf8mb4_bin LIKE {paramRef})"
+				: $"({column} LIKE {paramRef})";
 	}
 
 	/// <summary>
@@ -238,11 +245,14 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
+		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
+		bool caseInsensitive = IsCaseInsensitive(comparison);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: $"({column} LIKE {paramRef})";
+			: comparison == StringComparison.Ordinal
+				? $"({column} COLLATE utf8mb4_bin LIKE {paramRef})"
+				: $"({column} LIKE {paramRef})";
 	}
 
 	/// <summary>
@@ -255,11 +265,14 @@ public sealed class MyDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		bool caseInsensitive = IsCaseInsensitive(ExtractStringComparisonArgument(methodCall));
+		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
+		bool caseInsensitive = IsCaseInsensitive(comparison);
 		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
 		return caseInsensitive
 			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: $"({column} LIKE {paramRef})";
+			: comparison == StringComparison.Ordinal
+				? $"({column} COLLATE utf8mb4_bin LIKE {paramRef})"
+				: $"({column} LIKE {paramRef})";
 	}
 
 	/// <summary>

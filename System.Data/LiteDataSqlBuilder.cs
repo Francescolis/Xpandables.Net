@@ -61,6 +61,21 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	public override string ParameterPrefix => "@";
 
 	/// <inheritdoc />
+	/// <remarks>SQLite's <c>||</c> yields NULL for a NULL operand; C# treats a null string as empty.</remarks>
+	protected override string TranslateConcat(string left, string right) => $"(COALESCE({left}, '') || COALESCE({right}, ''))";
+
+	/// <inheritdoc />
+	protected override string TranslateMathFunction(string methodName, IReadOnlyList<string> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(arguments);
+		return methodName switch
+		{
+			"Log" => $"LN({arguments[0]})",
+			_ => base.TranslateMathFunction(methodName, arguments)
+		};
+	}
+
+	/// <inheritdoc />
 	protected override string LimitKeyword => "LIMIT";
 
 	/// <inheritdoc />
@@ -116,7 +131,11 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	}
 
 	/// <inheritdoc />
-	protected override string TranslateDateTruncate(string operand) => $"date({operand})";
+	/// <remarks>
+	/// <c>datetime(date(x))</c>, not <c>date(x)</c>: the result keeps the <c>yyyy-MM-dd HH:mm:ss</c> shape of stored and
+	/// bound <see cref="DateTime"/> values, so comparing it with a parameter compares instants, as C# does.
+	/// </remarks>
+	protected override string TranslateDateTruncate(string operand) => $"datetime(date({operand}))";
 
 	/// <inheritdoc />
 	/// <remarks>
@@ -264,8 +283,16 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
-		return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		if (IsCaseInsensitive(ExtractStringComparisonArgument(methodCall)))
+		{
+			// SQLite's LIKE is case-insensitive (ASCII letters only).
+			string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
+			return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		}
+
+		// SQLite's default collation is binary, like '=': LIKE would ignore case.
+		string valueRef = AddPatternParameter(valueExpr, static value => value, parameters);
+		return $"(instr({column}, {valueRef}) > 0)";
 	}
 
 	/// <summary>
@@ -278,8 +305,16 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
-		return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		if (IsCaseInsensitive(ExtractStringComparisonArgument(methodCall)))
+		{
+			// SQLite's LIKE is case-insensitive (ASCII letters only).
+			string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
+			return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		}
+
+		// SQLite's default collation is binary, like '=': LIKE would ignore case.
+		string valueRef = AddPatternParameter(valueExpr, static value => value, parameters);
+		return $"(substr({column}, 1, length({valueRef})) = {valueRef})";
 	}
 
 	/// <summary>
@@ -292,8 +327,16 @@ public sealed class LiteDataSqlBuilder : DataSqlBuilderBase
 	{
 		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
 		string column = TranslateExpression(columnExpr, bindings, parameters);
-		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
-		return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		if (IsCaseInsensitive(ExtractStringComparisonArgument(methodCall)))
+		{
+			// SQLite's LIKE is case-insensitive (ASCII letters only).
+			string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
+			return $"({column} LIKE {paramRef} ESCAPE '\\')";
+		}
+
+		// SQLite's default collation is binary, like '=': LIKE would ignore case.
+		string valueRef = AddPatternParameter(valueExpr, static value => value, parameters);
+		return $"(length({valueRef}) = 0 OR substr({column}, -length({valueRef})) = {valueRef})";
 	}
 
 	/// <summary>

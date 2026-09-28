@@ -38,6 +38,52 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.True(row.Active);
 		Assert.Null(row.Parent);
 	}
+
+	private async Task<DataRepository<Measure>> MeasuresAsync()
+	{
+		DialectDdl t = Db.Ddl;
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("Measures", $"CREATE TABLE {q("Measures")} ({q("Id")} {t.Int} PRIMARY KEY, {q("Name")} {t.Text} NOT NULL, {q("Nick")} {t.Text} NULL, {q("Value")} {t.Decimal} NOT NULL, {q("Created")} {t.DateTime} NOT NULL)");
+		DataRepository<Measure> measures = Db.Repository<Measure>();
+		await measures.InsertAsync(new Measure { Id = 1, Name = "abc", Nick = null, Value = 100m, Created = new DateTime(2024, 1, 1, 10, 30, 12, 745) });
+		await measures.InsertAsync(new Measure { Id = 2, Name = "ABC", Nick = "x", Value = 1000m, Created = new DateTime(2024, 2, 1, 0, 0, 5, 345) });
+		return measures;
+	}
+
+	private static async Task<int[]> IdsAsync(DataRepository<Measure> measures, System.Linq.Expressions.Expression<Func<Measure, bool>> predicate) =>
+		[.. (await measures.QueryAsync(DataQuery.For<Measure>().Where(predicate).Build()).ToListAsync()).Select(m => m.Id).Order()];
+
+	[Fact]
+	public async Task StringConcat_ComparesTheConcatenation() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Name + "!" == "abc!" && m.Name + m.Nick == "abc"));
+
+	[Fact]
+	public async Task Concat_ThreeParts() =>
+		Assert.Equal(new[] { 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name + "-" + m.Nick == "ABC-x"));
+
+	[Fact]
+	public async Task MathLog_IsNatural_AndLog10_IsDecimal() =>
+		Assert.Equal(new[] { 2 }, await IdsAsync(await MeasuresAsync(), m => Math.Log((double)m.Value) > 6.9 && Math.Log10((double)m.Value) > 2.99));
+
+	[Fact]
+	public async Task Millisecond_IsTheMillisecondPart() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Created.Millisecond == 745));
+
+	[Fact]
+	public async Task Second_IsTruncated() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Created.Second == 12));
+
+	[Fact]
+	public async Task Modulo_AndBitwiseAnd() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Id % 2 == 1 && (m.Id & 1) == 1));
+
+	[Fact]
+	public async Task OrdinalContains_IsCaseSensitive() =>
+		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("ab", StringComparison.Ordinal)));
+
+	[Fact]
+	public async Task IgnoreCaseContains_MatchesAnyCase() =>
+		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("Bc", StringComparison.OrdinalIgnoreCase)));
 }
 
 public sealed class PostgreSqlTests(PostgreSqlFixture db) : DialectTests<PostgreSqlFixture>(db);
@@ -62,4 +108,18 @@ public sealed class Sample
 	public bool Active { get; set; }
 
 	public int? Parent { get; set; }
+}
+
+[Table("Measures")]
+public sealed class Measure
+{
+	public int Id { get; set; }
+
+	public string Name { get; set; } = "";
+
+	public string? Nick { get; set; }
+
+	public decimal Value { get; set; }
+
+	public DateTime Created { get; set; }
 }

@@ -115,6 +115,56 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	/// <param name="right">The already-translated right operand.</param>
 	protected virtual string TranslateBitwiseXor(string left, string right) => $"({left} ^ {right})";
 
+	/// <summary>
+	/// Translates string concatenation (<c>a + b</c> on strings). A <see langword="null"/> operand counts as the empty
+	/// string, as in C#. The default, <c>CONCAT</c>, ignores NULL arguments on SQL Server and PostgreSQL.
+	/// </summary>
+	/// <param name="left">The already-translated left operand.</param>
+	/// <param name="right">The already-translated right operand.</param>
+	protected virtual string TranslateConcat(string left, string right) => $"CONCAT({left}, {right})";
+
+	/// <summary>Translates the remainder operator (<c>%</c>).</summary>
+	/// <param name="left">The already-translated dividend.</param>
+	/// <param name="right">The already-translated divisor.</param>
+	protected virtual string TranslateModulo(string left, string right) => $"({left} % {right})";
+
+	/// <summary>Translates bitwise AND on integers (as used by <c>[Flags]</c> enums).</summary>
+	/// <param name="left">The already-translated left operand.</param>
+	/// <param name="right">The already-translated right operand.</param>
+	protected virtual string TranslateBitwiseAnd(string left, string right) => $"({left} & {right})";
+
+	/// <summary>Translates bitwise OR on integers (as used by <c>[Flags]</c> enums).</summary>
+	/// <param name="left">The already-translated left operand.</param>
+	/// <param name="right">The already-translated right operand.</param>
+	protected virtual string TranslateBitwiseOr(string left, string right) => $"({left} | {right})";
+
+	/// <summary>
+	/// Translates a <see cref="Math"/> method with the same meaning as in C#: <c>Abs</c>, <c>Ceiling</c>, <c>Floor</c>,
+	/// <c>Round</c>, <c>Sqrt</c>, <c>Pow</c>, <c>Exp</c>, <c>Log</c> (natural logarithm), <c>Log10</c>, <c>Sign</c>.
+	/// </summary>
+	/// <param name="methodName">The <see cref="Math"/> method name.</param>
+	/// <param name="arguments">The already-translated arguments.</param>
+	protected virtual string TranslateMathFunction(string methodName, IReadOnlyList<string> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(arguments);
+		string function = methodName switch
+		{
+			"Abs" => "ABS",
+			"Ceiling" => "CEILING",
+			"Floor" => "FLOOR",
+			"Round" => "ROUND",
+			"Sqrt" => "SQRT",
+			"Pow" => "POWER",
+			"Exp" => "EXP",
+			"Log" => "LOG",
+			"Log10" => "LOG10",
+			"Sign" => "SIGN",
+			_ => throw new NotSupportedException($"Math.{methodName} is not supported.")
+		};
+
+		return $"{function}({string.Join(", ", arguments)})";
+	}
+
 	// The hooks below take and return already-translated SQL fragments, so a dialect override never
 	// re-enters expression translation and cannot accidentally emit a parameter twice.
 
@@ -1536,6 +1586,22 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 			return TranslateBitwiseXor(left, right);
 		}
 
+		// C# compiles string + string to Add with string.Concat as its method; SQL's + is arithmetic.
+		if (binary.NodeType is ExpressionType.Add or ExpressionType.AddChecked && binary.Method?.DeclaringType == typeof(string))
+		{
+			return TranslateConcat(left, right);
+		}
+
+		switch (binary.NodeType)
+		{
+			case ExpressionType.Modulo:
+				return TranslateModulo(left, right);
+			case ExpressionType.And:
+				return TranslateBitwiseAnd(left, right);
+			case ExpressionType.Or:
+				return TranslateBitwiseOr(left, right);
+		}
+
 		if (right == "NULL" && op == "=")
 		{
 			return $"({left} IS NULL)";
@@ -2353,22 +2419,11 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 	{
 		sql = null;
 
-		string? function = methodCall.Method.Name switch
-		{
-			"Abs" => "ABS",
-			"Ceiling" => "CEILING",
-			"Floor" => "FLOOR",
-			"Round" => "ROUND",
-			"Sqrt" => "SQRT",
-			"Pow" => "POWER",
-			"Exp" => "EXP",
-			"Log" when methodCall.Arguments.Count == 1 => "LOG",
-			"Log10" => "LOG10",
-			"Sign" => "SIGN",
-			_ => null
-		};
+		string name = methodCall.Method.Name;
+		bool known = name is "Abs" or "Ceiling" or "Floor" or "Round" or "Sqrt" or "Pow" or "Exp" or "Log10" or "Sign"
+			|| (name == "Log" && methodCall.Arguments.Count == 1);
 
-		if (function is null || methodCall.Arguments.Count is not (1 or 2))
+		if (!known || methodCall.Arguments.Count is not (1 or 2))
 		{
 			return false;
 		}
@@ -2380,12 +2435,12 @@ public abstract class DataSqlBuilderBase : IDataSqlBuilder
 		}
 
 		// T-SQL's ROUND requires the precision argument; every other dialect defaults it to 0 anyway.
-		if (function == "ROUND" && arguments.Count == 1)
+		if (name == "Round" && arguments.Count == 1)
 		{
 			arguments.Add("0");
 		}
 
-		sql = $"{function}({string.Join(", ", arguments)})";
+		sql = TranslateMathFunction(name, arguments);
 		return true;
 	}
 

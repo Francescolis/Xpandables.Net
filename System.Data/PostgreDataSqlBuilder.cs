@@ -77,6 +77,17 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	protected override string TranslateBitwiseXor(string left, string right) => $"({left} # {right})";
 
 	/// <inheritdoc />
+	protected override string TranslateMathFunction(string methodName, IReadOnlyList<string> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(arguments);
+		return methodName switch
+		{
+			"Log" => $"LN({arguments[0]})",
+			_ => base.TranslateMathFunction(methodName, arguments)
+		};
+	}
+
+	/// <inheritdoc />
 	protected override string TranslateStringLength(string operand) => $"LENGTH({operand})";
 
 	/// <inheritdoc />
@@ -101,6 +112,18 @@ public sealed class PostgreDataSqlBuilder : DataSqlBuilderBase
 	/// </remarks>
 	protected override string TranslateDatePart(SqlDatePart part, string operand)
 	{
+		// EXTRACT(MILLISECONDS) is seconds * 1000 plus the fraction, and EXTRACT(SECOND) keeps the fraction and rounds
+		// when cast: both are truncated to C#'s Millisecond (0-999) and Second.
+		if (part == SqlDatePart.Millisecond)
+		{
+			return $"(CAST(FLOOR(EXTRACT(MILLISECONDS FROM {operand})) AS integer) % 1000)";
+		}
+
+		if (part == SqlDatePart.Second)
+		{
+			return $"CAST(FLOOR(EXTRACT(SECOND FROM {operand})) AS integer)";
+		}
+
 		string field = part switch
 		{
 			SqlDatePart.DayOfYear => "DOY",

@@ -329,6 +329,12 @@
   columns of the same name gave each entity the last table's values: the SELECT now carries
   `SqlQueryResult.ProjectionLayout`, and the new `IDataSqlMapper.MapToResult(query, reader, projectionLayout)` reads each
   entity from its own columns. Table aliases must be identifiers and unique (`ArgumentException`).
+- **Fixed** string concatenation, `Math.Log`/`Log10`/`Ceiling`, `%`, `&`, `|`, PostgreSQL `Millisecond`/`Second`, SQLite
+  `.Date`, case handling of string methods (SQLite, Oracle, ordinal on SQL Server and MySQL) and PostgreSQL `DateTime`
+  parameters now mean what the C# expression means on every dialect; the dialects gain `TranslateConcat`,
+  `TranslateModulo`, `TranslateBitwiseAnd`, `TranslateBitwiseOr` and `TranslateMathFunction` hooks. Verified against
+  PostgreSQL 16, MySQL 8.4 and SQL Server 2022 by System.Data.IntegrationTests. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 
 ## v10.0.15 - 2026-09-12
 
