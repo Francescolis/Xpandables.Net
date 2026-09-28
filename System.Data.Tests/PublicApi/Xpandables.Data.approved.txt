@@ -368,6 +368,26 @@ namespace System.Data
     {
         public System.Data.IBoundDataQuery<TData, TResult> Bind(TArg1 arg1, TArg2 arg2, TArg3 arg3, TArg4 arg4, TArg5 arg5, TArg6 arg6, TArg7 arg7) { }
     }
+    public enum DataColumnGeneration
+    {
+        None = 0,
+        Identity = 1,
+        Computed = 2,
+        RowVersion = 3,
+    }
+    public sealed class DataColumnMetadata : System.IEquatable<System.Data.DataColumnMetadata>
+    {
+        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite) { }
+        public bool CanWrite { get; init; }
+        public System.Type ClrType { get; init; }
+        public string ColumnName { get; init; }
+        public System.Data.DataColumnGeneration Generation { get; init; }
+        public bool IsConcurrencyToken { get; init; }
+        public bool IsKey { get; init; }
+        public bool IsNullable { get; init; }
+        public string PropertyName { get; init; }
+        public string? SqlTypeName { get; init; }
+    }
     public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
     {
         public DataCommandContext(string CommandText, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters, System.Data.DataCommandOperationType OperationType, string? EntityTypeName = null) { }
@@ -464,6 +484,12 @@ namespace System.Data
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateScopeAsync(string name, string providerInvariantName, System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name) { }
         public System.Data.IDataConnectionScopeFactory GetScopeFactory(string name, string providerInvariantName) { }
+    }
+    public sealed class DataConstructorMetadata : System.IEquatable<System.Data.DataConstructorMetadata>
+    {
+        public DataConstructorMetadata(System.Collections.Generic.IReadOnlyList<string> ParameterNames, System.Collections.Generic.IReadOnlyList<int> ParameterColumns) { }
+        public System.Collections.Generic.IReadOnlyList<int> ParameterColumns { get; init; }
+        public System.Collections.Generic.IReadOnlyList<string> ParameterNames { get; init; }
     }
     public sealed class DataLoggingCommandInterceptor : System.Data.DataCommandInterceptor
     {
@@ -732,6 +758,56 @@ namespace System.Data
         public System.Data.DataQuerySource? Source { get; }
         public int? Take { get; }
         public int? Top { get; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Assembly | System.AttributeTargets.Class | System.AttributeTargets.Struct, AllowMultiple=true, Inherited=false)]
+    public sealed class DataRecordAttribute : System.Attribute
+    {
+        public DataRecordAttribute() { }
+        public DataRecordAttribute(System.Type recordType) { }
+        public System.Type? RecordType { get; }
+    }
+    public abstract class DataRecordMetadata
+    {
+        public System.Collections.Generic.IReadOnlyList<System.Data.DataColumnMetadata> Columns { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.DataConstructorMetadata> Constructors { get; }
+        public bool HasParameterlessConstructor { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.DataColumnMetadata> Keys { get; }
+        public System.Type RecordType { get; }
+        public string? Schema { get; }
+        public string Table { get; }
+        public abstract object? GetValueObject(object record, int column);
+        public abstract void IncrementVersionObject(object record);
+        public abstract object ReadObject(System.Data.Common.DbDataReader reader, System.Data.DataRecordPlan plan);
+    }
+    public abstract class DataRecordMetadata<T> : System.Data.DataRecordMetadata
+    {
+        protected DataRecordMetadata(string table, string? schema, System.Collections.Generic.IReadOnlyList<System.Data.DataColumnMetadata> columns, System.Collections.Generic.IReadOnlyList<System.Data.DataConstructorMetadata> constructors, bool hasParameterlessConstructor) { }
+        public abstract object? GetValue(T record, int column);
+        public override sealed object? GetValueObject(object record, int column) { }
+        public abstract void IncrementVersion(T record);
+        public override sealed void IncrementVersionObject(object record) { }
+        public abstract T Read(System.Data.Common.DbDataReader reader, System.Data.DataRecordPlan plan);
+        public override sealed object ReadObject(System.Data.Common.DbDataReader reader, System.Data.DataRecordPlan plan) { }
+    }
+    public sealed class DataRecordPlan
+    {
+        public System.ReadOnlySpan<int> ArgumentOrdinals { get; }
+        public System.ReadOnlySpan<int> ColumnOrdinals { get; }
+        public int Constructor { get; }
+        public static System.Data.DataRecordPlan Create(System.Data.DataRecordMetadata metadata, System.Data.Common.DbDataReader reader, int start = 0, int end = -1) { }
+        public static System.Data.DataRecordPlan Sequential(System.Data.DataRecordMetadata metadata, int start) { }
+    }
+    public static class DataRecordValue
+    {
+        public static T Read<T>(System.Data.Common.DbDataReader reader, int ordinal) { }
+        public static object? ReadObject(System.Data.Common.DbDataReader reader, int ordinal, System.Type type) { }
+    }
+    public static class DataRecords
+    {
+        public static System.Data.DataRecordMetadata Get(System.Type recordType) { }
+        public static System.Data.DataRecordMetadata<T> Get<T>() { }
+        public static void Register<T>(System.Data.DataRecordMetadata<T> metadata) { }
+        public static bool TryGet(System.Type recordType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Data.DataRecordMetadata? metadata) { }
     }
     public class DataRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TData> : System.Data.IDataRepository, System.Data.IDataRepository<TData>, System.Data.IDisposableCheck, System.IAsyncDisposable, System.IDisposable
         where TData :  class

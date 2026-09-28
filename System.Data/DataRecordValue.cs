@@ -1,0 +1,50 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Data.Common;
+
+namespace System.Data;
+
+/// <summary>
+/// Reads one column value with the library's conversion rules (a <c>NULL</c> gives the default, providers' numeric and
+/// text representations are converted, an enum is read from its number or its name). Generated row readers call it.
+/// </summary>
+public static class DataRecordValue
+{
+	/// <summary>Reads the column <paramref name="ordinal"/> as <typeparamref name="T"/>.</summary>
+	/// <typeparam name="T">The value type.</typeparam>
+	/// <param name="reader">The reader, positioned on a row.</param>
+	/// <param name="ordinal">The column ordinal.</param>
+	/// <returns>The value, or the default of <typeparamref name="T"/> for <c>NULL</c>.</returns>
+	/// <exception cref="InvalidCastException">The value cannot be converted.</exception>
+	public static T Read<T>(DbDataReader reader, int ordinal)
+	{
+		ArgumentNullException.ThrowIfNull(reader);
+		return DataScalarConverter.Convert<T>(reader.GetValue(ordinal));
+	}
+
+	/// <summary>Reads the column <paramref name="ordinal"/> as <paramref name="type"/>.</summary>
+	/// <param name="reader">The reader, positioned on a row.</param>
+	/// <param name="ordinal">The column ordinal.</param>
+	/// <param name="type">The value type.</param>
+	/// <returns>The value, or <see langword="null"/> for <c>NULL</c>.</returns>
+	/// <exception cref="InvalidCastException">The value cannot be converted.</exception>
+	public static object? ReadObject(DbDataReader reader, int ordinal, Type type)
+	{
+		ArgumentNullException.ThrowIfNull(reader);
+		return DataScalarConverter.Convert(reader.GetValue(ordinal), type);
+	}
+}
