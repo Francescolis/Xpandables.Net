@@ -1,0 +1,297 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+namespace System.Data;
+
+/// <summary>
+/// The Oracle dialect (12c and later): double-quoted identifiers, <c>:</c> parameters, <c>OFFSET … FETCH</c> paging,
+/// <c>FROM DUAL</c>, <c>INSERT ALL</c> batches, and the empty string read as NULL. Derive from it to adjust Oracle's SQL;
+/// the shared instance is <see cref="SqlDialectDefinition.Oracle"/>.
+/// </summary>
+public class OracleDialect : SqlDialectDefinition
+{
+	/// <inheritdoc/>
+	public override SqlDialect Dialect => SqlDialect.Oracle;
+
+	/// <inheritdoc/>
+	public override string ParameterPrefix => ":";
+
+	/// <inheritdoc/>
+	public override string LimitKeyword => "FETCH FIRST";
+
+	/// <inheritdoc/>
+	public override bool LimitBeforeColumns => false;
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle rejects an <c>IN</c> list of more than 1000 values (ORA-01795).</remarks>
+	public override int MaxInClauseValues => 1000;
+
+	/// <inheritdoc/>
+	public override int MaxParametersPerCommand => 1000;
+
+	/// <inheritdoc/>
+	public override int MaxRowsPerInsert => int.MaxValue;
+
+	/// <inheritdoc/>
+	public override string ExistsFromClause => " FROM DUAL";
+
+	/// <inheritdoc/>
+	public override bool EmptyStringIsNull => true;
+
+	/// <inheritdoc/>
+	public override string QuoteIdentifier(string identifier)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+
+		// Remove any existing double quotes, then escape an inner quote so the identifier cannot end early.
+		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
+		return $"\"{identifier}\"";
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle's <c>OFFSET … FETCH</c> requires an <c>ORDER BY</c> clause: an unordered page is ordered by NULL.</remarks>
+	public override void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (skip is null && take is null)
+		{
+			return;
+		}
+
+		if (!hasOrderBy)
+		{
+			writer.Write(" ORDER BY NULL");
+		}
+
+		if (skip is SqlFragment offset && !offset.IsZero)
+		{
+			writer.Write(" OFFSET ").Write(offset).Write(" ROWS");
+		}
+		else if (take is not null)
+		{
+			writer.Write(" OFFSET 0 ROWS");
+		}
+
+		if (take is SqlFragment fetch)
+		{
+			writer.Write(" FETCH NEXT ").Write(fetch).Write(" ROWS ONLY");
+		}
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle has no bitwise operators: <c>BITAND</c>, <c>BITXOR</c>, and OR as <c>a + b - BITAND(a, b)</c>.</remarks>
+	public override void WriteBitwise(SqlWriter writer, SqlBitwiseKind kind, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		_ = kind switch
+		{
+			SqlBitwiseKind.And => writer.Write("BITAND(").Write(left).Write(", ").Write(right).Write(')'),
+			SqlBitwiseKind.Or => writer.Write('(').Write(left).Write(" + ").Write(right).Write(" - BITAND(").Write(left).Write(", ").Write(right).Write("))"),
+			_ => writer.Write("BITXOR(").Write(left).Write(", ").Write(right).Write(')'),
+		};
+	}
+
+	/// <inheritdoc/>
+	/// <remarks><c>||</c> treats NULL as the empty string on Oracle, as C# does.</remarks>
+	public override void WriteConcat(SqlWriter writer, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write('(').Write(left).Write(" || ").Write(right).Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteModulo(SqlWriter writer, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("MOD(").Write(left).Write(", ").Write(right).Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteMathFunction(SqlWriter writer, string methodName, IReadOnlyList<SqlFragment> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(arguments);
+		switch (methodName)
+		{
+			case "Ceiling":
+				writer.Write("CEIL(").Write(arguments[0]).Write(')');
+				return;
+			case "Log":
+				writer.Write("LN(").Write(arguments[0]).Write(')');
+				return;
+			case "Log10":
+				writer.Write("LOG(10, ").Write(arguments[0]).Write(')');
+				return;
+			default:
+				base.WriteMathFunction(writer, methodName, arguments);
+				return;
+		}
+	}
+
+	/// <inheritdoc/>
+	public override void WriteLength(SqlWriter writer, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("LENGTH(").Write(operand).Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteSubstring(SqlWriter writer, SqlFragment operand, SqlFragment oneBasedStart, SqlFragment? length)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SUBSTR(").Write(operand).Write(", ").Write(oneBasedStart);
+		if (length is SqlFragment count)
+		{
+			writer.Write(", ").Write(count);
+		}
+
+		writer.Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteIndexOf(SqlWriter writer, SqlFragment operand, SqlFragment search)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("(INSTR(").Write(operand).Write(", ").Write(search).Write(") - 1)");
+	}
+
+	/// <inheritdoc/>
+	public override void WriteTrim(SqlWriter writer, SqlTrimKind kind, SqlFragment operand, SqlFragment? characters, int count)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (kind != SqlTrimKind.Both)
+		{
+			base.WriteTrim(writer, kind, operand, characters, count);
+			return;
+		}
+
+		if (characters is SqlFragment set)
+		{
+			writer.Write("LTRIM(RTRIM(").Write(operand).Write(", ").Write(set).Write("), ").Write(set).Write(')');
+		}
+		else
+		{
+			writer.Write("TRIM(").Write(operand).Write(')');
+		}
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>A <c>DATE</c> has no time fields for <c>EXTRACT</c>: time parts are read from a <c>TIMESTAMP</c> cast.</remarks>
+	public override void WriteDatePart(SqlWriter writer, SqlDatePart part, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		(string open, string close) = part switch
+		{
+			SqlDatePart.Year => ("EXTRACT(YEAR FROM ", ")"),
+			SqlDatePart.Month => ("EXTRACT(MONTH FROM ", ")"),
+			SqlDatePart.Day => ("EXTRACT(DAY FROM ", ")"),
+			SqlDatePart.Hour => ("EXTRACT(HOUR FROM CAST(", " AS TIMESTAMP))"),
+			SqlDatePart.Minute => ("EXTRACT(MINUTE FROM CAST(", " AS TIMESTAMP))"),
+			SqlDatePart.Second => ("FLOOR(EXTRACT(SECOND FROM CAST(", " AS TIMESTAMP)))"),
+			SqlDatePart.Millisecond => ("FLOOR(MOD(EXTRACT(SECOND FROM CAST(", " AS TIMESTAMP)), 1) * 1000)"),
+			SqlDatePart.DayOfYear => ("TO_NUMBER(TO_CHAR(", ", 'DDD'))"),
+			SqlDatePart.DayOfWeek => ("MOD(TRUNC(", ") - DATE '1970-01-04', 7)"),
+			SqlDatePart.Quarter => ("TO_NUMBER(TO_CHAR(", ", 'Q'))"),
+			_ => throw new NotSupportedException($"Date part '{part}' is not supported."),
+		};
+		writer.Write(open).Write(operand).Write(close);
+	}
+
+	/// <inheritdoc/>
+	public override void WriteDateTruncate(SqlWriter writer, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("TRUNC(").Write(operand).Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteDateAdd(SqlWriter writer, SqlDateInterval interval, SqlFragment operand, SqlFragment amount)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		switch (interval)
+		{
+			case SqlDateInterval.Year:
+				writer.Write("ADD_MONTHS(").Write(operand).Write(", (").Write(amount).Write(") * 12)");
+				return;
+			case SqlDateInterval.Month:
+				writer.Write("ADD_MONTHS(").Write(operand).Write(", ").Write(amount).Write(')');
+				return;
+			case SqlDateInterval.Millisecond:
+				writer.Write('(').Write(operand).Write(" + NUMTODSINTERVAL((").Write(amount).Write(") / 1000.0, 'SECOND'))");
+				return;
+		}
+
+		string unit = interval switch
+		{
+			SqlDateInterval.Day => "DAY",
+			SqlDateInterval.Hour => "HOUR",
+			SqlDateInterval.Minute => "MINUTE",
+			SqlDateInterval.Second => "SECOND",
+			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported."),
+		};
+		writer.Write('(').Write(operand).Write(" + NUMTODSINTERVAL(").Write(amount).Write(", '").Write(unit).Write("'))");
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle returns the key through an output parameter of the identity's type.</remarks>
+	public override void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values)
+			.Write(" RETURNING ").Write(insert.IdentityColumn).Write(" INTO ")
+			.WriteParameter(name => new SqlParameter { Name = name, Direction = ParameterDirection.Output, Type = insert.IdentityType });
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle has no multi-row <c>VALUES</c> before 23ai: a batch is one <c>INSERT ALL</c>.</remarks>
+	public override void WriteInsertBatch(SqlWriter writer, string table, string columns, IReadOnlyList<string> rows)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(rows);
+		writer.Write("INSERT ALL");
+		foreach (string row in rows)
+		{
+			writer.Write(" INTO ").Write(table).Write(' ').Write(columns).Write(" VALUES ").Write(row);
+		}
+
+		writer.Write(" SELECT 1 FROM DUAL");
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle has no default <c>LIKE</c> escape character: <c>ESCAPE '\'</c> is written; case is folded with <c>UPPER</c>.</remarks>
+	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (IsCaseInsensitive(comparison))
+		{
+			writer.Write("(UPPER(").Write(operand).Write(") LIKE UPPER(").Write(pattern).Write(") ESCAPE '\\')");
+		}
+		else
+		{
+			writer.Write('(').Write(operand).Write(" LIKE ").Write(pattern).Write(" ESCAPE '\\')");
+		}
+	}
+
+	/// <inheritdoc/>
+	public override string EscapeLikePattern(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		return value
+			.Replace("\\", "\\\\", StringComparison.Ordinal)
+			.Replace("%", "\\%", StringComparison.Ordinal)
+			.Replace("_", "\\_", StringComparison.Ordinal);
+	}
+}

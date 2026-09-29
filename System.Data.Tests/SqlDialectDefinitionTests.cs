@@ -1,0 +1,190 @@
+﻿namespace System.Data.Tests;
+
+/// <summary>The built-in dialect definitions write what the dialect builders wrote before System.Data review D3b.</summary>
+public sealed class SqlDialectDefinitionTests
+{
+	private static SqlDialectDefinition Definition(string dialect) => dialect switch
+	{
+		"Ms" => SqlDialectDefinition.SqlServer,
+		"Postgre" => SqlDialectDefinition.PostgreSql,
+		"My" => SqlDialectDefinition.MySql,
+		"Oracle" => SqlDialectDefinition.Oracle,
+		_ => SqlDialectDefinition.Sqlite,
+	};
+
+	private static string Write(string dialect, Action<SqlDialectDefinition, SqlWriter, Func<string, SqlFragment>> write)
+	{
+		SqlDialectDefinition definition = Definition(dialect);
+		SqlWriter writer = Writers.Create(definition.ParameterPrefix);
+		write(definition, writer, text => Writers.Literal(writer, text));
+		return writer.ToString();
+	}
+
+	private static SqlFragment? Optional(Func<string, SqlFragment> literal, string? text) => text is null ? null : literal(text);
+
+	[Fact]
+	public void SharedInstances_AreTheBuiltIns()
+	{
+		Assert.IsType<SqlServerDialect>(SqlDialectDefinition.SqlServer);
+		Assert.IsType<PostgreSqlDialect>(SqlDialectDefinition.PostgreSql);
+		Assert.IsType<MySqlDialect>(SqlDialectDefinition.MySql);
+		Assert.IsType<OracleDialect>(SqlDialectDefinition.Oracle);
+		Assert.IsType<SqliteDialect>(SqlDialectDefinition.Sqlite);
+		Assert.Same(SqlDialectDefinition.Oracle, SqlDialectDefinition.Oracle);
+	}
+
+	[Theory]
+	[InlineData("Ms", SqlDialect.SqlServer, "@", 2100, 1000, 2000, "1", "", true, false)]
+	[InlineData("Postgre", SqlDialect.PostgreSql, "@", 65535, int.MaxValue, 10000, "TRUE", "", true, false)]
+	[InlineData("My", SqlDialect.MySql, "@", 65535, int.MaxValue, 10000, "1", "", true, false)]
+	[InlineData("Oracle", SqlDialect.Oracle, ":", 1000, int.MaxValue, 1000, "1", " FROM DUAL", true, true)]
+	[InlineData("Lite", SqlDialect.SQLite, "@", 999, int.MaxValue, 900, "1", "", false, false)]
+	public void Data_MatchesTodaysBuilders(
+		string dialect,
+		SqlDialect expectedDialect,
+		string prefix,
+		int maxParameters,
+		int maxRows,
+		int maxIn,
+		string trueLiteral,
+		string existsFrom,
+		bool rightAndFullJoins,
+		bool emptyStringIsNull)
+	{
+		SqlDialectDefinition definition = Definition(dialect);
+
+		Assert.Equal(expectedDialect, definition.Dialect);
+		Assert.Equal(prefix, definition.ParameterPrefix);
+		Assert.Equal(maxParameters, definition.MaxParametersPerCommand);
+		Assert.Equal(maxRows, definition.MaxRowsPerInsert);
+		Assert.Equal(maxIn, definition.MaxInClauseValues);
+		Assert.Equal(trueLiteral, definition.TrueLiteral);
+		Assert.Equal(existsFrom, definition.ExistsFromClause);
+		Assert.Equal(rightAndFullJoins, definition.SupportsRightAndFullJoins);
+		Assert.Equal(emptyStringIsNull, definition.EmptyStringIsNull);
+	}
+
+	[Theory]
+	[InlineData("Ms", "20", "10", false, " ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY")]
+	[InlineData("Ms", null, "10", true, "")]
+	[InlineData("Postgre", "0", "10", false, " LIMIT 10")]
+	[InlineData("My", "20", null, false, " LIMIT 18446744073709551615 OFFSET 20")]
+	[InlineData("Oracle", null, "10", false, " ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")]
+	[InlineData("Oracle", "0", null, true, "")]
+	[InlineData("Oracle", "0", null, false, " ORDER BY NULL")]
+	[InlineData("Lite", "20", null, false, " LIMIT -1 OFFSET 20")]
+	[InlineData("Lite", "@p1", "@p0", true, " LIMIT @p0 OFFSET @p1")]
+	public void Paging(string dialect, string? skip, string? take, bool hasOrderBy, string expected) =>
+		Assert.Equal(expected, Write(dialect, (d, w, f) => d.WritePaging(w, Optional(f, skip), Optional(f, take), hasOrderBy)));
+
+	[Theory]
+	[InlineData("Ms", SqlTrimKind.Both, null, "LTRIM(RTRIM(x))")]
+	[InlineData("Ms", SqlTrimKind.Both, "c", "TRIM(c FROM x)")]
+	[InlineData("Postgre", SqlTrimKind.Both, "c", "BTRIM(x, c)")]
+	[InlineData("My", SqlTrimKind.End, "c", "TRIM(TRAILING c FROM x)")]
+	[InlineData("Oracle", SqlTrimKind.Both, "c", "LTRIM(RTRIM(x, c), c)")]
+	[InlineData("Lite", SqlTrimKind.Start, "c", "ltrim(x, c)")]
+	[InlineData("Lite", SqlTrimKind.Start, null, "LTRIM(x)")]
+	public void Trim(string dialect, SqlTrimKind kind, string? characters, string expected) =>
+		Assert.Equal(expected, Write(dialect, (d, w, f) => d.WriteTrim(w, kind, f("x"), Optional(f, characters), characters is null ? 0 : 1)));
+
+	[Fact]
+	public void MySqlTrim_OfASet_Throws() =>
+		Assert.Throws<NotSupportedException>(() => Write("My", (d, w, f) => d.WriteTrim(w, SqlTrimKind.Both, f("x"), f("c"), 2)));
+
+	[Theory]
+	[InlineData("Ms", StringComparison.Ordinal, SqlLikeKind.Contains, "(x COLLATE Latin1_General_100_BIN2 LIKE p)")]
+	[InlineData("Ms", StringComparison.OrdinalIgnoreCase, SqlLikeKind.Contains, "(LOWER(x) LIKE LOWER(p))")]
+	[InlineData("Postgre", StringComparison.OrdinalIgnoreCase, SqlLikeKind.Contains, "(x ILIKE p)")]
+	[InlineData("My", StringComparison.Ordinal, SqlLikeKind.Contains, "(x COLLATE utf8mb4_bin LIKE p)")]
+	[InlineData("Oracle", null, SqlLikeKind.Contains, "(x LIKE p ESCAPE '\\')")]
+	[InlineData("Lite", null, SqlLikeKind.StartsWith, "(substr(x, 1, length(v)) = v)")]
+	[InlineData("Lite", null, SqlLikeKind.EndsWith, "(length(v) = 0 OR substr(x, -length(v)) = v)")]
+	[InlineData("Lite", StringComparison.OrdinalIgnoreCase, SqlLikeKind.Contains, "(x LIKE p ESCAPE '\\')")]
+	public void Like(string dialect, StringComparison? comparison, SqlLikeKind kind, string expected) =>
+		Assert.Equal(expected, Write(dialect, (d, w, f) => d.WriteLike(w, kind, comparison, f("x"), f("p"), f("v"))));
+
+	[Fact]
+	public void EscapeLikePattern_PerDialect()
+	{
+		Assert.Equal("a[[]b[%][_]", SqlDialectDefinition.SqlServer.EscapeLikePattern("a[b%_"));
+		Assert.Equal(@"a\\b\%\_", SqlDialectDefinition.PostgreSql.EscapeLikePattern(@"a\b%_"));
+	}
+
+	[Theory]
+	[InlineData("Ms", "INSERT INTO t (c) OUTPUT INSERTED.id VALUES (v); ")]
+	[InlineData("Postgre", "INSERT INTO t (c) VALUES (v) RETURNING id; ")]
+	[InlineData("Lite", "INSERT INTO t (c) VALUES (v) RETURNING id; ")]
+	[InlineData("My", "INSERT INTO t (c) VALUES (v); SELECT LAST_INSERT_ID();")]
+	[InlineData("Oracle", "INSERT INTO t (c) VALUES (v) RETURNING id INTO :p0")]
+	public void InsertWithIdentity(string dialect, string expected)
+	{
+		SqlDialectDefinition definition = Definition(dialect);
+		SqlWriter writer = Writers.Create(definition.ParameterPrefix);
+
+		definition.WriteInsertWithIdentity(writer, new SqlIdentityInsert("t", "(c)", "(v)", "id", typeof(int)));
+		SqlQueryResult result = Writers.Result(writer);
+
+		Assert.Equal(expected, result.Sql);
+		if (dialect == "Oracle")
+		{
+			SqlParameter output = Assert.Single(result.Parameters);
+			Assert.Equal(ParameterDirection.Output, output.Direction);
+			Assert.Equal(typeof(int), output.Type);
+		}
+	}
+
+	private sealed class NoIdentityDialect : SqlDialectDefinition
+	{
+		public override SqlDialect Dialect => SqlDialect.MySql;
+
+		public override string ParameterPrefix => "@";
+
+		public override string LimitKeyword => "LIMIT";
+
+		public override bool LimitBeforeColumns => false;
+
+		public override string QuoteIdentifier(string identifier) => identifier;
+
+		public override void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy)
+		{
+		}
+	}
+
+	[Fact]
+	public void CustomDefinitionWithoutIdentityOverride_Throws() =>
+		Assert.Throws<NotSupportedException>(() =>
+			new NoIdentityDialect().WriteInsertWithIdentity(Writers.Create(), new SqlIdentityInsert("t", "(c)", "(v)", "id", typeof(int))));
+
+	[Fact]
+	public void OracleInsertBatch_IsInsertAll() =>
+		Assert.Equal(
+			"INSERT ALL INTO t (c) VALUES (a) INTO t (c) VALUES (b) SELECT 1 FROM DUAL",
+			Write("Oracle", (d, w, f) => d.WriteInsertBatch(w, "t", "(c)", ["(a)", "(b)"])));
+
+	[Fact]
+	public void CollectionMembership_PerDialect()
+	{
+		var tableTypes = new DataSqlBuilderOptions { CollectionParameterThreshold = 3 };
+		tableTypes.TableTypeNames[typeof(int)] = "dbo.IntList";
+		var arrays = new DataSqlBuilderOptions { CollectionParameterThreshold = 3 };
+
+		SqlQueryResult ms = Membership(SqlDialectDefinition.SqlServer, tableTypes, requireProviderBinding: false);
+		SqlQueryResult postgre = Membership(SqlDialectDefinition.PostgreSql, arrays, requireProviderBinding: false);
+		SqlQueryResult lite = Membership(SqlDialectDefinition.Sqlite, new DataSqlBuilderOptions(), requireProviderBinding: false);
+
+		Assert.Equal("(c IN (SELECT * FROM @p0))", ms.Sql);
+		Assert.Equal(SqlParameterKind.TableValued, Assert.Single(ms.Parameters).Kind);
+		Assert.Equal("(c = ANY(@p0))", postgre.Sql);
+		Assert.Equal(SqlParameterKind.Array, Assert.Single(postgre.Parameters).Kind);
+		Assert.Equal("(c IN (@p0, @p1, @p2))", lite.Sql);
+		Assert.Throws<NotSupportedException>(() => Membership(SqlDialectDefinition.Sqlite, new DataSqlBuilderOptions(), requireProviderBinding: true));
+	}
+
+	private static SqlQueryResult Membership(SqlDialectDefinition definition, DataSqlBuilderOptions options, bool requireProviderBinding)
+	{
+		SqlWriter writer = Writers.Create(definition.ParameterPrefix);
+		definition.WriteCollectionMembership(writer, Writers.Literal(writer, "c"), Writers.ValueSet([1, 2, 3], requireProviderBinding), options);
+		return Writers.Result(writer);
+	}
+}

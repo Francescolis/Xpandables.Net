@@ -1,0 +1,378 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+
+namespace System.Data;
+
+/// <summary>
+/// Describes a SQL dialect to <c>DataSqlBuilder</c>: its data (parameter prefix, limits, literals) and a small set
+/// of hooks that write the constructs dialects spell differently. The builder owns every translation rule; a definition
+/// only says how its database writes them.
+/// </summary>
+/// <remarks>
+/// <para>Adjust a dialect by deriving from its built-in definition (<see cref="SqlServerDialect"/>,
+/// <see cref="PostgreSqlDialect"/>, <see cref="MySqlDialect"/>, <see cref="OracleDialect"/>, <see cref="SqliteDialect"/>)
+/// and overriding what differs, then pass it to <c>new DataSqlBuilder(definition, options)</c>.</para>
+/// <para>A definition must be stateless: one instance is shared by every statement, on every thread.</para>
+/// <para>A hook receives its operands as <see cref="SqlFragment"/>s and writes them with <see cref="SqlWriter.Write(SqlFragment)"/>.</para>
+/// </remarks>
+public abstract class SqlDialectDefinition
+{
+	/// <summary>Gets the shared SQL Server definition.</summary>
+	public static SqlDialectDefinition SqlServer { get; } = new SqlServerDialect();
+
+	/// <summary>Gets the shared PostgreSQL definition.</summary>
+	public static SqlDialectDefinition PostgreSql { get; } = new PostgreSqlDialect();
+
+	/// <summary>Gets the shared MySQL definition.</summary>
+	public static SqlDialectDefinition MySql { get; } = new MySqlDialect();
+
+	/// <summary>Gets the shared Oracle definition.</summary>
+	public static SqlDialectDefinition Oracle { get; } = new OracleDialect();
+
+	/// <summary>Gets the shared SQLite definition.</summary>
+	public static SqlDialectDefinition Sqlite { get; } = new SqliteDialect();
+
+	/// <summary>Gets which dialect this is: it selects the provider's parameter types.</summary>
+	public abstract SqlDialect Dialect { get; }
+
+	/// <summary>Gets the parameter prefix: <c>@</c> or <c>:</c>.</summary>
+	public abstract string ParameterPrefix { get; }
+
+	/// <summary>Gets the SQL keyword of a row limit written before the columns (<c>TOP</c>), used when <see cref="LimitBeforeColumns"/> is true.</summary>
+	public abstract string LimitKeyword { get; }
+
+	/// <summary>Gets whether a row limit without an offset is written before the columns (SQL Server <c>TOP</c>).</summary>
+	public abstract bool LimitBeforeColumns { get; }
+
+	/// <summary>Gets the most parameters one command may carry. A batch insert is split to stay below it. Default: SQL Server's 2100.</summary>
+	public virtual int MaxParametersPerCommand => 2100;
+
+	/// <summary>Gets the most rows one multi-row <c>INSERT … VALUES</c> may carry. Default: SQL Server's 1000.</summary>
+	public virtual int MaxRowsPerInsert => 1000;
+
+	/// <summary>
+	/// Gets the most values in one <c>IN</c> list before the test is split into <c>OR</c>-ed lists. It bounds one list, not
+	/// the parameters of the command. Default: 1000.
+	/// </summary>
+	public virtual int MaxInClauseValues => 1000;
+
+	/// <summary>Gets the literal of a true boolean. Default: <c>1</c>.</summary>
+	public virtual string TrueLiteral => "1";
+
+	/// <summary>Gets the literal of a false boolean. Default: <c>0</c>.</summary>
+	public virtual string FalseLiteral => "0";
+
+	/// <summary>Gets the clause a SELECT without a table needs (Oracle before 23ai: <c> FROM DUAL</c>). Default: none.</summary>
+	public virtual string ExistsFromClause => string.Empty;
+
+	/// <summary>Gets whether <c>RIGHT</c> and <c>FULL</c> joins exist. When false (SQLite), such a join throws <see cref="NotSupportedException"/>.</summary>
+	public virtual bool SupportsRightAndFullJoins => true;
+
+	/// <summary>
+	/// Gets whether the empty string is NULL (Oracle). When true, the builder writes comparisons with <c>""</c> as
+	/// <c>IS NULL</c> tests so that the result is the one C# gives.
+	/// </summary>
+	public virtual bool EmptyStringIsNull => false;
+
+	/// <summary>Quotes an identifier, escaping any quote character inside it so that the name cannot end early.</summary>
+	/// <param name="identifier">The unquoted identifier.</param>
+	/// <returns>The quoted identifier.</returns>
+	public abstract string QuoteIdentifier(string identifier);
+
+	/// <summary>
+	/// Writes the paging clause at the end of a SELECT. <paramref name="skip"/> and <paramref name="take"/> are a literal or,
+	/// in a compiled query, a parameter; <see langword="null"/> when not set. A limit already written before the columns is
+	/// not passed again.
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="skip">The rows to skip.</param>
+	/// <param name="take">The most rows to return.</param>
+	/// <param name="hasOrderBy">Whether the statement has an <c>ORDER BY</c>, which some paging syntaxes require.</param>
+	public abstract void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy);
+
+	/// <summary>
+	/// Writes a single-row INSERT that returns its generated key. The default is SQL Server's <c>OUTPUT INSERTED</c>, and
+	/// any other dialect must override it: retrieving a generated key has no portable form.
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="insert">The parts of the INSERT.</param>
+	public virtual void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (Dialect is not SqlDialect.SqlServer)
+		{
+			throw new NotSupportedException(
+				$"{nameof(IDataSqlBuilder.BuildInsertWithIdentity)} has no dialect-agnostic form. " +
+				$"The {Dialect} definition must override {nameof(WriteInsertWithIdentity)} with the syntax that engine uses to return a " +
+				"generated key (for example RETURNING, LAST_INSERT_ID, or an OUTPUT parameter).");
+		}
+
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns)
+			.Write(" OUTPUT INSERTED.").Write(insert.IdentityColumn).Write(" VALUES ").Write(insert.Values).Write("; ");
+	}
+
+	/// <summary>Writes one statement inserting several rows. Default: a multi-row <c>VALUES</c>.</summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="table">The quoted table.</param>
+	/// <param name="columns">The parenthesized column list.</param>
+	/// <param name="rows">The parenthesized value list of each row.</param>
+	public virtual void WriteInsertBatch(SqlWriter writer, string table, string columns, IReadOnlyList<string> rows)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(rows);
+		writer.Write("INSERT INTO ").Write(table).Write(' ').Write(columns).Write(" VALUES ");
+		for (int i = 0; i < rows.Count; i++)
+		{
+			if (i > 0)
+			{
+				writer.Write(", ");
+			}
+
+			writer.Write(rows[i]);
+		}
+	}
+
+	/// <summary>
+	/// Writes string concatenation. A NULL operand counts as the empty string, as in C#. Default: <c>CONCAT</c>, which
+	/// ignores NULL arguments on SQL Server and PostgreSQL.
+	/// </summary>
+	public virtual void WriteConcat(SqlWriter writer, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("CONCAT(").Write(left).Write(", ").Write(right).Write(')');
+	}
+
+	/// <summary>
+	/// Writes the length of a string. Default: T-SQL <c>LEN</c>, which ignores trailing spaces (<c>LENGTH</c> and
+	/// <c>CHAR_LENGTH</c> do not).
+	/// </summary>
+	public virtual void WriteLength(SqlWriter writer, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("LEN(").Write(operand).Write(')');
+	}
+
+	/// <summary>Writes a substring. <paramref name="oneBasedStart"/> is already 1-based; a null <paramref name="length"/> means "to the end".</summary>
+	public virtual void WriteSubstring(SqlWriter writer, SqlFragment operand, SqlFragment oneBasedStart, SqlFragment? length)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SUBSTRING(").Write(operand).Write(", ").Write(oneBasedStart).Write(", ");
+		if (length is SqlFragment count)
+		{
+			writer.Write(count);
+		}
+		else
+		{
+			WriteLength(writer, operand);
+		}
+
+		writer.Write(')');
+	}
+
+	/// <summary>
+	/// Writes the 0-based index of <paramref name="search"/> in <paramref name="operand"/>, or <c>-1</c>. The operands come
+	/// in logical order (haystack, needle): <c>CHARINDEX</c> and <c>LOCATE</c> take them the other way round.
+	/// </summary>
+	public virtual void WriteIndexOf(SqlWriter writer, SqlFragment operand, SqlFragment search)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("(CHARINDEX(").Write(search).Write(", ").Write(operand).Write(") - 1)");
+	}
+
+	/// <summary>
+	/// Writes <see cref="string.Trim()"/>, <see cref="string.TrimStart()"/> or <see cref="string.TrimEnd()"/>. Without
+	/// <paramref name="characters"/> white space is removed; otherwise every character of the parameter
+	/// <paramref name="characters"/> (<paramref name="count"/> of them). Default: <c>LTRIM(RTRIM(x))</c>, and SQL Server
+	/// 2022's <c>TRIM(chars FROM x)</c>, <c>LTRIM(x, chars)</c>, <c>RTRIM(x, chars)</c>.
+	/// </summary>
+	public virtual void WriteTrim(SqlWriter writer, SqlTrimKind kind, SqlFragment operand, SqlFragment? characters, int count)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (characters is not SqlFragment set)
+		{
+			_ = kind switch
+			{
+				SqlTrimKind.Start => writer.Write("LTRIM(").Write(operand).Write(')'),
+				SqlTrimKind.End => writer.Write("RTRIM(").Write(operand).Write(')'),
+				_ => writer.Write("LTRIM(RTRIM(").Write(operand).Write("))"),
+			};
+			return;
+		}
+
+		_ = kind switch
+		{
+			SqlTrimKind.Start => writer.Write("LTRIM(").Write(operand).Write(", ").Write(set).Write(')'),
+			SqlTrimKind.End => writer.Write("RTRIM(").Write(operand).Write(", ").Write(set).Write(')'),
+			_ => writer.Write("TRIM(").Write(set).Write(" FROM ").Write(operand).Write(')'),
+		};
+	}
+
+	/// <summary>
+	/// Writes <see cref="string.Contains(string)"/>, <see cref="string.StartsWith(string)"/> or
+	/// <see cref="string.EndsWith(string)"/>, with the <see cref="StringComparison"/> the call passed, if any.
+	/// <paramref name="pattern"/> is a parameter holding the text escaped with <see cref="EscapeLikePattern"/> and wrapped in
+	/// <c>%</c> as <paramref name="kind"/> requires; <paramref name="value"/> is a parameter holding the raw text, for a
+	/// dialect that does not use <c>LIKE</c>. Write one of the two: a parameter is declared only when written.
+	/// </summary>
+	public virtual void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (IsCaseInsensitive(comparison))
+		{
+			writer.Write("(LOWER(").Write(operand).Write(") LIKE LOWER(").Write(pattern).Write("))");
+		}
+		else
+		{
+			writer.Write('(').Write(operand).Write(" LIKE ").Write(pattern).Write(')');
+		}
+	}
+
+	/// <summary>Escapes the <c>LIKE</c> wildcards of a text matched literally. Default: none; every built-in overrides it.</summary>
+	/// <param name="value">The raw text.</param>
+	/// <returns>The escaped text.</returns>
+	public virtual string EscapeLikePattern(string value) => value;
+
+	/// <summary>
+	/// Writes a date component. <see cref="SqlDatePart.DayOfWeek"/> must match <see cref="DayOfWeek"/> (0 = Sunday); the
+	/// default uses <c>@@DATEFIRST</c> so that it does not depend on the session's <c>SET DATEFIRST</c>.
+	/// </summary>
+	public virtual void WriteDatePart(SqlWriter writer, SqlDatePart part, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		_ = part switch
+		{
+			SqlDatePart.DayOfWeek => writer.Write("((DATEPART(weekday, ").Write(operand).Write(") + @@DATEFIRST - 1) % 7)"),
+			SqlDatePart.DayOfYear => writer.Write("DATEPART(dayofyear, ").Write(operand).Write(')'),
+			SqlDatePart.Quarter => writer.Write("DATEPART(quarter, ").Write(operand).Write(')'),
+			_ => writer.Write("DATEPART(").Write(part.ToString().ToUpperInvariant()).Write(", ").Write(operand).Write(')'),
+		};
+	}
+
+	/// <summary>Writes the truncation of a date to midnight (<see cref="DateTime.Date"/>). Default: <c>CAST(x AS date)</c>.</summary>
+	public virtual void WriteDateTruncate(SqlWriter writer, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("CAST(").Write(operand).Write(" AS date)");
+	}
+
+	/// <summary>Writes the addition of <paramref name="amount"/> units to a date. Default: <c>DATEADD</c>.</summary>
+	public virtual void WriteDateAdd(SqlWriter writer, SqlDateInterval interval, SqlFragment operand, SqlFragment amount)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("DATEADD(").Write(interval.ToString().ToUpperInvariant()).Write(", ").Write(amount).Write(", ").Write(operand).Write(')');
+	}
+
+	/// <summary>
+	/// Writes a <see cref="Math"/> method with its C# meaning: <c>Abs</c>, <c>Ceiling</c>, <c>Floor</c>, <c>Round</c>
+	/// (always with its precision argument), <c>Sqrt</c>, <c>Pow</c>, <c>Exp</c>, <c>Log</c> (natural), <c>Log10</c>, <c>Sign</c>.
+	/// </summary>
+	public virtual void WriteMathFunction(SqlWriter writer, string methodName, IReadOnlyList<SqlFragment> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(arguments);
+		string function = methodName switch
+		{
+			"Abs" => "ABS",
+			"Ceiling" => "CEILING",
+			"Floor" => "FLOOR",
+			"Round" => "ROUND",
+			"Sqrt" => "SQRT",
+			"Pow" => "POWER",
+			"Exp" => "EXP",
+			"Log" => "LOG",
+			"Log10" => "LOG10",
+			"Sign" => "SIGN",
+			_ => throw new NotSupportedException($"Math.{methodName} is not supported."),
+		};
+
+		writer.Write(function).Write('(');
+		for (int i = 0; i < arguments.Count; i++)
+		{
+			if (i > 0)
+			{
+				writer.Write(", ");
+			}
+
+			writer.Write(arguments[i]);
+		}
+
+		writer.Write(')');
+	}
+
+	/// <summary>Writes the remainder operator. Default: <c>(a % b)</c>.</summary>
+	public virtual void WriteModulo(SqlWriter writer, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write('(').Write(left).Write(" % ").Write(right).Write(')');
+	}
+
+	/// <summary>Writes a bitwise operator on integers (as <c>[Flags]</c> enums use). Default: <c>&amp;</c>, <c>|</c>, <c>^</c>.</summary>
+	public virtual void WriteBitwise(SqlWriter writer, SqlBitwiseKind kind, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		string op = kind switch
+		{
+			SqlBitwiseKind.And => " & ",
+			SqlBitwiseKind.Or => " | ",
+			_ => " ^ ",
+		};
+		writer.Write('(').Write(left).Write(op).Write(right).Write(')');
+	}
+
+	/// <summary>
+	/// Writes a set-membership test of <paramref name="column"/>. Default: <c>IN</c> lists
+	/// (<see cref="SqlWriter.WriteInLists"/>) of at most <see cref="InClauseBatchSize"/> values; a table-valued or array
+	/// parameter that the query required throws.
+	/// </summary>
+	public virtual void WriteCollectionMembership(SqlWriter writer, SqlFragment column, SqlValueSet values, DataSqlBuilderOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(values);
+		ArgumentNullException.ThrowIfNull(options);
+		if (values.RequireProviderBinding)
+		{
+			throw new NotSupportedException(
+				$"Table-valued and array parameters are not supported for dialect '{Dialect}'. Use a plain " +
+				$"Contains or SqlFunctions.In, which is batched into IN lists of {MaxInClauseValues} values, " +
+				"or stage the values in a temporary table.");
+		}
+
+		writer.WriteInLists(column, values, InClauseBatchSize(options));
+	}
+
+	/// <summary>Escapes a single-quoted string literal. Default: doubles the quote.</summary>
+	/// <param name="value">The text.</param>
+	/// <returns>The escaped text.</returns>
+	public virtual string EscapeStringLiteral(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		return value.Replace("'", "''", StringComparison.Ordinal);
+	}
+
+	/// <summary>Gets the size of one <c>IN</c> list: <see cref="MaxInClauseValues"/>, lowered by <see cref="DataSqlBuilderOptions.InClauseBatchSize"/>.</summary>
+	protected int InClauseBatchSize(DataSqlBuilderOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(options);
+		return Math.Min(MaxInClauseValues, options.InClauseBatchSize ?? int.MaxValue);
+	}
+
+	/// <summary>Returns whether a <see cref="StringComparison"/> ignores case.</summary>
+	protected static bool IsCaseInsensitive(StringComparison? comparison) =>
+		comparison is StringComparison.OrdinalIgnoreCase
+			or StringComparison.CurrentCultureIgnoreCase
+			or StringComparison.InvariantCultureIgnoreCase;
+}

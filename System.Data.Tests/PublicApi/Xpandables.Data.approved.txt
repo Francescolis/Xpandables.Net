@@ -1268,6 +1268,30 @@ namespace System.Data
         protected override string TranslateTrimEnd(string operand, string characters, int count) { }
         protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
+    public class MySqlDialect : System.Data.SqlDialectDefinition
+    {
+        public MySqlDialect() { }
+        public override System.Data.SqlDialect Dialect { get; }
+        public override bool LimitBeforeColumns { get; }
+        public override string LimitKeyword { get; }
+        public override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
+        public override string ParameterPrefix { get; }
+        public override string EscapeLikePattern(string value) { }
+        public override string EscapeStringLiteral(string value) { }
+        public override string QuoteIdentifier(string identifier) { }
+        public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public override void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }
+        public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
+        public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
+        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
+        public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+    }
     public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilderBase
     {
         public OracleDataSqlBuilder() { }
@@ -1301,6 +1325,36 @@ namespace System.Data
         protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
         protected override string TranslateTrim(string operand) { }
         protected override string TranslateTrim(string operand, string characters, int count) { }
+    }
+    public class OracleDialect : System.Data.SqlDialectDefinition
+    {
+        public OracleDialect() { }
+        public override System.Data.SqlDialect Dialect { get; }
+        public override bool EmptyStringIsNull { get; }
+        public override string ExistsFromClause { get; }
+        public override bool LimitBeforeColumns { get; }
+        public override string LimitKeyword { get; }
+        public override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
+        public override string ParameterPrefix { get; }
+        public override string EscapeLikePattern(string value) { }
+        public override string QuoteIdentifier(string identifier) { }
+        public override void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public override void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }
+        public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
+        public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
+        public override void WriteInsertBatch(System.Data.SqlWriter writer, string table, string columns, System.Collections.Generic.IReadOnlyList<string> rows) { }
+        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
+        public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
+        public override void WriteModulo(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
+        public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
     }
     public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
     {
@@ -1340,11 +1394,45 @@ namespace System.Data
         protected override string TranslateTrim(string operand) { }
         protected override string TranslateTrim(string operand, string characters, int count) { }
     }
+    public class PostgreSqlDialect : System.Data.SqlDialectDefinition
+    {
+        public PostgreSqlDialect() { }
+        public override System.Data.SqlDialect Dialect { get; }
+        public override string FalseLiteral { get; }
+        public override bool LimitBeforeColumns { get; }
+        public override string LimitKeyword { get; }
+        public override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
+        public override string ParameterPrefix { get; }
+        public override string TrueLiteral { get; }
+        public override string EscapeLikePattern(string value) { }
+        public override string QuoteIdentifier(string identifier) { }
+        public override void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
+        public override void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }
+        public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
+        public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
+        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
+        public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
+        public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
+        public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+    }
     public enum SelectorEvaluation
     {
         Auto = 0,
         Server = 1,
         Client = 2,
+    }
+    public enum SqlBitwiseKind
+    {
+        And = 0,
+        Or = 1,
+        ExclusiveOr = 2,
     }
     public enum SqlDateInterval
     {
@@ -1377,6 +1465,57 @@ namespace System.Data
         Oracle = 3,
         SQLite = 4,
     }
+    public abstract class SqlDialectDefinition
+    {
+        protected SqlDialectDefinition() { }
+        public abstract System.Data.SqlDialect Dialect { get; }
+        public virtual bool EmptyStringIsNull { get; }
+        public virtual string ExistsFromClause { get; }
+        public virtual string FalseLiteral { get; }
+        public abstract bool LimitBeforeColumns { get; }
+        public abstract string LimitKeyword { get; }
+        public virtual int MaxInClauseValues { get; }
+        public virtual int MaxParametersPerCommand { get; }
+        public virtual int MaxRowsPerInsert { get; }
+        public abstract string ParameterPrefix { get; }
+        public virtual bool SupportsRightAndFullJoins { get; }
+        public virtual string TrueLiteral { get; }
+        public static System.Data.SqlDialectDefinition MySql { get; }
+        public static System.Data.SqlDialectDefinition Oracle { get; }
+        public static System.Data.SqlDialectDefinition PostgreSql { get; }
+        public static System.Data.SqlDialectDefinition SqlServer { get; }
+        public static System.Data.SqlDialectDefinition Sqlite { get; }
+        public virtual string EscapeLikePattern(string value) { }
+        public virtual string EscapeStringLiteral(string value) { }
+        protected int InClauseBatchSize(System.Data.DataSqlBuilderOptions options) { }
+        public abstract string QuoteIdentifier(string identifier);
+        public virtual void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public virtual void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
+        public virtual void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public virtual void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }
+        public virtual void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
+        public virtual void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public virtual void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
+        public virtual void WriteInsertBatch(System.Data.SqlWriter writer, string table, string columns, System.Collections.Generic.IReadOnlyList<string> rows) { }
+        public virtual void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public virtual void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public virtual void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
+        public virtual void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
+        public virtual void WriteModulo(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public abstract void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy);
+        public virtual void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
+        public virtual void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+        protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
+    }
+    public readonly struct SqlFragment : System.IEquatable<System.Data.SqlFragment>
+    {
+        public bool IsZero { get; }
+        public bool Equals(System.Data.SqlFragment other) { }
+        public override bool Equals(object? obj) { }
+        public override int GetHashCode() { }
+        public static bool operator !=(System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public static bool operator ==(System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+    }
     public static class SqlFunctions
     {
         public static T Avg<T>(T column) { }
@@ -1395,6 +1534,15 @@ namespace System.Data
         public static bool NotLike(string column, string pattern) { }
         public static T Sum<T>(T column) { }
     }
+    public readonly struct SqlIdentityInsert : System.IEquatable<System.Data.SqlIdentityInsert>
+    {
+        public SqlIdentityInsert(string Table, string Columns, string Values, string IdentityColumn, System.Type IdentityType) { }
+        public string Columns { get; init; }
+        public string IdentityColumn { get; init; }
+        public System.Type IdentityType { get; init; }
+        public string Table { get; init; }
+        public string Values { get; init; }
+    }
     public enum SqlJoinType
     {
         Inner = 0,
@@ -1402,6 +1550,12 @@ namespace System.Data
         Right = 2,
         Full = 3,
         Cross = 4,
+    }
+    public enum SqlLikeKind
+    {
+        Contains = 0,
+        StartsWith = 1,
+        EndsWith = 2,
     }
     public readonly struct SqlParameter : System.IEquatable<System.Data.SqlParameter>
     {
@@ -1435,6 +1589,69 @@ namespace System.Data
         public string Sql { get; init; }
         public static System.Data.SqlQueryResult Empty { get; }
         public void ApplyParameters(System.Data.Common.DbCommand command, System.Data.SqlDialect dialect) { }
+    }
+    public class SqlServerDialect : System.Data.SqlDialectDefinition
+    {
+        public SqlServerDialect() { }
+        public override System.Data.SqlDialect Dialect { get; }
+        public override bool LimitBeforeColumns { get; }
+        public override string LimitKeyword { get; }
+        public override int MaxInClauseValues { get; }
+        public override string ParameterPrefix { get; }
+        public override string EscapeLikePattern(string value) { }
+        public override string QuoteIdentifier(string identifier) { }
+        public override void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
+        public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
+        public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+    }
+    public enum SqlTrimKind
+    {
+        Both = 0,
+        Start = 1,
+        End = 2,
+    }
+    public sealed class SqlValueSet
+    {
+        public System.Type ElementType { get; }
+        public bool RequireProviderBinding { get; }
+        public string? TableTypeName { get; }
+        public System.Collections.Generic.IReadOnlyList<object?> Values { get; }
+    }
+    public sealed class SqlWriter
+    {
+        public override string ToString() { }
+        public System.Data.SqlWriter Write(System.Data.SqlFragment fragment) { }
+        public System.Data.SqlWriter Write(char value) { }
+        public System.Data.SqlWriter Write(int value) { }
+        public System.Data.SqlWriter Write(string text) { }
+        public System.Data.SqlWriter WriteInLists(System.Data.SqlFragment column, System.Data.SqlValueSet values, int batchSize) { }
+        public System.Data.SqlWriter WriteParameter(System.Func<string, System.Data.SqlParameter> create) { }
+    }
+    public class SqliteDialect : System.Data.SqlDialectDefinition
+    {
+        public SqliteDialect() { }
+        public override System.Data.SqlDialect Dialect { get; }
+        public override bool LimitBeforeColumns { get; }
+        public override string LimitKeyword { get; }
+        public override int MaxInClauseValues { get; }
+        public override int MaxParametersPerCommand { get; }
+        public override int MaxRowsPerInsert { get; }
+        public override string ParameterPrefix { get; }
+        public override bool SupportsRightAndFullJoins { get; }
+        public override string EscapeLikePattern(string value) { }
+        public override string QuoteIdentifier(string identifier) { }
+        public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
+        public override void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }
+        public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
+        public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
+        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
+        public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
+        public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
+        public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
+        public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
+        public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

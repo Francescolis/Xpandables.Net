@@ -1,0 +1,260 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+namespace System.Data;
+
+/// <summary>
+/// The SQLite dialect: double-quoted identifiers, <c>LIMIT … OFFSET</c> paging, no <c>RIGHT</c> or <c>FULL</c> joins, and
+/// case-sensitive string tests written without <c>LIKE</c> (which ignores ASCII case on SQLite). Derive from it to adjust
+/// SQLite's SQL; the shared instance is <see cref="SqlDialectDefinition.Sqlite"/>.
+/// </summary>
+public class SqliteDialect : SqlDialectDefinition
+{
+	/// <inheritdoc/>
+	public override SqlDialect Dialect => SqlDialect.SQLite;
+
+	/// <inheritdoc/>
+	public override string ParameterPrefix => "@";
+
+	/// <inheritdoc/>
+	public override string LimitKeyword => "LIMIT";
+
+	/// <inheritdoc/>
+	public override bool LimitBeforeColumns => false;
+
+	/// <inheritdoc/>
+	/// <remarks>Older SQLite builds cap a statement at 999 host parameters (SQLITE_MAX_VARIABLE_NUMBER).</remarks>
+	public override int MaxInClauseValues => 900;
+
+	/// <inheritdoc/>
+	public override int MaxParametersPerCommand => 999;
+
+	/// <inheritdoc/>
+	public override int MaxRowsPerInsert => int.MaxValue;
+
+	/// <inheritdoc/>
+	public override bool SupportsRightAndFullJoins => false;
+
+	/// <inheritdoc/>
+	public override string QuoteIdentifier(string identifier)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+
+		// Escape an inner quote so the identifier cannot end early.
+		identifier = identifier.Trim('"').Replace("\"", "\"\"", StringComparison.Ordinal);
+		return $"\"{identifier}\"";
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>SQLite requires <c>LIMIT</c> before <c>OFFSET</c>; <c>LIMIT -1</c> means no limit.</remarks>
+	public override void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (take is SqlFragment fetch)
+		{
+			writer.Write(" LIMIT ").Write(fetch);
+			if (skip is SqlFragment offset)
+			{
+				writer.Write(" OFFSET ").Write(offset);
+			}
+		}
+		else if (skip is SqlFragment offset)
+		{
+			writer.Write(" LIMIT -1 OFFSET ").Write(offset);
+		}
+	}
+
+	/// <inheritdoc/>
+	/// <remarks><c>||</c> returns NULL when an operand is NULL on SQLite: each operand is coalesced to the empty string.</remarks>
+	public override void WriteConcat(SqlWriter writer, SqlFragment left, SqlFragment right)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("(COALESCE(").Write(left).Write(", '') || COALESCE(").Write(right).Write(", ''))");
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>SQLite's <c>LOG</c> is base 10: the natural logarithm is <c>LN</c>.</remarks>
+	public override void WriteMathFunction(SqlWriter writer, string methodName, IReadOnlyList<SqlFragment> arguments)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(arguments);
+		if (methodName == "Log")
+		{
+			writer.Write("LN(").Write(arguments[0]).Write(')');
+			return;
+		}
+
+		base.WriteMathFunction(writer, methodName, arguments);
+	}
+
+	/// <inheritdoc/>
+	public override void WriteLength(SqlWriter writer, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("LENGTH(").Write(operand).Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteSubstring(SqlWriter writer, SqlFragment operand, SqlFragment oneBasedStart, SqlFragment? length)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("SUBSTR(").Write(operand).Write(", ").Write(oneBasedStart);
+		if (length is SqlFragment count)
+		{
+			writer.Write(", ").Write(count);
+		}
+
+		writer.Write(')');
+	}
+
+	/// <inheritdoc/>
+	public override void WriteIndexOf(SqlWriter writer, SqlFragment operand, SqlFragment search)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("(INSTR(").Write(operand).Write(", ").Write(search).Write(") - 1)");
+	}
+
+	/// <inheritdoc/>
+	public override void WriteTrim(SqlWriter writer, SqlTrimKind kind, SqlFragment operand, SqlFragment? characters, int count)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (characters is SqlFragment set)
+		{
+			string function = kind switch
+			{
+				SqlTrimKind.Start => "ltrim(",
+				SqlTrimKind.End => "rtrim(",
+				_ => "trim(",
+			};
+			writer.Write(function).Write(operand).Write(", ").Write(set).Write(')');
+			return;
+		}
+
+		if (kind == SqlTrimKind.Both)
+		{
+			writer.Write("TRIM(").Write(operand).Write(')');
+			return;
+		}
+
+		base.WriteTrim(writer, kind, operand, characters, count);
+	}
+
+	/// <inheritdoc/>
+	public override void WriteDatePart(SqlWriter writer, SqlDatePart part, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		switch (part)
+		{
+			case SqlDatePart.Millisecond:
+				writer.Write("CAST(ROUND((julianday(").Write(operand).Write(") - CAST(julianday(").Write(operand)
+					.Write(") AS INTEGER)) * 86400000) % 1000 AS INTEGER)");
+				return;
+			case SqlDatePart.Quarter:
+				writer.Write("((CAST(strftime('%m', ").Write(operand).Write(") AS INTEGER) + 2) / 3)");
+				return;
+		}
+
+		string format = part switch
+		{
+			SqlDatePart.Year => "%Y",
+			SqlDatePart.Month => "%m",
+			SqlDatePart.Day => "%d",
+			SqlDatePart.Hour => "%H",
+			SqlDatePart.Minute => "%M",
+			SqlDatePart.Second => "%S",
+			SqlDatePart.DayOfYear => "%j",
+			SqlDatePart.DayOfWeek => "%w",
+			_ => throw new NotSupportedException($"Date part '{part}' is not supported."),
+		};
+		writer.Write("CAST(strftime('").Write(format).Write("', ").Write(operand).Write(") AS INTEGER)");
+	}
+
+	/// <inheritdoc/>
+	public override void WriteDateTruncate(SqlWriter writer, SqlFragment operand)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("datetime(date(").Write(operand).Write("))");
+	}
+
+	/// <inheritdoc/>
+	public override void WriteDateAdd(SqlWriter writer, SqlDateInterval interval, SqlFragment operand, SqlFragment amount)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		string unit = interval switch
+		{
+			SqlDateInterval.Year => "years",
+			SqlDateInterval.Month => "months",
+			SqlDateInterval.Day => "days",
+			SqlDateInterval.Hour => "hours",
+			SqlDateInterval.Minute => "minutes",
+			SqlDateInterval.Second => "seconds",
+			SqlDateInterval.Millisecond => "seconds",
+			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported."),
+		};
+
+		writer.Write("datetime(").Write(operand).Write(", CAST(");
+		if (interval == SqlDateInterval.Millisecond)
+		{
+			writer.Write('(').Write(amount).Write(") / 1000.0");
+		}
+		else
+		{
+			writer.Write(amount);
+		}
+
+		writer.Write(" AS TEXT) || ' ").Write(unit).Write("')");
+	}
+
+	/// <inheritdoc/>
+	public override void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values)
+			.Write(" RETURNING ").Write(insert.IdentityColumn).Write("; ");
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>
+	/// SQLite's <c>LIKE</c> ignores ASCII case, so it serves the case-insensitive tests only. The default collation is
+	/// binary, like <c>=</c>: the case-sensitive tests compare with <c>instr</c> and <c>substr</c> over the raw value.
+	/// </remarks>
+	public override void WriteLike(SqlWriter writer, SqlLikeKind kind, StringComparison? comparison, SqlFragment operand, SqlFragment pattern, SqlFragment value)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		if (IsCaseInsensitive(comparison))
+		{
+			writer.Write('(').Write(operand).Write(" LIKE ").Write(pattern).Write(" ESCAPE '\\')");
+			return;
+		}
+
+		_ = kind switch
+		{
+			SqlLikeKind.StartsWith => writer.Write("(substr(").Write(operand).Write(", 1, length(").Write(value).Write(")) = ").Write(value).Write(')'),
+			SqlLikeKind.EndsWith => writer.Write("(length(").Write(value).Write(") = 0 OR substr(").Write(operand).Write(", -length(").Write(value).Write(")) = ").Write(value).Write(')'),
+			_ => writer.Write("(instr(").Write(operand).Write(", ").Write(value).Write(") > 0)"),
+		};
+	}
+
+	/// <inheritdoc/>
+	public override string EscapeLikePattern(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		return value
+			.Replace("\\", "\\\\", StringComparison.Ordinal)
+			.Replace("%", "\\%", StringComparison.Ordinal)
+			.Replace("_", "\\_", StringComparison.Ordinal);
+	}
+}

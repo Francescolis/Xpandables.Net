@@ -1,0 +1,302 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+
+namespace System.Data;
+
+/// <summary>
+/// The buffer a SQL statement is written into, once, from start to end. Dialect hooks write their SQL into it
+/// (<see cref="SqlDialectDefinition"/>). A statement's build time is therefore linear in its size: no piece of text is
+/// copied into the one enclosing it.
+/// </summary>
+public sealed class SqlWriter
+{
+	private const int NotWritten = -1;
+	private const int Writing = -2;
+	private const int Discarded = -3;
+
+	[ThreadStatic]
+	private static long _appendedCharacters;
+
+	[ThreadStatic]
+	private static StringBuilder? _cachedText;
+
+	private readonly List<Entry> _fragments = [];
+	private StringBuilder _text;
+
+	internal SqlWriter(string parameterPrefix)
+		: this(parameterPrefix, [])
+	{
+	}
+
+	internal SqlWriter(string parameterPrefix, List<SqlParameter> parameters)
+	{
+		ParameterPrefix = parameterPrefix;
+		Parameters = parameters;
+		_text = _cachedText ?? new StringBuilder(256);
+		_cachedText = null;
+	}
+
+	/// <summary>The characters appended by every writer of the current thread: read by the tests, through reflection, to prove the linear build.</summary>
+	internal static long AppendedCharacters => _appendedCharacters;
+
+	internal string ParameterPrefix { get; }
+
+	internal List<SqlParameter> Parameters { get; }
+
+	internal int Length => _text.Length;
+
+	/// <summary>Appends SQL text.</summary>
+	/// <param name="text">The text.</param>
+	/// <returns>This writer.</returns>
+	public SqlWriter Write(string text)
+	{
+		ArgumentNullException.ThrowIfNull(text);
+		_text.Append(text);
+		_appendedCharacters += text.Length;
+		return this;
+	}
+
+	/// <summary>Appends one character.</summary>
+	/// <param name="value">The character.</param>
+	/// <returns>This writer.</returns>
+	public SqlWriter Write(char value)
+	{
+		_text.Append(value);
+		_appendedCharacters++;
+		return this;
+	}
+
+	/// <summary>Appends an integer, formatted with the invariant culture.</summary>
+	/// <param name="value">The integer.</param>
+	/// <returns>This writer.</returns>
+	public SqlWriter Write(int value) => Write(value.ToString(CultureInfo.InvariantCulture));
+
+	/// <summary>
+	/// Appends a fragment. The first write translates it here; a later write copies the text the first one produced, so
+	/// its parameters are declared once.
+	/// </summary>
+	/// <param name="fragment">A fragment the builder handed to the hook writing this statement.</param>
+	/// <returns>This writer.</returns>
+	public SqlWriter Write(SqlFragment fragment)
+	{
+		if (!ReferenceEquals(fragment.Owner, this))
+		{
+			throw new ArgumentException("The fragment belongs to another statement.", nameof(fragment));
+		}
+
+		Entry entry = _fragments[fragment.Index];
+		switch (entry.Start)
+		{
+			case >= 0:
+				CopyWithin(entry.Start, entry.Length);
+				return this;
+			case Writing:
+				throw new InvalidOperationException("A fragment cannot contain itself.");
+			case Discarded:
+				throw new InvalidOperationException("The fragment was written in text that was discarded.");
+		}
+
+		int start = _text.Length;
+		_fragments[fragment.Index] = entry with { Start = Writing };
+		if (entry.Text is not null)
+		{
+			Write(entry.Text);
+		}
+		else
+		{
+			entry.Render!(this);
+		}
+
+		_fragments[fragment.Index] = entry with { Start = start, Length = _text.Length - start };
+		return this;
+	}
+
+	/// <summary>
+	/// Declares a parameter and appends its placeholder. Parameters are named in the order their placeholders are written:
+	/// <paramref name="create"/> receives the name and must return a parameter with that name.
+	/// </summary>
+	/// <param name="create">Builds the parameter from its name.</param>
+	/// <returns>This writer.</returns>
+	public SqlWriter WriteParameter(Func<string, SqlParameter> create) => Write(ParameterReference(create));
+
+	/// <summary>
+	/// Appends <c>(column IN (@p0, @p1, …))</c>, split into <c>OR</c>-ed lists of at most <paramref name="batchSize"/>
+	/// values, with one parameter per value, typed like the column.
+	/// </summary>
+	/// <param name="column">The column.</param>
+	/// <param name="values">The values.</param>
+	/// <param name="batchSize">The most values in one list.</param>
+	/// <returns>This writer.</returns>
+	public SqlWriter WriteInLists(SqlFragment column, SqlValueSet values, int batchSize)
+	{
+		ArgumentNullException.ThrowIfNull(values);
+		ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+
+		// NOT composition stays correct: the builder wraps this in (NOT ...), and NOT (A OR B) is (NOT A) AND (NOT B).
+		bool batched = values.Values.Count > batchSize;
+		if (batched)
+		{
+			Write('(');
+		}
+
+		for (int offset = 0; offset < values.Values.Count; offset += batchSize)
+		{
+			if (offset > 0)
+			{
+				Write(" OR ");
+			}
+
+			Write('(').Write(column).Write(" IN (");
+			int count = Math.Min(batchSize, values.Values.Count - offset);
+			for (int i = 0; i < count; i++)
+			{
+				if (i > 0)
+				{
+					Write(", ");
+				}
+
+				object? value = values.Values[offset + i];
+				WriteParameter(name => values.CreateParameter(name, value));
+			}
+
+			Write("))");
+		}
+
+		if (batched)
+		{
+			Write(')');
+		}
+
+		return this;
+	}
+
+	internal SqlFragment Literal(string text) => Add(new Entry(text, null, NotWritten, 0));
+
+	internal SqlFragment Defer(Action<SqlWriter> render) => Add(new Entry(null, render, NotWritten, 0));
+
+	/// <summary>Declares a parameter now and returns its placeholder, for text the caller writes later (INSERT rows, paging values).</summary>
+	internal string ParameterReference(Func<string, SqlParameter> create)
+	{
+		ArgumentNullException.ThrowIfNull(create);
+		string name = string.Create(CultureInfo.InvariantCulture, $"p{Parameters.Count}");
+		SqlParameter parameter = create(name);
+		if (!string.Equals(parameter.Name, name, StringComparison.Ordinal))
+		{
+			throw new ArgumentException($"The parameter must be named '{name}', the name it was given.", nameof(create));
+		}
+
+		Parameters.Add(parameter);
+		return ParameterPrefix + name;
+	}
+
+	internal bool IsZeroLiteral(int index) => _fragments[index].Text == "0";
+
+	/// <summary>Returns whether the text written from <paramref name="start"/> to the end is exactly <paramref name="text"/>.</summary>
+	internal bool SpanEquals(int start, string text)
+	{
+		if (_text.Length - start != text.Length)
+		{
+			return false;
+		}
+
+		for (int i = 0; i < text.Length; i++)
+		{
+			if (_text[start + i] != text[i])
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/// <summary>Removes the text from <paramref name="length"/> on. A fragment written there can no longer be written.</summary>
+	internal void Truncate(int length)
+	{
+		_text.Length = length;
+		DiscardFrom(length);
+	}
+
+	/// <summary>Returns the text from <paramref name="start"/> to the end and removes it.</summary>
+	internal string Cut(int start)
+	{
+		string text = _text.ToString(start, _text.Length - start);
+		Truncate(start);
+		return text;
+	}
+
+	/// <summary>Removes <paramref name="count"/> characters at <paramref name="index"/>. Only for the rare case where an opening parenthesis turns out unneeded.</summary>
+	internal void RemoveAt(int index, int count)
+	{
+		_ = _text.Remove(index, count);
+		DiscardFrom(index);
+	}
+
+	/// <summary>Completes the statement: its text and the parameters its placeholders name.</summary>
+	internal SqlQueryResult ToResult()
+	{
+		string sql = _text.ToString();
+		if (_text.Capacity <= 16 * 1024)
+		{
+			_ = _text.Clear();
+			_cachedText = _text;
+		}
+
+		_text = new StringBuilder(0);
+		return new SqlQueryResult(sql, Parameters);
+	}
+
+	/// <inheritdoc/>
+	public override string ToString() => _text.ToString();
+
+	private SqlFragment Add(Entry entry)
+	{
+		_fragments.Add(entry);
+		return new SqlFragment(this, _fragments.Count - 1);
+	}
+
+	private void CopyWithin(int start, int length)
+	{
+		char[] buffer = ArrayPool<char>.Shared.Rent(length);
+		try
+		{
+			_text.CopyTo(start, buffer, 0, length);
+			_ = _text.Append(buffer, 0, length);
+			_appendedCharacters += length;
+		}
+		finally
+		{
+			ArrayPool<char>.Shared.Return(buffer);
+		}
+	}
+
+	private void DiscardFrom(int position)
+	{
+		for (int i = 0; i < _fragments.Count; i++)
+		{
+			if (_fragments[i].Start >= position || (_fragments[i].Start >= 0 && _fragments[i].Start + _fragments[i].Length > position))
+			{
+				_fragments[i] = _fragments[i] with { Start = Discarded };
+			}
+		}
+	}
+
+	private readonly record struct Entry(string? Text, Action<SqlWriter>? Render, int Start, int Length);
+}
