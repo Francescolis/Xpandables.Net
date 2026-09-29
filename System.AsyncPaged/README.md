@@ -187,7 +187,8 @@ await JsonSerializer.SerializeAsyncPaged(pipeWriter, pagedEnumerable, jsonTypeIn
 // Deserialize from a Stream or a PipeReader: returns the enumerable at once, reading as it is enumerated
 IAsyncPagedEnumerable<T?> result = JsonSerializer.DeserializeAsyncPagedEnumerable(pipeReader, jsonTypeInfo);
 
-// From HttpContent: the body is read once, however many WithStrategy views are enumerated
+// From HttpContent: the body is read once and shared by every WithStrategy view (pagination from one view, the
+// items from another); the items can be enumerated once across them
 IAsyncPagedEnumerable<T?> items = httpContent.ReadFromJsonAsAsyncPagedEnumerable(jsonTypeInfo);
 ```
 

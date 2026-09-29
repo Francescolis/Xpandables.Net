@@ -94,6 +94,28 @@ public sealed class FactoryViewTests
 	}
 
 	[Fact]
+	public async Task DisposedDuringFirstUse_WaitersFail_AndTheLateSequenceIsDisposed()
+	{
+		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var inner = new TrackingPagedSource<int>([1, 2, 3]);
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(async _ =>
+		{
+			await gate.Task;
+			return inner;
+		});
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+
+		Task<Pagination> first = root.GetPaginationAsync();
+		Task<Pagination> waiting = view.GetPaginationAsync();
+		((IDisposable)root).Dispose();
+		gate.SetResult();
+
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => first).WaitAsync(TimeSpan.FromSeconds(10));
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => waiting).WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(1, inner.DisposeCount);
+	}
+
+	[Fact]
 	public async Task HttpContent_TwoViews_ReadOnce()
 	{
 		using var buffer = new MemoryStream();

@@ -677,8 +677,14 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 		_override is { } strategy ? inner.WithStrategy(strategy) : inner;
 
 	/// <summary>The factory call and the sequence it produced, shared by an enumerable and its views.</summary>
+	/// <remarks>The lock is never disposed: a <see cref="SemaphoreSlim"/> holds no unmanaged resource unless its wait handle
+	/// is read, and disposing it would strand a view still waiting for the first factory call.</remarks>
 	private sealed class Source(Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory) : IDisposable, IAsyncDisposable
 	{
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Reliability",
+			"CA2213:Disposable fields should be disposed",
+			Justification = "No unmanaged resource unless AvailableWaitHandle is read; disposing it would strand a waiting view.")]
 		private readonly SemaphoreSlim _initializationLock = new(1, 1);
 		private IAsyncPagedEnumerable<T>? _inner;
 		private int _disposed;
@@ -699,6 +705,14 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 				{
 					IAsyncPagedEnumerable<T> created = await factory(cancellationToken).ConfigureAwait(false)
 						?? throw new InvalidOperationException("The factory of the paged enumerable returned null.");
+
+					// Disposed while the factory ran: nobody will dispose what it produced.
+					if (Volatile.Read(ref _disposed) != 0)
+					{
+						await created.DisposeAsync().ConfigureAwait(false);
+						ObjectDisposedException.ThrowIf(true, this);
+					}
+
 					Volatile.Write(ref _inner, created);
 				}
 
@@ -720,7 +734,6 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 			// The inner sequence is what actually owns the expensive resource - typically an HTTP response or a
 			// PipeReader over its body.
 			(Volatile.Read(ref _inner) as IDisposable)?.Dispose();
-			_initializationLock.Dispose();
 		}
 
 		public async ValueTask DisposeAsync()
@@ -734,8 +747,6 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 			{
 				await inner.DisposeAsync().ConfigureAwait(false);
 			}
-
-			_initializationLock.Dispose();
 		}
 	}
 

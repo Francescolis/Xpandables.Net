@@ -28,12 +28,10 @@ namespace System.Linq;
 /// <c>System.Linq.PagedOperators.Wrap</c> / <c>WrapOrdered</c>.
 /// </summary>
 /// <remarks>
-/// A repository tool, deliberately <b>not</b> registered with <see cref="GeneratorAttribute"/>: it ships inertly
-/// in the Xpandables.Generators package and no consumer's compiler ever runs it. The drift test of
-/// System.Generators.Tests (<c>PagedOperatorGeneratorTests</c>) runs it over the System.AsyncPaged sources and
-/// compares its output with the committed <c>System.AsyncPaged/System.Linq/Generated/*.PagedOperators.g.cs</c>;
-/// with <c>XPANDABLES_REGENERATE=1</c> it rewrites them. Operators are routed to the class that names them in an
-/// <c>[OwnsPagedOperators]</c> attribute; a hand-written overload with the same CLR signature always wins.
+/// Registered, and gated on <c>[OwnsPagedOperators]</c> in the compilation's own source: it runs when System.AsyncPaged
+/// builds (which references it build-time only) and generates nothing, and reports nothing, in any other compilation.
+/// Operators are routed to the class that names them in an <c>[OwnsPagedOperators]</c> attribute; a hand-written
+/// overload with the same CLR signature always wins. The public-API snapshot of System.AsyncPaged pins the result.
 /// </remarks>
 [Generator]
 public sealed partial class PagedOperatorGenerator : IIncrementalGenerator

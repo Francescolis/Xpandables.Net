@@ -30,9 +30,8 @@ namespace System.AsyncPaged.Tests;
 /// <see cref="IAsyncEnumerable{T}"/>, dropping the pagination. The key is the one of the paged-operator
 /// generator (spec 4.3): name, method arity, receiver kind and type argument, then the ref kind and type
 /// of every later parameter, method type parameters written <c>!!ordinal</c>; parameter names,
-/// defaults and nullable annotations are ignored. A failure names each missing overload: regenerate
-/// <c>System.AsyncPaged/System.Linq/Generated</c> (drift test in System.Generators.Tests with
-/// <c>XPANDABLES_REGENERATE=1</c>) or declare it by hand.
+/// defaults and nullable annotations are ignored. A failure names each missing overload: the paged-operator
+/// generator could not write it (see its XPG001 diagnostic in the build) — declare it by hand.
 /// </remarks>
 public sealed class BclOperatorCoverageTests
 {

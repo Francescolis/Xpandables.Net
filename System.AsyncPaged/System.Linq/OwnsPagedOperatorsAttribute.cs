@@ -22,8 +22,8 @@ namespace System.Linq;
 
 /// <summary>
 /// Names the <see cref="AsyncEnumerable"/> operators whose paged overloads the marked class declares. The
-/// paged-operator generator (System.Generators, run by the drift test) writes the generated overloads of those
-/// names into <c>System.Linq/Generated/{Class}.PagedOperators.g.cs</c>, as a part of the marked class.
+/// paged-operator generator (System.Generators, run when this library builds) writes the generated overloads of those
+/// names into <c>{Class}.PagedOperators.g.cs</c>, as a part of the marked class.
 /// </summary>
 /// <remarks>
 /// The declaring type is part of a method's binary identity, so this routing freezes where each operator lives.

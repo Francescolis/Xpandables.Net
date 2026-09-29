@@ -751,7 +751,9 @@ and every view shares its result; a view enumerates it with its own strategy (th
 keeps the sequence's own strategy); disposing any view disposes the shared sequence. A factory returning `null` throws
 `InvalidOperationException`.
 
-**Why.** A second view over an HTTP response failed on the consumed body, and `WithStrategy` had no effect.
+**Why.** A second view over an HTTP response failed on the consumed body, and `WithStrategy` had no effect. The views
+share that one read: the pagination can come from one view and the items from another, but the items are enumerated
+once across them.
 
 **Migration.** A caller that relied on each view running the factory again creates a new enumerable per read.
 

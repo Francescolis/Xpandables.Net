@@ -33,7 +33,7 @@
   </ItemGroup>
 
   <!--
-    The paged-operator drift test (PagedOperatorGeneratorTests) reads the System.AsyncPaged sources from disk. The
+    The paged-operator compile test (PagedOperatorGeneratorTests) reads the System.AsyncPaged sources from disk. The
     directory is baked into the test assembly rather than derived from CallerFilePath, which PathMap and
     deterministic builds rewrite.
   -->
@@ -42,7 +42,7 @@
   </ItemGroup>
 
   <!--
-    System.AsyncPaged declares a JsonSerializerContext, so the drift test also runs the System.Text.Json source
+    System.AsyncPaged declares a JsonSerializerContext, so the compile test also runs the System.Text.Json source
     generator. Its path is only known once the targeting pack is resolved.
   -->
   <Target Name="AddSystemTextJsonGeneratorPath" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveTargetingPackAssets">
