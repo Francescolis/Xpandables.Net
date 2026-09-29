@@ -28,3 +28,4 @@ XDR006 | Usage | Error | Two properties map to one column
 XDV001 | Usage | Error | Data value has no single scalar value
 XDV002 | Usage | Error | Data value primitive is not a column type
 XDV003 | Usage | Error | Data value type not supported
+XOJ001 | Usage | Warning | Optional<T> converter cannot be generated
