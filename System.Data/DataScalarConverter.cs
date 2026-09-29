@@ -89,6 +89,12 @@ internal static class DataScalarConverter
 
 	private static object ConvertToType(object value, Type target)
 	{
+		// A data value (a value object over one column) is read as its primitive, then wrapped by its generated conversion.
+		if (DataValues.TryGetPrimitiveType(target, out _))
+		{
+			return DataValues.Wrap(value, target)!;
+		}
+
 		try
 		{
 			return ConvertCore(value, target);

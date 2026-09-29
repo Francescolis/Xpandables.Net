@@ -838,6 +838,18 @@ namespace System.Data
         public System.Data.DataUpdater<TData> SetProperty<TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, System.Linq.Expressions.Expression<System.Func<TData, TProperty>> valueExpression) { }
         public System.Data.DataUpdater<TData> SetProperty<TProperty>(System.Linq.Expressions.Expression<System.Func<TData, TProperty>> propertyExpression, TProperty value) { }
     }
+    [System.AttributeUsage(System.AttributeTargets.Assembly | System.AttributeTargets.Class | System.AttributeTargets.Struct, AllowMultiple=true, Inherited=false)]
+    public sealed class DataValueAttribute : System.Attribute
+    {
+        public DataValueAttribute() { }
+        public DataValueAttribute(System.Type valueType) { }
+        public System.Type? ValueType { get; }
+    }
+    public static class DataValues
+    {
+        public static bool IsRegistered(System.Type valueType) { }
+        public static void Register<TValue, TPrimitive>(System.Func<TValue, TPrimitive> unwrap, System.Func<TPrimitive, TValue> wrap, string valueProperty = "Value") { }
+    }
     public static class DbProviders
     {
         public static System.Data.SqlDialect GetDialect(string providerInvariantName) { }

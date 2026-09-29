@@ -33,7 +33,6 @@ namespace System.Data;
 /// </remarks>
 internal static class SqlParameterBinder
 {
-	private static readonly ConcurrentDictionary<Type, Func<object, object>?> _unwrapperCache = new();
 
 	/// <summary>
 	/// Adds a parameter to <paramref name="command"/> for each entry in <paramref name="parameters"/>,
@@ -332,8 +331,9 @@ internal static class SqlParameterBinder
 	}
 
 	/// <summary>
-	/// Unwraps a parameter value to an ADO.NET-compatible type. Handles enums (to their underlying
-	/// integer) and wrapper types such as strongly-typed IDs that implement <c>IPrimitive</c>.
+	/// Unwraps a parameter value to an ADO.NET-compatible type: an enum to its underlying integer, a data value
+	/// (<see cref="DataValueAttribute"/>) to its primitive through its generated conversion. Any other type is passed
+	/// through: some providers bind custom types through their own type handlers.
 	/// </summary>
 	private static object? UnwrapValue(object? value)
 	{
@@ -343,62 +343,17 @@ internal static class SqlParameterBinder
 		}
 
 		Type type = value.GetType();
-
 		if (IsAdoNetCompatible(type))
 		{
 			return value;
 		}
 
-		Func<object, object>? unwrapper = _unwrapperCache.GetOrAdd(type, static t => BuildUnwrapper(t));
-
-		return unwrapper?.Invoke(value) ?? value;
-	}
-
-	/// <remarks>
-	/// The type comes from <c>value.GetType()</c> on a caller-supplied parameter value, so it cannot be
-	/// annotated: there is no declaration site to put the requirement on.
-	/// <para>
-	/// What that costs is worth stating plainly, because the previous justification here ("wrapper types
-	/// are expected to have public implicit conversion operators") described an expectation rather than a
-	/// guarantee. If the trimmer removes <c>op_Implicit</c> from a wrapper type, this returns
-	/// <see langword="null"/> and <see cref="UnwrapValue"/> passes the wrapper through unchanged; the
-	/// provider then receives a value it cannot bind. The failure is the provider's, and it is not
-	/// obviously traceable back to trimming.
-	/// </para>
-	/// <para>
-	/// The pass-through is nonetheless deliberate rather than an oversight: some providers bind custom
-	/// types directly through their own type handlers, so refusing an unrecognised type here would break
-	/// a working configuration. A trimmed-away conversion operator and a provider-handled custom type are
-	/// indistinguishable at this point.
-	/// </para>
-	/// </remarks>
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetMethods",
-		Justification = "The type originates from value.GetType() and has no declaration site to annotate. " +
-			"A trimmed-away op_Implicit degrades to passing the value through unwrapped, which the provider " +
-			"then rejects. See the remarks above for why the pass-through is deliberate.")]
-	private static Func<object, object>? BuildUnwrapper(Type type)
-	{
-		// Enum → underlying integer type
 		if (type.IsEnum)
 		{
-			Type underlyingType = Enum.GetUnderlyingType(type);
-			return v => Convert.ChangeType(v, underlyingType, CultureInfo.InvariantCulture);
+			return Convert.ChangeType(value, Enum.GetUnderlyingType(type), CultureInfo.InvariantCulture);
 		}
 
-		// Implicit conversion to a known ADO.NET type (covers IPrimitive<T> types)
-		foreach (MethodInfo method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
-		{
-			if (method.Name == "op_Implicit"
-				&& method.GetParameters() is [{ ParameterType: var paramType }]
-				&& paramType == type
-				&& IsAdoNetCompatible(method.ReturnType))
-			{
-				return v => method.Invoke(null, [v])!;
-			}
-		}
-
-		// No unwrapping found
-		return null;
+		return DataValues.TryUnwrap(value, out object? primitive) ? UnwrapValue(primitive) : value;
 	}
 
 	private static readonly ConcurrentDictionary<Type, PropertyInfo?> _bindByName = new();
