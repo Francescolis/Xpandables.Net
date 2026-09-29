@@ -22,7 +22,6 @@ using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.Integration;
 using System.Events.IntegrationEvents;
-using System.Reflection;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -41,9 +40,6 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// support for event storage and outbox processing in your application's service pipeline.</remarks>
 public static class IEventExtensions
 {
-	internal static readonly MethodInfo s_addEventHandlerMethod =
-		typeof(IEventExtensions).GetMethod(nameof(AddXEventConsumer))!;
-
 	/// <summary>
 	/// Adds services required for event context propagation and enrichment to the dependency injection container.
 	/// <code>
@@ -107,76 +103,6 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IIntegrationEventEnricher, TIntegrationEventEnricher>();
-		return services;
-	}
-
-	/// <summary>
-	/// Adds an inbox idempotency decorator for integration event handlers.
-	/// </summary>
-	/// <remarks>
-	/// <para>
-	/// Wraps <see cref="IEventConsumer{TEvent}"/> registrations where:
-	/// <list type="bullet">
-	/// <item><c>TEvent</c> implements <see cref="IIntegrationEvent"/></item>
-	/// <item>The handler type implements <see cref="IInboxConsumer"/></item>
-	/// </list>
-	/// </para>
-	/// <para>
-	/// The decorator ensures idempotent event handling via <see cref="IInboxStore"/>
-	/// by calling Receive/Complete/Fail around the inner handler.
-	/// Handlers that do not implement <see cref="IInboxConsumer"/> are not decorated.
-	/// </para>
-	/// </remarks>
-	/// <returns>The updated <see cref="IServiceCollection"/>.</returns>
-	[RequiresDynamicCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
-	[RequiresUnreferencedCode("Dynamic decorator construction uses MakeGenericType at runtime.")]
-	public static IServiceCollection AddXEventConsumerInboxBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		ServiceDescriptor[] descriptors = services.GetServiceDescriptors(typeof(IEventConsumer<>));
-
-		foreach (ServiceDescriptor descriptor in descriptors)
-		{
-			// Extract TEvent from the service descriptor's IEventConsumer<TEvent> type,
-			// not from the handler's interfaces, to correctly support handlers that
-			// implement multiple IEventConsumer<> interfaces.
-			Type eventType = descriptor.ServiceType.GenericTypeArguments[0];
-
-			// TEvent : class, IIntegrationEvent
-			if (!typeof(IIntegrationEvent).IsAssignableFrom(eventType))
-			{
-				continue;
-			}
-
-			int index = services.IndexOf(descriptor);
-			ServiceDescriptor captured = descriptor;
-
-			services[index] = captured.WithFactory(provider =>
-			{
-				object service = provider.GetInstance(captured);
-				Type consumerType = service.GetType();
-
-				// TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
-				if (!consumerType.IsClass
-					|| !typeof(IInboxConsumer).IsAssignableFrom(consumerType))
-				{
-					return service;
-				}
-
-				Type closedDecorator = typeof(InboxEventConsumerBehavior<,>)
-					.MakeGenericType(eventType, consumerType);
-
-				return ActivatorUtilities.CreateInstance(
-					provider,
-					closedDecorator,
-					service,
-					provider.GetRequiredService<IInboxStore>(),
-					provider.GetRequiredService(
-						typeof(ILogger<>).MakeGenericType(closedDecorator)));
-			});
-		}
-
 		return services;
 	}
 
@@ -526,9 +452,9 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create the event handler instance. If null, the handler is registered using its type.</param>
 	/// <returns>The <see cref="IServiceCollection"/> for method chaining.</returns>
 	/// <remarks>
-	/// The event consumer is registered with a scoped lifetime. Use this method to explicitly register
-	/// a consumer for a specific event type, or use <see cref="AddXEventConsumers"/> to automatically
-	/// discover and register all event consumers from assemblies.
+	/// The event consumer is registered with a transient lifetime. Use this method to register a consumer for a
+	/// specific event type by hand; the generated <c>AddX{Assembly}EventConsumers()</c> (Xpandables.Generators) registers
+	/// every consumer of an assembly.
 	/// </remarks>
 	public static IServiceCollection AddXEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
 		where TEvent : class, IEvent
@@ -557,6 +483,25 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
+	/// Registers <typeparamref name="TEventConsumer"/> as the consumer of <typeparamref name="TEvent"/>, wrapped in
+	/// <see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/> so that each event is handled once per consumer
+	/// through the <see cref="IInboxStore"/> (Native AOT safe).
+	/// </summary>
+	/// <typeparam name="TEvent">The integration event type.</typeparam>
+	/// <typeparam name="TEventConsumer">The consumer type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXInboxEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services)
+		where TEvent : class, IIntegrationEvent
+		where TEventConsumer : class, IEventConsumer<TEvent>, IInboxConsumer
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddTransient<TEventConsumer>();
+		services.Add(ServiceDescriptor.Transient<IEventConsumer<TEvent>, InboxEventConsumerBehavior<TEvent, TEventConsumer>>());
+		return services.AddXEventConsumerWrapper<TEvent>();
+	}
+
+	/// <summary>
 	/// Registers an event consumer wrapper for the specified event type in the dependency injection container.
 	/// </summary>
 	/// <remarks>This method adds a singleton registration for <see cref="IEventConsumerWrapper"/>
@@ -571,69 +516,6 @@ public static class IEventExtensions
 	{
 		services.TryAddEnumerable(
 			ServiceDescriptor.Singleton<IEventConsumerWrapper, EventConsumerWrapper<TEvent>>());
-		return services;
-	}
-
-	/// <summary>
-	/// Registers all sealed event consumer classes implementing the <see cref="IEventConsumer{TEvent}"/> interface from the
-	/// specified assemblies into the service collection.
-	/// </summary>
-	/// <remarks>Only sealed, non-abstract classes implementing <see cref="IEventConsumer{TEvent}"/> are registered.
-	/// Open generic implementations (e.g., <c>MyConsumer&lt;TEvent&gt; : IEventConsumer&lt;TEvent&gt;</c>) are
-	/// registered as open generic services, allowing the DI container to resolve them for any concrete event type.
-	/// This method requires dynamic code and may not be compatible with trimming or ahead-of-time compilation
-	/// scenarios.</remarks>
-	/// <param name="services"></param>
-	/// <param name="assemblies">An array of assemblies to scan for event consumer types. If no assemblies are provided, the calling assembly
-	/// is used by default.</param>
-	/// <returns>A task that represents the asynchronous operation. The task result contains the updated IServiceCollection
-	/// with the discovered event consumers registered.</returns>
-	[RequiresUnreferencedCode("The event consumers may not be fully referenced.")]
-	[RequiresDynamicCode("The event consumers may not be fully referenced.")]
-	public static IServiceCollection AddXEventConsumers(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		IEnumerable<Type> eventConsumerTypes = assembliesArray
-			.SelectMany(assembly => assembly.GetTypes())
-			.Where(type =>
-				type is { IsClass: true, IsAbstract: false, IsSealed: true }
-				&& type.GetInterfaces().Any(@interface =>
-					@interface.IsGenericType
-					&& @interface.GetGenericTypeDefinition() == typeof(IEventConsumer<>)));
-
-		foreach (Type type in eventConsumerTypes)
-		{
-			if (type.IsGenericTypeDefinition)
-			{
-				services.Add(
-					new ServiceDescriptor(
-						typeof(IEventConsumer<>),
-						type,
-						ServiceLifetime.Transient));
-
-				continue;
-			}
-
-			IEnumerable<Type> interfaceTypes = type.GetInterfaces()
-				.Where(@interface =>
-					@interface.IsGenericType
-					&& @interface.GetGenericTypeDefinition() == typeof(IEventConsumer<>));
-
-			foreach (Type interfaceType in interfaceTypes)
-			{
-				MethodInfo addEventHandlerMethod = s_addEventHandlerMethod
-					.MakeGenericMethod(
-						interfaceType.GetGenericArguments()[0],
-						type);
-
-				_ = addEventHandlerMethod.Invoke(null, [services, null]);
-			}
-		}
-
 		return services;
 	}
 
@@ -895,46 +777,15 @@ public static class IEventExtensions
 		return services;
 	}
 
-	/// <summary>
-	/// Registers event converter implementations from the specified assemblies into the service collection.
-	/// </summary>
-	/// <remarks>Scans for non-generic, sealed classes that implement <see cref="IEventConverter{TSource,
-	/// TTarget}"/> and registers them as singletons for both their specific interface and the base <see
-	/// cref="IEventConverter"/> interface.</remarks>
-	/// <param name="services">The service collection to add the event converters to.</param>
-	/// <param name="assemblies">The assemblies to scan for event converter implementations. If empty, defaults to the EventConverterDomain
-	/// assembly.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	[RequiresDynamicCode("Dynamic code generation is required for this method.")]
-	[RequiresUnreferencedCode("Calls MakeGenericMethod which may require unreferenced code.")]
-	public static IServiceCollection AddXEventConverters(this IServiceCollection services, params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(assemblies);
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [typeof(EventConverterDomain).Assembly];
-
-		IEnumerable<(Type InterfaceType, Type ImplementationType)> conversters = assembliesArray
-			.SelectMany(a => a.GetTypes())
-			.Where(t => t is
-			{
-				IsSealed: true,
-				IsAbstract: false,
-				IsClass: true,
-				IsGenericType: false,
-				IsGenericTypeDefinition: false
-			})
-			.SelectMany(t => t.GetInterfaces()
-				.Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEventConverter<,>))
-				.Select(i => (InterfaceType: i, ImplementationType: t)));
-
-		foreach ((Type interfaceType, Type implementationType) in conversters)
-		{
-			services.AddSingleton(interfaceType, implementationType);
-			services.AddSingleton(typeof(IEventConverter), sp => sp.GetRequiredService(interfaceType));
-		}
-
-		return services;
-	}
+	/// <summary>Registers the four built-in event converters (domain, snapshot, outbox, inbox).</summary>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXEventConverters(this IServiceCollection services) =>
+		services
+			.AddXEventConverter<DataEventDomain, IDomainEvent, EventConverterDomain>()
+			.AddXEventConverter<DataEventSnapshot, ISnapshotEvent, EventConverterSnapshot>()
+			.AddXEventConverter<DataEventOutbox, IIntegrationEvent, EventConverterOutbox>()
+			.AddXEventConverter<DataEventInbox, IIntegrationEvent, EventConverterInbox>();
 
 	/// <summary>
 	/// Adds the default event converter provider to the service collection.

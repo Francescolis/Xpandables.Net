@@ -31,7 +31,7 @@ namespace System.Events.Domain;
 /// </para></remarks>
 public abstract class Aggregate : IAggregate
 {
-	private readonly Dictionary<Type, Delegate> _eventHandlers = [];
+	private readonly Dictionary<Type, Action<IDomainEvent>> _eventHandlers = [];
 	private readonly ConcurrentQueue<IDomainEvent> _uncommittedEvents = new();
 
 	/// <summary>
@@ -187,38 +187,7 @@ public abstract class Aggregate : IAggregate
 		where TEvent : notnull, IDomainEvent
 	{
 		ArgumentNullException.ThrowIfNull(handler);
-		On(typeof(TEvent), handler);
-	}
-
-	/// <summary>
-	/// When receiving an event of type <typeparamref name="TEvent"/>, invokes the specified delegate.
-	/// </summary>
-	/// <typeparam name="TEvent">The type of the event.</typeparam>
-	/// <param name="handler">The event handler.</param>
-	protected void On<TEvent>(Delegate handler)
-		where TEvent : notnull, IDomainEvent
-	{
-		ArgumentNullException.ThrowIfNull(handler);
-		On(typeof(TEvent), handler);
-	}
-
-	/// <summary>
-	/// when receiving an event of the specified <paramref name="eventType"/>, invokes the specified <paramref name="handler"/>.
-	/// </summary>
-	/// <param name="eventType">The type of the event.</param>
-	/// <param name="handler">The event handler.</param>
-	/// <exception cref="ArgumentException">Thrown when the type is not an <see cref="IDomainEvent"/>.</exception>
-	protected void On(Type eventType, Delegate handler)
-	{
-		ArgumentNullException.ThrowIfNull(eventType);
-		ArgumentNullException.ThrowIfNull(handler);
-
-		if (!typeof(IDomainEvent).IsAssignableFrom(eventType))
-		{
-			throw new ArgumentException($"The type {eventType.Name} is not an event domain.");
-		}
-
-		_ = _eventHandlers.TryAdd(eventType, handler);
+		_ = _eventHandlers.TryAdd(typeof(TEvent), @event => handler((TEvent)@event));
 	}
 
 	/// <summary>
@@ -265,7 +234,7 @@ public abstract class Aggregate : IAggregate
 
 	private void Mutate(IDomainEvent @event)
 	{
-		if (_eventHandlers.TryGetValue(@event.GetType(), out Delegate? handler))
+		if (_eventHandlers.TryGetValue(@event.GetType(), out Action<IDomainEvent>? handler))
 		{
 			// Capture identity at first application.
 			if (StreamId == Guid.Empty && @event.StreamId != Guid.Empty)
@@ -273,7 +242,7 @@ public abstract class Aggregate : IAggregate
 				StreamId = @event.StreamId;
 			}
 
-			_ = handler.DynamicInvoke(@event);
+			handler(@event);
 		}
 		else
 		{
