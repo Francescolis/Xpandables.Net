@@ -835,6 +835,28 @@ same names, it binds the paged overload.
 
 **Migration.** Binary compatible. Rename the named arguments as in the table.
 
+### Assembly scanning and open-generic built-in registrations removed (Xpandables.Handlers)
+
+`AddXRequestHandlers(assemblies)`, `AddXPipelineBehaviors(assemblies)` and the parameterless `AddXExceptionBehavior()`,
+`AddXAuthorizationBehavior()` and `AddXCachingBehavior()` are removed. Xpandables.Handlers now brings Xpandables.Generators:
+each assembly declaring handlers gets `AddX{Assembly}Handlers(HandlerBehaviors)`.
+
+**Why.** They discovered types or closed generics at run time (`[RequiresUnreferencedCode]`, `[RequiresDynamicCode]`);
+the library has no reflection path.
+
+**Migration.** Call the generated `AddX{Assembly}Handlers(HandlerBehaviors.Exception | …)`, or the closed overloads
+(`AddXExceptionBehavior<TRequest, TResponse>()` and the like) per request.
+
+### A failed paged composition runs again on the next use (Xpandables.Handlers)
+
+A paged request's pre-behaviors, and a paged authorization policy check, run on the first use of the result. When they
+throw, the failure is no longer cached: the next pagination request or enumeration runs them again (and throws again).
+A successful composition still runs once and is shared by every `WithStrategy` view.
+
+**Why.** The paged result is now built by `AsyncPagedEnumerable.Create(factory)` instead of a Handlers-only duplicate.
+
+**Migration.** None, unless a pre-behavior has a side effect that must not repeat after it throws.
+
 ### Stream requests run their pre-behaviors; a missing stream handler fails at the call (Xpandables.Handlers)
 
 | Before | After |

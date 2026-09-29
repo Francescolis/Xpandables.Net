@@ -25,7 +25,7 @@
 Every shape runs its pre-behaviors, then its behaviors (outermost first), the handler, and its post-behaviors. Three
 behaviors are built in: exception handling, authorization and caching. The mediator and the pipelines work under
 Native AOT; register them with closed types — by hand or with the registration that
-[Xpandables.Generators](../System.Generators/README.md) writes at compile time.
+[Xpandables.Generators](../System.Generators/README.md), which comes with this package, writes at compile time.
 
 ---
 
@@ -33,7 +33,6 @@ Native AOT; register them with closed types — by hand or with the registration
 
 ```bash
 dotnet add package Xpandables.Handlers
-dotnet add package Xpandables.Generators
 ```
 
 ```csharp
@@ -265,21 +264,9 @@ services.AddXCachingBehavior<GetProductQuery, Product>();
 services.AddSingleton<IPipelinePolicyEvaluator, OrderPolicyEvaluator>();
 ```
 
-`AddXExceptionBehavior()`, `AddXAuthorizationBehavior()` and `AddXCachingBehavior()` without type arguments register
-the built-ins as open generics for every request. They are `[RequiresDynamicCode]`: under Native AOT the container
-cannot close an open generic over a value-type response. Every built-in registration adds its behavior once, however
-often it is called.
-
-### Assembly scanning (not trimming or AOT safe)
-
-```csharp
-services.AddXRequestHandlers(typeof(GetOrderHandler).Assembly);
-services.AddXPipelineBehaviors(typeof(GetOrderHandler).Assembly);
-```
-
-Scanning registers the same services as the generated method, with open generics left open. Pass the assemblies:
-without them the calling assembly is scanned, and `Assembly.GetCallingAssembly()` can return another assembly when
-the JIT inlines the caller.
+Every built-in registration adds its behavior once, however often it is called. There is no assembly scanning and no
+open-generic registration of the built-ins: both needed run-time reflection, which trimming and Native AOT break. The
+generated method covers what they did.
 
 ---
 
@@ -343,8 +330,8 @@ run before the first item. A paged result forwards the source's pagination and d
 
 ## ⚡ Source Generator
 
-`HandlerSourceGenerator` (package **Xpandables.Generators**) runs in every project that references the package and
-declares handlers or behaviors. It writes one file, `{Assembly}HandlerRegistrations.g.cs`:
+`HandlerSourceGenerator` (package **Xpandables.Generators**, a dependency of Xpandables.Handlers) runs in every project
+that references Xpandables.Handlers and declares handlers or behaviors. It writes one file, `{Assembly}HandlerRegistrations.g.cs`:
 
 ```csharp
 namespace System.Handlers.Generated

@@ -15,13 +15,13 @@
 
 **Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
 
-- **HandlerSourceGenerator** writes, for each assembly that declares request handlers or pipeline behaviors, `{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(HandlerBehaviors)`: every handler and behavior registered with closed types, the built-in behaviors per request — Native AOT safe, replacing the reflection-based `AddXRequestHandlers()`.
+- **HandlerSourceGenerator** writes, for each assembly that declares request handlers or pipeline behaviors, `{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(HandlerBehaviors)`: every handler and behavior registered with closed types, the built-in behaviors per request — Native AOT safe; nothing is discovered at run time.
 - **DataRecordGenerator** generates, for each type marked `[DataRecord]` (or listed with `[assembly: DataRecord(typeof(T))]`), the `DataRecordMetadata<T>` Xpandables.Data reads and writes it with — table, columns, keys, constructors, a row reader — and a module initializer registering them.
 - **CompiledQueryOverloadGenerator** writes the compiled-query execution overloads of Xpandables.Data into the class carrying its internal marker; only Xpandables.Data has it.
 - **DataRepositoryRegistrationGenerator** writes `AddXDataRepositoriesGenerated(lifetime)` for an assembly that declares sealed repository classes, replacing assembly scanning.
 - **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
 - **ServiceRegistrationGenerator** replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net: from the `IAddService`, `IUseService`, `[CacheType]` and `IEvent` types it finds, it emits `AddXServicesGenerated()`, `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddXCacheTypesGenerated()`.
-- **PagedOperatorGenerator** is a repository tool, not a shipped generator: it writes the paged LINQ overloads of Xpandables.AsyncPaged. See [Paged operators](#-paged-operators-repository-tool).
+- **PagedOperatorGenerator** writes the paged LINQ overloads of Xpandables.AsyncPaged while that library builds, and nothing in any other project. See [Paged operators](#-paged-operators-systemasyncpaged).
 
 ---
 
@@ -30,6 +30,9 @@
 **Xpandables.Net** depends on this package: every closed `Optional<T>` a project names gets its JSON converter registered
 at compile time (warning `XOJ001` for a `T` generated code cannot reach), and the service and cache-type registrations
 are generated as described in the Xpandables.Net README.
+
+**Xpandables.Handlers** depends on this package: every assembly that declares handlers or behaviors gets
+`AddX{Assembly}Handlers(HandlerBehaviors)` without referencing it (below).
 
 **Xpandables.Data** depends on this package, so its consumers get the data generators without referencing it: mark entities `[DataRecord]` and compiled-query argument types `[DataQueryArgs]`. See the Xpandables.Data README, sections *Data Records* and *Compiled Queries*. Value objects are marked `[DataValue]`. The Xpandables.Data diagnostics are `XDR001`–`XDR004` and `XDR006` (data records: `XDR006` when two properties map to one column), the warning `XDR005` (a database-generated column without a setter is not refreshed after writes), `XDV001`–`XDV003` (data values: no single scalar value, a primitive that is not a column type, an unsupported type) and `XDQ001`–`XDQ003` (argument types), plus the warning `XDQ004` for a `DataQueryBuilder<T>` call whose result is dropped (the builder is immutable, so the call changes nothing).
 
@@ -45,10 +48,7 @@ using System.Handlers.Generated;
 
 using Microsoft.Extensions.DependencyInjection;
 
-// Instead of reflection-based assembly scanning:
-// builder.Services.AddXRequestHandlers(typeof(GetOrderHandler).Assembly);
-
-// Use the method generated for the assembly (here "Shop.Orders"):
+// The method generated for the assembly (here "Shop.Orders"):
 builder.Services.AddXMediator();
 builder.Services.AddXShopOrdersHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization);
 ```
