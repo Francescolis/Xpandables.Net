@@ -17,6 +17,7 @@
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseMySql(string connectionString) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseOracle(string connectionString) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UsePostgreSql(string connectionString) { }
+        public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlDialect(System.Data.SqlDialectDefinition definition) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlServer(string connectionString) { }
         public Microsoft.Extensions.DependencyInjection.DataBuilder UseSqlite(string connectionString) { }
     }

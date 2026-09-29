@@ -25,6 +25,50 @@ public sealed class DataBuilderTests
 		Assert.Equal(1, database.Count());
 	}
 
+	private sealed class NarrowSqlite : SqliteDialect
+	{
+		public override int MaxInClauseValues => 2;
+	}
+
+	[Fact]
+	public async Task UseSqlDialect_WritesWithTheCustomDefinitionAndTheOptions()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddXData(data => data
+			.UseSqlite(database.ConnectionString)
+			.UseSqlDialect(new NarrowSqlite())
+			.ConfigureSqlBuilder(options => options.NullSemantics = NullSemantics.CSharp)
+			.AddRepository<Note>());
+		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+		var builder = Assert.IsType<DataSqlBuilder>(scope.ServiceProvider.GetRequiredService<IDataSqlServiceAccessor>().DataSqlBuilder);
+		List<int> ids = [1, 2, 3];
+		string sql = builder.BuildSelect(DataQuery.For<Note>().Where(n => ids.Contains(n.Id)).Build()).Sql;
+
+		Assert.IsType<NarrowSqlite>(builder.Definition);
+		Assert.Equal(NullSemantics.CSharp, builder.Options.NullSemantics);
+		Assert.Contains(" OR ", sql, StringComparison.Ordinal);
+		await scope.ServiceProvider.GetRequiredService<IDataRepository<Note>>().InsertAsync(new Note { Id = 1, Text = "a" });
+		Assert.Equal(1, database.Count());
+	}
+
+	[Fact]
+	public async Task UseSqlDialect_OfAnotherDialect_Throws()
+	{
+		using var database = new SharedSqliteDatabase();
+		var services = new ServiceCollection();
+		services.AddXData(data => data.UseSqlite(database.ConnectionString).UseSqlDialect(new SqlServerDialect()));
+		await using ServiceProvider provider = services.BuildServiceProvider(Strict);
+
+		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+			() => provider.GetRequiredService<IDataSqlServiceAccessor>());
+
+		Assert.Contains("SqlServer", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("SQLite", exception.Message, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task Builder_MixedResolution_UsesOneConnection()
 	{

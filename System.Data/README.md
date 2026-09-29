@@ -108,6 +108,11 @@ public sealed class LegacySqlServerDialect : SqlServerDialect
         writer.Write("(ISNULL(").Write(left).Write(", '') + ISNULL(").Write(right).Write(", ''))");
 }
 
+services.AddXData(data => data
+    .UseSqlServer(connectionString)
+    .UseSqlDialect(new LegacySqlServerDialect()));   // the ConfigureSqlBuilder options apply to it
+
+// Without AddXData: register the builder yourself.
 services.AddSingleton<IDataSqlBuilder>(new DataSqlBuilder(new LegacySqlServerDialect()));
 ```
 

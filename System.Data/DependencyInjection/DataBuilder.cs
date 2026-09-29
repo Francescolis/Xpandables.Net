@@ -1,19 +1,35 @@
-﻿/*******************************************************************************
- * Copyright (C) 2025-2026 Kamersoft
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
-********************************************************************************/using System.Data;
+﻿/*******************************************************************************
+
+ * Copyright (C) 2025-2026 Kamersoft
+
+ *
+
+ * Licensed under the Apache License, Version 2.0 (the "License");
+
+ * you may not use this file except in compliance with the License.
+
+ * You may obtain a copy of the License at
+
+ *
+
+ * http://www.apache.org/licenses/LICENSE-2.0
+
+ *
+
+ * Unless required by applicable law or agreed to in writing, software
+
+ * distributed under the License is distributed on an "AS IS" BASIS,
+
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+ * See the License for the specific language governing permissions and
+
+ * limitations under the License.
+
+ *
+
+********************************************************************************/
+using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
@@ -41,6 +57,7 @@ public sealed class DataBuilder
 	private readonly DataSqlBuilderOptions _sqlBuilderOptions = new();
 	private readonly DataTelemetryOptions _telemetry = new();
 	private Func<IServiceProvider, IDataConnectionFactory>? _connectionFactory;
+	private SqlDialectDefinition? _sqlDialect;
 	private bool _readsConfiguration;
 
 	internal DataBuilder(object? key) => Key = key;
@@ -85,6 +102,21 @@ public sealed class DataBuilder
 	/// <param name="connectionString">The connection string.</param>
 	/// <returns>The builder.</returns>
 	public DataBuilder UseSqlite(string connectionString) => UseProvider(DbProviders.SQLite.InvariantName, connectionString);
+
+	/// <summary>
+	/// Writes this database's SQL with <paramref name="definition"/> — a built-in dialect adjusted by a subclass
+	/// (<see cref="SqlServerDialect"/>, <see cref="PostgreSqlDialect"/>, …) or a dialect of your own — instead of the
+	/// built-in one of the connection's dialect. The options of <see cref="ConfigureSqlBuilder"/> apply to it.
+	/// </summary>
+	/// <param name="definition">The dialect definition; its <see cref="SqlDialectDefinition.Dialect"/> must be the
+	/// connection's.</param>
+	/// <returns>The builder.</returns>
+	public DataBuilder UseSqlDialect(SqlDialectDefinition definition)
+	{
+		ArgumentNullException.ThrowIfNull(definition);
+		_sqlDialect = definition;
+		return this;
+	}
 
 	/// <summary>
 	/// Reads the connection string <paramref name="name"/> from <c>IConfiguration</c>; it names its provider with
@@ -211,6 +243,7 @@ public sealed class DataBuilder
 
 		object? key = Key;
 		DataSqlBuilderOptions sqlBuilderOptions = _sqlBuilderOptions;
+		SqlDialectDefinition? sqlDialect = _sqlDialect;
 
 		if (_readsConfiguration)
 		{
@@ -225,7 +258,7 @@ public sealed class DataBuilder
 			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
 		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>
 			new DataSqlServiceAccessor(
-				new DataSqlBuilderFactory(sqlBuilderOptions).Create(Required<IDataConnectionFactory>(provider, key).Dialect),
+				CreateSqlBuilder(Required<IDataConnectionFactory>(provider, key).Dialect, sqlDialect, sqlBuilderOptions),
 				provider.GetRequiredService<IDataSqlMapper>()));
 		Add(services, key, typeof(IDataUnitOfWork), ServiceLifetime.Scoped, provider =>
 			new DataUnitOfWork(
@@ -240,6 +273,21 @@ public sealed class DataBuilder
 
 		// Always registered, even empty: it carries this database's telemetry options.
 		IDataExtensions.AddInterceptorChain(services, key, _telemetry);
+	}
+
+	private static IDataSqlBuilder CreateSqlBuilder(SqlDialect dialect, SqlDialectDefinition? definition, DataSqlBuilderOptions options)
+	{
+		if (definition is null)
+		{
+			return new DataSqlBuilderFactory(options).Create(dialect);
+		}
+
+		// Parameters are typed by the connection's dialect: a definition of another one would write SQL the database does
+		// not read, with parameters it does not expect.
+		return definition.Dialect == dialect
+			? new DataSqlBuilder(definition, options)
+			: throw new InvalidOperationException(
+				$"The SQL dialect definition '{definition.GetType().Name}' writes {definition.Dialect}, but the database is {dialect}.");
 	}
 
 	private DataBuilder UseProvider(string providerInvariantName, string connectionString)
