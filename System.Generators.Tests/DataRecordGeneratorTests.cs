@@ -682,6 +682,36 @@ public sealed class DataRecordGeneratorTests
 	}
 
 	[Fact]
+	public void GeneratedCode_HasNoWarnings()
+	{
+		CSharpCompilation compilation = Compile(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Plain
+			{
+				public int Id { get; set; }
+
+				public string Name { get; set; } = "";
+			}
+
+			[DataRecord]
+			public struct Point
+			{
+				public int X { get; set; }
+
+				[DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+				public int Y { get; set; }
+			}
+			""");
+		_ = CSharpGeneratorDriver.Create(new DataRecordGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+
+		Assert.Empty(output.GetDiagnostics().Where(diagnostic =>
+			diagnostic.Severity >= DiagnosticSeverity.Warning
+			&& diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true));
+	}
+
+	[Fact]
 	public void UnchangedInput_IsCached()
 	{
 		CSharpCompilation compilation = Compile(Usings + """

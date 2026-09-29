@@ -254,9 +254,7 @@ public sealed partial class DataRecordGenerator
 		{
 			sb.AppendLine();
 			sb.Append("        public override void SetValue(").Append(record.FullyQualifiedName).AppendLine(" record, int column, object? value)");
-			sb.AppendLine("        {");
-			sb.AppendLine("            switch (column)");
-			sb.AppendLine("            {");
+			var cases = new StringBuilder();
 			for (int i = 0; i < record.Columns.Length && !record.IsValueType; i++)
 			{
 				ColumnModel column = record.Columns[i];
@@ -274,14 +272,23 @@ public sealed partial class DataRecordGenerator
 					{ } value => Wrap(value, $"global::System.Data.DataRecordValue.Convert<{value.PrimitiveTypeName}>(value)"),
 				};
 
-				sb.Append("                case ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(":");
-				sb.Append("                    ")
+				cases.Append("                case ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(":");
+				cases.Append("                    ")
 					.Append(column.Setter == SetterKind.Direct ? $"record.{Identifiers.Member(column.PropertyName)} = {converted}" : $"__Set_{column.PropertyName}(record, {converted})")
 					.AppendLine(";");
-				sb.AppendLine("                    break;");
+				cases.AppendLine("                    break;");
 			}
 
-			sb.AppendLine("            }");
+			// No generated column: an empty body (an empty switch would warn CS1522 in every consumer build).
+			sb.AppendLine("        {");
+			if (cases.Length > 0)
+			{
+				sb.AppendLine("            switch (column)");
+				sb.AppendLine("            {");
+				sb.Append(cases);
+				sb.AppendLine("            }");
+			}
+
 			sb.AppendLine("        }");
 		}
 
