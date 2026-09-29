@@ -45,9 +45,13 @@ The package is usable without dependency injection. Register the optional infras
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 
+// The options need a source-generated resolver: DefaultJsonSerializerContext refuses options without one.
+services.AddSingleton(new JsonSerializerOptions
+{
+    TypeInfoResolverChain = { AppJsonContext.Default, ResultJsonContext.Default, OptionalJsonContext.Default },
+});
 services.AddXJsonSerializerContext();
 services.AddXHttpStatusCodeExtension();
-services.AddXLazyResolved();
 ```
 
 Use a custom JSON context when required:
@@ -606,10 +610,20 @@ using var resource = new MyResource();
 
 ## 🚀 AOT Compatibility
 
-The package contains no `RequiresUnreferencedCode` or `RequiresDynamicCode` API. Discovery that used to rely
-on reflection — MEF service exports, assembly scanning (`AddXServices`, `CacheTypeResolver.RegisterAssemblies`),
-`ObjectExtensions.ChangeTypeNullable` — was removed or moved to the `Xpandables.Generators` source generator,
-which does the discovery at compile time and emits plain, trimmable code.
+The package contains no `RequiresUnreferencedCode` or `RequiresDynamicCode` API and no reflection fallback: an
+application behaves the same whether or not it is trimmed or published with Native AOT. Xpandables.Net brings
+Xpandables.Generators, which generates at compile time:
+
+- the `IAddService` registration (`AddXServicesGenerated`) and the cache-type map (`AddXCacheTypesGenerated`);
+- the JSON converter of every `Optional<T>` your code names (a property, a field, a parameter, a local, a generic
+  argument or a `[JsonSerializable(typeof(Optional<X>))]`), registered from a module initializer. A `T` generated code
+  cannot reach (a private nested or file-local type) is reported as warning `XOJ001`; register it yourself with
+  `OptionalJsonConverters.Register<T>()`. The built-in value types (`int`, `long`, `Guid`, `DateTime`, …) need nothing.
+
+`XTryDecorate` builds decorators with `ActivatorUtilities`, annotated for the trimmer: that is how Microsoft's
+dependency injection activates every registered type, so it is as AOT-safe as the container itself.
+`DefaultJsonSerializerContext` requires a source-generated `TypeInfoResolver` on its options, so JSON never falls back
+to reflection.
 
 It also provides source-generated JSON serialization contexts for Native AOT:
 
@@ -619,11 +633,15 @@ It also provides source-generated JSON serialization contexts for Native AOT:
 | `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, dictionary variants |
 | `ElementEntryContext` | `ElementEntry`, `StringValues` |
 
-Register additional `Result<TValue>` variants by extending the partial class:
+Declare other `Result<TValue>` variants on your own context and put it in the resolver chain next to the library's
+(a partial class cannot span assemblies, so `ResultJsonContext` itself cannot be extended):
 
 ```csharp
 [JsonSerializable(typeof(Result<MyCustomType>))]
-public partial class ResultJsonContext : JsonSerializerContext { }
+internal sealed partial class AppJsonContext : JsonSerializerContext;
+
+options.TypeInfoResolverChain.Add(AppJsonContext.Default);
+options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
 ```
 
 ---

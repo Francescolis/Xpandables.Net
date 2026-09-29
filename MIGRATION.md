@@ -4,7 +4,7 @@
 
 | Removed / changed | Use instead |
 |---|---|
-| `AddXServiceExports`, `IAddServiceExport`, `AddServiceExport`, `ExportOptions`, `RecursiveDirectoryCatalog` (MEF) | Implement `IAddService` (or derive `AddService`), add `Xpandables.Generators`, call `services.AddXServicesGenerated(configuration)` |
+| `AddXServiceExports`, `IAddServiceExport`, `AddServiceExport`, `ExportOptions`, `RecursiveDirectoryCatalog` (MEF) | Implement `IAddService` (or derive `AddService`) and call `services.AddXServicesGenerated(configuration)` (Xpandables.Net brings the generator) |
 | `AddXServices(assemblies)` (reflection) | `services.AddXServicesGenerated(configuration)` |
 | `CacheTypeResolver.RegisterAssemblies(...)`, `AddXCacheTypeResolver()` | `[CacheType("name")]` on the types + `services.AddXCacheTypesGenerated()`; or register `new CacheTypeResolver(map)` yourself |
 | `ElementCollection` struct, `ElementCollection.Empty`, implicit conversion to `ReadOnlyDictionary` | `ElementCollection` is a class: create with `[]`, convert with `ToReadOnlyDictionary()`; it can now be `null` |
@@ -27,6 +27,9 @@
 | `json.DeserializeAnonymousType(sample, options)` | `JsonSerializer.Deserialize(json, MyContext.Default.MyType)` with a named type in a `JsonSerializerContext` |
 | `TextCryptography.Decrypt` with an empty `EncryptedValue.Value` returning `""` | throws `CryptographicException`; treat an empty cipher text as invalid input |
 | `MimeTypes.GetMimeType("REPORT.PDF")` returning `null` (case-sensitive lookup) | now returns `"application/pdf"`: extensions match case-insensitively and `MimeTypes.Mappings.Comparer` is `StringComparer.OrdinalIgnoreCase` |
+| An `Optional<T>` converter built by reflection for a custom `T` (`NotSupportedException` now when not generated) | Name the `Optional<T>` in a project that references Xpandables.Net (it is generated), or call `OptionalJsonConverters.Register<T>()`; fix `XOJ001` by making `T` reachable |
+| `DefaultJsonSerializerContext` / `AddXJsonSerializerContext()` over options without a resolver (`InvalidOperationException` now) | `options.TypeInfoResolverChain.Add(AppJsonContext.Default)` (and the library contexts you use), or `TypeInfoResolver = new DefaultJsonTypeInfoResolver()` to opt into reflection |
+| A manual `Xpandables.Generators` reference added for Xpandables.Net | Remove it: Xpandables.Net brings it |
 
 See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) 10.1.0 for the full rationale behind each row, and
 [docs/superpowers/pending-adjustments.md](./docs/superpowers/pending-adjustments.md) for the adjustments still

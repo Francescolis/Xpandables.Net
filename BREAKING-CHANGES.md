@@ -384,6 +384,37 @@ silently dropped it, so `photo.JPG` had no MIME type.
 or check the extension yourself if such files must stay unrecognised. Code that enumerates `Mappings` or reads
 `Mappings.Comparer` sees the same 381 entries with a case-insensitive comparer.
 
+### `Optional<T>` converters are generated, not built by reflection (Xpandables.Net)
+
+`OptionalJsonConverterFactory` used to build `OptionalJsonConverter<T>` for any `T` outside twelve built-in value types
+with `MakeGenericType` and `Activator.CreateInstance`, behind a suppressed AOT warning. It now takes the converter from
+`OptionalJsonConverters`, which Xpandables.Generators fills from a module initializer in every assembly that names an
+`Optional<T>`; an unregistered `T` throws `NotSupportedException` naming the fix.
+
+**Why.** The reflection path could fail under Native AOT for value types, so the same application behaved differently
+depending on how it was published.
+
+**Migration.** None for an `Optional<T>` named in a project that references Xpandables.Net. A `T` only ever reached by
+reflection, or reported as `XOJ001`, is registered with `OptionalJsonConverters.Register<T>()` at startup.
+
+### `DefaultJsonSerializerContext` requires a type-info resolver (Xpandables.Net)
+
+The constructor throws `InvalidOperationException` when its `JsonSerializerOptions` have no `TypeInfoResolver`.
+
+**Why.** Without one, System.Text.Json fell back to reflection under JIT and threw under Native AOT.
+
+**Migration.** Add a source-generated context to the options: `options.TypeInfoResolverChain.Add(AppJsonContext.Default)`,
+plus `ResultJsonContext.Default`, `OptionalJsonContext.Default`, `ElementCollectionContext.Default` or
+`StateContext.Default` for the library types you serialize. To keep reflection-based JSON, set
+`TypeInfoResolver = new DefaultJsonTypeInfoResolver()` explicitly.
+
+### Xpandables.Net depends on Xpandables.Generators (Xpandables.Net)
+
+The package now brings Xpandables.Generators, so `AddXServicesGenerated`, `AddXCacheTypesGenerated` and the
+`Optional<T>` converter registrations are generated in every project that references Xpandables.Net.
+
+**Migration.** Remove a `Xpandables.Generators` package reference added by hand for Xpandables.Net.
+
 ### `AsyncPagedEnumerable<T>.WithStrategy` view disposal disposes the shared source
 
 | Before | After |

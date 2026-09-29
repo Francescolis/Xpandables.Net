@@ -27,6 +27,10 @@
 
 ## 🚀 Getting Started
 
+**Xpandables.Net** depends on this package: every closed `Optional<T>` a project names gets its JSON converter registered
+at compile time (warning `XOJ001` for a `T` generated code cannot reach), and the service and cache-type registrations
+are generated as described in the Xpandables.Net README.
+
 **Xpandables.Data** depends on this package, so its consumers get the data generators without referencing it: mark entities `[DataRecord]` and compiled-query argument types `[DataQueryArgs]`. See the Xpandables.Data README, sections *Data Records* and *Compiled Queries*. Value objects are marked `[DataValue]`. The Xpandables.Data diagnostics are `XDR001`–`XDR004` and `XDR006` (data records: `XDR006` when two properties map to one column), the warning `XDR005` (a database-generated column without a setter is not refreshed after writes), `XDV001`–`XDV003` (data values: no single scalar value, a primitive that is not a column type, an unsupported type) and `XDQ001`–`XDQ003` (argument types), plus the warning `XDQ004` for a `DataQueryBuilder<T>` call whose result is dropped (the builder is immutable, so the call changes nothing).
 
 ```bash

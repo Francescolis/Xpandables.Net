@@ -114,6 +114,18 @@
   entries and stopped at its closing bracket, leaving the reader out of step (`JsonException`: "read too much or
   not enough"). Array items that are not entry objects are now skipped whole.
 
+### Xpandables.Net — generators re-review
+
+- **Changed** Xpandables.Net depends on Xpandables.Generators and flows it: service registration, cache types and
+  `Optional<T>` JSON converters are generated in every project that references it.
+- **Added** `OptionalJsonConverters` (`Register<T>()`), filled by the new `OptionalJsonConverterGenerator`; warning
+  `XOJ001` reports an `Optional<T>` whose `T` generated code cannot reach.
+- **Removed** the reflection fallback of `OptionalJsonConverterFactory` (`MakeGenericType`, `Activator.CreateInstance`)
+  and its AOT-warning suppression: an unregistered `T` throws `NotSupportedException`.
+- **Changed** `DefaultJsonSerializerContext` throws when its options have no `TypeInfoResolver`.
+- **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
+  assemblies, and the manual generator install.
+
 ### Xpandables.AsyncPaged — System.AsyncPaged review
 
 - **Changed** the version of Xpandables.AsyncPaged to 10.1.0.
