@@ -64,6 +64,6 @@ public sealed class NativeAotReadinessTests
 			.InnerJoin<Category>((p, c) => p.Id == c.Id)
 			.Where<Order>((p, o) => o.Id > 0);
 
-		Assert.Throws<NotSupportedException>(() => builder.Where<Category>((p, c) => c.Id > 0));
+		Assert.Throws<NotSupportedException>(() => builder.Where<Category>((p, c) => c.Id > 0).Build());
 	}
 }

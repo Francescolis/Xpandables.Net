@@ -165,7 +165,7 @@ public sealed class DataQueryTests
             .OrderBy(e => e.Id);
         DataQuery<TestEntity, TestEntity> spec = builder.Build();
 
-        builder.OrderBy(e => e.Name);
+        _ = builder.OrderBy(e => e.Name);
 
         Assert.Single(spec.OrderBy);
     }

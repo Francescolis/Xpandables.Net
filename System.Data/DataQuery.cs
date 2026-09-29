@@ -15,7 +15,9 @@
  *
 ********************************************************************************/
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.Contracts;
 using System.Linq.Expressions;
 
 using System.Runtime.CompilerServices;
@@ -49,17 +51,7 @@ public static class DataQuery
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(decimal))]
 	public static DataQueryBuilder<TData> For<TData>()
 		where TData : class
-		=> new(
-			source: null,
-			predicate: null,
-			joins: [],
-			groupBy: [],
-			having: null,
-			orderBy: [],
-			skip: null,
-			take: null,
-			top: null,
-			isDistinct: false);
+		=> new(source: null);
 
 	/// <summary>
 	/// Creates a new query builder for the specified entity type, reading from
@@ -79,17 +71,7 @@ public static class DataQuery
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(source);
-		return new(
-			source: source,
-			predicate: null,
-			joins: [],
-			groupBy: [],
-			having: null,
-			orderBy: [],
-			skip: null,
-			take: null,
-			top: null,
-			isDistinct: false);
+		return new(source);
 	}
 
 	/// <summary>
@@ -336,46 +318,21 @@ public static class DataQuery
 public sealed class DataQueryBuilder<TData>
 	where TData : class
 {
-	private readonly DataQuerySource? _source;
-	private LambdaExpression? _predicate;
-	private readonly List<IJoinClause> _joins;
-	private readonly List<LambdaExpression> _groupBy;
-	private LambdaExpression? _having;
-	private readonly List<OrderClause> _orderBy;
-	private int? _skip;
-	private int? _take;
-	private int? _top;
-	private bool _isDistinct;
+	private readonly State _state;
 
-	internal DataQueryBuilder(
-		DataQuerySource? source,
-		LambdaExpression? predicate,
-		List<IJoinClause> joins,
-		List<LambdaExpression> groupBy,
-		LambdaExpression? having,
-		List<OrderClause> orderBy,
-		int? skip,
-		int? take,
-		int? top,
-		bool isDistinct)
+	internal DataQueryBuilder(DataQuerySource? source)
+		: this(new State(source, [], [], [], [], [], null, null, null, false))
 	{
-		_source = source;
-		_predicate = predicate;
-		_joins = joins;
-		_groupBy = groupBy;
-		_having = having;
-		_orderBy = orderBy;
-		_skip = skip;
-		_take = take;
-		_top = top;
-		_isDistinct = isDistinct;
 	}
+
+	private DataQueryBuilder(State state) => _state = state;
 
 	/// <summary>
 	/// Adds a predicate to filter data, combined with any existing predicate using <c>AND</c>.
 	/// </summary>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>The same builder with the predicate applied.</returns>
+	/// <returns>A new builder with the predicate applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Where(Expression<Func<TData, bool>> predicate)
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
 
@@ -385,12 +342,13 @@ public sealed class DataQueryBuilder<TData>
 	/// </summary>
 	/// <typeparam name="TJoin">The joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>The same builder with the predicate applied.</returns>
+	/// <returns>A new builder with the predicate applied.</returns>
 	/// <remarks>
 	/// The joined type must have been introduced by a matching <see cref="InnerJoin{TJoin}"/>,
 	/// <see cref="LeftJoin{TJoin}"/>, <see cref="RightJoin{TJoin}"/>, <see cref="FullJoin{TJoin}"/> or
 	/// <see cref="CrossJoin{TJoin}"/> call, in the same order as the lambda parameters.
 	/// </remarks>
+	[Pure]
 	public DataQueryBuilder<TData> Where<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: false);
@@ -402,7 +360,8 @@ public sealed class DataQueryBuilder<TData>
 	/// <typeparam name="TJoin1">The first joined entity type.</typeparam>
 	/// <typeparam name="TJoin2">The second joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>The same builder with the predicate applied.</returns>
+	/// <returns>A new builder with the predicate applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Where<TJoin1, TJoin2>(Expression<Func<TData, TJoin1, TJoin2, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -416,7 +375,8 @@ public sealed class DataQueryBuilder<TData>
 	/// <typeparam name="TJoin2">The second joined entity type.</typeparam>
 	/// <typeparam name="TJoin3">The third joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>The same builder with the predicate applied.</returns>
+	/// <returns>A new builder with the predicate applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Where<TJoin1, TJoin2, TJoin3>(Expression<Func<TData, TJoin1, TJoin2, TJoin3, bool>> predicate)
 		where TJoin1 : class
 		where TJoin2 : class
@@ -427,12 +387,13 @@ public sealed class DataQueryBuilder<TData>
 	/// Adds a predicate combined with any existing predicate using <c>OR</c>.
 	/// </summary>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>The same builder with the predicate applied.</returns>
+	/// <returns>A new builder with the predicate applied.</returns>
 	/// <remarks>
 	/// The <c>OR</c> applies to the whole accumulated predicate, not just the previous term:
 	/// <c>.Where(a).Where(b).OrWhere(c)</c> yields <c>(a AND b) OR c</c>. Build tighter groupings inside
 	/// a single lambda.
 	/// </remarks>
+	[Pure]
 	public DataQueryBuilder<TData> OrWhere(Expression<Func<TData, bool>> predicate)
 		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
 
@@ -442,10 +403,11 @@ public sealed class DataQueryBuilder<TData>
 	/// </summary>
 	/// <typeparam name="TJoin">The joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression.</param>
-	/// <returns>The same builder with the predicate applied.</returns>
+	/// <returns>A new builder with the predicate applied.</returns>
 	/// <remarks>
 	/// The <c>OR</c> applies to the whole accumulated predicate. See <see cref="OrWhere(Expression{Func{TData, bool}})"/>.
 	/// </remarks>
+	[Pure]
 	public DataQueryBuilder<TData> OrWhere<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.OrElse, negate: false);
@@ -454,7 +416,8 @@ public sealed class DataQueryBuilder<TData>
 	/// Adds the negation of a predicate, combined with any existing predicate using <c>AND</c>.
 	/// </summary>
 	/// <param name="predicate">The filter expression to negate.</param>
-	/// <returns>The same builder with the negated predicate applied.</returns>
+	/// <returns>A new builder with the negated predicate applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> WhereNot(Expression<Func<TData, bool>> predicate)
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
 
@@ -464,7 +427,8 @@ public sealed class DataQueryBuilder<TData>
 	/// </summary>
 	/// <typeparam name="TJoin">The joined entity type.</typeparam>
 	/// <param name="predicate">The filter expression to negate.</param>
-	/// <returns>The same builder with the negated predicate applied.</returns>
+	/// <returns>A new builder with the negated predicate applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> WhereNot<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 		=> AddPredicate(predicate, ExpressionType.AndAlso, negate: true);
@@ -476,20 +440,13 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
 
-		LambdaExpression incoming = negate
-			? Expression.Lambda(predicate.Type, Expression.Not(predicate.Body), predicate.Parameters)
-			: predicate;
-
-		_predicate = _predicate is null
-			? incoming
-			: CombinePredicates(_predicate, incoming, combineWith);
-
-		return this;
+		return new(_state with { Predicates = _state.Predicates.Add(new PredicateTerm(predicate, combineWith, negate)) });
 	}
 
 	/// <summary>
 	/// Adds an inner join to the query.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> InnerJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
@@ -498,13 +455,13 @@ public sealed class DataQueryBuilder<TData>
 		ArgumentNullException.ThrowIfNull(onExpression);
 		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Inner, onExpression, tableAlias);
-		_joins.Add(join);
-		return this;
+		return new(_state with { Joins = _state.Joins.Add(join) });
 	}
 
 	/// <summary>
 	/// Adds a left join to the query.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> LeftJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
@@ -513,13 +470,13 @@ public sealed class DataQueryBuilder<TData>
 		ArgumentNullException.ThrowIfNull(onExpression);
 		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Left, onExpression, tableAlias);
-		_joins.Add(join);
-		return this;
+		return new(_state with { Joins = _state.Joins.Add(join) });
 	}
 
 	/// <summary>
 	/// Adds a right join to the query.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> RightJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
@@ -528,13 +485,13 @@ public sealed class DataQueryBuilder<TData>
 		ArgumentNullException.ThrowIfNull(onExpression);
 		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Right, onExpression, tableAlias);
-		_joins.Add(join);
-		return this;
+		return new(_state with { Joins = _state.Joins.Add(join) });
 	}
 
 	/// <summary>
 	/// Adds a full outer join to the query.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> FullJoin<TJoin>(
 		Expression<Func<TData, TJoin, bool>> onExpression,
 		string? tableAlias = null)
@@ -543,20 +500,19 @@ public sealed class DataQueryBuilder<TData>
 		ArgumentNullException.ThrowIfNull(onExpression);
 		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Full, onExpression, tableAlias);
-		_joins.Add(join);
-		return this;
+		return new(_state with { Joins = _state.Joins.Add(join) });
 	}
 
 	/// <summary>
 	/// Adds a cross join to the query.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> CrossJoin<TJoin>(string? tableAlias = null)
 		where TJoin : class
 	{
 		ThrowIfInvalidAlias(tableAlias);
 		var join = new JoinClause<TData, TJoin>(SqlJoinType.Cross, null, tableAlias);
-		_joins.Add(join);
-		return this;
+		return new(_state with { Joins = _state.Joins.Add(join) });
 	}
 
 	/// <summary>
@@ -565,26 +521,26 @@ public sealed class DataQueryBuilder<TData>
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> OrderBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderClause(keySelector, Descending: false);
-		_orderBy.Add(order);
-		return this;
+		return new(_state with { OrderBy = _state.OrderBy.Add(order) });
 	}
 
 	/// <summary>
 	/// Adds ascending ordering by the specified property from a joined entity.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> OrderBy<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderClause(keySelector, Descending: false);
-		_orderBy.Add(order);
-		return this;
+		return new(_state with { OrderBy = _state.OrderBy.Add(order) });
 	}
 
 	/// <summary>
@@ -593,26 +549,26 @@ public sealed class DataQueryBuilder<TData>
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> OrderByDescending<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderClause(keySelector, Descending: true);
-		_orderBy.Add(order);
-		return this;
+		return new(_state with { OrderBy = _state.OrderBy.Add(order) });
 	}
 
 	/// <summary>
 	/// Adds descending ordering by the specified property from a joined entity.
 	/// </summary>
+	[Pure]
 	public DataQueryBuilder<TData> OrderByDescending<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
 
 		var order = new OrderClause(keySelector, Descending: true);
-		_orderBy.Add(order);
-		return this;
+		return new(_state with { OrderBy = _state.OrderBy.Add(order) });
 	}
 
 	/// <summary>
@@ -621,6 +577,7 @@ public sealed class DataQueryBuilder<TData>
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> ThenBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 		=> OrderBy(keySelector);
 
@@ -630,6 +587,7 @@ public sealed class DataQueryBuilder<TData>
 	/// <typeparam name="TKey">The type of the ordering key.</typeparam>
 	/// <param name="keySelector">The expression selecting the property to order by.</param>
 	/// <returns>A new builder with the ordering applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> ThenByDescending<TKey>(Expression<Func<TData, TKey>> keySelector)
 		=> OrderByDescending(keySelector);
 
@@ -638,16 +596,16 @@ public sealed class DataQueryBuilder<TData>
 	/// </summary>
 	/// <param name="count">The number of entities to skip.</param>
 	/// <returns>A new builder with skip applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Skip(int count)
 	{
 		ThrowIfNegativePagingValue(count);
-		if (_top.HasValue)
+		if (_state.Top.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Skip.");
 		}
 
-		_skip = count;
-		return this;
+		return new(_state with { Skip = count });
 	}
 
 	/// <summary>
@@ -655,16 +613,16 @@ public sealed class DataQueryBuilder<TData>
 	/// </summary>
 	/// <param name="count">The maximum number of entities to return.</param>
 	/// <returns>A new builder with take applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Take(int count)
 	{
 		ThrowIfNegativePagingValue(count);
-		if (_top.HasValue)
+		if (_state.Top.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Take.");
 		}
 
-		_take = count;
-		return this;
+		return new(_state with { Take = count });
 	}
 
 	/// <summary>
@@ -672,16 +630,16 @@ public sealed class DataQueryBuilder<TData>
 	/// </summary>
 	/// <param name="count">The maximum number of entities to return.</param>
 	/// <returns>A new builder with TOP applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Top(int count)
 	{
 		ThrowIfNegativePagingValue(count);
-		if (_skip.HasValue || _take.HasValue)
+		if (_state.Skip.HasValue || _state.Take.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Skip, Take, or Page.");
 		}
 
-		_top = count;
-		return this;
+		return new(_state with { Top = count });
 	}
 
 	/// <summary>
@@ -695,9 +653,10 @@ public sealed class DataQueryBuilder<TData>
 	/// <c>pageIndex * pageSize</c>, and a slot multiplied by a literal has no representation. Pass
 	/// the page size as an argument too, or use <c>Skip(args.Value).Take(size)</c>.
 	/// </remarks>
+	[Pure]
 	public DataQueryBuilder<TData> Page(int pageIndex, int pageSize)
 	{
-		if (_top.HasValue)
+		if (_state.Top.HasValue)
 		{
 			throw new InvalidOperationException("TOP cannot be combined with Page.");
 		}
@@ -717,17 +676,13 @@ public sealed class DataQueryBuilder<TData>
 
 		if (indexIsSlot)
 		{
-			_skip = DataQueryArgs.PagingProductMarker(indexSlot, sizeSlot);
-			_take = pageSize;
-			return this;
+			return new(_state with { Skip = DataQueryArgs.PagingProductMarker(indexSlot, sizeSlot), Take = pageSize });
 		}
 
 		ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
 		ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
 
-		_skip = pageIndex * pageSize;
-		_take = pageSize;
-		return this;
+		return new(_state with { Skip = pageIndex * pageSize, Take = pageSize });
 	}
 
 	/// <summary>
@@ -785,56 +740,62 @@ public sealed class DataQueryBuilder<TData>
 	/// Applies distinct to the result set.
 	/// </summary>
 	/// <returns>A new builder with distinct applied.</returns>
+	[Pure]
 	public DataQueryBuilder<TData> Distinct()
 	{
-		_isDistinct = true;
-		return this;
+		return new(_state with { IsDistinct = true });
 	}
 
 	/// <summary>
 	/// Adds a grouping expression to the query.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the grouping.</remarks>
+	[Pure]
 	public DataQueryBuilder<TData> GroupBy<TKey>(Expression<Func<TData, TKey>> keySelector)
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
-		_groupBy.Add(keySelector);
-		return this;
+		return new(_state with { GroupBy = _state.GroupBy.Add(keySelector) });
 	}
 
 	/// <summary>
 	/// Adds a grouping expression to the query with a joined entity.
 	/// </summary>
 	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the grouping.</remarks>
+	[Pure]
 	public DataQueryBuilder<TData> GroupBy<TJoin, TKey>(Expression<Func<TData, TJoin, TKey>> keySelector)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(keySelector);
-		_groupBy.Add(keySelector);
-		return this;
+		return new(_state with { GroupBy = _state.GroupBy.Add(keySelector) });
 	}
 
 	/// <summary>
 	/// Adds a HAVING predicate applied after grouping.
 	/// </summary>
-	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the HAVING clause.</remarks>
+	/// <remarks>
+	/// You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the HAVING clause. Several calls combine
+	/// with <c>AND</c>.
+	/// </remarks>
+	[Pure]
 	public DataQueryBuilder<TData> Having(Expression<Func<TData, bool>> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
-		_having = predicate;
-		return this;
+		return new(_state with { Having = _state.Having.Add(new PredicateTerm(predicate, ExpressionType.AndAlso, Negate: false)) });
 	}
 
 	/// <summary>
 	/// Adds a HAVING predicate applied after grouping with a joined entity.
 	/// </summary>
-	/// <remarks>You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the HAVING clause.</remarks>
+	/// <remarks>
+	/// You may use the <see cref="SqlFunctions"/> class to apply aggregate functions in the HAVING clause. Several calls combine
+	/// with <c>AND</c>.
+	/// </remarks>
+	[Pure]
 	public DataQueryBuilder<TData> Having<TJoin>(Expression<Func<TData, TJoin, bool>> predicate)
 		where TJoin : class
 	{
 		ArgumentNullException.ThrowIfNull(predicate);
-		_having = predicate;
-		return this;
+		return new(_state with { Having = _state.Having.Add(new PredicateTerm(predicate, ExpressionType.AndAlso, Negate: false)) });
 	}
 
 	/// <summary>
@@ -847,19 +808,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -870,19 +819,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -895,19 +832,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -921,19 +846,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -948,19 +861,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -976,19 +877,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -1005,19 +894,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -1035,19 +912,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -1066,19 +931,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -1098,19 +951,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	/// <summary>
@@ -1131,19 +972,7 @@ public sealed class DataQueryBuilder<TData>
 	{
 		ArgumentNullException.ThrowIfNull(selector);
 
-		return new(
-			_source,
-			_predicate,
-			selector,
-			[.. _joins],
-			[.. _groupBy],
-			_having,
-			[.. _orderBy],
-			_skip,
-			_take,
-			_top,
-			_isDistinct,
-			SelectorTranslatabilityVisitor.Classify(selector));
+		return Create<TResult>(selector);
 	}
 
 	// Cached per closed generic type
@@ -1156,70 +985,91 @@ public sealed class DataQueryBuilder<TData>
 	public DataQuery<TData, TData> Build()
 		=> Select(_identitySelector);
 
+	private DataQuery<TData, TResult> Create<TResult>(LambdaExpression selector) =>
+		new(
+			_state.Source,
+			Combine(_state.Predicates),
+			selector,
+			_state.Joins,
+			_state.GroupBy,
+			Combine(_state.Having),
+			_state.OrderBy,
+			_state.Skip,
+			_state.Take,
+			_state.Top,
+			_state.IsDistinct,
+			SelectorTranslatabilityVisitor.Classify(selector));
+
 	/// <summary>
-	/// Combines two predicates that may name different sets of joined entities.
+	/// Folds the predicate terms, in call order, into one lambda: AND/OR as each call asked, the whole accumulated predicate
+	/// on the left (<c>.Where(a).Where(b).OrWhere(c)</c> is <c>(a AND b) OR c</c>). The lambda takes the delegate type and
+	/// parameters of the term with the most parameters; every other term's parameters are mapped onto those by position
+	/// among the parameters of the same type. The delegate type is always one a caller wrote, never built at run time
+	/// (Native AOT).
 	/// </summary>
-	/// <remarks>
-	/// The parameter lists are merged the same way the SQL builder resolves them: parameter 0 is always
-	/// the base entity, and every later parameter is identified by its CLR type. Two predicates that both
-	/// mention the same joined type therefore share one merged parameter, and the result is a single
-	/// lambda the builder can bind to table aliases.
-	/// </remarks>
-	private static LambdaExpression CombinePredicates(
-		LambdaExpression left,
-		LambdaExpression right,
-		ExpressionType combineWith)
+	private static LambdaExpression? Combine(ImmutableArray<PredicateTerm> terms)
 	{
-		ParameterExpression baseParameter = Expression.Parameter(typeof(TData), "x");
-		var merged = new List<ParameterExpression> { baseParameter };
-		var byType = new Dictionary<Type, ParameterExpression>();
-
-		Dictionary<ParameterExpression, ParameterExpression> MapParameters(LambdaExpression lambda)
+		if (terms.IsEmpty)
 		{
-			var map = new Dictionary<ParameterExpression, ParameterExpression>();
-
-			for (int i = 0; i < lambda.Parameters.Count; i++)
-			{
-				ParameterExpression parameter = lambda.Parameters[i];
-
-				if (i == 0)
-				{
-					map[parameter] = baseParameter;
-					continue;
-				}
-
-				if (!byType.TryGetValue(parameter.Type, out ParameterExpression? shared))
-				{
-					shared = Expression.Parameter(parameter.Type, $"j{merged.Count}");
-					byType[parameter.Type] = shared;
-					merged.Add(shared);
-				}
-
-				map[parameter] = shared;
-			}
-
-			return map;
+			return null;
 		}
 
-		Expression leftBody = ReplaceParameters(left.Body, MapParameters(left));
-		Expression rightBody = ReplaceParameters(right.Body, MapParameters(right));
+		LambdaExpression shape = terms[0].Lambda;
+		foreach (PredicateTerm term in terms)
+		{
+			if (term.Lambda.Parameters.Count > shape.Parameters.Count)
+			{
+				shape = term.Lambda;
+			}
+		}
 
-		BinaryExpression combined = combineWith == ExpressionType.OrElse
-			? Expression.OrElse(leftBody, rightBody)
-			: Expression.AndAlso(leftBody, rightBody);
+		ReadOnlyCollection<ParameterExpression> target = shape.Parameters;
+		Expression? body = null;
+		foreach (PredicateTerm term in terms)
+		{
+			Expression mapped = ReplaceParameters(term.Lambda.Body, MapOnto(term.Lambda, target));
+			if (term.Negate)
+			{
+				mapped = Expression.Not(mapped);
+			}
 
-		// The delegate type is taken from one of the two lambdas, never built at run time (Native AOT):
-		// the merged parameters must be those of one side.
-		LambdaExpression shape = SameParameterTypes(left, merged) ? left
-			: SameParameterTypes(right, merged) ? right
-			: throw new NotSupportedException(
-				"Predicates over different joined entities cannot be combined across calls: write them in one lambda, " +
-				"for example Where<TJoin1, TJoin2>((x, a, b) => ...).");
+			body = body is null
+				? mapped
+				: term.CombineWith == ExpressionType.OrElse ? Expression.OrElse(body, mapped) : Expression.AndAlso(body, mapped);
+		}
 
-		return Expression.Lambda(shape.Type, combined, merged);
+		return Expression.Lambda(shape.Type, body!, target);
+	}
 
-		static bool SameParameterTypes(LambdaExpression lambda, List<ParameterExpression> parameters) =>
-			lambda.Parameters.Select(parameter => parameter.Type).SequenceEqual(parameters.Select(parameter => parameter.Type));
+	/// <summary>
+	/// Maps the parameters of <paramref name="lambda"/> onto <paramref name="target"/>: the first is the base entity, and
+	/// each later one takes the first unused target parameter of its type.
+	/// </summary>
+	private static Dictionary<ParameterExpression, ParameterExpression> MapOnto(LambdaExpression lambda, ReadOnlyCollection<ParameterExpression> target)
+	{
+		var map = new Dictionary<ParameterExpression, ParameterExpression> { [lambda.Parameters[0]] = target[0] };
+		var used = new HashSet<int>();
+		for (int i = 1; i < lambda.Parameters.Count; i++)
+		{
+			ParameterExpression parameter = lambda.Parameters[i];
+			int match = -1;
+			for (int j = 1; j < target.Count; j++)
+			{
+				if (target[j].Type == parameter.Type && used.Add(j))
+				{
+					match = j;
+					break;
+				}
+			}
+
+			map[parameter] = match >= 0
+				? target[match]
+				: throw new NotSupportedException(
+					"Predicates over different joined entities cannot be combined across calls: write them in one lambda, " +
+					"for example Where<TJoin1, TJoin2>((x, a, b) => ...).");
+		}
+
+		return map;
 	}
 
 	private static Expression ReplaceParameters(
@@ -1235,7 +1085,24 @@ public sealed class DataQueryBuilder<TData>
 				? replacement
 				: base.VisitParameter(node);
 	}
+
+	/// <summary>A predicate call: its lambda, how it joins the predicate accumulated so far, and whether it is negated.</summary>
+	private readonly record struct PredicateTerm(LambdaExpression Lambda, ExpressionType CombineWith, bool Negate);
+
+	/// <summary>Everything a builder holds; never modified, only copied with one part changed.</summary>
+	private sealed record State(
+		DataQuerySource? Source,
+		ImmutableArray<PredicateTerm> Predicates,
+		ImmutableArray<IJoinClause> Joins,
+		ImmutableArray<LambdaExpression> GroupBy,
+		ImmutableArray<PredicateTerm> Having,
+		ImmutableArray<OrderClause> OrderBy,
+		int? Skip,
+		int? Take,
+		int? Top,
+		bool IsDistinct);
 }
+
 
 /// <summary>
 /// An immutable query that defines how to query entities.
