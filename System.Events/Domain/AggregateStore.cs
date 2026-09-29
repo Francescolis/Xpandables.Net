@@ -18,7 +18,6 @@ using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
-using System.Runtime.CompilerServices;
 using System.States;
 using System.Text.RegularExpressions;
 
@@ -65,7 +64,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	{
 		ArgumentOutOfRangeException.ThrowIfEqual(streamId, Guid.Empty);
 
-		if (!_options.IsSnapshotEnabled)
+		if (!IsSnapshotting)
 		{
 			return await ReadFullStreamAsync(streamId, cancellationToken)
 				.ConfigureAwait(false);
@@ -76,28 +75,51 @@ public sealed partial class AggregateStore<TAggregate>(
 	}
 
 	/// <inheritdoc />
-	public async Task<AppendResult> AppendAsync(
+	public Task<AppendResult> AppendAsync(
 		TAggregate aggregate,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(aggregate);
+		return AppendCoreAsync(aggregate, [], cancellationToken);
+	}
 
-		IReadOnlyCollection<IDomainEvent> pending = aggregate.DequeueUncommittedEvents();
-		if (pending.Count == 0)
+	/// <summary>
+	/// Asynchronously appends the specified aggregate to the underlying data store and enqueues the specified
+	/// integration events atomically within the same transaction.
+	/// </summary>
+	/// <param name="aggregate">The aggregate instance to be appended. Cannot be null.</param>
+	/// <param name="integrationEvents">The integration events to enqueue atomically with the aggregate append. Cannot be null.</param>
+	/// <param name="cancellationToken">A cancellation token that can be used to cancel the append operation.</param>
+	/// <returns>A task that represents the asynchronous append operation. The task result contains the result of the append operation.</returns>
+	public Task<AppendResult> AppendAsync(
+		TAggregate aggregate,
+		IEnumerable<IIntegrationEvent> integrationEvents,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(aggregate);
+		ArgumentNullException.ThrowIfNull(integrationEvents);
+		return AppendCoreAsync(aggregate, [.. integrationEvents], cancellationToken);
+	}
+
+	/// <summary>
+	/// Appends the aggregate's uncommitted events, a snapshot when due, and the integration events in one transaction; the
+	/// aggregate's events are marked committed only after the commit, and drained integration events are put back when it
+	/// fails, so that a retry resends everything.
+	/// </summary>
+	private async Task<AppendResult> AppendCoreAsync(
+		TAggregate aggregate,
+		IIntegrationEvent[] integrationEvents,
+		CancellationToken cancellationToken)
+	{
+		IReadOnlyCollection<IDomainEvent> pending = aggregate.GetUncommittedEvents();
+		if (pending.Count == 0 && integrationEvents.Length == 0 && _pendingIntegrationEvents.Snapshot().Count == 0)
 		{
 			return AppendResult.Empty;
 		}
 
 		IDomainEvent[] enriched = [.. pending.Select(_eventEnricher.Enrich)];
-
-		long expectedVersion = aggregate.StreamVersion - pending.Count;
-
-		AppendRequest request = new()
-		{
-			StreamId = aggregate.StreamId,
-			Events = enriched,
-			ExpectedVersion = expectedVersion
-		};
+		long expectedVersion = aggregate.ExpectedStreamVersion;
+		IIntegrationEvent[] drained = [];
 
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
@@ -107,41 +129,32 @@ public sealed partial class AggregateStore<TAggregate>(
 		{
 			try
 			{
-				AppendResult result = await _eventStore
-					.AppendToStreamAsync(request, cancellationToken)
-					.ConfigureAwait(false);
-
-				if (_options.IsSnapshotEnabled
-					&& aggregate.StreamVersion > 0
-					&& aggregate.StreamVersion % _options.SnapshotFrequency == 0
-					&& aggregate is IOriginator originator)
+				AppendResult result = AppendResult.Empty;
+				if (enriched.Length > 0)
 				{
-					IMemento memento = originator.Save();
+					result = await _eventStore
+						.AppendToStreamAsync(
+							new AppendRequest { StreamId = aggregate.StreamId, Events = enriched, ExpectedVersion = expectedVersion },
+							cancellationToken)
+						.ConfigureAwait(false);
 
-					var snapshotEvent = new SnapshotEvent
+					await AppendSnapshotIfDueAsync(aggregate, expectedVersion, cancellationToken).ConfigureAwait(false);
+
+					foreach (IDomainEvent enrichedEvent in enriched)
 					{
-						EventId = Guid.CreateVersion7(),
-						Memento = memento,
-						OwnerId = aggregate.StreamId
-					};
-
-					await _eventStore
-						.AppendSnapshotAsync(snapshotEvent, cancellationToken)
-						.ConfigureAwait(false);
+						await _publisher
+							.PublishAsync(enrichedEvent, cancellationToken)
+							.ConfigureAwait(false);
+					}
 				}
 
-				foreach (IDomainEvent enrichedEvent in enriched)
-				{
-					await _publisher
-						.PublishAsync(enrichedEvent, cancellationToken)
-						.ConfigureAwait(false);
-				}
-
-				IReadOnlyCollection<IIntegrationEvent> pendingIntegrationEventsList = [.. _pendingIntegrationEvents.Drain()];
-				if (pendingIntegrationEventsList.Count > 0)
+				// Drained after publishing: integration events added by domain consumers belong to this transaction.
+				drained = [.. _pendingIntegrationEvents.Drain()];
+				IIntegrationEvent[] outgoing = [.. integrationEvents, .. drained];
+				if (outgoing.Length > 0)
 				{
 					await _outboxStore
-						.EnqueueAsync(pendingIntegrationEventsList, cancellationToken)
+						.EnqueueAsync(outgoing, cancellationToken)
 						.ConfigureAwait(false);
 				}
 
@@ -151,7 +164,7 @@ public sealed partial class AggregateStore<TAggregate>(
 
 				aggregate.MarkEventsAsCommitted();
 
-				if (pendingIntegrationEventsList.Count > 0)
+				if (outgoing.Length > 0)
 				{
 					_schedulerTrigger.Signal();
 				}
@@ -160,6 +173,13 @@ public sealed partial class AggregateStore<TAggregate>(
 			}
 			catch
 			{
+				// The aggregate keeps its uncommitted events and the drained integration events go back: a retry resends
+				// everything.
+				if (drained.Length > 0)
+				{
+					_pendingIntegrationEvents.AddRange(drained);
+				}
+
 				// A cancelled operation must still roll back.
 				await transaction
 					.RollbackAsync(CancellationToken.None)
@@ -171,106 +191,40 @@ public sealed partial class AggregateStore<TAggregate>(
 	}
 
 	/// <summary>
-	/// Asynchronously appends the specified aggregate to the underlying data store and enqueues the specified
-	/// integration events atomically within the same transaction.
+	/// Appends a snapshot when the append crosses a multiple of <see cref="SnapshotOptions.SnapshotFrequency"/> events
+	/// (the aggregate's event count, not the last version alone, so batches of any size are caught).
 	/// </summary>
-	/// <param name="aggregate">The aggregate instance to be appended. Cannot be null.</param>
-	/// <param name="integrationEvents">The integration events to enqueue atomically with the aggregate append. Cannot be null.</param>
-	/// <param name="cancellationToken">A cancellation token that can be used to cancel the append operation.</param>
-	/// <returns>A task that represents the asynchronous append operation. The task result contains the result of the append operation.</returns>
-	public async Task<AppendResult> AppendAsync(
-		TAggregate aggregate,
-		IEnumerable<IIntegrationEvent> integrationEvents,
-		CancellationToken cancellationToken = default)
+	private async Task AppendSnapshotIfDueAsync(TAggregate aggregate, long expectedVersion, CancellationToken cancellationToken)
 	{
-		ArgumentNullException.ThrowIfNull(aggregate);
-		ArgumentNullException.ThrowIfNull(integrationEvents);
-
-		IReadOnlyCollection<IDomainEvent> pending = aggregate.DequeueUncommittedEvents();
-		if (pending.Count == 0)
+		if (!IsSnapshotting || aggregate is not IOriginator originator)
 		{
-			return AppendResult.Empty;
+			return;
 		}
 
-		IDomainEvent[] enriched = [.. pending.Select(_eventEnricher.Enrich)];
-
-		long expectedVersion = aggregate.StreamVersion - pending.Count;
-
-		AppendRequest request = new()
+		long frequency = _options.SnapshotFrequency;
+		if ((expectedVersion + 1) / frequency == (aggregate.StreamVersion + 1) / frequency)
 		{
-			StreamId = aggregate.StreamId,
-			Events = enriched,
-			ExpectedVersion = expectedVersion
+			return;
+		}
+
+		var snapshotEvent = new SnapshotEvent
+		{
+			EventId = Guid.CreateVersion7(),
+			Memento = originator.Save(),
+			OwnerId = aggregate.StreamId,
+			StreamVersion = aggregate.StreamVersion
 		};
 
-		IDataTransaction transaction = await _unitOfWork
-			.BeginTransactionAsync(cancellationToken: cancellationToken)
+		await _eventStore
+			.AppendSnapshotAsync(snapshotEvent, cancellationToken)
 			.ConfigureAwait(false);
-
-		await using (transaction.ConfigureAwait(false))
-		{
-			try
-			{
-				AppendResult result = await _eventStore
-					.AppendToStreamAsync(request, cancellationToken)
-					.ConfigureAwait(false);
-
-				if (_options.IsSnapshotEnabled
-					&& aggregate.StreamVersion > 0
-					&& aggregate.StreamVersion % _options.SnapshotFrequency == 0
-					&& aggregate is IOriginator originator)
-				{
-					IMemento memento = originator.Save();
-
-					var snapshotEvent = new SnapshotEvent
-					{
-						EventId = Guid.CreateVersion7(),
-						Memento = memento,
-						OwnerId = aggregate.StreamId
-					};
-
-					await _eventStore
-						.AppendSnapshotAsync(snapshotEvent, cancellationToken)
-						.ConfigureAwait(false);
-				}
-
-				IReadOnlyCollection<IIntegrationEvent> pendingIntegrationEventsList = [.. _pendingIntegrationEvents.Drain()];
-				IEnumerable<IIntegrationEvent> merged = pendingIntegrationEventsList.Count > 0
-					? integrationEvents.Concat(pendingIntegrationEventsList)
-					: integrationEvents;
-
-				await _outboxStore
-					.EnqueueAsync(merged, cancellationToken)
-					.ConfigureAwait(false);
-
-				foreach (IDomainEvent enrichedEvent in enriched)
-				{
-					await _publisher
-						.PublishAsync(enrichedEvent, cancellationToken)
-						.ConfigureAwait(false);
-				}
-
-				await transaction
-					.CommitAsync(cancellationToken)
-					.ConfigureAwait(false);
-
-				aggregate.MarkEventsAsCommitted();
-
-				_schedulerTrigger.Signal();
-
-				return result;
-			}
-			catch
-			{
-				// A cancelled operation must still roll back.
-				await transaction
-					.RollbackAsync(CancellationToken.None)
-					.ConfigureAwait(false);
-
-				throw;
-			}
-		}
 	}
+
+	/// <summary>Whether snapshots are enabled, with a positive frequency, for an aggregate that is an originator.</summary>
+	private bool IsSnapshotting =>
+		_options.IsSnapshotEnabled
+		&& _options.SnapshotFrequency > 0
+		&& typeof(IOriginator).IsAssignableFrom(typeof(TAggregate));
 
 	private async Task<TAggregate> ReadFullStreamAsync(
 		Guid streamId,
@@ -329,6 +283,12 @@ public sealed partial class AggregateStore<TAggregate>(
 		if (aggregate is IOriginator originator)
 		{
 			originator.Restore(snapshot.Memento);
+
+			// The store restores identity and version itself: Restore only rebuilds the state.
+			if (aggregate is Aggregate concrete)
+			{
+				concrete.RestoreStreamPosition(snapshot.OwnerId, snapshot.StreamVersion);
+			}
 		}
 		else
 		{
@@ -366,12 +326,6 @@ public sealed partial class AggregateStore<TAggregate>(
 
 		return aggregate;
 	}
-
-	[MethodImpl(MethodImplOptions.AggressiveInlining)]
-	private bool ShouldCreateSnapshot(IAggregate aggregate) =>
-		_options.IsSnapshotEnabled
-		&& aggregate.StreamVersion > 0
-		&& aggregate.StreamVersion % _options.SnapshotFrequency == 0;
 
 	internal static string SplitTypeName(string value)
 	{

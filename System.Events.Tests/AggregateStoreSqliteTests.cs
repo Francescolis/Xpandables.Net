@@ -1,0 +1,261 @@
+﻿using System.Events.Domain;
+using System.Events.DomainEvents;
+using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
+using System.States;
+using System.Text.Json.Serialization;
+
+using Microsoft.Extensions.DependencyInjection;
+
+namespace System.Events.Tests;
+
+/// <summary>The real AggregateStore over SQLite: appends that fail lose nothing, snapshots, integration events.</summary>
+public sealed class AggregateStoreSqliteTests : IDisposable
+{
+	private readonly SqliteEventsDatabase _database = new();
+
+	public void Dispose() => _database.Dispose();
+
+	[Fact]
+	public async Task Append_FailsThenRetry_SavesTheEvents()
+	{
+		var failures = new FailureSwitch(1);
+		await using ServiceProvider provider = Build(failures);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			await Assert.ThrowsAsync<InvalidOperationException>(() => session.Store.AppendAsync(counter));
+			await session.Store.AppendAsync(counter);
+		}
+
+		await using Session reader = new(provider);
+		SnapshotCounter read = await reader.Store.ReadAsync(id);
+		Assert.Equal(2, read.Count);
+		Assert.Equal(1, read.StreamVersion);
+	}
+
+	[Fact]
+	public async Task Append_PublisherThrows_RetrySavesEventsAndIntegrationEventsOnce()
+	{
+		var failures = new FailureSwitch(1);
+		await using ServiceProvider provider = Build(failures);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			session.Pending.Add(new InboxProbeEvent());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => session.Store.AppendAsync(counter));
+			await session.Store.AppendAsync(counter);
+		}
+
+		Assert.Single(await DequeueAsync(provider));
+	}
+
+	[Fact]
+	public async Task Append_IntegrationEventsWithoutDomainEvents_AreEnqueued()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0));
+
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(new SnapshotCounter(), [new InboxProbeEvent()]);
+		}
+
+		Assert.Single(await DequeueAsync(provider));
+	}
+
+	[Fact]
+	public async Task Append_ConsumerAddsPendingIntegrationEvent_LandsInThisOutbox()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), addPendingFromConsumer: true);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(counter, [new InboxProbeEvent()]);
+			Assert.Empty(session.Pending.Snapshot());
+		}
+
+		Assert.Equal(2, (await DequeueAsync(provider)).Count);
+	}
+
+	[Fact]
+	public async Task Snapshot_TakenWhenTheAppendCrossesABoundary()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 3);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+
+		await using Session session = new(provider);
+		counter.Increment(id);
+		counter.Increment(id);
+		await session.Store.AppendAsync(counter);
+		Assert.Null(await session.Events.GetLatestSnapshotAsync(id));
+
+		// Two events then one: the third event crosses the frequency, though no batch ends on a round version.
+		counter.Increment(id);
+		await session.Store.AppendAsync(counter);
+		EnvelopeResult? snapshot = await session.Events.GetLatestSnapshotAsync(id);
+		Assert.NotNull(snapshot);
+		Assert.Equal(2, snapshot.Value.StreamVersion);
+	}
+
+	[Fact]
+	public async Task SnapshotFrequencyZero_DisablesSnapshots()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 0);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+		counter.Increment(id);
+
+		await using Session session = new(provider);
+		await session.Store.AppendAsync(counter);
+
+		Assert.Null(await session.Events.GetLatestSnapshotAsync(id));
+		Assert.Equal(2, (await session.Store.ReadAsync(id)).Count);
+	}
+
+	[Fact]
+	public async Task ReadAsync_FromASnapshotThenItsTail()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 3);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+
+		await using (Session session = new(provider))
+		{
+			counter.Increment(id);
+			counter.Increment(id);
+			counter.Increment(id);
+			await session.Store.AppendAsync(counter);
+			counter.Increment(id);
+			await session.Store.AppendAsync(counter);
+		}
+
+		await using Session reader = new(provider);
+		SnapshotCounter read = await reader.Store.ReadAsync(id);
+		Assert.Equal(4, read.Count);
+		Assert.Equal(3, read.StreamVersion);
+		Assert.Equal(id, read.StreamId);
+		Assert.Equal(1, read.Restores);
+	}
+
+	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false) =>
+		_database.CreateProvider(
+			types: new Dictionary<string, Type>
+			{
+				[nameof(CounterIncremented)] = typeof(CounterIncremented),
+				[nameof(InboxProbeEvent)] = typeof(InboxProbeEvent),
+				["Tests.CounterMemento"] = typeof(CounterMemento),
+			},
+			json: AggregateStoreJsonContext.Default,
+			configure: services =>
+			{
+				services.AddSingleton(failures);
+				services.Configure<SnapshotOptions>(options => options.SnapshotFrequency = snapshotFrequency);
+				services.AddXDomainEventEnricher();
+				services.AddXPendingIntegrationEvents();
+				services.AddXEventPublisher();
+				services.AddXEventConsumer<CounterIncremented, ThrowingCounterConsumer>(factory: null);
+				if (addPendingFromConsumer)
+				{
+					services.AddXEventConsumer<CounterIncremented, PendingAddingConsumer>(factory: null);
+				}
+
+				services.AddXAggregateStore<SnapshotCounter>();
+			});
+
+	private static async Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(ServiceProvider provider)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		return await scope.ServiceProvider.GetRequiredService<IOutboxStore>().DequeueAsync(maxEvents: 100);
+	}
+
+	/// <summary>A scope that is also the ambient request scope, as the mediator establishes it.</summary>
+	private sealed class Session : IAsyncDisposable
+	{
+		private readonly AsyncServiceScope _scope;
+		private readonly IDisposable _ambient;
+
+		public Session(ServiceProvider provider)
+		{
+			_scope = provider.CreateAsyncScope();
+			_ambient = RequestScopeAccessor.BeginScope(_scope.ServiceProvider);
+		}
+
+		public IAggregateStore<SnapshotCounter> Store => _scope.ServiceProvider.GetRequiredService<IAggregateStore<SnapshotCounter>>();
+
+		public IEventStore Events => _scope.ServiceProvider.GetRequiredService<IEventStore>();
+
+		public IPendingIntegrationEvents Pending => _scope.ServiceProvider.GetRequiredService<IPendingIntegrationEvents>();
+
+		public async ValueTask DisposeAsync()
+		{
+			_ambient.Dispose();
+			await _scope.DisposeAsync();
+		}
+	}
+}
+
+/// <summary>Fails the first <c>n</c> consumptions.</summary>
+public sealed class FailureSwitch(int failures)
+{
+	private int _remaining = failures;
+
+	public bool ShouldFail() => Interlocked.Decrement(ref _remaining) >= 0;
+}
+
+public sealed class ThrowingCounterConsumer(FailureSwitch failures) : IEventConsumer<CounterIncremented>
+{
+	public Task ConsumeAsync(CounterIncremented @event, CancellationToken cancellationToken = default) =>
+		failures.ShouldFail() ? throw new InvalidOperationException("The consumer failed.") : Task.CompletedTask;
+}
+
+public sealed class PendingAddingConsumer(IPendingIntegrationEvents pending) : IEventConsumer<CounterIncremented>
+{
+	public Task ConsumeAsync(CounterIncremented @event, CancellationToken cancellationToken = default)
+	{
+		pending.Add(new InboxProbeEvent());
+		return Task.CompletedTask;
+	}
+}
+
+public sealed record CounterIncremented : DomainEvent;
+
+/// <summary>An aggregate whose memento carries only its count: identity and version come from the snapshot.</summary>
+public sealed class SnapshotCounter : Aggregate, IAggregateFactory<SnapshotCounter>, IOriginator
+{
+	public SnapshotCounter() => On<CounterIncremented>(_ => Count++);
+
+	public int Count { get; private set; }
+
+	public int Restores { get; private set; }
+
+	public static SnapshotCounter Create(CreateArgs args) => new();
+
+	public void Increment(Guid id) => AppendEvent(new CounterIncremented { StreamId = id });
+
+	public IMemento Save() => new CounterMemento(Count);
+
+	public void Restore(IMemento memento)
+	{
+		Count = ((CounterMemento)memento).Count;
+		Restores++;
+	}
+}
+
+[JsonSerializable(typeof(CounterIncremented))]
+[JsonSerializable(typeof(InboxProbeEvent))]
+[JsonSerializable(typeof(CounterMemento))]
+[JsonSerializable(typeof(SqliteDeposited))]
+[JsonSerializable(typeof(SqliteShipped))]
+internal sealed partial class AggregateStoreJsonContext : JsonSerializerContext;
