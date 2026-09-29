@@ -7,7 +7,7 @@ public sealed class SqlBuilderStatementShapeTests
 {
 	public static TheoryData<string> Dialects => ["Ms", "My", "Oracle", "Lite", "Postgre"];
 
-	private static DataSqlBuilderBase Builder(string dialect) => dialect switch
+	private static DataSqlBuilder Builder(string dialect) => dialect switch
 	{
 		"Ms" => new MsDataSqlBuilder(),
 		"My" => new MyDataSqlBuilder(),

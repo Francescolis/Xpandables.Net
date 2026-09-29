@@ -18,14 +18,14 @@
 namespace System.Data;
 
 /// <summary>
-/// Describes a SQL dialect to <c>DataSqlBuilder</c>: its data (parameter prefix, limits, literals) and a small set
+/// Describes a SQL dialect to <see cref="DataSqlBuilder"/>: its data (parameter prefix, limits, literals) and a small set
 /// of hooks that write the constructs dialects spell differently. The builder owns every translation rule; a definition
 /// only says how its database writes them.
 /// </summary>
 /// <remarks>
 /// <para>Adjust a dialect by deriving from its built-in definition (<see cref="SqlServerDialect"/>,
 /// <see cref="PostgreSqlDialect"/>, <see cref="MySqlDialect"/>, <see cref="OracleDialect"/>, <see cref="SqliteDialect"/>)
-/// and overriding what differs, then pass it to <c>new DataSqlBuilder(definition, options)</c>.</para>
+/// and overriding what differs, then pass it to <see cref="DataSqlBuilder(SqlDialectDefinition, DataSqlBuilderOptions?)"/>.</para>
 /// <para>A definition must be stateless: one instance is shared by every statement, on every thread.</para>
 /// <para>A hook receives its operands as <see cref="SqlFragment"/>s and writes them with <see cref="SqlWriter.Write(SqlFragment)"/>.</para>
 /// </remarks>

@@ -19,7 +19,7 @@ namespace System.Data;
 /// <summary>
 /// Provides SQL aggregate function markers for use in <see cref="DataQuery"/> selector expressions.
 /// These methods are never executed at runtime; they are translated to SQL aggregate functions
-/// by <see cref="DataSqlBuilderBase"/>.
+/// by <see cref="DataSqlBuilder"/>.
 /// </summary>
 /// <example>
 /// <code>

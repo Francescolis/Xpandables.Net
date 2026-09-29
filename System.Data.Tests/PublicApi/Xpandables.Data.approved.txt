@@ -595,7 +595,6 @@ namespace System.Data
     }
     public abstract class DataQuerySource
     {
-        protected abstract string Render(System.Data.DataSqlBuilderBase builder, System.Collections.Generic.List<System.Data.SqlParameter> parameters);
         public static System.Data.DataQuerySource Raw(System.FormattableString sql) { }
         public static System.Data.DataQuerySource Subquery(System.FormattableString sql) { }
         public static System.Data.DataQuerySource Subquery<TData, TResult>(System.Data.IDataQuery<TData, TResult> query)
@@ -697,145 +696,42 @@ namespace System.Data
         public virtual System.Threading.Tasks.Task UpdateAsync(TData entity, System.Threading.CancellationToken cancellationToken = default) { }
         public virtual System.Threading.Tasks.Task<int> UpdateAsync(System.Data.IDataQuery<TData, TData> query, System.Data.DataUpdater<TData> updater, System.Threading.CancellationToken cancellationToken = default) { }
     }
-    public abstract class DataSqlBuilderBase : System.Data.IDataSqlBuilder
+    public class DataSqlBuilder : System.Data.IDataSqlBuilder
     {
-        protected DataSqlBuilderBase() { }
-        protected DataSqlBuilderBase(System.Data.DataSqlBuilderOptions? options) { }
-        public abstract System.Data.SqlDialect Dialect { get; }
-        protected virtual string ExistsFromClause { get; }
-        protected virtual string FalseBooleanLiteral { get; }
-        protected abstract bool LimitBeforeColumns { get; }
-        protected abstract string LimitKeyword { get; }
-        protected virtual int MaxInClauseValues { get; }
-        public virtual int MaxParametersPerCommand { get; }
-        public virtual int MaxRowsPerInsert { get; }
-        protected System.Data.DataSqlBuilderOptions Options { get; }
-        public abstract string ParameterPrefix { get; }
-        protected virtual string TrueBooleanLiteral { get; }
-        protected string AddPatternParameter(System.Linq.Expressions.Expression valueExpr, System.Func<string, string> pattern, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected string AddSourceParameter(object? value, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected abstract void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy);
-        public virtual System.Data.SqlQueryResult BuildCount<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        public DataSqlBuilder(System.Data.SqlDialectDefinition definition, System.Data.DataSqlBuilderOptions? options = null) { }
+        public System.Data.SqlDialectDefinition Definition { get; }
+        public System.Data.SqlDialect Dialect { get; }
+        public int MaxParametersPerCommand { get; }
+        public int MaxRowsPerInsert { get; }
+        public System.Data.DataSqlBuilderOptions Options { get; }
+        public string ParameterPrefix { get; }
+        public System.Data.SqlQueryResult BuildCount<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildDelete<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
+        public System.Data.SqlQueryResult BuildDelete<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity)
+        public System.Data.SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildExists<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        public System.Data.SqlQueryResult BuildExists<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildInsert<TEntity>(TEntity entity)
+        public System.Data.SqlQueryResult BuildInsert<TEntity>(TEntity entity)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildInsertBatch<TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
+        public System.Data.SqlQueryResult BuildInsertBatch<TEntity>(System.Collections.Generic.IEnumerable<TEntity> entities)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
+        public System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
             where TData :  class { }
-        protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildJoinBindings(System.Data.IJoinClause join, int joinIndex, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
-        protected virtual string BuildOrderClause(System.Data.OrderClause orderSpec, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> BuildParameterBindings(System.Linq.Expressions.LambdaExpression expression, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Data.IJoinClause? join = null) { }
-        public virtual System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
+        public System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query)
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
+        public System.Data.SqlQueryResult BuildSelect<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, int? limit)
             where TEntity :  class { }
-        protected virtual string BuildSelectColumnExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, string? columnAlias) { }
-        protected virtual string BuildSelectColumns(System.Linq.Expressions.LambdaExpression selector, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.SelectorEvaluation evaluation) { }
-        protected string BuildSelectInto<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
+        public System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
             where TEntity :  class { }
-        protected virtual string BuildSetClause<TEntity>(System.Data.IDataPropertyUpdate<TEntity> update, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters)
+        public System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
             where TEntity :  class { }
-        protected virtual System.Collections.Generic.List<System.Data.DataSqlBuilderBase.TableBinding> BuildTableBindings<TEntity, TResult>(System.Data.IDataQuery<TEntity, TResult> query, System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> baseColumns)
+        public System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildUpdate<TEntity>(System.Data.IDataQuery<TEntity, TEntity> query, System.Data.DataUpdater<TEntity> updater)
+        public string GetTableName<TEntity>()
             where TEntity :  class { }
-        public virtual System.Data.SqlQueryResult BuildUpdateByKey<TEntity>(TEntity entity)
-            where TEntity :  class { }
-        protected virtual System.Data.SqlParameter CreateSqlParameter(string name, object? value, System.Data.DataSqlBuilderBase.ColumnBinding? column) { }
-        protected virtual string EscapeStringLiteral(string value) { }
-        protected virtual System.Collections.Generic.IReadOnlyList<object?> ExtractCollectionValues(System.Linq.Expressions.Expression expression) { }
-        protected virtual object? ExtractConstantValue(System.Linq.Expressions.Expression expression) { }
-        protected virtual object? ExtractValueFromMemberExpression(System.Linq.Expressions.MemberExpression member) { }
-        protected virtual System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> GetColumnBindingsForType(System.Type entityType) { }
-        public virtual System.Collections.Generic.IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
-            where TEntity :  class { }
-        [return: System.Runtime.CompilerServices.TupleElementNames(new string[] {
-                "ColumnExpression",
-                "ValueExpression"})]
-        protected virtual System.ValueTuple<System.Linq.Expressions.Expression, System.Linq.Expressions.Expression> GetStringMethodOperands(System.Linq.Expressions.MethodCallExpression methodCall) { }
-        public virtual string GetTableName<TEntity>()
-            where TEntity :  class { }
-        protected virtual string GetTableNameForType(System.Type entityType) { }
-        protected virtual bool IsDatabaseGeneratedIdentity(System.Data.DataColumnMetadata column) { }
-        public abstract string QuoteIdentifier(string identifier);
-        protected string RenderPagingValue(int value, System.Collections.Generic.List<System.Data.SqlParameter> parameters, out bool isParameter) { }
-        protected virtual string ResolveMemberColumn(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings) { }
-        protected virtual string TranslateArgumentSlot(int slot, System.Type slotType, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn) { }
-        protected virtual string TranslateBinaryExpression(System.Linq.Expressions.BinaryExpression binary, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateBitwiseAnd(string left, string right) { }
-        protected virtual string TranslateBitwiseOr(string left, string right) { }
-        protected virtual string TranslateBitwiseXor(string left, string right) { }
-        protected virtual string TranslateBooleanOperand(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateCollectionContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateConcat(string left, string right) { }
-        protected virtual string TranslateConditionalExpression(System.Linq.Expressions.ConditionalExpression conditional, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateConstantExpression(System.Linq.Expressions.ConstantExpression constant, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
-        protected virtual string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
-        protected virtual string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
-        protected virtual string TranslateDateTruncate(string operand) { }
-        protected virtual string TranslateExpression(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
-        protected virtual string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateIndexOf(string operand, string search) { }
-        protected virtual string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
-        protected virtual string TranslateMemberExpression(System.Linq.Expressions.MemberExpression member, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
-        protected virtual string TranslateMethodCallExpression(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn = null) { }
-        protected virtual string TranslateModulo(string left, string right) { }
-        protected virtual string TranslateSqlAggregate(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringConcat(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringEquals(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringIndexOf(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringIsNullOrEmpty(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringIsNullOrWhiteSpace(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringLength(string operand) { }
-        protected virtual string TranslateStringReplace(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringSubstring(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringToLower(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringToUpper(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringTrim(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringTrimEnd(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateStringTrimStart(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected virtual string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
-        protected virtual string TranslateTrim(string operand) { }
-        protected virtual string TranslateTrim(string operand, string characters, int count) { }
-        protected virtual string TranslateTrimEnd(string operand) { }
-        protected virtual string TranslateTrimEnd(string operand, string characters, int count) { }
-        protected virtual string TranslateTrimStart(string operand) { }
-        protected virtual string TranslateTrimStart(string operand, string characters, int count) { }
-        protected virtual string TranslateUnaryExpression(System.Linq.Expressions.UnaryExpression unary, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected bool TryResolveColumnReference(System.Linq.Expressions.Expression expression, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? column) { }
-        protected static System.StringComparison? ExtractStringComparisonArgument(System.Linq.Expressions.MethodCallExpression methodCall) { }
-        protected static bool IsBooleanExpression(System.Linq.Expressions.Expression expression) { }
-        protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
-        protected static bool IsDateTimeLike(System.Type type) { }
-        protected static bool IsZeroPagingValue(string? operand) { }
-        protected static string NextParameterName(System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected static System.Linq.Expressions.Expression UnwrapToColumnAccess(System.Linq.Expressions.Expression expression) { }
-        protected sealed class ColumnBinding : System.IEquatable<System.Data.DataSqlBuilderBase.ColumnBinding>
-        {
-            public ColumnBinding(string Name, System.Type ClrType, string? SqlTypeName, bool IsNullable = true) { }
-            public System.Type ClrType { get; init; }
-            public bool IsNullable { get; init; }
-            public string Name { get; init; }
-            public string? SqlTypeName { get; init; }
-        }
-        protected sealed class TableBinding : System.IEquatable<System.Data.DataSqlBuilderBase.TableBinding>
-        {
-            public TableBinding(System.Type entityType, string alias, System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> columns) { }
-            public string Alias { get; }
-            public System.Collections.Generic.IReadOnlyDictionary<string, System.Data.DataSqlBuilderBase.ColumnBinding> Columns { get; }
-            public System.Type EntityType { get; }
-        }
+        public string QuoteIdentifier(string identifier) { }
     }
     public sealed class DataSqlBuilderFactory : System.Data.IDataSqlBuilderFactory
     {
@@ -1188,85 +1084,20 @@ namespace System.Data
     {
         System.Data.DbType MapClrTypeToDbType(System.Type? clrType);
     }
-    public sealed class LiteDataSqlBuilder : System.Data.DataSqlBuilderBase
+    public sealed class LiteDataSqlBuilder : System.Data.DataSqlBuilder
     {
         public LiteDataSqlBuilder() { }
         public LiteDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
-        public override System.Data.SqlDialect Dialect { get; }
-        protected override bool LimitBeforeColumns { get; }
-        protected override string LimitKeyword { get; }
-        protected override int MaxInClauseValues { get; }
-        public override int MaxParametersPerCommand { get; }
-        public override int MaxRowsPerInsert { get; }
-        public override string ParameterPrefix { get; }
-        protected override void AppendJoins(System.Text.StringBuilder sql, System.Collections.Generic.IReadOnlyList<System.Data.IJoinClause> joins, System.Collections.Generic.IReadOnlyList<System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
-            where TData :  class { }
-        public override string QuoteIdentifier(string identifier) { }
-        protected override string TranslateConcat(string left, string right) { }
-        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
-        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
-        protected override string TranslateDateTruncate(string operand) { }
-        protected override string TranslateIndexOf(string operand, string search) { }
-        protected override string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
-        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringLength(string operand) { }
-        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
-        protected override string TranslateTrim(string operand) { }
-        protected override string TranslateTrim(string operand, string characters, int count) { }
-        protected override string TranslateTrimEnd(string operand, string characters, int count) { }
-        protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
-    public sealed class MsDataSqlBuilder : System.Data.DataSqlBuilderBase
+    public sealed class MsDataSqlBuilder : System.Data.DataSqlBuilder
     {
         public MsDataSqlBuilder() { }
         public MsDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
-        public override System.Data.SqlDialect Dialect { get; }
-        protected override string FalseBooleanLiteral { get; }
-        protected override bool LimitBeforeColumns { get; }
-        protected override string LimitKeyword { get; }
-        protected override int MaxInClauseValues { get; }
-        public override string ParameterPrefix { get; }
-        protected override string TrueBooleanLiteral { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override string QuoteIdentifier(string identifier) { }
-        protected override string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
     }
-    public sealed class MyDataSqlBuilder : System.Data.DataSqlBuilderBase
+    public sealed class MyDataSqlBuilder : System.Data.DataSqlBuilder
     {
         public MyDataSqlBuilder() { }
         public MyDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
-        public override System.Data.SqlDialect Dialect { get; }
-        protected override bool LimitBeforeColumns { get; }
-        protected override string LimitKeyword { get; }
-        protected override int MaxInClauseValues { get; }
-        public override int MaxParametersPerCommand { get; }
-        public override int MaxRowsPerInsert { get; }
-        public override string ParameterPrefix { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
-            where TData :  class { }
-        protected override string EscapeStringLiteral(string value) { }
-        public override string QuoteIdentifier(string identifier) { }
-        protected override string TranslateConcat(string left, string right) { }
-        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
-        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
-        protected override string TranslateDateTruncate(string operand) { }
-        protected override string TranslateIndexOf(string operand, string search) { }
-        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringLength(string operand) { }
-        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateTrim(string operand) { }
-        protected override string TranslateTrim(string operand, string characters, int count) { }
-        protected override string TranslateTrimEnd(string operand, string characters, int count) { }
-        protected override string TranslateTrimStart(string operand, string characters, int count) { }
     }
     public class MySqlDialect : System.Data.SqlDialectDefinition
     {
@@ -1292,39 +1123,10 @@ namespace System.Data
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
     }
-    public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilderBase
+    public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilder
     {
         public OracleDataSqlBuilder() { }
         public OracleDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
-        public override System.Data.SqlDialect Dialect { get; }
-        protected override string ExistsFromClause { get; }
-        protected override bool LimitBeforeColumns { get; }
-        protected override string LimitKeyword { get; }
-        protected override int MaxInClauseValues { get; }
-        public override int MaxParametersPerCommand { get; }
-        public override int MaxRowsPerInsert { get; }
-        public override string ParameterPrefix { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
-            where TData :  class { }
-        public override string QuoteIdentifier(string identifier) { }
-        protected override string TranslateBitwiseAnd(string left, string right) { }
-        protected override string TranslateBitwiseOr(string left, string right) { }
-        protected override string TranslateBitwiseXor(string left, string right) { }
-        protected override string TranslateConcat(string left, string right) { }
-        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
-        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
-        protected override string TranslateDateTruncate(string operand) { }
-        protected override string TranslateIndexOf(string operand, string search) { }
-        protected override string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
-        protected override string TranslateModulo(string left, string right) { }
-        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringLength(string operand) { }
-        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
-        protected override string TranslateTrim(string operand) { }
-        protected override string TranslateTrim(string operand, string characters, int count) { }
     }
     public class OracleDialect : System.Data.SqlDialectDefinition
     {
@@ -1362,37 +1164,10 @@ namespace System.Data
         public bool Descending { get; init; }
         public System.Linq.Expressions.LambdaExpression KeySelector { get; init; }
     }
-    public sealed class PostgreDataSqlBuilder : System.Data.DataSqlBuilderBase
+    public sealed class PostgreDataSqlBuilder : System.Data.DataSqlBuilder
     {
         public PostgreDataSqlBuilder() { }
         public PostgreDataSqlBuilder(System.Data.DataSqlBuilderOptions? options) { }
-        public override System.Data.SqlDialect Dialect { get; }
-        protected override string FalseBooleanLiteral { get; }
-        protected override bool LimitBeforeColumns { get; }
-        protected override string LimitKeyword { get; }
-        protected override int MaxInClauseValues { get; }
-        public override int MaxParametersPerCommand { get; }
-        public override int MaxRowsPerInsert { get; }
-        public override string ParameterPrefix { get; }
-        protected override string TrueBooleanLiteral { get; }
-        protected override void AppendPaging(System.Text.StringBuilder sql, string? skip, string? take, bool hasOrderBy) { }
-        public override System.Data.SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
-            where TData :  class { }
-        public override string QuoteIdentifier(string identifier) { }
-        protected override string TranslateBitwiseXor(string left, string right) { }
-        protected override string TranslateDateAdd(System.Data.SqlDateInterval interval, string operand, string amount) { }
-        protected override string TranslateDatePart(System.Data.SqlDatePart part, string operand) { }
-        protected override string TranslateDateTruncate(string operand) { }
-        protected override string TranslateInCollection(string column, System.Collections.Generic.IReadOnlyList<object?> values, System.Type elementType, System.Data.DataSqlBuilderBase.ColumnBinding? targetColumn, string? tableTypeName, bool requireProviderBinding, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateIndexOf(string operand, string search) { }
-        protected override string TranslateMathFunction(string methodName, System.Collections.Generic.IReadOnlyList<string> arguments) { }
-        protected override string TranslateStringContains(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringEndsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateStringLength(string operand) { }
-        protected override string TranslateStringStartsWith(System.Linq.Expressions.MethodCallExpression methodCall, System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.DataSqlBuilderBase.TableBinding> bindings, System.Collections.Generic.List<System.Data.SqlParameter> parameters) { }
-        protected override string TranslateSubstring(string operand, string oneBasedStart, string? length) { }
-        protected override string TranslateTrim(string operand) { }
-        protected override string TranslateTrim(string operand, string characters, int count) { }
     }
     public class PostgreSqlDialect : System.Data.SqlDialectDefinition
     {

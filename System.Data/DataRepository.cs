@@ -204,12 +204,13 @@ public class DataRepository<TData>(
 
 		// The page carries its total in a COUNT(*) OVER() column, read on the first row. DISTINCT and GROUP BY change
 		// what a row is, and a compiled query keeps its prepared SQL: those count separately, before the page is read.
-		bool totalInRow = _sqlBuilder is DataSqlBuilderBase
+		DataSqlBuilder? builder = _sqlBuilder as DataSqlBuilder;
+		bool totalInRow = builder is not null
 			&& query is not IBoundDataQuery<TData, TResult>
 			&& !query.IsDistinct
 			&& query.GroupBy.Count == 0;
 		SqlQueryResult selectResult = totalInRow
-			? ((DataSqlBuilderBase)_sqlBuilder).BuildSelectWithTotal(query)
+			? builder!.BuildSelectWithTotal(query)
 			: BuildSelect(query);
 
 		// The page reader and a COUNT are two commands on one connection. Without MARS a provider cannot run them at
@@ -563,7 +564,7 @@ public class DataRepository<TData>(
 		}
 
 		// The built-in builders split the batch to stay within the database's parameter and row limits.
-		SqlQueryResult[] statements = _sqlBuilder is DataSqlBuilderBase builder
+		SqlQueryResult[] statements = _sqlBuilder is DataSqlBuilder builder
 			? [.. builder.BuildInsertBatches(dataList)]
 			: [_sqlBuilder.BuildInsertBatch(dataList)];
 

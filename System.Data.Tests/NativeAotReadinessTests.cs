@@ -7,7 +7,7 @@ namespace System.Data.Tests;
 public sealed class NativeAotReadinessTests
 {
 	[Theory]
-	[InlineData(typeof(DataSqlBuilderBase))]
+	[InlineData(typeof(DataSqlBuilder))]
 	[InlineData(typeof(MsDataSqlBuilder))]
 	[InlineData(typeof(MyDataSqlBuilder))]
 	[InlineData(typeof(OracleDataSqlBuilder))]

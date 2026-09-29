@@ -14,260 +14,31 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
-using System.Reflection;
-using System.Text;
-
 namespace System.Data;
 
 /// <summary>
-/// Provides a MySQL implementation of <see cref="IDataSqlBuilder"/>.
+/// The MySQL builder: a <see cref="DataSqlBuilder"/> over <see cref="SqlDialectDefinition.MySql"/>.
 /// </summary>
 /// <remarks>
-/// <para>
-/// This implementation generates MySQL compatible queries with:
-/// <list type="bullet">
-/// <item>Backtick identifier quoting (`TableName`)</item>
-/// <item>@ parameter prefix (for MySqlConnector)</item>
-/// <item>LIMIT/OFFSET for pagination</item>
-/// </list>
-/// </para>
+/// To adjust the SQL it writes, derive from the dialect's definition and pass it to
+/// <see cref="DataSqlBuilder(SqlDialectDefinition, DataSqlBuilderOptions?)"/>.
 /// </remarks>
-public sealed class MyDataSqlBuilder : DataSqlBuilderBase
+public sealed class MyDataSqlBuilder : DataSqlBuilder
 {
 	/// <summary>
 	/// Initializes a new instance using <see cref="DataSqlBuilderOptions"/> defaults.
 	/// </summary>
 	public MyDataSqlBuilder()
+		: this(null)
 	{
 	}
 
 	/// <summary>
 	/// Initializes a new instance with explicit translation options.
 	/// </summary>
-	/// <param name="options">The options governing translation.</param>
+	/// <param name="options">The options governing translation. When <see langword="null"/>, defaults are used.</param>
 	public MyDataSqlBuilder(DataSqlBuilderOptions? options)
-		: base(options)
+		: base(SqlDialectDefinition.MySql, options)
 	{
-	}
-
-	/// <inheritdoc />
-	public override SqlDialect Dialect => SqlDialect.MySql;
-
-	/// <inheritdoc />
-	public override string ParameterPrefix => "@";
-
-	/// <inheritdoc />
-	/// <remarks>MySQL's <c>CONCAT</c> yields NULL for a NULL argument; <c>CONCAT_WS</c> skips it, as C# does.</remarks>
-	protected override string TranslateConcat(string left, string right) => $"CONCAT_WS('', {left}, {right})";
-
-	/// <inheritdoc />
-	protected override string LimitKeyword => "LIMIT";
-
-	/// <inheritdoc />
-	protected override bool LimitBeforeColumns => false;
-
-	/// <inheritdoc />
-	protected override string TranslateStringLength(string operand) => $"CHAR_LENGTH({operand})";
-
-	/// <inheritdoc />
-	protected override string TranslateIndexOf(string operand, string search)
-		=> $"(LOCATE({search}, {operand}) - 1)";
-
-	/// <inheritdoc />
-	protected override string TranslateTrim(string operand) => $"TRIM({operand})";
-
-	/// <inheritdoc />
-	/// <remarks>MySQL's <c>TRIM</c> removes a string, not a set of characters: only a single character is exact.</remarks>
-	protected override string TranslateTrim(string operand, string characters, int count) =>
-		$"TRIM(BOTH {SingleTrimCharacter(characters, count)} FROM {operand})";
-
-	/// <inheritdoc />
-	protected override string TranslateTrimStart(string operand, string characters, int count) =>
-		$"TRIM(LEADING {SingleTrimCharacter(characters, count)} FROM {operand})";
-
-	/// <inheritdoc />
-	protected override string TranslateTrimEnd(string operand, string characters, int count) =>
-		$"TRIM(TRAILING {SingleTrimCharacter(characters, count)} FROM {operand})";
-
-	/// <inheritdoc />
-	protected override string EscapeStringLiteral(string value)
-	{
-		ArgumentNullException.ThrowIfNull(value);
-		return value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("'", "''", StringComparison.Ordinal);
-	}
-
-	private static string SingleTrimCharacter(string characters, int count) => count == 1
-		? characters
-		: throw new NotSupportedException("MySQL trims a single character only: trimming a set of characters has no exact translation.");
-
-	/// <inheritdoc />
-	/// <remarks>
-	/// <c>DAYOFWEEK</c> is 1 = Sunday, hence the <c>- 1</c> to match the CLR's <see cref="DayOfWeek"/>.
-	/// <c>WEEKDAY</c> is 0 = Monday and is the wrong function here.
-	/// </remarks>
-	protected override string TranslateDatePart(SqlDatePart part, string operand) => part switch
-	{
-		SqlDatePart.Year => $"YEAR({operand})",
-		SqlDatePart.Month => $"MONTH({operand})",
-		SqlDatePart.Day => $"DAYOFMONTH({operand})",
-		SqlDatePart.Hour => $"HOUR({operand})",
-		SqlDatePart.Minute => $"MINUTE({operand})",
-		SqlDatePart.Second => $"SECOND({operand})",
-		SqlDatePart.Millisecond => $"(MICROSECOND({operand}) DIV 1000)",
-		SqlDatePart.DayOfYear => $"DAYOFYEAR({operand})",
-		SqlDatePart.DayOfWeek => $"(DAYOFWEEK({operand}) - 1)",
-		SqlDatePart.Quarter => $"QUARTER({operand})",
-		_ => throw new NotSupportedException($"Date part '{part}' is not supported.")
-	};
-
-	/// <inheritdoc />
-	protected override string TranslateDateTruncate(string operand) => $"DATE({operand})";
-
-	/// <inheritdoc />
-	protected override string TranslateDateAdd(SqlDateInterval interval, string operand, string amount)
-	{
-		string unit = interval switch
-		{
-			SqlDateInterval.Year => "YEAR",
-			SqlDateInterval.Month => "MONTH",
-			SqlDateInterval.Day => "DAY",
-			SqlDateInterval.Hour => "HOUR",
-			SqlDateInterval.Minute => "MINUTE",
-			SqlDateInterval.Second => "SECOND",
-			SqlDateInterval.Millisecond => "MICROSECOND",
-			_ => throw new NotSupportedException($"Date interval '{interval}' is not supported.")
-		};
-
-		string value = interval == SqlDateInterval.Millisecond ? $"({amount}) * 1000" : amount;
-		return $"DATE_ADD({operand}, INTERVAL {value} {unit})";
-	}
-
-	/// <inheritdoc />
-	/// <remarks>MySQL has no IN-list limit of its own; <c>max_allowed_packet</c> governs.</remarks>
-	protected override int MaxInClauseValues => 10000;
-
-	/// <inheritdoc />
-	public override string QuoteIdentifier(string identifier)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
-
-		// Remove any existing backticks, then escape an inner backtick so the identifier cannot end early.
-		identifier = identifier.Trim('`').Replace("`", "``", StringComparison.Ordinal);
-		return $"`{identifier}`";
-	}
-
-	/// <inheritdoc />
-	protected override void AppendPaging(StringBuilder sql, string? skip, string? take, bool hasOrderBy)
-	{
-		// MySQL uses LIMIT/OFFSET
-		// Note: MySQL requires LIMIT when using OFFSET
-		if (take is not null || skip is not null)
-		{
-			if (take is not null)
-			{
-				sql.Append(CultureInfo.InvariantCulture, $" LIMIT {take}");
-			}
-			else if (skip is not null)
-			{
-				// MySQL requires LIMIT when using OFFSET, use a very large number
-				sql.Append(" LIMIT 18446744073709551615");
-			}
-
-			if (skip is not null && !IsZeroPagingValue(skip))
-			{
-				sql.Append(CultureInfo.InvariantCulture, $" OFFSET {skip}");
-			}
-		}
-	}
-
-	/// <inheritdoc />
-	public override SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
-	{
-		ArgumentNullException.ThrowIfNull(data);
-
-		// MySQL has no RETURNING; LAST_INSERT_ID() is per connection, so it reads this insert's key.
-		IdentityInsert insert = PrepareIdentityInsert(data);
-		return new SqlQueryResult(
-			$"INSERT INTO {insert.Table} {insert.Columns} VALUES {insert.Values}; SELECT LAST_INSERT_ID();",
-			insert.Parameters);
-	}
-
-	/// <inheritdoc />
-	public override int MaxParametersPerCommand => 65535;
-
-	/// <inheritdoc />
-	public override int MaxRowsPerInsert => int.MaxValue;
-
-	/// <summary>
-	/// Translates string.Contains to MySQL LIKE with escape handling.
-	/// </summary>
-	protected override string TranslateStringContains(
-		Linq.Expressions.MethodCallExpression methodCall,
-		IReadOnlyDictionary<Linq.Expressions.ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
-	{
-		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
-		string column = TranslateExpression(columnExpr, bindings, parameters);
-		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
-		bool caseInsensitive = IsCaseInsensitive(comparison);
-		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}%", parameters);
-		return caseInsensitive
-			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: comparison == StringComparison.Ordinal
-				? $"({column} COLLATE utf8mb4_bin LIKE {paramRef})"
-				: $"({column} LIKE {paramRef})";
-	}
-
-	/// <summary>
-	/// Translates string.StartsWith to MySQL LIKE with escape handling.
-	/// </summary>
-	protected override string TranslateStringStartsWith(
-		Linq.Expressions.MethodCallExpression methodCall,
-		IReadOnlyDictionary<Linq.Expressions.ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
-	{
-		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
-		string column = TranslateExpression(columnExpr, bindings, parameters);
-		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
-		bool caseInsensitive = IsCaseInsensitive(comparison);
-		string paramRef = AddPatternParameter(valueExpr, static value => $"{EscapeLikePattern(value)}%", parameters);
-		return caseInsensitive
-			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: comparison == StringComparison.Ordinal
-				? $"({column} COLLATE utf8mb4_bin LIKE {paramRef})"
-				: $"({column} LIKE {paramRef})";
-	}
-
-	/// <summary>
-	/// Translates string.EndsWith to MySQL LIKE with escape handling.
-	/// </summary>
-	protected override string TranslateStringEndsWith(
-		Linq.Expressions.MethodCallExpression methodCall,
-		IReadOnlyDictionary<Linq.Expressions.ParameterExpression, TableBinding> bindings,
-		List<SqlParameter> parameters)
-	{
-		(Linq.Expressions.Expression? columnExpr, Linq.Expressions.Expression? valueExpr) = GetStringMethodOperands(methodCall);
-		string column = TranslateExpression(columnExpr, bindings, parameters);
-		StringComparison? comparison = ExtractStringComparisonArgument(methodCall);
-		bool caseInsensitive = IsCaseInsensitive(comparison);
-		string paramRef = AddPatternParameter(valueExpr, static value => $"%{EscapeLikePattern(value)}", parameters);
-		return caseInsensitive
-			? $"(LOWER({column}) LIKE LOWER({paramRef}))"
-			: comparison == StringComparison.Ordinal
-				? $"({column} COLLATE utf8mb4_bin LIKE {paramRef})"
-				: $"({column} LIKE {paramRef})";
-	}
-
-	/// <summary>
-	/// Escapes special characters in a LIKE pattern for MySQL.
-	/// </summary>
-	private static string EscapeLikePattern(string value)
-	{
-		return value
-			.Replace("\\", "\\\\", StringComparison.Ordinal)
-			.Replace("%", "\\%", StringComparison.Ordinal)
-			.Replace("_", "\\_", StringComparison.Ordinal);
 	}
 }

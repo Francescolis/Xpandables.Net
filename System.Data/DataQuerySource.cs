@@ -19,7 +19,6 @@ using System.Globalization;
 
 namespace System.Data;
 
-#pragma warning disable CA1002 // Do not expose generic lists - the builder's parameter list is shared with DataSqlBuilderBase, which exposes it the same way
 
 /// <summary>
 /// The <c>FROM</c> source of a query when it is not the entity's own table: a table or view, a
@@ -107,23 +106,23 @@ public abstract class DataQuerySource
 	}
 
 	/// <summary>
-	/// Renders the source as the operand of <c>FROM</c>, appending any parameter it needs.
+	/// Writes the source as the operand of <c>FROM</c>, declaring any parameter it needs.
 	/// </summary>
-	/// <param name="builder">The builder producing the statement; supplies quoting, parameter naming and subquery translation.</param>
-	/// <param name="parameters">The statement's parameters, appended to in place.</param>
-	protected internal abstract string Render(DataSqlBuilderBase builder, List<SqlParameter> parameters);
+	/// <param name="builder">The builder producing the statement; supplies quoting, parameters and subquery translation.</param>
+	/// <param name="writer">The statement.</param>
+	internal abstract void Render(DataSqlBuilder builder, SqlWriter writer);
 
 	private sealed class TableSource(string name, string? schema) : DataQuerySource
 	{
-		protected internal override string Render(DataSqlBuilderBase builder, List<SqlParameter> parameters) =>
-			schema is null
+		internal override void Render(DataSqlBuilder builder, SqlWriter writer) =>
+			writer.Write(schema is null
 				? builder.QuoteIdentifier(name)
-				: $"{builder.QuoteIdentifier(schema)}.{builder.QuoteIdentifier(name)}";
+				: $"{builder.QuoteIdentifier(schema)}.{builder.QuoteIdentifier(name)}");
 	}
 
 	private sealed class RawSource(FormattableString sql, bool parenthesize) : DataQuerySource
 	{
-		protected internal override string Render(DataSqlBuilderBase builder, List<SqlParameter> parameters)
+		internal override void Render(DataSqlBuilder builder, SqlWriter writer)
 		{
 			object?[] arguments = sql.GetArguments();
 			var references = new object[arguments.Length];
@@ -136,18 +135,22 @@ public abstract class DataQuerySource
 						"fixed when the query is compiled. Use DataQuerySource.Subquery(IDataQuery) with the slot instead.");
 				}
 
-				references[i] = builder.AddSourceParameter(arguments[i], parameters);
+				references[i] = DataSqlBuilder.AddSourceParameter(arguments[i], writer);
 			}
 
 			string text = string.Format(CultureInfo.InvariantCulture, sql.Format, references);
-			return parenthesize ? $"({text})" : text;
+			writer.Write(parenthesize ? $"({text})" : text);
 		}
 	}
 
 	private sealed class QuerySource<TData, TResult>(IDataQuery<TData, TResult> query) : DataQuerySource
 		where TData : class
 	{
-		protected internal override string Render(DataSqlBuilderBase builder, List<SqlParameter> parameters) =>
-			$"({builder.BuildSelectInto(query, parameters)})";
+		internal override void Render(DataSqlBuilder builder, SqlWriter writer)
+		{
+			writer.Write('(');
+			builder.WriteSelectInto(query, writer);
+			writer.Write(')');
+		}
 	}
 }
