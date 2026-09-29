@@ -345,9 +345,10 @@ DataQuery ──▶ DataSqlBuilder ──writes──▶ SqlWriter (one buffer p
 - A hook receives its operands as `SqlFragment`s. The first `writer.Write(fragment)` translates the operand in place; a
   later one copies the text already written, so a hook can repeat an operand (NULL-safe comparisons, `COALESCE(x, '')`)
   without translating it twice or declaring its parameters twice.
-- Every statement is written once, from start to end, into one `SqlWriter`: no translated piece is copied into the one
-  enclosing it, so building a statement costs time linear in its size. Parameters are named as their placeholders are
-  written.
+- Every statement is written from start to end into one `SqlWriter`: no translated piece is copied into the one
+  enclosing it, and text folded away (with its parameters) is discarded once. The column list of a `SELECT` is written,
+  cut and rewritten once, so building a statement still costs time linear in its size. Parameters are named as their
+  placeholders are written.
 - `DataQueryBuilder<TData>` is immutable; its predicate calls are merged when the query is built.
 
 **Example: paging**

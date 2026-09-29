@@ -7,11 +7,7 @@ internal static class Writers
 {
 	private const BindingFlags Internal = BindingFlags.Instance | BindingFlags.NonPublic;
 
-	public static SqlWriter Create(string prefix = "@") =>
-		(SqlWriter)Activator.CreateInstance(typeof(SqlWriter), Internal, null, [prefix], null)!;
-
-	public static SqlFragment Literal(SqlWriter writer, string text) =>
-		(SqlFragment)typeof(SqlWriter).GetMethod("Literal", Internal)!.Invoke(writer, [text])!;
+	public static SqlWriter Create(SqlDialectDefinition? definition = null) => new(definition ?? SqlDialectDefinition.SqlServer);
 
 	public static SqlFragment Defer(SqlWriter writer, Action<SqlWriter> render) =>
 		(SqlFragment)typeof(SqlWriter).GetMethod("Defer", Internal)!.Invoke(writer, [render])!;
@@ -21,6 +17,16 @@ internal static class Writers
 
 	public static long Appended() =>
 		(long)typeof(SqlWriter).GetProperty("AppendedCharacters", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+	public static long DiscardVisits() =>
+		(long)typeof(SqlWriter).GetProperty("DiscardVisits", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+	/// <summary>Returns an action that discards everything written after this point, text and parameters.</summary>
+	public static Action MarkForDiscard(SqlWriter writer)
+	{
+		object mark = typeof(SqlWriter).GetProperty("Position", Internal)!.GetValue(writer)!;
+		return () => typeof(SqlWriter).GetMethod("DiscardTo", Internal)!.Invoke(writer, [mark]);
+	}
 
 	public static SqlValueSet ValueSet(IReadOnlyList<object?> values, bool requireProviderBinding = false, string? tableTypeName = null) =>
 		(SqlValueSet)Activator.CreateInstance(
@@ -85,13 +91,40 @@ public sealed class SqlWriterTests
 	}
 
 	[Fact]
-	public void Literal_Zero_IsZero()
+	public void Literal_Zero_IsLiteralZero()
 	{
 		SqlWriter writer = Writers.Create();
 
-		Assert.True(Writers.Literal(writer, "0").IsZero);
-		Assert.False(Writers.Literal(writer, "10").IsZero);
-		Assert.False(Writers.Defer(writer, w => w.Write("0")).IsZero);
+		Assert.True(writer.Literal("0").IsLiteralZero);
+		Assert.False(writer.Literal("10").IsLiteralZero);
+		Assert.False(Writers.Defer(writer, w => w.Write("0")).IsLiteralZero);
+	}
+
+	[Fact]
+	public void PublicConstructor_AndLiteral()
+	{
+		var writer = new SqlWriter(SqlDialectDefinition.PostgreSql);
+
+		writer.Write(writer.Literal("a"));
+
+		Assert.Equal("a", writer.ToString());
+	}
+
+	[Fact]
+	public void Discard_IsLinear()
+	{
+		SqlWriter writer = Writers.Create();
+		long before = Writers.DiscardVisits();
+
+		for (int i = 0; i < 10_000; i++)
+		{
+			Action discard = Writers.MarkForDiscard(writer);
+			writer.Write(Writers.Defer(writer, w => w.Write("x")));
+			discard();
+		}
+
+		Assert.InRange(Writers.DiscardVisits() - before, 0, 20_000);
+		Assert.Equal(string.Empty, writer.ToString());
 	}
 
 	[Fact]
@@ -99,7 +132,7 @@ public sealed class SqlWriterTests
 	{
 		SqlWriter first = Writers.Create();
 		SqlWriter second = Writers.Create();
-		SqlFragment fragment = Writers.Literal(first, "x");
+		SqlFragment fragment = first.Literal("x");
 
 		Assert.Throws<ArgumentException>(() => second.Write(fragment));
 	}
@@ -108,10 +141,10 @@ public sealed class SqlWriterTests
 	public void WriteInLists_BatchesAndCopiesTheColumn()
 	{
 		SqlWriter batched = Writers.Create();
-		batched.WriteInLists(Writers.Literal(batched, "c"), Writers.ValueSet([1, 2, 3]), 2);
+		batched.WriteInLists(batched.Literal("c"), Writers.ValueSet([1, 2, 3]), 2);
 
 		SqlWriter single = Writers.Create();
-		single.WriteInLists(Writers.Literal(single, "c"), Writers.ValueSet([1, 2, 3]), 5);
+		single.WriteInLists(single.Literal("c"), Writers.ValueSet([1, 2, 3]), 5);
 
 		Assert.Equal("((c IN (@p0, @p1)) OR (c IN (@p2)))", batched.ToString());
 		Assert.Equal("(c IN (@p0, @p1, @p2))", single.ToString());

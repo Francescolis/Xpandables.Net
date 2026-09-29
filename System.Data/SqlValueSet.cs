@@ -53,6 +53,12 @@ public sealed class SqlValueSet
 	/// </summary>
 	public bool RequireProviderBinding { get; }
 
-	/// <summary>Creates the parameter of one value, typed like the column (an enum on a text column is bound by name).</summary>
-	internal SqlParameter CreateParameter(string name, object? value) => _createParameter(name, value);
+	/// <summary>
+	/// Creates the parameter of one value, typed like the column (an enum on a text column is bound by name). A dialect that
+	/// writes the set its own way creates each value's parameter here, inside <see cref="SqlWriter.WriteParameter"/>.
+	/// </summary>
+	/// <param name="name">The parameter name <see cref="SqlWriter.WriteParameter"/> gave.</param>
+	/// <param name="value">One of <see cref="Values"/>.</param>
+	/// <returns>The parameter.</returns>
+	public SqlParameter CreateParameter(string name, object? value) => _createParameter(name, value);
 }

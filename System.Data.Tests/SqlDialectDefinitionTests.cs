@@ -15,8 +15,8 @@ public sealed class SqlDialectDefinitionTests
 	private static string Write(string dialect, Action<SqlDialectDefinition, SqlWriter, Func<string, SqlFragment>> write)
 	{
 		SqlDialectDefinition definition = Definition(dialect);
-		SqlWriter writer = Writers.Create(definition.ParameterPrefix);
-		write(definition, writer, text => Writers.Literal(writer, text));
+		SqlWriter writer = Writers.Create(definition);
+		write(definition, writer, text => writer.Literal(text));
 		return writer.ToString();
 	}
 
@@ -66,7 +66,7 @@ public sealed class SqlDialectDefinitionTests
 
 	[Theory]
 	[InlineData("Ms", "20", "10", false, " ORDER BY (SELECT NULL) OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY")]
-	[InlineData("Ms", null, "10", true, "")]
+	[InlineData("Ms", null, "10", true, " OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")]
 	[InlineData("Postgre", "0", "10", false, " LIMIT 10")]
 	[InlineData("My", "20", null, false, " LIMIT 18446744073709551615 OFFSET 20")]
 	[InlineData("Oracle", null, "10", false, " ORDER BY NULL OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY")]
@@ -120,7 +120,7 @@ public sealed class SqlDialectDefinitionTests
 	public void InsertWithIdentity(string dialect, string expected)
 	{
 		SqlDialectDefinition definition = Definition(dialect);
-		SqlWriter writer = Writers.Create(definition.ParameterPrefix);
+		SqlWriter writer = Writers.Create(definition);
 
 		definition.WriteInsertWithIdentity(writer, new SqlIdentityInsert("t", "(c)", "(v)", "id", typeof(int)));
 		SqlQueryResult result = Writers.Result(writer);
@@ -183,8 +183,46 @@ public sealed class SqlDialectDefinitionTests
 
 	private static SqlQueryResult Membership(SqlDialectDefinition definition, DataSqlBuilderOptions options, bool requireProviderBinding)
 	{
-		SqlWriter writer = Writers.Create(definition.ParameterPrefix);
-		definition.WriteCollectionMembership(writer, Writers.Literal(writer, "c"), Writers.ValueSet([1, 2, 3], requireProviderBinding), options);
+		SqlWriter writer = Writers.Create(definition);
+		definition.WriteCollectionMembership(writer, writer.Literal("c"), Writers.ValueSet([1, 2, 3], requireProviderBinding), options);
 		return Writers.Result(writer);
+	}
+
+	[Fact]
+	public void LiteralZero() => Assert.True(new SqlWriter(SqlDialectDefinition.Sqlite).Literal("0").IsLiteralZero);
+
+	[Fact]
+	public void SqlServerTakeWithoutSkip() =>
+		Assert.EndsWith(
+			" ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY",
+			new DataSqlBuilder(new FetchOnlyDialect()).BuildSelect(DataQuery.For<GoldenOrder>().Take(5).Select(o => o.Id)).Sql,
+			StringComparison.Ordinal);
+
+	[Fact]
+	public void CustomMembership_CreatesTheColumnsParameters()
+	{
+		SqlQueryResult result = new DataSqlBuilder(new FirstValueDialect())
+			.BuildSelect(DataQuery.For<GoldenOrder>().Where(o => GoldenCasesStatuses.Contains(o.Stage)).Select(o => o.Id));
+
+		Assert.EndsWith("WHERE t0.\"Stage\" = @p0", result.Sql, StringComparison.Ordinal);
+		Assert.Equal("Active", Assert.Single(result.Parameters).Value);
+	}
+
+	private static readonly GoldenStatus[] GoldenCasesStatuses = [GoldenStatus.Active, GoldenStatus.Closed];
+
+	private sealed class FetchOnlyDialect : SqlServerDialect
+	{
+		public override bool LimitBeforeColumns => false;
+	}
+
+	private sealed class FirstValueDialect : SqliteDialect
+	{
+		public override void WriteCollectionMembership(SqlWriter writer, SqlFragment column, SqlValueSet values, DataSqlBuilderOptions options)
+		{
+			ArgumentNullException.ThrowIfNull(writer);
+			ArgumentNullException.ThrowIfNull(values);
+			object? first = values.Values[0];
+			writer.Write(column).Write(" = ").WriteParameter(name => values.CreateParameter(name, first));
+		}
 	}
 }

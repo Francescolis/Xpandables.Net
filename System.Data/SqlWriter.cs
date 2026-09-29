@@ -35,26 +35,35 @@ public sealed class SqlWriter
 	private static long _appendedCharacters;
 
 	[ThreadStatic]
+	private static long _discardVisits;
+
+	[ThreadStatic]
 	private static StringBuilder? _cachedText;
 
 	private readonly List<Entry> _fragments = [];
+
+	// The indexes of the written fragments, in the order they finished. A fragment finishes at the end of the text, and
+	// discarding cuts the text: the fragments a discard reaches are always the last ones finished.
+	private readonly List<int> _completed = [];
 	private StringBuilder _text;
 
-	internal SqlWriter(string parameterPrefix)
-		: this(parameterPrefix, [])
+	/// <summary>Initializes a writer for one statement of the dialect <paramref name="definition"/>.</summary>
+	/// <param name="definition">The dialect whose parameter prefix the writer uses.</param>
+	/// <exception cref="ArgumentNullException"><paramref name="definition"/> is <see langword="null"/>.</exception>
+	public SqlWriter(SqlDialectDefinition definition)
 	{
-	}
-
-	internal SqlWriter(string parameterPrefix, List<SqlParameter> parameters)
-	{
-		ParameterPrefix = parameterPrefix;
-		Parameters = parameters;
+		ArgumentNullException.ThrowIfNull(definition);
+		ParameterPrefix = definition.ParameterPrefix;
+		Parameters = [];
 		_text = _cachedText ?? new StringBuilder(256);
 		_cachedText = null;
 	}
 
 	/// <summary>The characters appended by every writer of the current thread: read by the tests, through reflection, to prove the linear build.</summary>
 	internal static long AppendedCharacters => _appendedCharacters;
+
+	/// <summary>The fragments every discard of the current thread visited: read by the tests, through reflection, to prove discards linear.</summary>
+	internal static long DiscardVisits => _discardVisits;
 
 	internal string ParameterPrefix { get; }
 
@@ -128,6 +137,7 @@ public sealed class SqlWriter
 		}
 
 		_fragments[fragment.Index] = entry with { Start = start, Length = _text.Length - start };
+		_completed.Add(fragment.Index);
 		return this;
 	}
 
@@ -190,7 +200,15 @@ public sealed class SqlWriter
 		return this;
 	}
 
-	internal SqlFragment Literal(string text) => Add(new Entry(text, null, NotWritten, 0));
+	/// <summary>Creates a fragment of fixed text, written where the fragment is written.</summary>
+	/// <param name="text">The SQL text of the fragment.</param>
+	/// <returns>The fragment.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+	public SqlFragment Literal(string text)
+	{
+		ArgumentNullException.ThrowIfNull(text);
+		return Add(new Entry(text, null, NotWritten, 0));
+	}
 
 	internal SqlFragment Defer(Action<SqlWriter> render) => Add(new Entry(null, render, NotWritten, 0));
 
@@ -302,12 +320,19 @@ public sealed class SqlWriter
 
 	private void DiscardFrom(int position)
 	{
-		for (int i = 0; i < _fragments.Count; i++)
+		// Finished fragments end in increasing order, so the ones the cut reaches are on top: each is visited once.
+		while (_completed.Count > 0)
 		{
-			if (_fragments[i].Start >= position || (_fragments[i].Start >= 0 && _fragments[i].Start + _fragments[i].Length > position))
+			int index = _completed[^1];
+			Entry entry = _fragments[index];
+			if (entry.Start < position && entry.Start + entry.Length <= position)
 			{
-				_fragments[i] = _fragments[i] with { Start = Discarded };
+				return;
 			}
+
+			_fragments[index] = entry with { Start = Discarded };
+			_completed.RemoveAt(_completed.Count - 1);
+			_discardVisits++;
 		}
 	}
 

@@ -34,7 +34,7 @@ public readonly struct SqlFragment : IEquatable<SqlFragment>
 	internal int Index { get; }
 
 	/// <summary>Gets whether the fragment is the literal <c>0</c>: a paging value written in the query, not a parameter.</summary>
-	public bool IsZero => Owner is not null && Owner.IsZeroLiteral(Index);
+	public bool IsLiteralZero => Owner is not null && Owner.IsZeroLiteral(Index);
 
 	/// <inheritdoc/>
 	public bool Equals(SqlFragment other) => ReferenceEquals(Owner, other.Owner) && Index == other.Index;

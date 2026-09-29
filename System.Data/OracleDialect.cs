@@ -76,7 +76,7 @@ public class OracleDialect : SqlDialectDefinition
 			writer.Write(" ORDER BY NULL");
 		}
 
-		if (skip is SqlFragment offset && !offset.IsZero)
+		if (skip is SqlFragment offset && !offset.IsLiteralZero)
 		{
 			writer.Write(" OFFSET ").Write(offset).Write(" ROWS");
 		}

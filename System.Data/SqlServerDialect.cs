@@ -57,8 +57,9 @@ public class SqlServerDialect : SqlDialectDefinition
 	{
 		ArgumentNullException.ThrowIfNull(writer);
 
-		// A limit without an offset is TOP, written before the columns. OFFSET/FETCH requires an ORDER BY clause.
-		if (skip is not SqlFragment offset)
+		// A limit without an offset is TOP, written before the columns, unless a derived dialect turned TOP off: it is then
+		// OFFSET 0 … FETCH. OFFSET/FETCH requires an ORDER BY clause.
+		if (skip is null && take is null)
 		{
 			return;
 		}
@@ -68,7 +69,9 @@ public class SqlServerDialect : SqlDialectDefinition
 			writer.Write(" ORDER BY (SELECT NULL)");
 		}
 
-		writer.Write(" OFFSET ").Write(offset).Write(" ROWS");
+		writer.Write(" OFFSET ");
+		_ = skip is SqlFragment offset ? writer.Write(offset) : writer.Write('0');
+		writer.Write(" ROWS");
 		if (take is SqlFragment fetch)
 		{
 			writer.Write(" FETCH NEXT ").Write(fetch).Write(" ROWS ONLY");

@@ -1292,7 +1292,7 @@ namespace System.Data
     }
     public readonly struct SqlFragment : System.IEquatable<System.Data.SqlFragment>
     {
-        public bool IsZero { get; }
+        public bool IsLiteralZero { get; }
         public bool Equals(System.Data.SqlFragment other) { }
         public override bool Equals(object? obj) { }
         public override int GetHashCode() { }
@@ -1399,9 +1399,12 @@ namespace System.Data
         public bool RequireProviderBinding { get; }
         public string? TableTypeName { get; }
         public System.Collections.Generic.IReadOnlyList<object?> Values { get; }
+        public System.Data.SqlParameter CreateParameter(string name, object? value) { }
     }
     public sealed class SqlWriter
     {
+        public SqlWriter(System.Data.SqlDialectDefinition definition) { }
+        public System.Data.SqlFragment Literal(string text) { }
         public override string ToString() { }
         public System.Data.SqlWriter Write(System.Data.SqlFragment fragment) { }
         public System.Data.SqlWriter Write(char value) { }

@@ -73,7 +73,7 @@ public class MySqlDialect : SqlDialectDefinition
 			writer.Write(" LIMIT 18446744073709551615");
 		}
 
-		if (skip is SqlFragment offset && !offset.IsZero)
+		if (skip is SqlFragment offset && !offset.IsLiteralZero)
 		{
 			writer.Write(" OFFSET ").Write(offset);
 		}

@@ -70,7 +70,7 @@ public class PostgreSqlDialect : SqlDialectDefinition
 			writer.Write(" LIMIT ").Write(fetch);
 		}
 
-		if (skip is SqlFragment offset && !offset.IsZero)
+		if (skip is SqlFragment offset && !offset.IsLiteralZero)
 		{
 			writer.Write(" OFFSET ").Write(offset);
 		}

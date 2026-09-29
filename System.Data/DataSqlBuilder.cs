@@ -378,7 +378,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		return w.ToResult();
 	}
 
-	private SqlWriter NewWriter() => new(Definition.ParameterPrefix);
+	private SqlWriter NewWriter() => new(Definition);
 
 	private void WriteSelect<TEntity, TResult>(
 		SqlWriter w,
