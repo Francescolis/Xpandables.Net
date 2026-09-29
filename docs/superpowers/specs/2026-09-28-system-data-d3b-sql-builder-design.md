@@ -164,12 +164,13 @@ exist.
 **The enum.**
 
 ```csharp
-public enum NullSemantics { CSharp = 0, Relational = 1 }
+public enum NullSemantics { Relational = 0, CSharp = 1 }
 // DataSqlBuilderOptions
-public NullSemantics NullSemantics { get; set; }   // default CSharp: today's default
+public NullSemantics NullSemantics { get; set; }   // default Relational: today's default SQL
 ```
 
-It replaces `bool UseRelationalNullSemantics` (removed; `true` ↔ `Relational`).
+It replaces `bool UseRelationalNullSemantics` (removed; `true` ↔ `CSharp`: the old option expanded comparisons to C#
+semantics when `true`, the opposite of what its name said — owner ruling, 2026-09-29).
 
 **Nullable enum names follow it.** For a nullable enum property `Status` compared through `ToString()`
 (`e.Status.ToString() == name`), with `CSharp` semantics the SQL matches what C# returns, since a null
@@ -230,7 +231,7 @@ parameter, which Oracle compares as NULL; the README documents this limit.
 | Change | Replacement |
 |---|---|
 | `DataSqlBuilderBase` removed | Derive a `SqlDialectDefinition` (or a built-in one) and use `new DataSqlBuilder(definition, options)` |
-| `DataSqlBuilderOptions.UseRelationalNullSemantics` removed | `NullSemantics = NullSemantics.Relational` |
+| `DataSqlBuilderOptions.UseRelationalNullSemantics` removed | `true` → `NullSemantics = NullSemantics.CSharp` |
 | `DataQueryBuilder<TData>` no longer mutates | Use the returned builder: `q = q.Where(…)` instead of `q.Where(…);` |
 | `Having` combines instead of replacing | Build the single HAVING you want, or accept the `AND` |
 | Oracle: `== ""`, `Contains("")` … results change | They now match C# (`''` is NULL on Oracle) |
