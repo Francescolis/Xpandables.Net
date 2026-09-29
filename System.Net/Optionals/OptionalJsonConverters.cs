@@ -17,6 +17,7 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Reflection;
 using System.Text.Json.Serialization;
 
 namespace System.Optionals;
@@ -48,11 +49,16 @@ public static class OptionalJsonConverters
 		}
 
 		// A module initializer runs before the first method of its module runs, not when one of its types is merely
-		// named: run the value type's module once, then look again. The type is marked only after the call returns, so a
-		// concurrent caller runs it too (it waits for the initializer to finish) instead of missing the registration.
+		// named: run the modules of the value type and of every type in it (Point? and List<Money> are declared by
+		// CoreLib, their arguments elsewhere) once, then look again. The type is marked only after the calls return, so
+		// a concurrent caller runs them too (each waits for its initializer to finish) instead of missing the registration.
 		if (!_probed.ContainsKey(valueType))
 		{
-			RuntimeHelpers.RunModuleConstructor(valueType.Module.ModuleHandle);
+			foreach (Module module in ModulesOf(valueType))
+			{
+				RuntimeHelpers.RunModuleConstructor(module.ModuleHandle);
+			}
+
 			_ = _probed.TryAdd(valueType, true);
 			if (_factories.TryGetValue(valueType, out factory))
 			{
@@ -61,5 +67,34 @@ public static class OptionalJsonConverters
 		}
 
 		return null;
+	}
+
+	/// <summary>The modules declaring <paramref name="type"/> and every type argument and array element type in it.</summary>
+	private static HashSet<Module> ModulesOf(Type type)
+	{
+		var modules = new HashSet<Module>();
+		var pending = new Stack<Type>([type]);
+		while (pending.TryPop(out Type? current))
+		{
+			if (!modules.Add(current.Module) && !current.IsGenericType && !current.HasElementType)
+			{
+				continue;
+			}
+
+			if (current.HasElementType)
+			{
+				pending.Push(current.GetElementType()!);
+			}
+
+			if (current.IsGenericType)
+			{
+				foreach (Type argument in current.GetGenericArguments())
+				{
+					pending.Push(argument);
+				}
+			}
+		}
+
+		return modules;
 	}
 }

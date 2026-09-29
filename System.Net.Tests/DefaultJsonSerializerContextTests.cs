@@ -14,6 +14,8 @@ public sealed class DefaultJsonSerializerContextTests
 			new DefaultJsonSerializerContext(new JsonSerializerOptions { Converters = { new OptionalJsonConverterFactory() } }));
 
 		Assert.Contains("TypeInfoResolverChain", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("ElementEntryContext.Default", exception.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("StateContext", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]

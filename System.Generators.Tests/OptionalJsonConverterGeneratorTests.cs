@@ -112,6 +112,55 @@ public sealed class OptionalJsonConverterGeneratorTests
 	}
 
 	[Fact]
+	public void NestedInGeneric_SkippedOrRegistered()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+			public sealed class Box<T>
+			{
+				public sealed class Node { }
+				public Optional<Node> Open { get; set; }
+			}
+			public sealed class Uses { public Optional<Box<int>.Node> Closed { get; set; } }
+			""");
+
+		Assert.Empty(run.Errors);
+		string output = run.Source(Registrations);
+		Assert.Contains("Register<global::App.Box<int>.Node>();", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("Box<T>", output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NestedInFileClass_Xoj001()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+			file sealed class Outer
+			{
+				public sealed class Inner { }
+				public Optional<Inner> Value { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XOJ001");
+		Assert.Empty(run.Sources);
+	}
+
+	[Fact]
+	public void WithoutTheRegistry_NothingEmitted()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"OldOptional",
+			[CSharpSyntaxTree.ParseText("namespace System.Optionals { public readonly struct Optional<T> { } } namespace App { public sealed class Money { } public sealed class Uses { public System.Optionals.Optional<Money> A; } }")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new OptionalJsonConverterGenerator()).RunGenerators(compilation);
+
+		Assert.Empty(driver.GetRunResult().Results[0].GeneratedSources);
+	}
+
+	[Fact]
 	public void NoOptionalType_NothingEmitted()
 	{
 		CSharpCompilation compilation = CSharpCompilation.Create(

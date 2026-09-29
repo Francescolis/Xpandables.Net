@@ -1142,6 +1142,53 @@ public sealed class ServiceRegistrationGeneratorTests
 	/// or a built ProjectReference actually has, as opposed to <see cref="Compilation.ToMetadataReference"/>'s
 	/// compilation-to-compilation (source) symbols.
 	/// </summary>
+	[Fact]
+	public void InternalsVisibleTo_TestProjectCallsTheLibrarysEntryPoint()
+	{
+		Compilation library = Run(CreateCompilation(
+			"Lib",
+			[ServiceStubs, """
+				[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Lib.Tests")]
+
+				namespace Lib;
+
+				public sealed class LibServices : System.Composition.IAddService
+				{
+					public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+					public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) { }
+				}
+				"""])).Output;
+		Compilation tests = Run(CreateCompilation(
+			"Lib.Tests",
+			["""
+				using Microsoft.Extensions.DependencyInjection;
+
+				namespace Lib.Tests;
+
+				public static class Uses
+				{
+					public static IServiceCollection Register(IServiceCollection services) => services.AddXServicesGenerated();
+				}
+				"""],
+			EmitToImageReference(library))).Output;
+
+		Assert.Empty(tests.GetDiagnostics().Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning));
+	}
+
+	[Fact]
+	public void Executable_GetsEmptyEntryPoints_LibraryDoesNot()
+	{
+		const string empty = "namespace App { public static class Nothing { public static void Main() { } } }";
+		CSharpCompilation library = CreateCompilation("Lib", [ServiceStubs, empty]);
+
+		(GeneratorDriverRunResult libraryResult, _) = Run(library);
+		(GeneratorDriverRunResult applicationResult, Compilation application) = Run(library.WithOptions(library.Options.WithOutputKind(OutputKind.ConsoleApplication)));
+
+		Assert.Empty(libraryResult.GeneratedTrees);
+		Assert.Contains("AddXServicesGenerated", GetSource(applicationResult, RegistrationHint), StringComparison.Ordinal);
+		Assert.Empty(application.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+	}
+
 	private static MetadataReference EmitToImageReference(Compilation compilation)
 	{
 		using var stream = new MemoryStream();
@@ -1157,12 +1204,13 @@ public sealed class ServiceRegistrationGeneratorTests
 			[.. GetReferences(), .. references],
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
+	// A library with nothing to register gets no entry point file: its text is then empty.
 	private static string GetSource(GeneratorDriverRunResult result, string hintName) =>
 		result.Results
 			.SelectMany(r => r.GeneratedSources)
-			.Single(s => s.HintName == hintName)
-			.SourceText
-			.ToString();
+			.SingleOrDefault(s => s.HintName == hintName)
+			.SourceText?
+			.ToString() ?? string.Empty;
 
 	/// <summary>
 	/// The output compilation has no errors anywhere and the generated files raise no warnings, so the generated

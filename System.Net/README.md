@@ -63,8 +63,9 @@ services.AddXJsonSerializerContext<MyJsonContext>();
 ### Service discovery (source-generated)
 
 Xpandables.Net brings Xpandables.Generators with it: there is nothing to install. The generated entry points
-(`AddXServicesGenerated`, `AddXCacheTypesGenerated`) always exist in a project that references Xpandables.Net, so the
-call compiles before the first `IAddService` or `[CacheType]` is declared.
+(`AddXServicesGenerated`, `AddXCacheTypesGenerated`) always exist in an application (an executable project), so the call
+compiles before the first `IAddService` or `[CacheType]` is declared; a library gets them only when it declares
+something to register (so a library and its `InternalsVisibleTo` test project never both carry an empty one).
 
 
 Every concrete `IAddService` implementation in the application and in referenced assemblies that depend on
@@ -619,6 +620,9 @@ Xpandables.Generators, which generates at compile time:
   argument or a `[JsonSerializable(typeof(Optional<X>))]`), registered from a module initializer. A `T` generated code
   cannot reach (a private nested or file-local type) is reported as warning `XOJ001`; register it yourself with
   `OptionalJsonConverters.Register<T>()`. The built-in value types (`int`, `long`, `Guid`, `DateTime`, …) need nothing.
+  An `Optional<T>` your code never names closed — the member `Optional<T> Item` of a generic `Page<T>` serialized as
+  `Page<Money>` — gets no converter: name it once (`[JsonSerializable(typeof(Optional<Money>))]`) or call
+  `OptionalJsonConverters.Register<Money>()` at startup.
 
 `XTryDecorate` builds decorators with `ActivatorUtilities`, annotated for the trimmer: that is how Microsoft's
 dependency injection activates every registered type, so it is as AOT-safe as the container itself.

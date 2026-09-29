@@ -394,8 +394,10 @@ with `MakeGenericType` and `Activator.CreateInstance`, behind a suppressed AOT w
 **Why.** The reflection path could fail under Native AOT for value types, so the same application behaved differently
 depending on how it was published.
 
-**Migration.** None for an `Optional<T>` named in a project that references Xpandables.Net. A `T` only ever reached by
-reflection, or reported as `XOJ001`, is registered with `OptionalJsonConverters.Register<T>()` at startup.
+**Migration.** None for an `Optional<T>` named in a project that references Xpandables.Net. An `Optional<T>` never named
+closed — a member `Optional<T>` of a generic type serialized as `Page<Money>` — or a `T` reported as `XOJ001` is
+registered with `OptionalJsonConverters.Register<T>()` at startup (or named once, for example in a
+`[JsonSerializable(typeof(Optional<Money>))]`).
 
 ### `DefaultJsonSerializerContext` requires a type-info resolver (Xpandables.Net)
 
@@ -405,13 +407,15 @@ The constructor throws `InvalidOperationException` when its `JsonSerializerOptio
 
 **Migration.** Add a source-generated context to the options: `options.TypeInfoResolverChain.Add(AppJsonContext.Default)`,
 plus `ResultJsonContext.Default`, `OptionalJsonContext.Default`, `ElementCollectionContext.Default` or
-`StateContext.Default` for the library types you serialize. To keep reflection-based JSON, set
+`ElementEntryContext.Default` for the library types you serialize. To keep reflection-based JSON, set
 `TypeInfoResolver = new DefaultJsonTypeInfoResolver()` explicitly.
 
 ### Xpandables.Net depends on Xpandables.Generators (Xpandables.Net)
 
 The package now brings Xpandables.Generators, so `AddXServicesGenerated`, `AddXCacheTypesGenerated` and the
-`Optional<T>` converter registrations are generated in every project that references Xpandables.Net.
+`Optional<T>` converter registrations are generated in every project that references Xpandables.Net. The service and
+cache-type entry points are emitted in every application, and in a library only when it declares something to register:
+an empty entry point in a library and another in its `InternalsVisibleTo` test project made the call ambiguous.
 
 **Migration.** Remove a `Xpandables.Generators` package reference added by hand for Xpandables.Net.
 

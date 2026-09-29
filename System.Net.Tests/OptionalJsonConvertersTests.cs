@@ -61,4 +61,15 @@ public sealed class OptionalJsonConvertersTests
 	[Fact]
 	public void Miss_RunsTheValueTypesModuleInitializer() =>
 		Assert.Equal(typeof(OptionalJsonConverter<>).MakeGenericType(typeof(Probed)), Create(typeof(Probed)).GetType());
+
+	[Fact]
+	public void Probe_CoversEveryConstituentModule()
+	{
+		var modules = (IEnumerable<System.Reflection.Module>)typeof(OptionalJsonConverters)
+			.GetMethod("ModulesOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+			.Invoke(null, [typeof(List<KeyValuePair<Probed, Registered[]>>)])!;
+
+		Assert.Contains(typeof(Probed).Module, modules);
+		Assert.Contains(typeof(List<>).Module, modules);
+	}
 }

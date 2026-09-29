@@ -43,6 +43,13 @@ public sealed partial class OptionalJsonConverterGenerator
 
 		public static OptionalTypeModel? Parse(GeneratorSyntaxContext context, CancellationToken cancellationToken)
 		{
+			// The registrations call OptionalJsonConverters: without it (an Optional<T> from another package) there is
+			// nothing to register with.
+			if (context.SemanticModel.Compilation.GetTypeByMetadataName("System.Optionals.OptionalJsonConverters") is null)
+			{
+				return null;
+			}
+
 			ISymbol? symbol = context.SemanticModel.GetSymbolInfo(context.Node, cancellationToken).Symbol
 				?? context.SemanticModel.GetTypeInfo(context.Node, cancellationToken).Type;
 			// typeof(Optional<>) names the unbound type: its argument is an error type, not a value type to register.
@@ -75,11 +82,13 @@ public sealed partial class OptionalJsonConverterGenerator
 			return new OptionalTypeModel(name, default);
 		}
 
+		// A type nested in an open generic type (Box<T>.Node) carries its container's type parameter too.
 		private static bool ContainsTypeParameter(ITypeSymbol type) => type switch
 		{
 			ITypeParameterSymbol or IErrorTypeSymbol => true,
 			IArrayTypeSymbol array => ContainsTypeParameter(array.ElementType),
-			INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter),
+			INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter)
+				|| (named.ContainingType is { } container && ContainsTypeParameter(container)),
 			_ => false,
 		};
 
@@ -87,10 +96,24 @@ public sealed partial class OptionalJsonConverterGenerator
 		private static bool IsReachable(ITypeSymbol type, Compilation compilation) => type switch
 		{
 			IArrayTypeSymbol array => IsReachable(array.ElementType, compilation),
-			INamedTypeSymbol named => !named.IsFileLocal
+			INamedTypeSymbol named => !IsFileLocal(named)
 				&& compilation.IsSymbolAccessibleWithin(named, compilation.Assembly)
 				&& named.TypeArguments.All(argument => IsReachable(argument, compilation)),
 			_ => true,
 		};
+
+		// Only a top-level type carries the file modifier: a type nested in a file-local type is as unreachable.
+		private static bool IsFileLocal(INamedTypeSymbol type)
+		{
+			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+			{
+				if (current.IsFileLocal)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 	}
 }

@@ -123,6 +123,9 @@
 - **Removed** the reflection fallback of `OptionalJsonConverterFactory` (`MakeGenericType`, `Activator.CreateInstance`)
   and its AOT-warning suppression: an unregistered `T` throws `NotSupportedException`.
 - **Changed** `DefaultJsonSerializerContext` throws when its options have no `TypeInfoResolver`.
+- **Changed** (Xpandables.Generators) the service and cache-type entry points are emitted in a library only when it
+  declares something to register (always in an application), so a library and its `InternalsVisibleTo` test project no
+  longer produce an ambiguous `AddXServicesGenerated` call.
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 

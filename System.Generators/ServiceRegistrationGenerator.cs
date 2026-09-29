@@ -360,17 +360,21 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// ordinal sort makes the output deterministic.
 		ServiceTypeInfo[] all = [.. types.Distinct().OrderBy(static t => t.FullyQualifiedName, StringComparer.Ordinal)];
 
-		if (known.AddService is not null)
+		// An application gets every entry point, so its documented call compiles before the first service exists. A
+		// library gets one only when it has something to register: an empty one in a library and another in its test
+		// project (InternalsVisibleTo) would make the call ambiguous (CS0121) in the test project.
+		bool executable = compilation.Options.OutputKind is not (OutputKind.DynamicallyLinkedLibrary or OutputKind.NetModule);
+		if (known.AddService is not null && (executable || all.Any(static t => t.Kind == ServiceKind.AddService)))
 		{
 			context.AddSource("Services.Registration.g.cs", EmitRegistration(all));
 		}
 
-		if (known.UseService is not null)
+		if (known.UseService is not null && (executable || all.Any(static t => t.Kind == ServiceKind.UseService)))
 		{
 			context.AddSource("Services.Pipeline.g.cs", EmitPipeline(all));
 		}
 
-		if (known.CacheTypeAttribute is not null)
+		if (known.CacheTypeAttribute is not null && (executable || all.Any(static t => t.Kind == ServiceKind.CacheType)))
 		{
 			context.AddSource("Services.CacheTypes.g.cs", EmitCacheTypes(SelectCacheTypes(all, context)));
 		}
