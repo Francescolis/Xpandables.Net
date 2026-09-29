@@ -1,0 +1,87 @@
+﻿using System.Events.Domain;
+using System.Events.DomainEvents;
+
+namespace System.Events.Tests;
+
+public sealed class AggregateBehaviorTests
+{
+	[Fact]
+	public void EventRaisedFromAHandler_GetsTheNextVersion_InCausalOrder()
+	{
+		var shop = new Cascade();
+		Guid id = Guid.CreateVersion7();
+
+		shop.Start(id);
+
+		long[] versions = [.. shop.GetUncommittedEvents().Select(@event => @event.StreamVersion)];
+		string[] kinds = [.. shop.GetUncommittedEvents().Select(@event => @event.GetType().Name)];
+		Assert.Equal([0L, 1L], versions);
+		Assert.Equal([nameof(CascadeStarted), nameof(CascadeFollowed)], kinds);
+		Assert.Equal(1, shop.StreamVersion);
+	}
+
+	[Fact]
+	public void AppendingWhileReplaying_Throws()
+	{
+		var shop = new Cascade();
+		Guid id = Guid.CreateVersion7();
+
+		Assert.Throws<InvalidOperationException>(() =>
+			shop.LoadFromHistory([new CascadeStarted { StreamId = id, StreamVersion = 0 }]));
+	}
+
+	[Fact]
+	public void ExpectedStreamVersion_IsThePersistedVersion()
+	{
+		var counter = new ProbeCounter();
+		Guid id = Guid.CreateVersion7();
+		counter.LoadFromHistory([new ProbeCounted { StreamId = id, StreamVersion = 0 }, new ProbeCounted { StreamId = id, StreamVersion = 1 }]);
+
+		counter.Increment(id);
+
+		Assert.Equal(2, counter.StreamVersion);
+		Assert.Equal(1, counter.ExpectedStreamVersion);
+		counter.MarkEventsAsCommitted();
+		Assert.Equal(2, counter.ExpectedStreamVersion);
+	}
+
+	[Fact]
+	public void AHandlerThatThrows_LeavesNoUncommittedEvent()
+	{
+		var failing = new Failing();
+
+		Assert.Throws<InvalidOperationException>(() => failing.Break(Guid.CreateVersion7()));
+
+		Assert.Empty(failing.GetUncommittedEvents());
+		Assert.Equal(-1, failing.StreamVersion);
+	}
+}
+
+public sealed record CascadeStarted : DomainEvent;
+
+public sealed record CascadeFollowed : DomainEvent;
+
+/// <summary>Raises a second event from the handler of the first, as AggregateStateContext hooks do.</summary>
+public sealed class Cascade : Aggregate, IAggregateFactory<Cascade>
+{
+	public Cascade()
+	{
+		On<CascadeStarted>(@event => AppendEvent(new CascadeFollowed { StreamId = @event.StreamId }));
+		On<CascadeFollowed>(_ => { });
+	}
+
+	public static Cascade Create(CreateArgs args) => new();
+
+	public void Start(Guid id) => AppendEvent(new CascadeStarted { StreamId = id });
+}
+
+public sealed record FailingEvent : DomainEvent;
+
+public sealed class Failing : Aggregate, IAggregateFactory<Failing>
+{
+	public Failing() => On<FailingEvent>(_ => throw new InvalidOperationException("handler failed"));
+
+	public static Failing Create(CreateArgs args) => new();
+
+	public void Break(Guid id) => AppendEvent(new FailingEvent { StreamId = id });
+}

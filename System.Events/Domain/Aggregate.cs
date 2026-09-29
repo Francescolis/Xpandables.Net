@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Concurrent;
 using System.Events.DomainEvents;
 
 namespace System.Events.Domain;
@@ -32,7 +31,9 @@ namespace System.Events.Domain;
 public abstract class Aggregate : IAggregate
 {
 	private readonly Dictionary<Type, Action<IDomainEvent>> _eventHandlers = [];
-	private readonly ConcurrentQueue<IDomainEvent> _uncommittedEvents = new();
+	private readonly List<IDomainEvent> _uncommittedEvents = [];
+	private long _persistedVersion = -1;
+	private bool _replaying;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Aggregate" /> class.
@@ -55,7 +56,7 @@ public abstract class Aggregate : IAggregate
 	public bool IsEmpty => StreamId == Guid.Empty;
 
 	/// <inheritdoc />
-	public long ExpectedStreamVersion => StreamVersion;
+	public long ExpectedStreamVersion => _persistedVersion;
 
 	/// <inheritdoc />
 	public IReadOnlyCollection<IDomainEvent> GetUncommittedEvents() =>
@@ -94,9 +95,18 @@ public abstract class Aggregate : IAggregate
 		Span<IDomainEvent> span = eventsArray.AsSpan();
 		span.Sort(static (a, b) => a.StreamVersion.CompareTo(b.StreamVersion));
 
-		foreach (ref readonly IDomainEvent domainEvent in span)
+		bool replaying = _replaying;
+		_replaying = true;
+		try
 		{
-			LoadFromHistory(domainEvent);
+			foreach (ref readonly IDomainEvent domainEvent in span)
+			{
+				LoadFromHistory(domainEvent);
+			}
+		}
+		finally
+		{
+			_replaying = replaying;
 		}
 	}
 
@@ -105,13 +115,28 @@ public abstract class Aggregate : IAggregate
 	{
 		ArgumentNullException.ThrowIfNull(@event);
 
-		Mutate(@event);
+		bool replaying = _replaying;
+		_replaying = true;
+		try
+		{
+			Mutate(@event);
+		}
+		finally
+		{
+			_replaying = replaying;
+		}
+
 		StreamVersion = @event.StreamVersion;
+		_persistedVersion = StreamVersion;
 		UpdateBusinessVersionFromEvent(@event);
 	}
 
 	/// <inheritdoc />
-	public void MarkEventsAsCommitted() => _uncommittedEvents.Clear();
+	public void MarkEventsAsCommitted()
+	{
+		_uncommittedEvents.Clear();
+		_persistedVersion = StreamVersion;
+	}
 
 	/// <inheritdoc />
 	public void AppendEvent(IDomainEvent @event)
@@ -124,6 +149,7 @@ public abstract class Aggregate : IAggregate
 	public void AppendVersioningEvent(IDomainEvent @event)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
+		ThrowIfReplaying();
 
 		long nextStreamVersion = StreamVersion + 1;
 
@@ -154,28 +180,8 @@ public abstract class Aggregate : IAggregate
 		where TEvent : notnull, IDomainEvent
 	{
 		ArgumentNullException.ThrowIfNull(eventFactory);
-
-		long nextStreamVersion = StreamVersion + 1;
-		TEvent domainEvent = eventFactory(nextStreamVersion);
-
-		if (domainEvent.StreamId == Guid.Empty && StreamId == Guid.Empty)
-		{
-			throw new InvalidOperationException(
-				"Aggregate is not initialized. The first event must carry a non-empty StreamId.");
-		}
-
-		if (domainEvent.StreamId == Guid.Empty && StreamId != Guid.Empty)
-		{
-			domainEvent = (TEvent)domainEvent.WithStreamId(StreamId);
-		}
-
-		if (string.IsNullOrWhiteSpace(domainEvent.StreamName))
-		{
-			domainEvent = (TEvent)domainEvent.WithStreamName(StreamName);
-		}
-
-		domainEvent = (TEvent)domainEvent.WithStreamVersion(nextStreamVersion);
-		Apply(domainEvent);
+		ThrowIfReplaying();
+		AppendVersioningEvent(eventFactory(StreamVersion + 1));
 	}
 
 	/// <summary>
@@ -215,21 +221,61 @@ public abstract class Aggregate : IAggregate
 	private void Apply(IDomainEvent @event)
 	{
 		// Idempotency for current unit: ignore duplicate event Ids.
-		if (_uncommittedEvents.Any(e => e.EventId == @event.EventId))
+		for (int i = 0; i < _uncommittedEvents.Count; i++)
 		{
-			return;
+			if (_uncommittedEvents[i].EventId == @event.EventId)
+			{
+				return;
+			}
 		}
 
-		// Ensure monotonic versioning for newly raised events.
-		if (@event.StreamVersion <= StreamVersion)
+		if (!_eventHandlers.TryGetValue(@event.GetType(), out Action<IDomainEvent>? handler))
 		{
-			long nextStreamVersion = StreamVersion + 1;
-			@event = @event.WithStreamVersion(nextStreamVersion);
+			throw new UnauthorizedAccessException(
+				$"The submitted event {@event.GetType().Name} is not authorized.");
 		}
 
-		Mutate(@event);
+		// The version is taken and the event queued before the handler runs, so that an event the handler raises gets
+		// the next version, after this one. A handler that throws takes back this event and everything it raised.
+		long previousVersion = StreamVersion;
+		Guid previousId = StreamId;
+		int mark = _uncommittedEvents.Count;
+		if (StreamId == Guid.Empty && @event.StreamId != Guid.Empty)
+		{
+			StreamId = @event.StreamId;
+		}
+
 		StreamVersion = @event.StreamVersion;
-		_uncommittedEvents.Enqueue(@event);
+		_uncommittedEvents.Add(@event);
+		try
+		{
+			handler(@event);
+		}
+		catch
+		{
+			_uncommittedEvents.RemoveRange(mark, _uncommittedEvents.Count - mark);
+			StreamVersion = previousVersion;
+			StreamId = previousId;
+			throw;
+		}
+	}
+
+	private void ThrowIfReplaying()
+	{
+		if (_replaying)
+		{
+			throw new InvalidOperationException("Events cannot be appended while the aggregate replays its history.");
+		}
+	}
+
+	/// <summary>Sets the identity and the persisted version of an aggregate restored from a snapshot.</summary>
+	/// <param name="streamId">The stream identifier of the snapshot.</param>
+	/// <param name="streamVersion">The stream version the snapshot was taken at.</param>
+	internal void RestoreStreamPosition(Guid streamId, long streamVersion)
+	{
+		StreamId = streamId;
+		StreamVersion = streamVersion;
+		_persistedVersion = streamVersion;
 	}
 
 	private void Mutate(IDomainEvent @event)
