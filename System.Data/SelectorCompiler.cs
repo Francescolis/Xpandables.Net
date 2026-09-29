@@ -18,6 +18,7 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace System.Data;
 
@@ -35,9 +36,19 @@ internal static class SelectorCompiler
 	/// <summary>The number of distinct shapes the cache holds before it is cleared.</summary>
 	internal const int Capacity = 1024;
 
-	private static readonly ConcurrentDictionary<(SelectorShape Shape, Kind Kind, Type Result), Delegate> _cache = new();
+	// The entity type is part of the key: a selector whose parameter is a base type (object, an interface) has one shape
+	// over every entity, but its compiled delegate takes the entity type.
+	private static readonly ConcurrentDictionary<(SelectorShape Shape, Kind Kind, Type Result, Type? Data), Delegate> _cache = new();
+
+	// A selector instance is immutable, and its constants are part of it: the delegate built for it (constants bound) is
+	// kept with it, so a query executed again does not walk its selector again.
+	private static readonly ConditionalWeakTable<LambdaExpression, ClientEntry> _clients = [];
+	private static readonly ConditionalWeakTable<LambdaExpression, Func<object?[], object>> _clientMultis = [];
+	private static readonly ConditionalWeakTable<LambdaExpression, Delegate> _servers = [];
+
 	private static readonly MethodInfo _readValue = ((Func<DbDataReader, int, Type, object?>)DataRecordValue.ReadObject).Method;
 	private static int _compiledCount;
+	private static long _shapeBuilds;
 
 	private enum Kind
 	{
@@ -52,6 +63,9 @@ internal static class SelectorCompiler
 	/// <summary>The number of shapes cached.</summary>
 	internal static int CachedCount => _cache.Count;
 
+	/// <summary>The number of selector walks (shape builds) so far (tests observe the per-instance cache through it).</summary>
+	internal static long ShapeBuilds => Interlocked.Read(ref _shapeBuilds);
+
 	/// <summary>
 	/// Returns the projection of a client-evaluated single-parameter selector, or <see langword="null"/> when the selector
 	/// is the identity and the entity is the result.
@@ -65,24 +79,35 @@ internal static class SelectorCompiler
 			return null;
 		}
 
+		if (_clients.TryGetValue(selector, out ClientEntry? entry) && entry.Data == typeof(TData))
+		{
+			return (Func<TData, TResult>)entry.Projector;
+		}
+
 		ParameterExpression constants = Expression.Parameter(typeof(object?[]), "constants");
 		ParameterExpression entity = Expression.Parameter(typeof(TData), "entity");
 		ParameterExpression original = selector.Parameters[0];
 		Expression replacement = original.Type == typeof(TData) ? entity : Expression.Convert(entity, original.Type);
 
-		(SelectorShape shape, object?[] values, Expression body) = SelectorShape.Create(
+		(SelectorShape shape, object?[] values, Expression body) = Shape(
 			selector.Body, constants, new Dictionary<ParameterExpression, Expression> { [original] = replacement }, [original]);
 
-		var compiled = (Func<object?[], TData, TResult>)GetOrCompile((shape, Kind.Client, typeof(TResult)), () =>
+		var compiled = (Func<object?[], TData, TResult>)GetOrCompile((shape, Kind.Client, typeof(TResult), typeof(TData)), () =>
 			Expression.Lambda<Func<object?[], TData, TResult>>(Convert(body, typeof(TResult)), constants, entity));
 
-		return item => compiled(values, item);
+		Func<TData, TResult> projector = item => compiled(values, item);
+		_clients.AddOrUpdate(selector, new ClientEntry(typeof(TData), projector));
+		return projector;
 	}
 
 	/// <summary>Returns the projection of a client-evaluated selector over several entities (a join).</summary>
 	public static Func<object?[], object> ClientMulti(LambdaExpression selector)
 	{
 		ArgumentNullException.ThrowIfNull(selector);
+		if (_clientMultis.TryGetValue(selector, out Func<object?[], object>? known))
+		{
+			return known;
+		}
 
 		ParameterExpression constants = Expression.Parameter(typeof(object?[]), "constants");
 		ParameterExpression entities = Expression.Parameter(typeof(object?[]), "entities");
@@ -93,12 +118,14 @@ internal static class SelectorCompiler
 			replacements[parameter] = Expression.Convert(Expression.ArrayIndex(entities, Expression.Constant(i)), parameter.Type);
 		}
 
-		(SelectorShape shape, object?[] values, Expression body) = SelectorShape.Create(selector.Body, constants, replacements, selector.Parameters);
+		(SelectorShape shape, object?[] values, Expression body) = Shape(selector.Body, constants, replacements, selector.Parameters);
 
-		var compiled = (Func<object?[], object?[], object>)GetOrCompile((shape, Kind.ClientMulti, typeof(object)), () =>
+		var compiled = (Func<object?[], object?[], object>)GetOrCompile((shape, Kind.ClientMulti, typeof(object), null), () =>
 			Expression.Lambda<Func<object?[], object?[], object>>(Convert(body, typeof(object)), constants, entities));
 
-		return items => compiled(values, items);
+		Func<object?[], object> projector = items => compiled(values, items);
+		_clientMultis.AddOrUpdate(selector, projector);
+		return projector;
 	}
 
 	/// <summary>
@@ -110,16 +137,32 @@ internal static class SelectorCompiler
 	public static Func<DbDataReader, TResult> Server<TResult>(LambdaExpression selector)
 	{
 		ArgumentNullException.ThrowIfNull(selector);
+		if (_servers.TryGetValue(selector, out Delegate? known) && known is Func<DbDataReader, TResult> typed)
+		{
+			return typed;
+		}
 
 		// The arguments become column reads, so the constants the shape lifts out are never read.
 		ParameterExpression constants = Expression.Parameter(typeof(object?[]), "constants");
-		(SelectorShape shape, _, _) = SelectorShape.Create(selector, constants, new Dictionary<ParameterExpression, Expression>(), []);
+		(SelectorShape shape, _, _) = Shape(selector, constants, new Dictionary<ParameterExpression, Expression>(), []);
 
-		return (Func<DbDataReader, TResult>)GetOrCompile((shape, Kind.Server, typeof(TResult)), () =>
+		var read = (Func<DbDataReader, TResult>)GetOrCompile((shape, Kind.Server, typeof(TResult), null), () =>
 		{
 			ParameterExpression reader = Expression.Parameter(typeof(DbDataReader), "reader");
 			return Expression.Lambda<Func<DbDataReader, TResult>>(Convert(ServerBody(selector, reader), typeof(TResult)), reader);
 		});
+		_servers.AddOrUpdate(selector, read);
+		return read;
+	}
+
+	private static (SelectorShape Shape, object?[] Constants, Expression Rewritten) Shape(
+		Expression expression,
+		ParameterExpression constants,
+		IReadOnlyDictionary<ParameterExpression, Expression> replacements,
+		IReadOnlyList<ParameterExpression> parameters)
+	{
+		_ = Interlocked.Increment(ref _shapeBuilds);
+		return SelectorShape.Create(expression, constants, replacements, parameters);
 	}
 
 	private static Expression ServerBody(LambdaExpression selector, ParameterExpression reader)
@@ -173,7 +216,7 @@ internal static class SelectorCompiler
 	private static NotSupportedException Unsupported(LambdaExpression selector) =>
 		new($"The selector '{selector}' cannot be read from a server projection: construct the result with 'new' and assign its members directly.");
 
-	private static Delegate GetOrCompile((SelectorShape, Kind, Type) key, Func<LambdaExpression> build)
+	private static Delegate GetOrCompile((SelectorShape, Kind, Type, Type?) key, Func<LambdaExpression> build)
 	{
 		if (_cache.TryGetValue(key, out Delegate? cached))
 		{
@@ -191,4 +234,7 @@ internal static class SelectorCompiler
 
 		return _cache.GetOrAdd(key, compiled);
 	}
+
+	/// <summary>The projection built for a client selector, and the entity type it was built for.</summary>
+	private sealed record ClientEntry(Type Data, Delegate Projector);
 }

@@ -39,6 +39,12 @@ public sealed class DataSqlMapper : IDataSqlMapper
 {
 	private static readonly ConditionalWeakTable<DbDataReader, ReaderPlans> _readerPlans = [];
 
+	[ThreadStatic]
+	private static long _recordChecks;
+
+	/// <summary>The record-type lookups the mapper made on the current thread: read by the tests, through reflection.</summary>
+	internal static long RecordChecks => _recordChecks;
+
 	/// <inheritdoc/>
 	public TResult MapToResult<TData, TResult>(
 		IDataQuery<TData, TResult> query,
@@ -74,7 +80,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 			// A record (the entity itself, or a declared result type) reads through its generated metadata; any other
 			// result is a construction compiled from the selector.
-			return query.Selector.Body is ParameterExpression || DataRecords.TryGet(typeof(TResult), out _)
+			return query.Selector.Body is ParameterExpression || plans.IsRecord(typeof(TResult))
 				? ReadRecord<TResult>(plans, reader)
 				: plans.GetServerReader<TResult>(query.Selector)(reader);
 		}
@@ -163,6 +169,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		private readonly Dictionary<LambdaExpression, Delegate?> _projectors = new(ReferenceEqualityComparer.Instance);
 		private readonly Dictionary<LambdaExpression, Delegate> _serverReaders = new(ReferenceEqualityComparer.Instance);
 		private readonly Dictionary<LambdaExpression, MultiSelectorPlan> _multiSelectors = new(ReferenceEqualityComparer.Instance);
+		private readonly Dictionary<Type, bool> _isRecord = [];
 		private string[] _shape = [];
 
 		/// <summary>
@@ -201,6 +208,19 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			_multiSelectors.Clear();
 
 			// Compiled projections are a function of the selector alone, not of the column shape.
+		}
+
+		/// <summary>Whether <paramref name="type"/> is a data record, looked up once per reader (a miss runs module constructors).</summary>
+		public bool IsRecord(Type type)
+		{
+			if (!_isRecord.TryGetValue(type, out bool isRecord))
+			{
+				_recordChecks++;
+				isRecord = DataRecords.TryGet(type, out _);
+				_isRecord[type] = isRecord;
+			}
+
+			return isRecord;
 		}
 
 		/// <summary>The plan of a record over the columns <c>[start, end)</c> of this reader, built once per shape.</summary>

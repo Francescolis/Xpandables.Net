@@ -345,6 +345,9 @@ anonymous type or an object initializer in an expression tree with `Expression.N
 `Expression.Bind(…)`, which .NET marks `[RequiresUnreferencedCode]`, so the warning appears in your own code whatever
 the LINQ provider; the query still runs.
 
+A record reads each column by name. When a result set has two columns of the same name (a raw `SELECT` over a join),
+the first occurrence binds.
+
 ## Table and Column Metadata
 
 `TableAttribute` supplies the table and schema. `ColumnAttribute.Name` supplies the column name, and the builder and the mapper resolve columns with the same rule: the `[Column]` name first, then the property name; a `[NotMapped]` property is never selected nor bound. `ColumnAttribute.TypeName` supplies the target SQL storage type when parameter conversion depends on it. Inserts skip `[DatabaseGenerated(Identity)]`, `[DatabaseGenerated(Computed)]` and `[Timestamp]` columns. `[Key]` marks the key — several properties for a composite key — and without one a property named `Id` is the key. A column's nullability comes from the nullable annotations (`[Required]` makes it non-nullable; a reference type in a `#nullable disable` context is nullable).

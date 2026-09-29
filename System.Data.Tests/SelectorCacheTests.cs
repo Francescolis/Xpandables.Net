@@ -20,6 +20,8 @@ public sealed class SelectorCacheTests
 
 	private static int CachedCount => (int)_compiler.GetProperty("CachedCount", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
+	private static long ShapeBuilds => (long)_compiler.GetProperty("ShapeBuilds", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
 	private static class A
 	{
 		public static string Map(Note note) => $"A{note.Id}";
@@ -34,7 +36,10 @@ public sealed class SelectorCacheTests
 
 	private static string CacheProbe(Note note) => note.Text;
 
-	private static TResult MapFirst<TResult>(IDataQuery<Note, TResult> query)
+	private static TResult MapFirst<TResult>(IDataQuery<Note, TResult> query) => MapFirst<Note, TResult>(query);
+
+	private static TResult MapFirst<TData, TResult>(IDataQuery<TData, TResult> query)
+		where TData : class
 	{
 		var table = new DataTable { Locale = Globalization.CultureInfo.InvariantCulture };
 		table.Columns.Add("Id", typeof(int));
@@ -134,4 +139,38 @@ public sealed class SelectorCacheTests
 
 		Assert.InRange(CachedCount, 1, 1024);
 	}
+
+	[Fact]
+	public void ReusedSelector_IsNotRewalked()
+	{
+		DataQuery<Note, string> query = DataQuery.For<Note>().Select(n => Tag(n, "r"));
+		Assert.Equal("1r", MapFirst(query));
+		long before = ShapeBuilds;
+
+		Assert.Equal("1r", MapFirst(query));
+
+		Assert.Equal(before, ShapeBuilds);
+	}
+
+	[Fact]
+	public void OtherParameterType_GetsItsOwnEntry()
+	{
+		MethodInfo toString = typeof(object).GetMethod(nameof(ToString))!;
+		ParameterExpression first = Expression.Parameter(typeof(object), "o");
+		ParameterExpression second = Expression.Parameter(typeof(object), "o");
+
+		string note = MapFirst(DataQuery.For<Note>().Select(Expression.Lambda<Func<Note, string>>(Expression.Call(first, toString), first)));
+		string copy = MapFirst(DataQuery.For<NoteCopy>().Select(Expression.Lambda<Func<NoteCopy, string>>(Expression.Call(second, toString), second)));
+
+		Assert.EndsWith(nameof(Note), note, StringComparison.Ordinal);
+		Assert.EndsWith(nameof(NoteCopy), copy, StringComparison.Ordinal);
+	}
+}
+
+[DataRecord]
+public sealed class NoteCopy
+{
+	public int Id { get; set; }
+
+	public string Text { get; set; } = "";
 }
