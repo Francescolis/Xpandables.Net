@@ -20,6 +20,23 @@ public sealed class Account
 	public CustomerKey? Parent { get; set; }
 }
 
+[DataValue]
+public readonly record struct Rank(int Value)
+{
+	public static bool operator >(Rank left, Rank right) => left.Value > right.Value;
+
+	public static bool operator <(Rank left, Rank right) => left.Value < right.Value;
+}
+
+[DataRecord]
+[Table("Ranked")]
+public sealed class Ranked
+{
+	public int Id { get; set; }
+
+	public Rank Level { get; set; }
+}
+
 /// <summary>A <c>[DataValue]</c> property is a column holding its primitive (System.Data review D3c).</summary>
 public sealed class ValueObjectColumnTests
 {
@@ -117,5 +134,17 @@ public sealed class ValueObjectColumnTests
 
 		Assert.Equal(Key, await accounts.QuerySingleAsync(DataQuery.For<Account>().Select(a => a.Id)));
 		Assert.Equal([Key], await accounts.QueryRawAsync<CustomerKey>("SELECT Id FROM Accounts").ToListAsync());
+	}
+
+	[Fact]
+	public void OrderingOperator_Throws()
+	{
+		var threshold = new Rank(3);
+
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(() =>
+			new LiteDataSqlBuilder().BuildSelect(DataQuery.For<Ranked>().Where(r => r.Level > threshold).Select(r => r.Id)));
+
+		Assert.Contains(".Value", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("(t0.\"Level\" > @p0)", new LiteDataSqlBuilder().BuildSelect(DataQuery.For<Ranked>().Where(r => r.Level.Value > 3).Select(r => r.Id)).Sql, StringComparison.Ordinal);
 	}
 }

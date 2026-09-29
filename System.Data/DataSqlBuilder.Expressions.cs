@@ -126,6 +126,14 @@ public partial class DataSqlBuilder
 
 		bool equality = binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual;
 
+		// A data value's own operators (<, >, …) may mean anything: the comparison is written on its value property.
+		if (!equality && binary.Method is not null && DataValues.ValuePropertyOf(binary.Left.Type) is string valueProperty)
+		{
+			throw new NotSupportedException(
+				$"'{binary}' uses an operator of the data value '{(Nullable.GetUnderlyingType(binary.Left.Type) ?? binary.Left.Type).Name}', " +
+				$"which is not translated: compare its value property (x.{valueProperty} > y.{valueProperty}).");
+		}
+
 		// `e.Flag == true` / `e.Flag != false` against a boolean column: the dialect's boolean literal is written directly
 		// rather than a parameter, so PostgreSQL gets TRUE/FALSE and not 1/0.
 		if (equality && (TryWriteEnumNameComparison(w, binary, bindings) || TryWriteBooleanColumnComparison(w, binary, bindings)))
