@@ -918,7 +918,6 @@ WHERE (t0.[Stage] IN (@p0, @p1))
 SELECT t0.[Id]
 FROM [Orders] t0
 WHERE (1 = 0)
-  p0 = 5
 === sql.in
 SELECT t0.[Id]
 FROM [Orders] t0

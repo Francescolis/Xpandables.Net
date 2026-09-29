@@ -381,7 +381,7 @@ public partial class DataSqlBuilder
 		var operands = new List<Expression>();
 		CollectLogicalOperands(binary, binary.NodeType, operands);
 
-		int mark = w.Length;
+		SqlWriter.Mark mark = w.Position;
 		w.Write('(');
 		int written = 0;
 		foreach (Expression operand in operands)
@@ -390,7 +390,7 @@ public partial class DataSqlBuilder
 			{
 				if (boolean != isAnd)
 				{
-					w.Truncate(mark);
+					w.DiscardTo(mark);
 					w.Write(absorbing);
 					return;
 				}
@@ -398,7 +398,7 @@ public partial class DataSqlBuilder
 				continue;
 			}
 
-			int before = w.Length;
+			SqlWriter.Mark before = w.Position;
 			if (written > 0)
 			{
 				w.Write(isAnd ? " AND " : " OR ");
@@ -408,14 +408,14 @@ public partial class DataSqlBuilder
 			WriteBooleanOperand(w, operand, bindings);
 			if (w.SpanEquals(start, absorbing))
 			{
-				w.Truncate(mark);
+				w.DiscardTo(mark);
 				w.Write(absorbing);
 				return;
 			}
 
 			if (w.SpanEquals(start, neutral))
 			{
-				w.Truncate(before);
+				w.DiscardTo(before);
 				continue;
 			}
 
@@ -425,11 +425,11 @@ public partial class DataSqlBuilder
 		switch (written)
 		{
 			case 0:
-				w.Truncate(mark);
+				w.DiscardTo(mark);
 				w.Write(neutral);
 				break;
 			case 1:
-				w.RemoveAt(mark, 1);
+				w.RemoveAt(mark.Length, 1);
 				break;
 			default:
 				w.Write(')');

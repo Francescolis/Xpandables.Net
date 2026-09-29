@@ -62,6 +62,9 @@ public sealed class SqlWriter
 
 	internal int Length => _text.Length;
 
+	/// <summary>The current point of the statement: its length and the number of parameters declared so far.</summary>
+	internal Mark Position => new(_text.Length, Parameters.Count);
+
 	/// <summary>Appends SQL text.</summary>
 	/// <param name="text">The text.</param>
 	/// <returns>This writer.</returns>
@@ -234,6 +237,16 @@ public sealed class SqlWriter
 		DiscardFrom(length);
 	}
 
+	/// <summary>
+	/// Discards the text written since <paramref name="mark"/> and the parameters declared since: those are named only in
+	/// that text, and a parameter no placeholder names is rejected by some providers (ODP.NET binding by name).
+	/// </summary>
+	internal void DiscardTo(Mark mark)
+	{
+		Truncate(mark.Length);
+		Parameters.RemoveRange(mark.Parameters, Parameters.Count - mark.Parameters);
+	}
+
 	/// <summary>Returns the text from <paramref name="start"/> to the end and removes it.</summary>
 	internal string Cut(int start)
 	{
@@ -297,6 +310,9 @@ public sealed class SqlWriter
 			}
 		}
 	}
+
+	/// <summary>A point of the statement, to come back to with <see cref="DiscardTo"/>.</summary>
+	internal readonly record struct Mark(int Length, int Parameters);
 
 	private readonly record struct Entry(string? Text, Action<SqlWriter>? Render, int Start, int Length);
 }

@@ -566,13 +566,13 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			return;
 		}
 
-		int mark = w.Length;
+		SqlWriter.Mark mark = w.Position;
 		w.Write("\nWHERE ");
 		int start = w.Length;
 		WriteBooleanOperand(w, predicate.Body, BuildParameterBindings(predicate, bindings));
 		if (w.SpanEquals(start, AlwaysTrue))
 		{
-			w.Truncate(mark);
+			w.DiscardTo(mark);
 		}
 	}
 

@@ -30,7 +30,7 @@ public sealed class SqlGoldenTests
 
 	[Theory]
 	[MemberData(nameof(Dialects))]
-	public void EveryPlaceholder_NamesOneParameter(string dialect)
+	public void EveryPlaceholder_NamesOneParameter_AndEveryParameterIsNamed(string dialect)
 	{
 		string prefix = dialect == "Oracle" ? ":" : "@";
 		foreach (GoldenCase golden in GoldenCases.All)
@@ -53,6 +53,14 @@ public sealed class SqlGoldenTests
 				Assert.True(
 					result.Parameters.Any(parameter => prefix + parameter.Name == placeholder.Value),
 					$"{golden.Name}: {placeholder.Value} has no parameter");
+			}
+
+			// The reverse: a parameter no placeholder names is rejected by some providers (ODP.NET binding by name).
+			foreach (SqlParameter parameter in result.Parameters)
+			{
+				Assert.True(
+					Regex.IsMatch(result.Sql, Regex.Escape(prefix + parameter.Name) + @"\b"),
+					$"{golden.Name}: {prefix}{parameter.Name} is not in the SQL");
 			}
 		}
 	}
