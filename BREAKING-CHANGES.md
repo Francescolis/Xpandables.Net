@@ -835,6 +835,72 @@ same names, it binds the paged overload.
 
 **Migration.** Binary compatible. Rename the named arguments as in the table.
 
+### AggregateStore and Aggregate: nothing lost on a failed append; versions before handlers (Xpandables.Events)
+
+- A failed append (conflict, database error, consumer that throws, cancellation) leaves the aggregate's events
+  uncommitted and puts the drained pending integration events back: a retry resends everything. Before, the events were
+  dequeued before the transaction, so a retry reported success and saved nothing.
+- Both `AppendAsync` overloads share one path: integration events added by domain consumers while the domain events are
+  published land in the same transaction's outbox; integration events are enqueued even without domain events; the
+  scheduler is signalled only when outbox rows were written.
+- A snapshot is taken when an append crosses a multiple of `SnapshotFrequency` events (before: only when the last
+  version was a multiple); `SnapshotFrequency <= 0` disables snapshots (before: `DivideByZeroException` in every append).
+- An event appended from an event handler gets the next version, after the event being handled; appending while the
+  aggregate replays its history throws `InvalidOperationException`; a handler that throws takes back its event.
+- `IAggregate.ExpectedStreamVersion` is the persisted version (before: the in-memory version, uncommitted events
+  included). Reading from a snapshot sets the aggregate's `StreamId` and `StreamVersion` from the snapshot (an
+  `Aggregate`'s `Restore` only rebuilds state).
+
+**Migration.** None for callers; an aggregate whose `Restore` set `StreamVersion` itself can drop that code.
+
+### Snapshots persist the memento by its own type (Xpandables.Events)
+
+The snapshot row stores the memento serialized by its runtime type, under its `[CacheType]` name (else its type name),
+and a new `StreamVersion` column; `ISnapshotEvent`/`SnapshotEvent` gain `StreamVersion`. Before, the memento (declared
+`IMemento`) was written as `{}` and every read of a snapshotted aggregate failed.
+
+**Migration.** Mark memento types `[CacheType]` and add them to the JSON serializer context; add the `StreamVersion`
+column (MIGRATION); delete existing snapshot rows (their memento was never written).
+
+### EventStore: inclusive reads, versions and deletes (Xpandables.Events)
+
+- `ReadStreamRequest.FromVersion` and `ReadAllStreamsRequest.FromPosition` are inclusive, as documented (before:
+  exclusive); `ReadAllStreamsRequest.MaxCount = 0` means no limit (before: no rows).
+- `AppendRequest.ExpectedVersion = null` appends after the stream's current version (before: numbering from 1);
+  `AppendResult` reports the first and last assigned versions in that order (before: swapped).
+- A soft delete also sets `DeletedOn` and hides the stream from reads, `GetStreamVersionAsync`, `StreamExistsAsync`,
+  subscriptions and the snapshot lookup; appends continue its numbering. A hard delete also deletes the stream's
+  snapshots.
+- `AppendToStreamAsync` throws `ArgumentException` for an event that is not an `IDomainEvent` (before: dropped).
+
+**Migration.** A caller reading "after" a version passes that version + 1.
+
+### Publishing (Xpandables.Events)
+
+- `CompositeEventPublisher` does not pass domain events to its `EventBusPublisher` members (before, every aggregate save
+  failed once `AddXEventBus` and `AddXCompositeEventPublisher` were combined).
+- `AddXEventSubscriber()` shares the publisher's `EventPublisherSubscriber` singleton; `AddXEventSubscriber(ServiceLifetime)`
+  is `[Obsolete]` (the lifetime is ignored).
+- `PublishAsync(IEnumerable<IEvent>)` publishes one event after another, in order (before: concurrently).
+- Without an ambient request scope, DI consumers are resolved in a new scope per dispatch (before: from the root
+  provider).
+- DI consumers are dispatched polymorphically: consumers of the event's type, then of its base types, then of its
+  interfaces, one after another. `EventRegistryMode.Default` registers `StaticEventConsumerRegistry`;
+  `EventConsumerRegistry` is `[Obsolete]`. `IEventConsumerRegistry.GetWrappers(Type)` is a new default interface member.
+- A subscriber that throws synchronously no longer stops the other subscribers and consumers.
+
+**Migration.** A consumer of a base type or an interface now also receives derived events.
+
+### Inbox keyed per consumer; table scripts match the entities (Xpandables.Events)
+
+The inbox primary key is `(KeyId, Consumer)` (entity and scripts): two inbox consumers of one event both work (before,
+the second failed with a key violation). A concurrent first receive is reported as `PROCESSING`. The SQL Server script's
+default table names are `EventDomain`/`EventInbox`/`EventOutbox`/`EventSnapshot` (as the entities); the SQLite drop script
+drops the tables; column widths follow the entities (correlation/causation 100, `EventName`, `StreamName`, `Consumer`
+500); PostgreSQL date columns are `TIMESTAMPTZ`.
+
+**Migration.** Existing tables are not altered by the scripts (`IF NOT EXISTS`): apply the statements in MIGRATION.
+
 ### Reflection paths removed; consumers registered by generation (Xpandables.Events)
 
 Removed: `AddXEventTypes(assemblies)`, `AddXEventConsumers(assemblies)`, `AddXEventConsumerInboxBehavior()`,

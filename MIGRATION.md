@@ -73,6 +73,10 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 
 | Changed | Do instead |
 |---|---|
+| Reading a stream "after" a version (`FromVersion` / `FromPosition`) | Reads are inclusive: pass the version + 1 |
+| A consumer of a base type or interface that must not receive derived events | Register it for the concrete event type |
+| `AddXEventSubscriber(lifetime)` | `AddXEventSubscriber()` (a single instance shared with the publisher) |
+| Snapshots | Mark mementos `[CacheType]`, add them to the JSON context, add the `StreamVersion` column, delete old snapshot rows |
 | `AddXEventTypes(assemblies)` (removed) | `services.AddXCacheTypesGenerated()` (generated; the event name is `[EventName]`, else the type name) |
 | `AddXEventConsumers(assemblies)` (removed) | The generated `services.AddX{Assembly}EventConsumers()`, or `AddXEventConsumer<TEvent, TConsumer>(factory: null)` per consumer |
 | `AddXEventConsumerInboxBehavior()` (removed) | Nothing with the generated method (it wraps inbox consumers); by hand `AddXInboxEventConsumer<TEvent, TConsumer>()` |
@@ -81,6 +85,32 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | An open consumer (`Audit<TEvent>`) receiving events of other assemblies | The generated method closes it over its own assembly's events only; register the others by hand: `AddXEventConsumer<OrderPlaced, Audit<OrderPlaced>>(null)` |
 | A custom entity given to `AddXEventStore<,>()`, `AddXOutboxStore<>()`, `AddXInboxStore<>()` | Mark it `[DataRecord]` |
 | SQLite tables created by the 10.0 `SqliteEventTableScripts` | Default `Sequence` to 0; add `EventName` to the inbox table; attach the database as `Event` |
+
+Existing event tables (created by the 10.0 scripts) need these changes:
+
+```sql
+-- SQL Server
+ALTER TABLE [Event].[EventSnapshot] ADD [StreamVersion] BIGINT NOT NULL CONSTRAINT DF_EventSnapshot_StreamVersion DEFAULT 0;
+ALTER TABLE [Event].[EventDomain] ALTER COLUMN [CorrelationId] NVARCHAR(100) NULL;  -- same for CausationId, and in every event table
+ALTER TABLE [Event].[EventDomain] ALTER COLUMN [EventName] NVARCHAR(500) NOT NULL;  -- every event table
+ALTER TABLE [Event].[EventDomain] ALTER COLUMN [StreamName] NVARCHAR(500) NOT NULL;
+ALTER TABLE [Event].[EventInbox] ALTER COLUMN [Consumer] NVARCHAR(500) NOT NULL;
+-- inbox key: drop the primary key on KeyId (its generated name: SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID('[Event].[EventInbox]')),
+-- then: ALTER TABLE [Event].[EventInbox] ADD CONSTRAINT [PK_EventInbox] PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer]);
+DELETE FROM [Event].[EventSnapshot];  -- their memento was never written
+
+-- PostgreSQL
+ALTER TABLE "Event"."EventSnapshot" ADD COLUMN "StreamVersion" BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE "Event"."EventDomain" ALTER COLUMN "CreatedOn" TYPE TIMESTAMPTZ USING "CreatedOn" AT TIME ZONE 'UTC';  -- every date column of every table
+ALTER TABLE "Event"."EventDomain" ALTER COLUMN "CorrelationId" TYPE VARCHAR(100);  -- CausationId; EventName/StreamName/Consumer VARCHAR(500)
+ALTER TABLE "Event"."EventInbox" DROP CONSTRAINT "EventInbox_pkey", ADD PRIMARY KEY ("KeyId", "Consumer");
+DELETE FROM "Event"."EventSnapshot";
+
+-- SQLite (tables without schema, in the database attached as "Event")
+ALTER TABLE "EventSnapshot" ADD COLUMN "StreamVersion" INTEGER NOT NULL DEFAULT 0;
+-- the inbox key cannot be altered in SQLite: create the new "EventInbox" table from the script, copy the rows, drop the old one
+DELETE FROM "EventSnapshot";
+```
 
 ```csharp
 // before

@@ -83,37 +83,56 @@ services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: 
 ## 📝 Event Sourcing
 
 ```csharp
-using System.Events.Data;
 using System.Events.DomainEvents;
 
-// Append events to a stream
-IEventStore store = new EventStore<DataEventDomain, DataEventSnapshot>(
-    connectionFactory, converterProvider, mapper);
+// The store is registered by AddXEventStore() over Xpandables.Data (see DI Registration).
+IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
 
-var request = new AppendRequest(
-    StreamId: streamId,
-    Events: [new OrderCreatedEvent { ... }, new ItemAddedEvent { ... }],
-    ExpectedVersion: StreamVersion.NoStream);
+// Append events to a stream: ExpectedVersion is the stream's current version (-1 for a new stream);
+// null appends after whatever the stream holds, without a check.
+AppendResult result = await store.AppendToStreamAsync(new AppendRequest
+{
+    StreamId = streamId,
+    Events = [new OrderCreatedEvent { StreamId = streamId, OrderNumber = "ORD-1" }],
+    ExpectedVersion = -1,
+}, ct);
+// result.FirstAssignedStreamVersion == 0, result.LastAssignedStreamVersion == 0
 
-AppendResult result = await store.AppendToStreamAsync(request, ct);
-
-// Read stream
-IAsyncEnumerable<EnvelopeResult> events = store.ReadStreamAsync(
-    new ReadStreamRequest(StreamId: streamId, FromVersion: 1, MaxCount: 100), ct);
-
-// Subscribe to stream
-await foreach (var envelope in store.SubscribeToStream(
-    new SubscribeToStreamRequest(streamId, 1, pollingIntervalMs: 1000), ct))
+// Read a stream: FromVersion is inclusive (0 reads from the first event)
+await foreach (EnvelopeResult envelope in store.ReadStreamAsync(
+    new ReadStreamRequest { StreamId = streamId, FromVersion = 0, MaxCount = 100 }, ct))
 {
     ProcessEvent(envelope.Event);
 }
 
-// Snapshot
-await store.AppendSnapshotAsync(new SnapshotEvent
+// Subscribe (polling): the callback receives each new event from FromVersion on
+await using IAsyncDisposable subscription = store.SubscribeToStream(new SubscribeToStreamRequest
 {
-    OwnerId = streamId,
-    Memento = new OrderMemento { ... }
+    StreamId = streamId,
+    FromVersion = 0,
+    OnEvent = @event => { ProcessEvent(@event); return ValueTask.CompletedTask; },
 }, ct);
+
+// Delete: a soft delete hides the stream from reads (appends continue its numbering);
+// a hard delete removes its events and its snapshots.
+await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false }, ct);
+```
+
+### Snapshots
+
+An aggregate implementing `IOriginator` is snapshotted by `AggregateStore` every time an append crosses a multiple of
+`SnapshotOptions.SnapshotFrequency` events (default 50; `0` or less disables snapshots). The snapshot stores the
+memento **by its own type**, under its `[CacheType]` name (else its type name), with the stream version it was taken at;
+reading restores the memento, then the store sets the aggregate's identity and version and replays the events after it.
+The memento type must therefore be registered with the type resolver (mark it `[CacheType]`: the generated
+`AddXCacheTypesGenerated()` registers it) and be known to the JSON serializer context.
+
+```csharp
+[CacheType("Orders.OrderMemento")]
+public sealed record OrderMemento(string? OrderNumber, decimal TotalAmount) : IMemento;
+
+[JsonSerializable(typeof(OrderMemento))]
+internal sealed partial class OrdersJsonContext : JsonSerializerContext;
 ```
 
 ### Supported databases (built-in SQL scripts)
@@ -142,60 +161,74 @@ EventTableScriptExporter.ExportScripts(@"C:\scripts", SqlDialect.PostgreSql);
 using System.Events.Domain;
 using System.Events.DomainEvents;
 
-public sealed class OrderAggregate : Aggregate
+public sealed record OrderCreatedEvent : DomainEvent
 {
+    public required string OrderNumber { get; init; }
+    public decimal Amount { get; init; }
+}
+
+public sealed record ItemAddedEvent : DomainEvent
+{
+    public required decimal Price { get; init; }
+}
+
+public sealed class OrderAggregate : Aggregate, IAggregateFactory<OrderAggregate>, IOriginator
+{
+    public OrderAggregate()
+    {
+        On<OrderCreatedEvent>(@event => { OrderNumber = @event.OrderNumber; TotalAmount = @event.Amount; });
+        On<ItemAddedEvent>(@event => TotalAmount += @event.Price);
+    }
+
     public string? OrderNumber { get; private set; }
     public decimal TotalAmount { get; private set; }
 
-    public static OrderAggregate Create(string orderNumber, decimal amount)
+    public static OrderAggregate Create(CreateArgs args) => new();
+
+    public static OrderAggregate Open(Guid id, string orderNumber, decimal amount)
     {
         var aggregate = new OrderAggregate();
-        aggregate.AppendEvent(new OrderCreatedEvent
-        {
-            OrderNumber = orderNumber,
-            Amount = amount
-        });
+        // The first event carries the stream id; the aggregate assigns versions (0, 1, ...).
+        aggregate.AppendEvent(new OrderCreatedEvent { StreamId = id, OrderNumber = orderNumber, Amount = amount });
         return aggregate;
     }
 
-    public void AddItem(string productId, decimal price)
-    {
-        AppendEvent(new ItemAddedEvent { ProductId = productId, Price = price });
-    }
+    public void AddItem(decimal price) => AppendEvent(new ItemAddedEvent { Price = price });
 
-    private void On(OrderCreatedEvent evt)
-    {
-        OrderNumber = evt.OrderNumber;
-        TotalAmount = evt.Amount;
-    }
+    public IMemento Save() => new OrderMemento(OrderNumber, TotalAmount);
 
-    private void On(ItemAddedEvent evt)
+    public void Restore(IMemento memento)
     {
-        TotalAmount += evt.Price;
+        var state = (OrderMemento)memento;
+        (OrderNumber, TotalAmount) = (state.OrderNumber, state.TotalAmount);
     }
 }
 
 // Save aggregate (atomically persists events, enqueues integration events, publishes domain events)
-IAggregateStore<OrderAggregate> store = new AggregateStore<OrderAggregate>(...);
-var order = OrderAggregate.Create("ORD-001", 100m);
-order.AddItem("PROD-1", 25m);
+IAggregateStore<OrderAggregate> store = scope.ServiceProvider.GetRequiredService<IAggregateStore<OrderAggregate>>();
+var order = OrderAggregate.Open(Guid.CreateVersion7(), "ORD-001", 100m);
+order.AddItem(25m);
 await store.AppendAsync(order, integrationEvents: [new OrderSubmittedIntegrationEvent(order)]);
 
 // Read aggregate
 order = await store.ReadAsync(Guid.Parse("..."), ct);
 ```
 
+A failed append (a concurrency conflict, a consumer that throws, a cancellation) rolls back and leaves the aggregate's
+events uncommitted and the pending integration events queued: retrying `AppendAsync` resends everything. An event
+appended from inside a handler gets the next version, after the event being handled.
+
 ### Aggregate State Machine
 
 ```csharp
-public sealed class OrderStateContext : AggregateStateContext<OrderState>
+public abstract class OrderState : State<OrderStateContext>;
+public sealed class DraftState : OrderState;
+public sealed class SubmittedState : OrderState;
+
+public sealed class OrderStateContext() : AggregateStateContext<OrderState>(new DraftState())
 {
     public void Submit() => TransitionToState(new SubmittedState());
-    public void Approve() => TransitionToState(new ApprovedState());
 }
-
-public sealed class SubmittedState : AggregateStateAbstract<OrderStateContext> { }
-public sealed class ApprovedState : AggregateStateAbstract<OrderStateContext> { }
 ```
 
 ---
@@ -206,13 +239,14 @@ public sealed class ApprovedState : AggregateStateAbstract<OrderStateContext> { 
 // Outbox — reliable delivery of integration events
 IOutboxStore outbox = new OutboxStore<DataEventOutbox>(connectionFactory, converterProvider);
 await outbox.EnqueueAsync([new OrderSubmittedIntegrationEvent(order)], ct);
-var dequeued = await outbox.DequeueAsync(batchSize: 10, lockTimeout: TimeSpan.FromSeconds(30), ct);
+var dequeued = await outbox.DequeueAsync(maxEvents: 10, visibilityTimeout: TimeSpan.FromSeconds(30), cancellationToken: ct);
 await outbox.CompleteAsync(dequeued.Select(e => new CompletedOutboxEvent(e.EventId)), ct);
 
 // Inbox — idempotent event consumption
 IInboxStore inbox = new InboxStore<DataEventInbox>(connectionFactory, converterProvider);
-var status = await inbox.ReceiveAsync(integrationEvent, consumerName: "OrderHandler",
-    lockTimeout: TimeSpan.FromSeconds(30), ct);
+// Each consumer of an event has its own inbox row: two consumers of one event are both received.
+var status = await inbox.ReceiveAsync(integrationEvent, consumer: "OrderHandler",
+    visibilityTimeout: TimeSpan.FromSeconds(30), cancellationToken: ct);
 // Returns Received (first time) or Duplicate (already processed)
 ```
 
@@ -312,6 +346,10 @@ requires unreferenced or dynamic code.
   `AddXInboxStore<T>()` must be marked `[DataRecord]` too, or Xpandables.Data throws on first use.
 - Aggregates register their handlers with `On<TEvent>(Action<TEvent>)`.
 
+A consumer registered for a base type or an interface (`IEventConsumer<OrderEventBase>`, `IEventConsumer<IIntegrationEvent>`)
+receives the derived events too: consumers of the event's own type run first, then those of its base types, then those
+of its interfaces. Without an ambient request scope, consumers are resolved in a new scope per dispatch.
+
 ---
 
 ## 📦 Package Contents
@@ -323,7 +361,7 @@ requires unreferenced or dynamic code.
 | `System.Events.Data` | `IEventStore`, `EventStore<TDomain, TSnapshot>`, `InboxStore<T>`, `OutboxStore<T>`, `IEventConverter`, `EventConverterProvider`, `IDataEvent`, `DataEventDomain`, `DataEventInbox`, `DataEventOutbox`, `DataEventSnapshot` |
 | `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |
 | `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest` |
-| `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateStore`, `AggregateStore<TAggregate>`, `IAggregateState`, `IAggregateStateContext`, `AggregateStateAbstract`, `AggregateStateContext<TState>`, `SnapshotOptions` |
+| `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateStore`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
 | `Microsoft.Extensions.DependencyInjection` | `IEventExtensions` |
 
 ---

@@ -129,6 +129,16 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Events — E2a
+
+- **Fixed** a failed `AggregateStore` append loses nothing: a retry resends the events and the integration events; one append path for both overloads (integration events without domain events; consumer-added integration events in the same outbox).
+- **Fixed** snapshots are written by the memento's own type with the stream version (they could not be read back); the snapshot policy counts crossed boundaries; `SnapshotFrequency <= 0` disables them.
+- **Fixed** `Aggregate` assigns versions before running handlers; appending while replaying throws; `ExpectedStreamVersion` is the persisted version.
+- **Fixed** `EventStore`: inclusive reads, `ExpectedVersion = null`, `AppendResult` bounds, `MaxCount = 0`, soft and hard deletes, non-domain events rejected.
+- **Fixed** publishing: composite + event bus, one subscriber instance, sequential batches, consumers in a new scope without an ambient one, polymorphic consumer dispatch, the enricher's domain-event fallback, synchronous subscriber failures.
+- **Fixed** the inbox is keyed per consumer; the table scripts match the entities (SQL Server defaults, SQLite drop, widths, `TIMESTAMPTZ`).
+- **Added** `System.Events.IntegrationTests` (SQL Server and PostgreSQL through Testcontainers).
+
 ### Xpandables.Events — E1
 
 - **Fixed** builds on Xpandables.Net and Xpandables.Data 10.1.0: the event entities are data records; no member requires unreferenced or dynamic code; version 10.1.0.
