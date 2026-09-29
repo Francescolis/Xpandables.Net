@@ -62,6 +62,7 @@ public sealed partial class DataRecordGenerator
 	/// <param name="IsVersion">Whether the column is a <c>[ConcurrencyCheck]</c> version number the repository increments.</param>
 	/// <param name="Setter">How the reader assigns the property.</param>
 	/// <param name="DeclaringType">The type that declares the property, fully qualified (the target of an unsafe accessor).</param>
+	/// <param name="Value">The data value the property holds, or <see langword="null"/> for a scalar property.</param>
 	private sealed record ColumnModel(
 		string PropertyName,
 		string ColumnName,
@@ -73,7 +74,29 @@ public sealed partial class DataRecordGenerator
 		bool IsConcurrencyToken,
 		bool IsVersion,
 		SetterKind Setter,
-		string DeclaringType);
+		string DeclaringType,
+		ValueColumnModel? Value = null)
+	{
+		/// <summary>The CLR type of the column: the property type, or the primitive of a data value.</summary>
+		public string ColumnTypeName => Value?.ColumnTypeName ?? TypeName;
+	}
+
+	/// <summary>A property or constructor parameter holding a data value (<c>[DataValue]</c>), stored as its primitive.</summary>
+	/// <param name="ValueTypeName">The data value type, fully qualified, without <c>?</c>.</param>
+	/// <param name="PrimitiveTypeName">The primitive type, fully qualified.</param>
+	/// <param name="ColumnTypeName">The column type: the primitive, made nullable for a <c>Nullable&lt;T&gt;</c> property.</param>
+	/// <param name="WrapFormat">The expression creating a value, with <c>{0}</c> for the primitive.</param>
+	/// <param name="ValueProperty">The property holding the primitive.</param>
+	/// <param name="IsReference">Whether the data value is a class.</param>
+	/// <param name="IsNullableStruct">Whether the property is a <c>Nullable&lt;T&gt;</c> of the data value.</param>
+	private sealed record ValueColumnModel(
+		string ValueTypeName,
+		string PrimitiveTypeName,
+		string ColumnTypeName,
+		string WrapFormat,
+		string ValueProperty,
+		bool IsReference,
+		bool IsNullableStruct);
 
 	/// <summary>A public constructor that takes parameters.</summary>
 	/// <param name="Parameters">The parameters, in order.</param>
@@ -84,5 +107,6 @@ public sealed partial class DataRecordGenerator
 	/// <param name="Name">The parameter name.</param>
 	/// <param name="TypeName">The parameter type, fully qualified.</param>
 	/// <param name="Column">The index of the column whose property is named like the parameter, or -1.</param>
-	private sealed record ParameterModel(string Name, string TypeName, int Column);
+	/// <param name="Value">The data value the parameter takes, or <see langword="null"/>.</param>
+	private sealed record ParameterModel(string Name, string TypeName, int Column, ValueColumnModel? Value);
 }

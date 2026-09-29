@@ -603,6 +603,15 @@ public partial class DataSqlBuilder
 			return;
 		}
 
+		// A data value's value property (o.Id.Value) is the column or argument itself: both hold the primitive.
+		if (member.Expression is { } owner
+			&& ContainsParameter(owner)
+			&& string.Equals(DataValues.ValuePropertyOf(owner.Type), member.Member.Name, StringComparison.Ordinal))
+		{
+			WriteExpression(w, owner, bindings);
+			return;
+		}
+
 		if (member.Member.Name == "Length" && member.Expression?.Type == typeof(string))
 		{
 			Definition.WriteLength(w, Fragment(w, member.Expression, bindings));

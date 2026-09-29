@@ -262,6 +262,164 @@ public sealed class DataRecordGeneratorTests
 	}
 
 	[Fact]
+	public void ValueObjectColumn_ReadsAndWritesThePrimitive()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataValue]
+			public readonly record struct OrderId(Guid Value);
+
+			[DataRecord]
+			public sealed class Order
+			{
+				[Key]
+				public OrderId Id { get; set; }
+
+				public string Name { get; set; } = "";
+			}
+			""", withValues: true);
+
+		Assert.Empty(run.Errors);
+		Assert.Empty(run.Diagnostics);
+		string output = run.Source("App.Order.DataRecord.g.cs");
+		Assert.Contains("new(\"Id\", \"Id\", typeof(global::System.Guid), null, false, true, global::System.Data.DataColumnGeneration.None, false, true, typeof(global::App.OrderId)),", output);
+		Assert.Contains("new(\"Name\", \"Name\", typeof(string), null, false, false, global::System.Data.DataColumnGeneration.None, false, true),", output);
+		Assert.Contains("if (c[0] >= 0 && !reader.IsDBNull(c[0])) record.Id = new global::App.OrderId(global::System.Data.DataRecordValue.Read<global::System.Guid>(reader, c[0]));", output);
+		Assert.Contains("0 => (object?)record.Id.Value,", output);
+	}
+
+	[Fact]
+	public void NullableValueObjectColumn()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataValue]
+			public readonly record struct OrderId(Guid Value);
+
+			[DataRecord]
+			public sealed class Order
+			{
+				public int Id { get; set; }
+
+				public OrderId? Parent { get; set; }
+			}
+			""", withValues: true);
+
+		Assert.Empty(run.Errors);
+		string output = run.Source("App.Order.DataRecord.g.cs");
+		Assert.Contains("new(\"Parent\", \"Parent\", typeof(global::System.Guid?), null, true, false, global::System.Data.DataColumnGeneration.None, false, true, typeof(global::App.OrderId)),", output);
+		Assert.Contains("record.Parent = new global::App.OrderId(global::System.Data.DataRecordValue.Read<global::System.Guid>(reader, c[1]));", output);
+		Assert.Contains("1 => record.Parent is { } v1 ? (object?)v1.Value : null,", output);
+	}
+
+	[Fact]
+	public void ClassValueObjectColumn()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataValue]
+			public sealed class Email
+			{
+				private Email(string address) => Address = address;
+
+				public string Address { get; }
+
+				public static Email From(string address) => new(address);
+			}
+
+			[DataRecord]
+			public sealed record Contact(int Id, Email? Mail);
+			""", withValues: true);
+
+		Assert.Empty(run.Errors);
+		string output = run.Source("App.Contact.DataRecord.g.cs");
+		Assert.Contains("new(\"Mail\", \"Mail\", typeof(string), null, true, false, global::System.Data.DataColumnGeneration.None, false, true, typeof(global::App.Email)),", output);
+		Assert.Contains("reader.IsDBNull(a[1]) ? default(global::App.Email)! : global::App.Email.From(global::System.Data.DataRecordValue.Read<string>(reader, a[1]))", output);
+		Assert.Contains("1 => (object?)record.Mail?.Address,", output);
+	}
+
+	[Fact]
+	public void PositionalValueObjectArguments()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataValue]
+			public readonly record struct OrderId(Guid Value);
+
+			[DataRecord]
+			public sealed record Line(OrderId Id, OrderId? Parent);
+			""", withValues: true);
+
+		Assert.Empty(run.Errors);
+		string output = run.Source("App.Line.DataRecord.g.cs");
+		Assert.Contains("new global::App.OrderId(global::System.Data.DataRecordValue.ReadArgument<global::System.Guid>(reader, a[0], \"Id\"))", output);
+		Assert.Contains("reader.IsDBNull(a[1]) ? default(global::App.OrderId?) : new global::App.OrderId(global::System.Data.DataRecordValue.Read<global::System.Guid>(reader, a[1]))", output);
+	}
+
+	[Fact]
+	public void AssemblyDeclaredValueObjectColumn()
+	{
+		GeneratorRun run = Run(Usings + """
+			[assembly: DataValue(typeof(App.Code))]
+
+			namespace App;
+
+			public readonly record struct Code(int Value);
+
+			[DataRecord]
+			public sealed class Item
+			{
+				public Code Id { get; set; }
+			}
+			""", withValues: true);
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("typeof(int), null, false, true, global::System.Data.DataColumnGeneration.None, false, true, typeof(global::App.Code)),", run.Source("App.Item.DataRecord.g.cs"));
+	}
+
+	[Fact]
+	public void ValueObjectFromReferencedAssembly()
+	{
+		CSharpCompilation library = CSharpCompilation.Create(
+			"Lib",
+			[CSharpSyntaxTree.ParseText(Usings + """
+				[assembly: DataValue(typeof(Lib.Plain))]
+
+				namespace Lib;
+
+				[DataValue]
+				public readonly record struct LibId(long Value);
+
+				public readonly record struct Plain(short Value);
+				""")],
+			References(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		CSharpCompilation app = Compile(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Item
+			{
+				public Lib.LibId Id { get; set; }
+
+				public Lib.Plain Rank { get; set; }
+			}
+			""").AddReferences(Image(library));
+
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new DataRecordGenerator())
+			.RunGeneratorsAndUpdateCompilation(app, out Compilation output, out _);
+		string source = driver.GetRunResult().Results[0].GeneratedSources.Single(s => s.HintName == "App.Item.DataRecord.g.cs").SourceText.ToString();
+
+		Assert.Empty(output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+		Assert.Contains("typeof(long), null, false, true, global::System.Data.DataColumnGeneration.None, false, true, typeof(global::Lib.LibId)),", source);
+		Assert.Contains("typeof(short), null, false, false, global::System.Data.DataColumnGeneration.None, false, true, typeof(global::Lib.Plain)),", source);
+	}
+
+	[Fact]
 	public void UnchangedInput_IsCached()
 	{
 		CSharpCompilation compilation = Compile(Usings + """
@@ -298,10 +456,12 @@ public sealed class DataRecordGeneratorTests
 	}
 
 	/// <summary>Runs the generator and compiles its output: <see cref="GeneratorRun.Errors"/> are the compilation errors.</summary>
-	private static GeneratorRun Run(string source)
+	private static GeneratorRun Run(string source, bool withValues = false)
 	{
 		CSharpCompilation compilation = Compile(source);
-		GeneratorDriver driver = CSharpGeneratorDriver.Create(new DataRecordGenerator())
+		GeneratorDriver driver = (withValues
+				? CSharpGeneratorDriver.Create(new DataRecordGenerator(), new DataValueGenerator())
+				: CSharpGeneratorDriver.Create(new DataRecordGenerator()))
 			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 		GeneratorRunResult result = driver.GetRunResult().Results[0];
 
@@ -309,6 +469,14 @@ public sealed class DataRecordGeneratorTests
 			result.GeneratedSources,
 			result.Diagnostics,
 			[.. output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)]);
+	}
+
+	/// <summary>Compiles <paramref name="library"/> to an image, as a referenced package would be.</summary>
+	private static MetadataReference Image(CSharpCompilation library)
+	{
+		using var stream = new System.IO.MemoryStream();
+		Assert.True(library.Emit(stream).Success);
+		return MetadataReference.CreateFromImage(stream.ToArray());
 	}
 
 	private static CSharpCompilation Compile(string source) =>

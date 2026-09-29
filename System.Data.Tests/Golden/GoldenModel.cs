@@ -80,5 +80,21 @@ public sealed class GoldenLine
 	public decimal Amount { get; set; }
 }
 
+/// <summary>A data value: stored as its <see cref="int"/>.</summary>
+[DataValue]
+public readonly record struct OrderKey(int Value);
+
+[DataRecord]
+[Table("ValueOrders")]
+public sealed class ValueOrder
+{
+	[Key]
+	public OrderKey Id { get; set; }
+
+	public OrderKey? Parent { get; set; }
+
+	public string Name { get; set; } = "";
+}
+
 /// <summary>A projection target of joined queries: a plain constructor call, so the selector is translated on the server.</summary>
 public sealed record GoldenPair(int Id, string? Text);

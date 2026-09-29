@@ -108,7 +108,9 @@ public sealed partial class DataRecordGenerator
 			}
 
 			bool hasRequiredMembers = HasRequiredMembers(type);
-			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics);
+			HashSet<string>? declaredValues = null;
+			HashSet<string> DeclaredValues() => declaredValues ??= DataValueShape.DeclaredByAssemblies(compilation);
+			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics, DeclaredValues);
 
 			var constructors = new List<ConstructorModel>();
 			bool hasParameterless = type.IsValueType;
@@ -133,7 +135,8 @@ public sealed partial class DataRecordGenerator
 						.Select(parameter => new ParameterModel(
 							parameter.Name,
 							parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-							columns.FindIndex(column => string.Equals(column.PropertyName, parameter.Name, StringComparison.OrdinalIgnoreCase))))
+							columns.FindIndex(column => string.Equals(column.PropertyName, parameter.Name, StringComparison.OrdinalIgnoreCase)),
+							ValueColumn(parameter.Type, DeclaredValues)))
 						.ToEquatableArray(),
 					isUnsafe));
 			}
@@ -168,7 +171,8 @@ public sealed partial class DataRecordGenerator
 			Compilation compilation,
 			string displayName,
 			Location? location,
-			List<DiagnosticInfo> diagnostics)
+			List<DiagnosticInfo> diagnostics,
+			Func<HashSet<string>> declaredValues)
 		{
 			// Public instance properties with a public getter, most-derived first, as reflection lists them; a property
 			// that overrides or hides a base one is taken once.
@@ -198,7 +202,8 @@ public sealed partial class DataRecordGenerator
 				Location? propertyLocation = property.Locations.FirstOrDefault() ?? location;
 				ITypeSymbol propertyType = property.Type;
 
-				if (!ColumnTypes.IsScalar(propertyType))
+				ValueColumnModel? value = ColumnTypes.IsScalar(propertyType) ? null : ValueColumn(propertyType, declaredValues);
+				if (value is null && !ColumnTypes.IsScalar(propertyType))
 				{
 					diagnostics.Add(DiagnosticInfo.Create(_unsupportedColumn, propertyLocation, displayName, property.Name, propertyType.ToDisplayString()));
 				}
@@ -239,7 +244,8 @@ public sealed partial class DataRecordGenerator
 					IsConcurrencyToken: isTimestamp || isVersion,
 					IsVersion: isVersion,
 					Setter: setter,
-					DeclaringType: property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+					DeclaringType: property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+					Value: value));
 			}
 
 			return columns;
@@ -297,6 +303,46 @@ public sealed partial class DataRecordGenerator
 					_ => "None",
 				}
 				: "None";
+
+		/// <summary>
+		/// Reads the data value <paramref name="type"/> holds (<c>[DataValue]</c> on the type, or on an assembly of the
+		/// compilation), or <see langword="null"/> when it is not a data value with a column-typed primitive.
+		/// </summary>
+		private static ValueColumnModel? ValueColumn(ITypeSymbol type, Func<HashSet<string>> declaredValues)
+		{
+			bool nullableStruct = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+			if ((nullableStruct ? ((INamedTypeSymbol)type).TypeArguments[0] : type) is not INamedTypeSymbol candidate
+				|| ColumnTypes.IsScalar(candidate))
+			{
+				return null;
+			}
+
+			string name = candidate.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			if (!DataValueShape.IsDeclaredOn(candidate) && !declaredValues().Contains(name))
+			{
+				return null;
+			}
+
+			if (DataValueShape.Read(candidate) is not DataValueShape shape
+				|| !ColumnTypes.IsValuePrimitive(shape.Primitive)
+				|| DataValueShape.IsDeclaredOn(shape.Primitive))
+			{
+				return null;
+			}
+
+			string primitive = shape.Primitive.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			bool liftPrimitive = nullableStruct
+				&& shape.Primitive.IsValueType
+				&& shape.Primitive.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+			return new ValueColumnModel(
+				name,
+				primitive,
+				liftPrimitive ? primitive + "?" : primitive,
+				shape.WrapFormat,
+				shape.ValueProperty,
+				!candidate.IsValueType,
+				nullableStruct);
+		}
 
 		private static bool HasRequiredMembers(INamedTypeSymbol type)
 		{

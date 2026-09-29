@@ -19,7 +19,7 @@ namespace System.Data;
 /// <summary>The types read from a single column: one rule for the mapper and for the classification of selectors.</summary>
 internal static class ScalarTypes
 {
-	/// <summary>Returns whether <paramref name="type"/>, or its underlying type when nullable, is read from one column.</summary>
+	/// <summary>Returns whether <paramref name="type"/>, or its underlying type when nullable, is read from one column (a data value too).</summary>
 	internal static bool IsScalar(Type type)
 	{
 		Type underlying = Nullable.GetUnderlyingType(type) ?? type;
@@ -37,6 +37,7 @@ internal static class ScalarTypes
 			|| underlying == typeof(byte[])
 			|| underlying == typeof(Int128)
 			|| underlying == typeof(UInt128)
-			|| underlying == typeof(Half);
+			|| underlying == typeof(Half)
+			|| DataValues.IsRegistered(underlying);
 	}
 }

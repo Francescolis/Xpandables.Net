@@ -237,7 +237,7 @@ namespace System.Data
     }
     public sealed class DataColumnMetadata : System.IEquatable<System.Data.DataColumnMetadata>
     {
-        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite) { }
+        public DataColumnMetadata(string PropertyName, string ColumnName, System.Type ClrType, string? SqlTypeName, bool IsNullable, bool IsKey, System.Data.DataColumnGeneration Generation, bool IsConcurrencyToken, bool CanWrite, System.Type? ValueType = null) { }
         public bool CanWrite { get; init; }
         public System.Type ClrType { get; init; }
         public string ColumnName { get; init; }
@@ -247,6 +247,7 @@ namespace System.Data
         public bool IsNullable { get; init; }
         public string PropertyName { get; init; }
         public string? SqlTypeName { get; init; }
+        public System.Type? ValueType { get; init; }
     }
     public readonly struct DataCommandContext : System.IEquatable<System.Data.DataCommandContext>
     {

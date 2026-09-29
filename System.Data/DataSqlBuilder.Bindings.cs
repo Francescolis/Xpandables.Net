@@ -32,12 +32,13 @@ internal sealed record TableBinding(Type EntityType, string Alias, IReadOnlyDict
 
 /// <summary>The CLR and database metadata of a mapped property.</summary>
 /// <param name="Name">The database column name.</param>
-/// <param name="ClrType">The declared CLR type of the property.</param>
+/// <param name="ClrType">The CLR type of the column's values: the property type, or the primitive of a data value.</param>
 /// <param name="SqlTypeName">The database type name from <see cref="ColumnAttribute.TypeName"/>, if any.</param>
 /// <param name="IsNullable">Whether the column can hold <c>NULL</c>. Consumed only by
 /// <see cref="NullSemantics.CSharp"/>. Defaults to <see langword="true"/>, which over-expands
 /// comparisons rather than silently dropping rows.</param>
-internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true);
+/// <param name="ValueType">The data value the property holds, or <see langword="null"/>.</param>
+internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null);
 
 public partial class DataSqlBuilder
 {
@@ -82,7 +83,7 @@ public partial class DataSqlBuilder
 		var mappings = new Dictionary<string, ColumnBinding>();
 		foreach (DataColumnMetadata column in DataRecords.Get(type).Columns)
 		{
-			mappings[column.PropertyName] = new(column.ColumnName, column.ClrType, column.SqlTypeName, column.IsNullable);
+			mappings[column.PropertyName] = new(column.ColumnName, column.ClrType, column.SqlTypeName, column.IsNullable, column.ValueType);
 		}
 
 		return mappings;

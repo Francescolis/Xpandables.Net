@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Generators;
+using System.Globalization;
 using System.Threading;
 
 using Microsoft.CodeAnalysis;
@@ -49,8 +50,6 @@ public sealed partial class DataValueGenerator
 			"Usage",
 			DiagnosticSeverity.Error,
 			isEnabledByDefault: true);
-
-		private const string AttributeMetadataName = "System.Data.DataValueAttribute";
 
 		public static EquatableArray<ValueModel> Parse(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
 		{
@@ -88,74 +87,25 @@ public sealed partial class DataValueGenerator
 				return Failed(DiagnosticInfo.Create(_unsupportedType, location, displayName, reason));
 			}
 
-			if (FindWrap(type, fullName) is not (ITypeSymbol primitive, string parameterName, string wrap)
-				|| FindValueProperty(type, primitive, parameterName) is not IPropertySymbol property)
+			if (DataValueShape.Read(type) is not DataValueShape shape)
 			{
 				return Failed(DiagnosticInfo.Create(_noValue, location, displayName));
 			}
 
-			if (!ColumnTypes.IsValuePrimitive(primitive) || IsDataValue(primitive))
+			if (!ColumnTypes.IsValuePrimitive(shape.Primitive) || DataValueShape.IsDeclaredOn(shape.Primitive))
 			{
-				return Failed(DiagnosticInfo.Create(_unsupportedPrimitive, location, displayName, primitive.ToDisplayString()));
+				return Failed(DiagnosticInfo.Create(_unsupportedPrimitive, location, displayName, shape.Primitive.ToDisplayString()));
 			}
 
-			return new ValueModel(fullName, primitive.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), wrap, property.Name, default);
+			return new ValueModel(
+				fullName,
+				shape.Primitive.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+				string.Format(CultureInfo.InvariantCulture, shape.WrapFormat, "primitive"),
+				shape.ValueProperty,
+				default);
 
 			ValueModel Failed(DiagnosticInfo diagnostic) => new(fullName, string.Empty, string.Empty, string.Empty, new[] { diagnostic }.ToEquatableArray());
 		}
-
-		/// <summary>
-		/// Finds how a value is created from its primitive: the single public one-parameter constructor, else a single public
-		/// static <c>From</c>/<c>Create</c> method taking one parameter and returning the type.
-		/// </summary>
-		private static (ITypeSymbol Primitive, string ParameterName, string Wrap)? FindWrap(INamedTypeSymbol type, string fullName)
-		{
-			IMethodSymbol[] constructors = [.. type.InstanceConstructors.Where(static constructor =>
-				constructor.DeclaredAccessibility == Accessibility.Public && constructor.Parameters.Length == 1)];
-			if (constructors.Length == 1)
-			{
-				IParameterSymbol parameter = constructors[0].Parameters[0];
-				return (parameter.Type, parameter.Name, $"new {fullName}(primitive)");
-			}
-
-			if (constructors.Length > 1)
-			{
-				return null;
-			}
-
-			IMethodSymbol[] factories = [.. type.GetMembers()
-				.OfType<IMethodSymbol>()
-				.Where(method => method.IsStatic
-					&& method.DeclaredAccessibility == Accessibility.Public
-					&& method.Name is "From" or "Create"
-					&& method.Parameters.Length == 1
-					&& SymbolEqualityComparer.Default.Equals(method.ReturnType, type))];
-			if (factories.Length != 1)
-			{
-				return null;
-			}
-
-			IParameterSymbol factoryParameter = factories[0].Parameters[0];
-			return (factoryParameter.Type, factoryParameter.Name, $"{fullName}.{factories[0].Name}(primitive)");
-		}
-
-		/// <summary>Finds the public readable property holding the primitive, preferring the one named like the parameter.</summary>
-		private static IPropertySymbol? FindValueProperty(INamedTypeSymbol type, ITypeSymbol primitive, string parameterName)
-		{
-			IPropertySymbol[] candidates = [.. type.GetMembers()
-				.OfType<IPropertySymbol>()
-				.Where(property => !property.IsStatic
-					&& !property.IsIndexer
-					&& property.DeclaredAccessibility == Accessibility.Public
-					&& property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
-					&& SymbolEqualityComparer.Default.Equals(property.Type, primitive))];
-
-			return candidates.FirstOrDefault(property => string.Equals(property.Name, parameterName, StringComparison.OrdinalIgnoreCase))
-				?? (candidates.Length == 1 ? candidates[0] : null);
-		}
-
-		private static bool IsDataValue(ITypeSymbol type) =>
-			type.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == AttributeMetadataName);
 
 		private static string? Unsupported(INamedTypeSymbol type, Compilation compilation)
 		{

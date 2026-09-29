@@ -1162,3 +1162,33 @@ UPDATE "Orders" SET "Name" = @p0, "Note" = @p1, "Quantity" = @p2, "Price" = @p3,
 DELETE FROM "Orders" WHERE "Id" = @p0 AND "Version" = @p1
   p0 = 7
   p1 = 4
+=== value.eq
+SELECT t0."Name"
+FROM "ValueOrders" t0
+WHERE (t0."Id" = @p0)
+  p0 = 9
+=== value.contains
+SELECT t0."Name"
+FROM "ValueOrders" t0
+WHERE (t0."Id" IN (@p0, @p1))
+  p0 = 1
+  p1 = 2
+=== value.member
+SELECT t0."Name"
+FROM "ValueOrders" t0
+WHERE (t0."Id" > @p0)
+  p0 = 3
+=== value.nullable.null
+SELECT t0."Name"
+FROM "ValueOrders" t0
+WHERE (t0."Parent" IS NULL)
+=== value.insert
+INSERT INTO "ValueOrders" ("Id", "Parent", "Name") VALUES (@p0, @p1, @p2)
+  p0 = 9
+  p1 = 1
+  p2 = 'v'
+=== value.update.bykey
+UPDATE "ValueOrders" SET "Parent" = @p0, "Name" = @p1 WHERE "Id" = @p2
+  p0 = 1
+  p1 = 'v'
+  p2 = 9

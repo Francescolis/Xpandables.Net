@@ -44,14 +44,29 @@ public partial class DataSqlBuilder
 	private static void WriteArgumentSlot(SqlWriter w, int slot, Type slotType, ColumnBinding? targetColumn)
 	{
 		Type valueType = Nullable.GetUnderlyingType(slotType) ?? slotType;
+
+		// A data value argument is bound as its primitive, unwrapped at execution time.
+		Func<IReadOnlyList<object?>, object?>? read = null;
+		if (DataValues.TryGetPrimitiveType(valueType, out Type? primitive))
+		{
+			valueType = Nullable.GetUnderlyingType(primitive) ?? primitive;
+			read = arguments => arguments[slot] is { } value && DataValues.TryUnwrap(value, out object? unwrapped) ? unwrapped : arguments[slot];
+		}
+
 		bool enumAsText = valueType.IsEnum && targetColumn is not null && IsStringSqlType(targetColumn.SqlTypeName);
+		Func<IReadOnlyList<object?>, object?>? transform = (enumAsText, read) switch
+		{
+			(true, null) => arguments => arguments[slot]?.ToString(),
+			(true, { } unwrap) => arguments => unwrap(arguments)?.ToString(),
+			(false, var unwrap) => unwrap,
+		};
 
 		w.WriteParameter(name => new SqlParameter
 		{
 			Name = name,
 			Type = enumAsText ? typeof(string) : valueType,
 			ArgumentIndex = slot,
-			ArgumentTransform = enumAsText ? arguments => arguments[slot]?.ToString() : null
+			ArgumentTransform = transform
 		});
 	}
 

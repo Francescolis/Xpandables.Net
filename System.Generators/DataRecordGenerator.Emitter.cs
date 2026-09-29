@@ -93,13 +93,14 @@ public sealed partial class DataRecordGenerator
 				sb.Append("                    new(")
 					.Append(Literal(column.PropertyName)).Append(", ")
 					.Append(Literal(column.ColumnName)).Append(", ")
-					.Append("typeof(").Append(column.TypeName).Append("), ")
+					.Append("typeof(").Append(column.ColumnTypeName).Append("), ")
 					.Append(column.SqlTypeName is null ? "null" : Literal(column.SqlTypeName)).Append(", ")
 					.Append(Bool(column.IsNullable)).Append(", ")
 					.Append(Bool(column.IsKey)).Append(", ")
 					.Append("global::System.Data.DataColumnGeneration.").Append(column.Generation).Append(", ")
 					.Append(Bool(column.IsConcurrencyToken)).Append(", ")
-					.Append(Bool(column.Setter != SetterKind.None)).AppendLine("),");
+					.Append(Bool(column.Setter != SetterKind.None))
+					.Append(column.Value is null ? string.Empty : $", typeof({column.Value.ValueTypeName})").AppendLine("),");
 			}
 
 			sb.AppendLine("                },");
@@ -140,8 +141,7 @@ public sealed partial class DataRecordGenerator
 			for (int c = 0; c < record.Constructors.Length; c++)
 			{
 				ConstructorModel constructor = record.Constructors[c];
-				string arguments = string.Join(", ", constructor.Parameters.Items.Select(static (p, i) =>
-					$"global::System.Data.DataRecordValue.ReadArgument<{p.TypeName}>(reader, a[{i.ToString(CultureInfo.InvariantCulture)}], {Literal(p.Name)})"));
+				string arguments = string.Join(", ", constructor.Parameters.Items.Select(static (p, i) => Argument(p, i.ToString(CultureInfo.InvariantCulture))));
 				sb.Append("                case ").Append(c.ToString(CultureInfo.InvariantCulture)).AppendLine(":");
 				sb.Append("                    record = ")
 					.Append(constructor.IsUnsafe ? $"__New{c.ToString(CultureInfo.InvariantCulture)}(" : $"new {type}(")
@@ -172,7 +172,9 @@ public sealed partial class DataRecordGenerator
 				{
 					ColumnModel column = record.Columns[i];
 					string index = i.ToString(CultureInfo.InvariantCulture);
-					string value = $"global::System.Data.DataRecordValue.Read<{column.TypeName}>(reader, c[{index}])";
+					string value = column.Value is null
+						? $"global::System.Data.DataRecordValue.Read<{column.TypeName}>(reader, c[{index}])"
+						: Wrap(column.Value, $"global::System.Data.DataRecordValue.Read<{column.Value.PrimitiveTypeName}>(reader, c[{index}])");
 					switch (column.Setter)
 					{
 						case SetterKind.Direct:
@@ -201,7 +203,15 @@ public sealed partial class DataRecordGenerator
 			{
 				// Cast each arm: without it the switch takes the arms' best common type, and an int key of a record that
 				// also has a decimal column would come back as a decimal.
-				sb.Append("            ").Append(i.ToString(CultureInfo.InvariantCulture)).Append(" => (object?)record.").Append(record.Columns[i].PropertyName).AppendLine(",");
+				ColumnModel column = record.Columns[i];
+				string index = i.ToString(CultureInfo.InvariantCulture);
+				sb.Append("            ").Append(index).Append(" => ").Append(column.Value switch
+				{
+					null => $"(object?)record.{column.PropertyName}",
+					{ IsNullableStruct: true } value => $"record.{column.PropertyName} is {{ }} v{index} ? (object?)v{index}.{value.ValueProperty} : null",
+					{ IsReference: true } value => $"(object?)record.{column.PropertyName}?.{value.ValueProperty}",
+					{ } value => $"(object?)record.{column.PropertyName}.{value.ValueProperty}",
+				}).AppendLine(",");
 			}
 
 			sb.AppendLine("            _ => throw new global::System.ArgumentOutOfRangeException(nameof(column)),");
@@ -273,6 +283,29 @@ public sealed partial class DataRecordGenerator
 					.Append(" record, ").Append(column.TypeName).AppendLine(" value);");
 			}
 		}
+
+		/// <summary>
+		/// Reads constructor argument <paramref name="index"/>. A data value is read as its primitive and wrapped; one that
+		/// can hold null (a class, or a <c>Nullable&lt;T&gt;</c>) is null for a <c>NULL</c> column.
+		/// </summary>
+		private static string Argument(ParameterModel parameter, string index)
+		{
+			if (parameter.Value is not { } value)
+			{
+				return $"global::System.Data.DataRecordValue.ReadArgument<{parameter.TypeName}>(reader, a[{index}], {Literal(parameter.Name)})";
+			}
+
+			if (value.IsReference || value.IsNullableStruct)
+			{
+				return $"reader.IsDBNull(a[{index}]) ? default({parameter.TypeName}){(value.IsReference ? "!" : string.Empty)} : "
+					+ Wrap(value, $"global::System.Data.DataRecordValue.Read<{value.PrimitiveTypeName}>(reader, a[{index}])");
+			}
+
+			return Wrap(value, $"global::System.Data.DataRecordValue.ReadArgument<{value.PrimitiveTypeName}>(reader, a[{index}], {Literal(parameter.Name)})");
+		}
+
+		private static string Wrap(ValueColumnModel value, string primitive) =>
+			string.Format(CultureInfo.InvariantCulture, value.WrapFormat, primitive);
 
 		private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, quote: true);
 

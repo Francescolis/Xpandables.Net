@@ -262,7 +262,19 @@ internal static class GoldenCases
 		new("delete.all", b => b.BuildDelete(DataQuery.For<GoldenOrder>().Build())),
 		new("update.bykey", b => b.BuildUpdateByKey(Order)),
 		new("delete.bykey", b => b.BuildDeleteByKey(Order)),
+
+		// Data values
+		new("value.eq", b => b.BuildSelect(DataQuery.For<ValueOrder>().Where(v => v.Id == Key).Select(v => v.Name))),
+		new("value.contains", b => b.BuildSelect(DataQuery.For<ValueOrder>().Where(v => Keys.Contains(v.Id)).Select(v => v.Name))),
+		new("value.member", b => b.BuildSelect(DataQuery.For<ValueOrder>().Where(v => v.Id.Value > 3).Select(v => v.Name))),
+		new("value.nullable.null", b => b.BuildSelect(DataQuery.For<ValueOrder>().Where(v => v.Parent == null).Select(v => v.Name))),
+		new("value.insert", b => b.BuildInsert(ValueRow)),
+		new("value.update.bykey", b => b.BuildUpdateByKey(ValueRow)),
 	];
+
+	private static readonly OrderKey Key = new(9);
+	private static readonly OrderKey[] Keys = [new(1), new(2)];
+	private static readonly ValueOrder ValueRow = new() { Id = new OrderKey(9), Parent = new OrderKey(1), Name = "v" };
 
 	private static DataSqlBuilderOptions TableTypes()
 	{

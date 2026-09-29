@@ -12,6 +12,32 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	protected TFixture Db { get; } = db;
 
 	[Fact]
+	public async Task ValueObjectKey_RoundTrip()
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("Accounts", $"CREATE TABLE {q("Accounts")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Name")} {Db.Ddl.Text} NOT NULL, {q("Parent")} {Db.Ddl.Int} NULL)");
+		DataRepository<KeyedAccount> accounts = Db.Repository<KeyedAccount>();
+		AccountKey first = new(1);
+		AccountKey second = new(2);
+		AccountKey[] both = [first, second];
+
+		await accounts.InsertAsync(new KeyedAccount { Id = first, Name = "a" });
+		await accounts.InsertAsync(new KeyedAccount { Id = second, Name = "b", Parent = first });
+
+		KeyedAccount child = await accounts.QuerySingleAsync(DataQuery.For<KeyedAccount>().Where(a => a.Id == second).Build());
+		Assert.Equal(first, child.Parent);
+		Assert.Equal(2L, await accounts.CountAsync(DataQuery.For<KeyedAccount>().Where(a => both.Contains(a.Id)).Build()));
+
+		child.Name = "c";
+		child.Parent = null;
+		await accounts.UpdateAsync(child);
+
+		KeyedAccount read = await accounts.QuerySingleAsync(DataQuery.For<KeyedAccount>().Where(a => a.Id.Value == 2).Build());
+		Assert.Equal("c", read.Name);
+		Assert.Null(read.Parent);
+	}
+
+	[Fact]
 	public async Task RoundTrip_Works()
 	{
 		DialectDdl t = Db.Ddl;
@@ -253,6 +279,21 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 		Assert.Equal(expected, rows.Select(r => r.Id).Order());
 	}
+}
+
+[DataValue]
+public readonly record struct AccountKey(int Value);
+
+[DataRecord]
+[Table("Accounts")]
+public sealed class KeyedAccount
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	public AccountKey Id { get; set; }
+
+	public string Name { get; set; } = "";
+
+	public AccountKey? Parent { get; set; }
 }
 
 public enum ReviewState { Draft = 0, Active = 1, Closed = 2 }
