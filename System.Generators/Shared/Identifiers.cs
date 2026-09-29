@@ -41,6 +41,43 @@ internal static class Identifiers
 		return builder.ToString();
 	}
 
+	/// <summary>
+	/// The assembly name as an identifier: dots dropped with each segment capitalized, other non-identifier
+	/// characters removed, and <c>_</c> in front of a leading digit (<c>My.App-2</c> → <c>MyApp2</c>).
+	/// </summary>
+	public static string Assembly(string assemblyName)
+	{
+		var builder = new System.Text.StringBuilder(assemblyName.Length);
+
+		foreach (string segment in assemblyName.Split('.'))
+		{
+			bool first = true;
+
+			foreach (char character in segment)
+			{
+				if (!SyntaxFacts.IsIdentifierPartCharacter(character))
+				{
+					continue;
+				}
+
+				builder.Append(first ? char.ToUpperInvariant(character) : character);
+				first = false;
+			}
+		}
+
+		if (builder.Length == 0)
+		{
+			builder.Append("Assembly");
+		}
+
+		if (!SyntaxFacts.IsIdentifierStartCharacter(builder[0]))
+		{
+			builder.Insert(0, '_');
+		}
+
+		return builder.ToString();
+	}
+
 	/// <summary>Writes a member name as an identifier: a keyword (<c>class</c>) is escaped (<c>@class</c>).</summary>
 	public static string Member(string name) =>
 		SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;

@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Events.Domain;
 using System.Events.DomainEvents;
+using System.Events.Generated;
 using System.Events.IntegrationEvents;
 using System.Reflection;
 
@@ -52,6 +53,19 @@ public sealed class EventsReflectionFreeTests
 
 		Assert.Equal(2, counter.Count);
 		Assert.Throws<UnauthorizedAccessException>(() => counter.Unhandled(id));
+	}
+
+	[Fact]
+	public void GeneratedRegistration_RegistersTheAssemblyConsumers_AndWrapsTheInboxOnes()
+	{
+		var services = new ServiceCollection();
+
+		services.AddXSystemEventsTestsEventConsumers();
+
+		Assert.Contains(services, descriptor =>
+			descriptor.ServiceType == typeof(IEventConsumer<InboxProbeEvent>)
+			&& descriptor.ImplementationType == typeof(InboxEventConsumerBehavior<InboxProbeEvent, InboxProbeConsumer>));
+		Assert.DoesNotContain(services, descriptor => descriptor.ServiceType.ContainsGenericParameters);
 	}
 
 	private sealed class NoInboxStore : IInboxStore

@@ -1,0 +1,275 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+namespace System.Generators.Tests;
+
+using System.Collections.Generic;
+using System.Events;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.Extensions.DependencyInjection;
+
+using Xunit;
+
+public sealed class EventConsumerRegistrationGeneratorTests
+{
+	private const string Usings = """
+		using System;
+		using System.Events;
+		using System.Events.DomainEvents;
+		using System.Events.IntegrationEvents;
+		using System.Threading;
+		using System.Threading.Tasks;
+
+		""";
+
+	private const string Shapes = Usings + """
+		namespace Shop;
+
+		public sealed record Paid : IntegrationEvent;
+		public sealed record Placed : DomainEvent;
+
+		public sealed class PaidConsumer : IEventConsumer<Paid>
+		{
+			public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+		}
+
+		public sealed class Billing : IEventConsumer<Paid>, IEventConsumer<Placed>, IInboxConsumer
+		{
+			public string Consumer => "billing";
+			public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			public Task ConsumeAsync(Placed @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+		}
+		""";
+
+	[Fact]
+	public void ClosedConsumers_OneRegistrationPerInterface_AndCompile()
+	{
+		GeneratorRun run = Run(Shapes, "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Empty(run.Warnings);
+		Assert.Equal("ShopOrdersEventConsumerRegistrations.g.cs", run.HintName);
+		Assert.Contains("AddXEventConsumer<global::Shop.Paid, global::Shop.PaidConsumer>(services, null)", run.Output);
+		Assert.Contains("AddXEventConsumer<global::Shop.Placed, global::Shop.Billing>(services, null)", run.Output);
+	}
+
+	[Fact]
+	public void InboxConsumer_WrapsOnlyIntegrationEvents()
+	{
+		GeneratorRun run = Run(Shapes, "Shop.Orders");
+
+		Assert.Contains("AddXInboxEventConsumer<global::Shop.Paid, global::Shop.Billing>(services)", run.Output);
+		Assert.DoesNotContain("AddXInboxEventConsumer<global::Shop.Placed", run.Output);
+		Assert.DoesNotContain("AddXEventConsumer<global::Shop.Paid, global::Shop.Billing>", run.Output);
+	}
+
+	[Fact]
+	public void OpenConsumer_IsClosedOverTheMatchingEvents()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public sealed class Audit<TEvent> : IEventConsumer<TEvent> where TEvent : class, IIntegrationEvent
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXEventConsumer<global::Shop.Paid, global::Shop.Audit<global::Shop.Paid>>(services, null)", run.Output);
+		Assert.DoesNotContain("Audit<global::Shop.Placed>", run.Output);
+	}
+
+	[Fact]
+	public void OpenConsumer_MatchingNothing_ReportsXEC002()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public interface ITenantEvent : IEvent;
+			public sealed class Tenancy<TEvent> : IEventConsumer<TEvent> where TEvent : class, ITenantEvent
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Contains(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC002");
+		Assert.DoesNotContain("Tenancy", run.Output);
+	}
+
+	[Fact]
+	public void InaccessibleConsumer_ReportsXEC001()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public static class Holder
+			{
+				private sealed class Hidden : IEventConsumer<Paid>
+				{
+					public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+				}
+			}
+			""", "Shop.Orders");
+
+		Assert.Contains(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC001");
+		Assert.DoesNotContain("Hidden", run.Output);
+	}
+
+	[Fact]
+	public void TwoAssemblies_GetTheirOwnRegistration()
+	{
+		MetadataReference library = Run(Shapes, "Shop.Billing").Reference;
+		GeneratorRun app = Run(Usings + """
+			namespace App;
+			public sealed record Shipped : IntegrationEvent;
+			public sealed class ShippedConsumer : IEventConsumer<Shipped>
+			{
+				public Task ConsumeAsync(Shipped @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			public static class Startup
+			{
+				public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+				{
+					System.Events.Generated.ShopBillingEventConsumerRegistrations.AddXShopBillingEventConsumers(services);
+					System.Events.Generated.AppEventConsumerRegistrations.AddXAppEventConsumers(services);
+				}
+			}
+			""", "App", library);
+
+		Assert.Empty(app.Errors);
+	}
+
+	[Fact]
+	public void WithoutTheContracts_GeneratesNothing()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"NoEvents",
+			[CSharpSyntaxTree.ParseText("namespace Other { public interface IEventConsumer<T> { } public sealed class C : IEventConsumer<int> { } }")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		GeneratorRunResult result = CSharpGeneratorDriver.Create(new EventConsumerRegistrationGenerator())
+			.RunGenerators(compilation).GetRunResult().Results[0];
+
+		Assert.Empty(result.GeneratedSources);
+		Assert.Empty(result.Diagnostics);
+	}
+
+	[Fact]
+	public void ContractsAssembly_GetsNothing()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"Contracts",
+			[CSharpSyntaxTree.ParseText("""
+				using System.Threading;
+				using System.Threading.Tasks;
+				namespace System.Events
+				{
+					public interface IEvent { }
+					public interface IEventConsumer<in TEvent> where TEvent : class, IEvent
+					{
+						Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default);
+					}
+					public sealed class Ping : IEvent { }
+					public sealed class PingConsumer : IEventConsumer<Ping>
+					{
+						public Task ConsumeAsync(Ping @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+					}
+				}
+				""")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		GeneratorRunResult result = CSharpGeneratorDriver.Create(new EventConsumerRegistrationGenerator())
+			.RunGenerators(compilation).GetRunResult().Results[0];
+
+		Assert.Empty(result.GeneratedSources);
+		Assert.Empty(result.Diagnostics);
+	}
+
+	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
+	{
+		public string Output => Result.GeneratedTrees.Single().GetText().ToString();
+
+		public string HintName => Result.Results.Single().GeneratedSources.Single().HintName;
+
+		public IReadOnlyList<Diagnostic> Diagnostics =>
+			[.. Result.Diagnostics, .. Compilation.GetDiagnostics()];
+
+		public IReadOnlyList<Diagnostic> Errors =>
+			[.. Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
+
+		public IReadOnlyList<Diagnostic> Warnings =>
+			[.. Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning)];
+
+		public MetadataReference Reference => Compilation.ToMetadataReference();
+	}
+
+	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			assemblyName,
+			[CSharpSyntaxTree.ParseText(source)],
+			[.. GetReferences(), .. references],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new EventConsumerRegistrationGenerator())
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+		return new GeneratorRun(output, driver.GetRunResult());
+	}
+
+	private static MetadataReference[] GetReferences()
+	{
+		var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var refs = new List<MetadataReference>();
+
+		void Add(string? path)
+		{
+			if (!string.IsNullOrEmpty(path) && paths.Add(path))
+			{
+				refs.Add(MetadataReference.CreateFromFile(path));
+			}
+		}
+
+		Add(typeof(object).Assembly.Location);
+		Add(typeof(IServiceCollection).Assembly.Location);
+		Add(typeof(ServiceCollection).Assembly.Location);
+		Add(typeof(IEvent).Assembly.Location);
+
+		foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+		{
+			if (!assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
+			{
+				Add(assembly.Location);
+			}
+		}
+
+		foreach (string name in new[] { "netstandard", "System.Runtime", "System.ComponentModel" })
+		{
+			try
+			{
+				Add(Assembly.Load(name).Location);
+			}
+			catch (FileNotFoundException)
+			{
+			}
+		}
+
+		return [.. refs];
+	}
+}

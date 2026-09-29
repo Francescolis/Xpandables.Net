@@ -1,0 +1,313 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ ********************************************************************************/
+using System.Collections.Immutable;
+using System.Generators;
+using System.Text;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace System.Events;
+
+/// <summary>
+/// Generates, for an assembly that declares event consumers, one registration method
+/// <c>System.Events.Generated.{Assembly}EventConsumerRegistrations.AddX{Assembly}EventConsumers(IServiceCollection)</c>
+/// that registers every consumer with closed types, so that event consumption works under Native AOT.
+/// </summary>
+/// <remarks>
+/// <para>Each accessible, non-abstract class implementing <c>IEventConsumer&lt;TEvent&gt;</c> is registered once per
+/// implemented interface: through <c>AddXInboxEventConsumer&lt;TEvent, TConsumer&gt;()</c> when <c>TEvent</c> is an
+/// integration event and the class implements <c>IInboxConsumer</c>, else through
+/// <c>AddXEventConsumer&lt;TEvent, TConsumer&gt;()</c>. A generic consumer whose only type parameter is the event is closed
+/// over every concrete, accessible event type of the assembly that satisfies its constraints.</para>
+/// <para>Nothing is generated without the <c>System.Events</c> contracts, nor in the assembly that declares them.</para>
+/// </remarks>
+[Generator]
+public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
+{
+	/// <summary>The tracking name of the step that turns one type declaration into its model.</summary>
+	internal const string TypesStep = "EventConsumerTypes";
+
+	private const string ConsumerMetadataName = "System.Events.IEventConsumer`1";
+	private const string EventMetadataName = "System.Events.IEvent";
+	private const string IntegrationEventMetadataName = "System.Events.IntegrationEvents.IIntegrationEvent";
+	private const string InboxConsumerMetadataName = "System.Events.IntegrationEvents.IInboxConsumer";
+	private const string Extensions = "global::Microsoft.Extensions.DependencyInjection.IEventExtensions";
+	private const string ServiceCollection = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
+
+	private static readonly SymbolDisplayFormat NameFormat = SymbolDisplayFormat.FullyQualifiedFormat;
+	private static readonly SymbolDisplayFormat DefinitionFormat =
+		SymbolDisplayFormat.FullyQualifiedFormat.WithGenericsOptions(SymbolDisplayGenericsOptions.None);
+
+	private static readonly DiagnosticDescriptor InaccessibleConsumer = new(
+		"XEC001",
+		"Event consumer not accessible from generated code",
+		"'{0}' is not accessible from the generated registration and is not registered; make it internal or public",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor UnmatchedOpenConsumer = new(
+		"XEC002",
+		"Open-generic event consumer matches no event",
+		"'{0}' is not registered: no event of this assembly satisfies its constraints, or its type parameters are not just the event",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
+	/// <inheritdoc/>
+	public void Initialize(IncrementalGeneratorInitializationContext context)
+	{
+		IncrementalValuesProvider<TypeModel> types = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (node, _) => IsCandidate(node),
+				static (syntax, cancellationToken) => Parse(syntax, cancellationToken))
+			.Where(static model => model is not null)
+			.Select(static (model, _) => model!)
+			.WithTrackingName(TypesStep);
+
+		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
+			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
+
+		context.RegisterSourceOutput(
+			types.Collect().Combine(assemblyName),
+			static (sourceContext, input) => Emit(sourceContext, input.Right, input.Left));
+	}
+
+	private static bool IsCandidate(SyntaxNode node) =>
+		node switch
+		{
+			ClassDeclarationSyntax { BaseList: not null } => true,
+			RecordDeclarationSyntax { BaseList: not null } record => !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
+			_ => false,
+		};
+
+	private static TypeModel? Parse(GeneratorSyntaxContext context, CancellationToken cancellationToken)
+	{
+		Compilation compilation = context.SemanticModel.Compilation;
+
+		// Without the contracts (Xpandables.Events not referenced) nothing is a consumer; the assembly that declares
+		// them registers nothing.
+		if (compilation.GetTypeByMetadataName(ConsumerMetadataName) is not { } consumerContract
+			|| SymbolEqualityComparer.Default.Equals(consumerContract.ContainingAssembly, compilation.Assembly))
+		{
+			return null;
+		}
+
+		if (context.SemanticModel.GetDeclaredSymbol(context.Node, cancellationToken) is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false } type)
+		{
+			return null;
+		}
+
+		// A partial type is parsed once, from its first declaration that the syntax filter passes.
+		ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
+		if (declarations.Length > 1
+			&& declarations.Select(declaration => declaration.GetSyntax(cancellationToken)).First(IsCandidate) != context.Node)
+		{
+			return null;
+		}
+
+		INamedTypeSymbol? eventContract = compilation.GetTypeByMetadataName(EventMetadataName);
+		INamedTypeSymbol? integrationContract = compilation.GetTypeByMetadataName(IntegrationEventMetadataName);
+		INamedTypeSymbol? inboxContract = compilation.GetTypeByMetadataName(InboxConsumerMetadataName);
+		bool accessible = IsAccessible(type);
+
+		EventModel? @event = eventContract is not null && accessible && !type.IsGenericType && Implements(type, eventContract)
+			? new EventModel(
+				type.ToDisplayString(NameFormat),
+				Supertypes(type).ToEquatableArray(),
+				type.InstanceConstructors.Any(constructor => constructor.Parameters.IsEmpty && constructor.DeclaredAccessibility == Accessibility.Public),
+				integrationContract is not null && Implements(type, integrationContract))
+			: null;
+
+		INamedTypeSymbol[] consumed = [.. type.AllInterfaces.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, consumerContract))];
+		if (consumed.Length == 0)
+		{
+			return @event is null ? null : new TypeModel(@event, null, null);
+		}
+
+		string name = type.ToDisplayString(NameFormat);
+		if (!accessible)
+		{
+			return new TypeModel(@event, null, DiagnosticInfo.Create(InaccessibleConsumer, type.Locations.FirstOrDefault(), name));
+		}
+
+		bool inbox = inboxContract is not null && Implements(type, inboxContract);
+		LocationInfo? location = LocationInfo.From(type.Locations.FirstOrDefault());
+
+		if (type.TypeParameters.Length > 0)
+		{
+			// Only C<TEvent> : IEventConsumer<TEvent> can be closed by the generator.
+			if (type.TypeParameters.Length != 1
+				|| consumed.Length != 1
+				|| !SymbolEqualityComparer.Default.Equals(consumed[0].TypeArguments[0], type.TypeParameters[0]))
+			{
+				return new TypeModel(@event, null, DiagnosticInfo.Create(UnmatchedOpenConsumer, type.Locations.FirstOrDefault(), name));
+			}
+
+			ITypeParameterSymbol parameter = type.TypeParameters[0];
+			var open = new OpenConsumer(
+				type.ToDisplayString(DefinitionFormat),
+				parameter.ConstraintTypes.Select(constraint => constraint.ToDisplayString(NameFormat)).ToEquatableArray(),
+				parameter.HasConstructorConstraint,
+				parameter.HasValueTypeConstraint);
+			return new TypeModel(@event, new ConsumerModel(name, inbox, default, open, location), null);
+		}
+
+		EquatableArray<ConsumedEvent> events = consumed
+			.Select(contract => new ConsumedEvent(
+				contract.TypeArguments[0].ToDisplayString(NameFormat),
+				integrationContract is not null && Implements(contract.TypeArguments[0], integrationContract)))
+			.ToEquatableArray();
+
+		return new TypeModel(@event, new ConsumerModel(name, inbox, events, null, location), null);
+	}
+
+	private static void Emit(SourceProductionContext context, string assemblyName, ImmutableArray<TypeModel> types)
+	{
+		var registrations = new SortedSet<string>(StringComparer.Ordinal);
+		EventModel[] events = [.. types.Select(type => type.Event).OfType<EventModel>().OrderBy(@event => @event.Name, StringComparer.Ordinal)];
+
+		foreach (TypeModel type in types)
+		{
+			if (type.Diagnostic is { } diagnostic)
+			{
+				context.ReportDiagnostic(diagnostic.ToDiagnostic());
+			}
+
+			if (type.Consumer is not { } consumer)
+			{
+				continue;
+			}
+
+			if (consumer.Open is { } open)
+			{
+				int closed = 0;
+				foreach (EventModel @event in events.Where(@event => Satisfies(@event, open)))
+				{
+					_ = registrations.Add(Registration(@event.Name, open.Definition + "<" + @event.Name + ">", consumer.IsInbox && @event.IsIntegration));
+					closed++;
+				}
+
+				if (closed == 0)
+				{
+					context.ReportDiagnostic(Diagnostic.Create(UnmatchedOpenConsumer, consumer.Location?.ToLocation() ?? Location.None, consumer.Name));
+				}
+
+				continue;
+			}
+
+			foreach (ConsumedEvent @event in consumer.Events)
+			{
+				_ = registrations.Add(Registration(@event.Name, consumer.Name, consumer.IsInbox && @event.IsIntegration));
+			}
+		}
+
+		if (registrations.Count == 0)
+		{
+			return;
+		}
+
+		string name = Identifiers.Assembly(assemblyName);
+		string escaped = assemblyName.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+		string version = typeof(EventConsumerRegistrationGenerator).Assembly.GetName().Version?.ToString() ?? "0.0.0.0";
+
+		var source = new StringBuilder();
+		_ = source
+			.Append("// <auto-generated/>\r\n")
+			.Append("#nullable enable\r\n")
+			.Append("\r\n")
+			.Append("namespace System.Events.Generated\r\n")
+			.Append("{\r\n")
+			.Append("    /// <summary>Registers the event consumers declared in the ").Append(escaped).Append(" assembly with closed types.</summary>\r\n")
+			.Append("    [global::System.CodeDom.Compiler.GeneratedCode(\"Xpandables.Generators.EventConsumerRegistrationGenerator\", \"").Append(version).Append("\")]\r\n")
+			.Append("    public static class ").Append(name).Append("EventConsumerRegistrations\r\n")
+			.Append("    {\r\n")
+			.Append("        /// <summary>\r\n")
+			.Append("        /// Registers every event consumer of the ").Append(escaped).Append(" assembly; the inbox consumers of integration events are\r\n")
+			.Append("        /// wrapped in the inbox behavior.\r\n")
+			.Append("        /// </summary>\r\n")
+			.Append("        /// <param name=\"services\">The service collection.</param>\r\n")
+			.Append("        /// <returns>The service collection for chaining.</returns>\r\n")
+			.Append("        public static ").Append(ServiceCollection).Append(" AddX").Append(name).Append("EventConsumers(this ").Append(ServiceCollection).Append(" services)\r\n")
+			.Append("        {\r\n")
+			.Append("            global::System.ArgumentNullException.ThrowIfNull(services);\r\n");
+
+		foreach (string registration in registrations)
+		{
+			_ = source.Append("            ").Append(registration).Append("\r\n");
+		}
+
+		_ = source
+			.Append("            return services;\r\n")
+			.Append("        }\r\n")
+			.Append("    }\r\n")
+			.Append("}\r\n");
+
+		context.AddSource(name + "EventConsumerRegistrations.g.cs", source.ToString());
+	}
+
+	private static string Registration(string @event, string consumer, bool inbox) =>
+		inbox
+			? Extensions + ".AddXInboxEventConsumer<" + @event + ", " + consumer + ">(services);"
+			: Extensions + ".AddXEventConsumer<" + @event + ", " + consumer + ">(services, null);";
+
+	private static bool Satisfies(EventModel @event, OpenConsumer open) =>
+		!open.RequiresStruct
+		&& (!open.RequiresNew || @event.HasPublicParameterlessConstructor)
+		&& open.Constraints.Items.All(constraint => @event.Supertypes.Items.Contains(constraint, StringComparer.Ordinal));
+
+	private static IEnumerable<string> Supertypes(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+		{
+			yield return current.ToDisplayString(NameFormat);
+		}
+
+		foreach (INamedTypeSymbol contract in type.AllInterfaces)
+		{
+			yield return contract.ToDisplayString(NameFormat);
+		}
+	}
+
+	private static bool Implements(ITypeSymbol type, INamedTypeSymbol contract) =>
+		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
+
+	private static bool IsAccessible(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private sealed record TypeModel(EventModel? Event, ConsumerModel? Consumer, DiagnosticInfo? Diagnostic);
+
+	private sealed record EventModel(string Name, EquatableArray<string> Supertypes, bool HasPublicParameterlessConstructor, bool IsIntegration);
+
+	private sealed record ConsumerModel(string Name, bool IsInbox, EquatableArray<ConsumedEvent> Events, OpenConsumer? Open, LocationInfo? Location);
+
+	private sealed record ConsumedEvent(string Name, bool IsIntegration);
+
+	private sealed record OpenConsumer(string Definition, EquatableArray<string> Constraints, bool RequiresNew, bool RequiresStruct);
+}

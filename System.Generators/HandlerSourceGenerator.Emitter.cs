@@ -108,7 +108,7 @@ public sealed partial class HandlerSourceGenerator
 				}
 			}
 
-			string name = Sanitize(assemblyName);
+			string name = Identifiers.Assembly(assemblyName);
 			var source = new Source();
 			WriteHeader(source, name, assemblyName);
 
@@ -338,43 +338,6 @@ public sealed partial class HandlerSourceGenerator
 			source.Line("}");
 			source.Indent--;
 			source.Line("}");
-		}
-
-		/// <summary>
-		/// The assembly name as an identifier: dots dropped with each segment capitalized, other non-identifier
-		/// characters removed, and <c>_</c> in front of a leading digit (<c>My.App-2</c> → <c>MyApp2</c>).
-		/// </summary>
-		internal static string Sanitize(string assemblyName)
-		{
-			var builder = new StringBuilder(assemblyName.Length);
-
-			foreach (string segment in assemblyName.Split('.'))
-			{
-				bool first = true;
-
-				foreach (char character in segment)
-				{
-					if (!SyntaxFacts.IsIdentifierPartCharacter(character))
-					{
-						continue;
-					}
-
-					builder.Append(first ? char.ToUpperInvariant(character) : character);
-					first = false;
-				}
-			}
-
-			if (builder.Length == 0)
-			{
-				builder.Append("Assembly");
-			}
-
-			if (!SyntaxFacts.IsIdentifierStartCharacter(builder[0]))
-			{
-				builder.Insert(0, '_');
-			}
-
-			return builder.ToString();
 		}
 
 		private static string Escape(string text) =>
