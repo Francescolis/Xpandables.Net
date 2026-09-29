@@ -844,6 +844,11 @@ each assembly declaring consumers gets `AddX{Assembly}EventConsumers()`; `AddXIn
 registers one inbox consumer by hand. The built-in entities are `[DataRecord]`s; a custom entity given to the stores must
 be one too.
 
+An open consumer (`Audit<TEvent> : IEventConsumer<TEvent>`), which the scan registered as an open service that the
+container closed for any event, is now closed over the events declared in its own assembly only: an event of a referenced
+assembly is not delivered to it unless registered by hand (`AddXEventConsumer<OrderPlaced, Audit<OrderPlaced>>(null)`).
+A consumer that is `file`-local or nested in a generic type is not registered (`XEC001`).
+
 **Why.** They scanned assemblies, closed generics at run time or invoked delegates by reflection
 (`[RequiresUnreferencedCode]`, `[RequiresDynamicCode]`, `Delegate.DynamicInvoke`); the library has no reflection path.
 
@@ -853,8 +858,10 @@ be one too.
 
 A failed append rolls back with `CancellationToken.None` (before, a cancelled caller token failed the rollback itself).
 When the unit of work already has an active transaction (the append joins it: its commit does nothing), the store no
-longer signals the scheduler: the outer owner's commit makes the outbox rows visible, and the next poll delivers them (the
-early signal found nothing either).
+longer signals the scheduler: the outer owner's commit makes the outbox rows visible, and the next poll delivers them.
+Where readers do not wait for uncommitted rows (PostgreSQL, SQL Server with READ_COMMITTED_SNAPSHOT, SQLite in WAL mode)
+the early signal found nothing anyway; with locking reads (SQL Server's default READ COMMITTED) the woken scheduler waited
+for the outer commit and delivered at once — there, delivery now waits for the next poll (`SchedulerFrequency`).
 
 **Migration.** None.
 

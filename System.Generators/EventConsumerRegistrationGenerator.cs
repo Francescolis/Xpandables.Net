@@ -288,11 +288,17 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 	private static bool Implements(ITypeSymbol type, INamedTypeSymbol contract) =>
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
 
+	/// <summary>
+	/// Whether generated code in the assembly can name <paramref name="type"/>: not private or protected, not file-local,
+	/// and not nested in a file-local or generic type.
+	/// </summary>
 	private static bool IsAccessible(INamedTypeSymbol type)
 	{
 		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
 		{
-			if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
+			if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal)
+				|| current.IsFileLocal
+				|| (!SymbolEqualityComparer.Default.Equals(current, type) && current.TypeParameters.Length > 0))
 			{
 				return false;
 			}

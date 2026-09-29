@@ -132,6 +132,48 @@ public sealed class EventConsumerRegistrationGeneratorTests
 	}
 
 	[Fact]
+	public void FileLocalOrGenericNestedConsumers_ReportXEC001_AndTheOutputCompiles()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			file sealed class FileConsumer : IEventConsumer<Paid>
+			{
+				public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+
+			public static class Outer<T>
+			{
+				public sealed class Inner : IEventConsumer<Paid>
+				{
+					public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+				}
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Equal(2, run.Result.Diagnostics.Count(diagnostic => diagnostic.Id == "XEC001"));
+		Assert.DoesNotContain("FileConsumer", run.Output);
+		Assert.DoesNotContain("Inner", run.Output);
+	}
+
+	[Fact]
+	public void FileLocalEvent_DoesNotCloseAnOpenConsumer()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			file sealed record Hidden : IntegrationEvent;
+
+			public sealed class Audit<TEvent> : IEventConsumer<TEvent> where TEvent : class, IIntegrationEvent
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("Hidden", run.Output);
+	}
+
+	[Fact]
 	public void TwoAssemblies_GetTheirOwnRegistration()
 	{
 		MetadataReference library = Run(Shapes, "Shop.Billing").Reference;

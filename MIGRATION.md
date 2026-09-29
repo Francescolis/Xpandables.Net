@@ -78,6 +78,8 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | `AddXEventConsumerInboxBehavior()` (removed) | Nothing with the generated method (it wraps inbox consumers); by hand `AddXInboxEventConsumer<TEvent, TConsumer>()` |
 | `AddXEventConverters(assemblies)` | `AddXEventConverters()` for the built-in converters; `AddXEventConverter<TDataEvent, TEvent, TConverter>()` for a custom one |
 | `On<TEvent>(Delegate)` / `On(Type, Delegate)` in an aggregate | `On<TEvent>(Action<TEvent>)` |
+| An open consumer (`Audit<TEvent>`) receiving events of other assemblies | The generated method closes it over its own assembly's events only; register the others by hand: `AddXEventConsumer<OrderPlaced, Audit<OrderPlaced>>(null)` |
+| Integration events enqueued inside an outer unit of work (e.g. `DataUnitOfWorkBehavior`) | Delivered by the next poll: lower `SchedulerFrequency` if the latency matters |
 | A custom entity given to `AddXEventStore<,>()`, `AddXOutboxStore<>()`, `AddXInboxStore<>()` | Mark it `[DataRecord]` |
 | SQLite tables created by the 10.0 `SqliteEventTableScripts` | Default `Sequence` to 0; add `EventName` to the inbox table; attach the database as `Event` |
 
