@@ -117,7 +117,11 @@ public sealed partial class PagedOperatorGenerator
 
 	private sealed record DiagnosticSpec(string Id, EquatableArray<string> Arguments, LocationSpec? Location);
 
-	private sealed record GenerationPlan(EquatableArray<OperatorSpec> Operators, EquatableArray<DiagnosticSpec> Diagnostics);
+	private sealed record GenerationPlan(EquatableArray<OperatorSpec> Operators, EquatableArray<DiagnosticSpec> Diagnostics)
+	{
+		/// <summary>The plan of a compilation that owns no paged operator: nothing to emit, nothing to report.</summary>
+		public static GenerationPlan Empty { get; } = new(new([]), new([]));
+	}
 
 	private static class Parser
 	{

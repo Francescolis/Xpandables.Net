@@ -14,7 +14,10 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Immutable;
+
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace System.Linq;
 
@@ -32,13 +35,33 @@ namespace System.Linq;
 /// with <c>XPANDABLES_REGENERATE=1</c> it rewrites them. Operators are routed to the class that names them in an
 /// <c>[OwnsPagedOperators]</c> attribute; a hand-written overload with the same CLR signature always wins.
 /// </remarks>
+[Generator]
 public sealed partial class PagedOperatorGenerator : IIncrementalGenerator
 {
+	/// <summary>The tracking name of the step that finds the classes owning paged operators.</summary>
+	internal const string OwnersStep = "PagedOperatorOwners";
+
+	private const string OwnerAttributeMetadataName = "System.Linq.OwnsPagedOperatorsAttribute";
+
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
-		IncrementalValueProvider<GenerationPlan> plan =
-			context.CompilationProvider.Select(static (compilation, cancellationToken) => Parser.Parse(compilation, cancellationToken));
+		// Gated on the owner attribute in this compilation's own source: only System.AsyncPaged declares it (internal,
+		// [Conditional]), so a compilation that merely references System.AsyncPaged — or none at all — generates nothing
+		// and reports nothing.
+		IncrementalValueProvider<ImmutableArray<bool>> owners = context.SyntaxProvider
+			.ForAttributeWithMetadataName(
+				OwnerAttributeMetadataName,
+				static (node, _) => node is ClassDeclarationSyntax,
+				static (_, _) => true)
+			.WithTrackingName(OwnersStep)
+			.Collect();
+
+		IncrementalValueProvider<GenerationPlan> plan = owners
+			.Combine(context.CompilationProvider)
+			.Select(static (input, cancellationToken) => input.Left.IsEmpty
+				? GenerationPlan.Empty
+				: Parser.Parse(input.Right, cancellationToken));
 
 		context.RegisterSourceOutput(plan, static (spc, generationPlan) => Emitter.Emit(spc, generationPlan));
 	}

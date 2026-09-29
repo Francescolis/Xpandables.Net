@@ -165,15 +165,61 @@ public sealed class PagedOperatorGeneratorTests
 	}
 
 	[Fact]
-	public void MissingOwnerAttribute_ReportsXPG003()
+	public void MissingOwnerAttribute_GetsNothing()
 	{
 		string paged = PagedStubs.Replace("OwnsPagedOperatorsAttribute", "SomethingElseAttribute", StringComparison.Ordinal);
 
 		(GeneratorDriverRunResult result, _) = Run(paged, BclStubs);
 
-		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
-		Assert.Equal("XPG003", diagnostic.Id);
-		Assert.Contains("'System.Linq.OwnsPagedOperatorsAttribute' was not found", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		Assert.Empty(result.Diagnostics);
+		Assert.Empty(result.GeneratedTrees);
+	}
+
+	[Fact]
+	public void IsRegistered() =>
+		Assert.NotNull(typeof(PagedOperatorGenerator).GetCustomAttribute<GeneratorAttribute>());
+
+	[Fact]
+	public void UnrelatedCompilation_GetsNothing()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"Unrelated",
+			[CSharpSyntaxTree.ParseText("namespace App { public sealed class Plain { } }")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		GeneratorDriverRunResult result = CSharpGeneratorDriver.Create(new PagedOperatorGenerator()).RunGenerators(compilation).GetRunResult();
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Empty(result.GeneratedTrees);
+	}
+
+	[Fact]
+	public void ConsumerOfAsyncPaged_GetsNothing()
+	{
+		string runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+		MetadataReference[] references =
+		[
+			.. new[]
+			{
+				typeof(object).Assembly.Location,
+				typeof(AsyncEnumerable).Assembly.Location,
+				typeof(IAsyncPagedEnumerable<>).Assembly.Location,
+				Path.Combine(runtime, "System.Runtime.dll"),
+				Path.Combine(runtime, "System.Collections.dll"),
+				Path.Combine(runtime, "netstandard.dll"),
+			}.Distinct(StringComparer.OrdinalIgnoreCase).Select(static path => MetadataReference.CreateFromFile(path)),
+		];
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"Consumer",
+			[CSharpSyntaxTree.ParseText("using System.Collections.Generic; namespace App { public sealed class Uses { public IAsyncPagedEnumerable<int>? Items { get; set; } } }")],
+			references,
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+		GeneratorDriverRunResult result = CSharpGeneratorDriver.Create(new PagedOperatorGenerator()).RunGenerators(compilation).GetRunResult();
+
+		Assert.Empty(result.Diagnostics);
+		Assert.Empty(result.GeneratedTrees);
 	}
 
 	[Fact]
@@ -507,35 +553,25 @@ public sealed class PagedOperatorGeneratorTests
 		return [.. paths.Select(static p => MetadataReference.CreateFromFile(p))];
 	}
 
-	// ---- Drift test (spec 4.6) ------------------------------------------------------------------------------
-	// Regeneration (Git Bash, repository root):
-	//   XPANDABLES_REGENERATE=1 dotnet test System.Generators.Tests/System.Generators.Tests.csproj -c Release \
-	//     -p:GeneratePackageOnBuild=false -p:BuildProjectReferences=false \
-	//     --filter "FullyQualifiedName~PagedOperatorGeneratorTests.GeneratedPagedOperators_MatchTheCommittedFiles"
-	// BuildProjectReferences=false: this project references System.AsyncPaged through System.Handlers, and the
-	// library does not compile while a hand-written overload is deleted and not yet regenerated. It reuses the
-	// referenced assemblies of the last build; the test reads the System.AsyncPaged sources from disk.
-
-	private const string RegenerateVariable = "XPANDABLES_REGENERATE";
+	// ---- The operators generated from the System.AsyncPaged sources ----------------------------------------------
 
 	private static readonly string[] ImplicitUsings =
 		["System", "System.Collections.Generic", "System.IO", "System.Linq", "System.Net.Http", "System.Threading", "System.Threading.Tasks"];
 
 	/// <summary>
-	/// Runs the generator over the System.AsyncPaged sources, without the committed <c>System.Linq/Generated</c>
-	/// folder, and compares its output with the committed files (newline-normalized, same file set). With
-	/// <c>XPANDABLES_REGENERATE=1</c> it rewrites them (CRLF, UTF-8 with BOM), deletes stale ones, and passes.
+	/// Runs the generator over the System.AsyncPaged sources, as the library's build does, and checks that it emits
+	/// the operators with no diagnostic and that they compile with the hand-written sources. The public-API snapshot of
+	/// System.AsyncPaged pins their surface.
 	/// </summary>
 	[Fact]
-	public void GeneratedPagedOperators_MatchTheCommittedFiles()
+	public void GeneratedPagedOperators_CompileWithTheSources()
 	{
 		string sourceDir = Path.GetFullPath(Metadata("AsyncPagedSourceDir"));
-		string generatedDir = Path.Combine(sourceDir, "System.Linq", "Generated");
 
 		CSharpParseOptions parseOptions = new CSharpParseOptions(LanguageVersion.Latest, DocumentationMode.Diagnose)
 			.WithPreprocessorSymbols("NET", "NET10_0", "NET10_0_OR_GREATER");
 
-		Compilation input = RunSystemTextJsonGenerator(CreateInput(sourceDir, generatedDir, parseOptions), parseOptions);
+		Compilation input = RunSystemTextJsonGenerator(CreateInput(sourceDir, parseOptions), parseOptions);
 
 		GeneratorDriver driver = CSharpGeneratorDriver
 			.Create([new PagedOperatorGenerator().AsSourceGenerator()], parseOptions: parseOptions)
@@ -549,34 +585,8 @@ public sealed class PagedOperatorGeneratorTests
 			|| (d.Severity == DiagnosticSeverity.Warning && d.Location.SourceTree is { } tree && run.GeneratedSources.Any(s => s.SyntaxTree == tree)))];
 		Assert.True(problems.IsEmpty, "The generated operators do not compile with the hand-written sources:" + Environment.NewLine + Describe(problems));
 
-		Dictionary<string, string> expected = run.GeneratedSources.ToDictionary(
-			static s => s.HintName,
-			static s => Normalize(s.SourceText.ToString()),
-			StringComparer.Ordinal);
-
-		// Guards against a vacuous pass (and a regeneration that deletes every file) when the source directory
-		// resolves to a folder without the System.AsyncPaged sources.
-		Assert.True(expected.Count > 0, $"PagedOperatorGenerator emitted nothing from '{sourceDir}'; check the AsyncPagedSourceDir metadata.");
-
-		if (Environment.GetEnvironmentVariable(RegenerateVariable) == "1")
-		{
-			Regenerate(generatedDir, expected);
-			return;
-		}
-
-		string[] committed = Directory.Exists(generatedDir)
-			? [.. Directory.GetFiles(generatedDir, "*.g.cs").Select(static p => Path.GetFileName(p))]
-			: [];
-
-		Assert.True(
-			expected.Keys.OrderBy(static k => k, StringComparer.Ordinal).SequenceEqual(committed.OrderBy(static k => k, StringComparer.Ordinal)),
-			$"Generated files [{string.Join(", ", expected.Keys.OrderBy(static k => k, StringComparer.Ordinal))}] differ from committed files [{string.Join(", ", committed.OrderBy(static k => k, StringComparer.Ordinal))}]. Run the test with {RegenerateVariable}=1 and commit the result.");
-
-		foreach ((string hintName, string text) in expected)
-		{
-			string actual = Normalize(File.ReadAllText(Path.Combine(generatedDir, hintName)));
-			Assert.True(text == actual, $"{hintName} is out of date. Run the test with {RegenerateVariable}=1 and commit the result.");
-		}
+		// Guards against a vacuous pass when the source directory resolves to a folder without the System.AsyncPaged sources.
+		Assert.True(run.GeneratedSources.Length > 0, $"PagedOperatorGenerator emitted nothing from '{sourceDir}'; check the AsyncPagedSourceDir metadata.");
 	}
 
 	private static string Metadata(string key) =>
@@ -585,13 +595,12 @@ public sealed class PagedOperatorGeneratorTests
 			.Single(a => a.Key == key)
 			.Value!;
 
-	private static CSharpCompilation CreateInput(string sourceDir, string generatedDir, CSharpParseOptions parseOptions)
+	private static CSharpCompilation CreateInput(string sourceDir, CSharpParseOptions parseOptions)
 	{
 		string[] excluded =
 		[
 			Path.Combine(sourceDir, "bin") + Path.DirectorySeparatorChar,
 			Path.Combine(sourceDir, "obj") + Path.DirectorySeparatorChar,
-			generatedDir + Path.DirectorySeparatorChar,
 		];
 
 		IEnumerable<SyntaxTree> sources = Directory.EnumerateFiles(sourceDir, "*.cs", SearchOption.AllDirectories)
@@ -629,23 +638,6 @@ public sealed class PagedOperatorGeneratorTests
 
 		return output;
 	}
-
-	private static void Regenerate(string generatedDir, Dictionary<string, string> expected)
-	{
-		Directory.CreateDirectory(generatedDir);
-
-		foreach (string stale in Directory.GetFiles(generatedDir, "*.g.cs").Where(p => !expected.ContainsKey(Path.GetFileName(p))))
-		{
-			File.Delete(stale);
-		}
-
-		foreach ((string hintName, string text) in expected)
-		{
-			File.WriteAllText(Path.Combine(generatedDir, hintName), text.Replace("\n", "\r\n"), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-		}
-	}
-
-	private static string Normalize(string text) => text.Replace("\r\n", "\n");
 
 	private static string Describe(IEnumerable<Diagnostic> diagnostics) =>
 		string.Join(Environment.NewLine, diagnostics.Select(static d => $"{d.Id} {d.Location.GetLineSpan()}: {d.GetMessage(CultureInfo.InvariantCulture)}"));
