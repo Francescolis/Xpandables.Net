@@ -165,45 +165,20 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 | `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
 | `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
 
-## 🧭 Paged operators (repository tool)
+## 🧭 Paged operators (System.AsyncPaged)
 
 `PagedOperatorGenerator` writes the paged LINQ overloads of **Xpandables.AsyncPaged**: for every deferred operator
 of `System.Linq.AsyncEnumerable` it emits the same signature with an `IAsyncPagedEnumerable<T>` receiver and return
-type, whose body calls the BCL operator and wraps the result.
+type, whose body calls the BCL operator and wraps the result. A hand-written overload with the same CLR shape always
+wins: the generator skips it. Which class receives an operator is set by `[OwnsPagedOperators("Name", …)]` on the
+owning `partial` class (an internal `[Conditional]` attribute, absent from the compiled assembly).
 
-**It is not a registered generator.** The class carries no `[Generator]` attribute, so although the
-Xpandables.Generators package contains it, no consumer's compiler ever runs it, and System.AsyncPaged does not
-reference System.Generators. Xpandables.AsyncPaged builds from the committed files
-`System.AsyncPaged/System.Linq/Generated/{Class}.PagedOperators.g.cs`.
+It is a registered generator, referenced by System.AsyncPaged at build time only, and gated on that attribute in the
+compilation's own source: it runs when System.AsyncPaged builds and generates nothing — and reports nothing — in any
+other project, including those that reference Xpandables.AsyncPaged. The public-API snapshot of System.AsyncPaged pins
+the generated surface.
 
-**Who runs it: the drift test** in `System.Generators.Tests` (`PagedOperatorGeneratorTests`). It compiles the
-sources of `System.AsyncPaged/` (without `Generated/`) against the running .NET's `System.Linq.AsyncEnumerable`, runs
-the generator, checks that the result compiles, and compares the generated files with the committed ones. A
-hand-written overload with the same CLR shape always wins: the generator skips it. Which class receives an operator
-is set by `[OwnsPagedOperators("Name", …)]` on the owning `partial` class (a `[Conditional]` attribute, absent from
-the compiled assembly).
-
-**Regenerating** — after changing a hand-written overload or moving to a newer .NET SDK:
-
-```bash
-XPANDABLES_REGENERATE=1 dotnet test System.Generators.Tests/System.Generators.Tests.csproj -c Release -p:GeneratePackageOnBuild=false -p:BuildProjectReferences=false --filter "FullyQualifiedName~PagedOperatorGeneratorTests.GeneratedPagedOperators_MatchTheCommittedFiles"
-```
-```powershell
-$env:XPANDABLES_REGENERATE = '1'
-dotnet test System.Generators.Tests/System.Generators.Tests.csproj -c Release -p:GeneratePackageOnBuild=false -p:BuildProjectReferences=false --filter "FullyQualifiedName~PagedOperatorGeneratorTests.GeneratedPagedOperators_MatchTheCommittedFiles"
-Remove-Item Env:XPANDABLES_REGENERATE
-```
-
-`-p:BuildProjectReferences=false` lets the test run while Xpandables.AsyncPaged does not compile (a hand-written
-overload removed, its generated replacement not written yet): the test project reaches the library through
-System.Handlers, and the flag reuses the assemblies of the last successful build (build the test project normally
-once before). The flag also skips building the library: build `System.AsyncPaged` again afterwards.
-
-The test rewrites every generated file (CRLF, UTF-8), deletes stale ones, and passes. Review and commit the `.g.cs`
-diff; the Xpandables.AsyncPaged build, its BCL coverage test and its public-API snapshot confirm the result. Without
-the variable the test only compares, and fails on any difference.
-
-| ID | Meaning (all Usage, Error; reported only inside the drift test) |
+| ID | Meaning (all Usage, Error; reported only while System.AsyncPaged builds) |
 |----|---------|
 | `XPG001` | A BCL operator has no paged overload and cannot be generated: declare it by hand in System.AsyncPaged/System.Linq |
 | `XPG002` | A class owning paged operators is not `partial` |
@@ -217,9 +192,10 @@ the variable the test only compares, and fails on any difference.
 | Namespace | Type |
 |-----------|------|
 | `System.Handlers` | `HandlerSourceGenerator` (IIncrementalGenerator) |
-| `System.Data` | `DataRecordGenerator`, `DataQueryArgsGenerator`, `CompiledQueryOverloadGenerator`, `DataRepositoryRegistrationGenerator` (IIncrementalGenerator) |
+| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `CompiledQueryOverloadGenerator`, `DataRepositoryRegistrationGenerator` (IIncrementalGenerator) |
 | `System.Composition` | `ServiceRegistrationGenerator` (IIncrementalGenerator) |
-| `System.Linq` | `PagedOperatorGenerator` (IIncrementalGenerator, not registered: never runs in a consumer build) |
+| `System.Linq` | `PagedOperatorGenerator` (IIncrementalGenerator, gated: runs only when System.AsyncPaged builds) |
+| `System.Optionals` | `OptionalJsonConverterGenerator` (IIncrementalGenerator) |
 
 ---
 

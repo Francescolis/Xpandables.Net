@@ -742,6 +742,19 @@ the call to the BCL, and the exceptions match the BCL.
 **Migration.** Binary compatible. Replace the named argument `comparer:` with `keyComparer:` on `CountBy` and
 `AggregateBy`; catch `ArgumentNullException` instead of `InvalidOperationException` for a `null` key.
 
+### `AsyncPagedFactoryEnumerable<T>` views share one factory call and apply their strategy (Xpandables.AsyncPaged)
+
+Before, every view `WithStrategy` returned from `AsyncPagedEnumerable.Create(factory)` or
+`HttpContent.ReadFromJsonAsAsyncPagedEnumerable` invoked the factory again (re-reading an HTTP body already consumed)
+and enumerated with the sequence's strategy instead of its own. Now the factory runs once, on first use by any view,
+and every view shares its result; a view enumerates it with its own strategy (the enumerable `Create(factory)` returns
+keeps the sequence's own strategy); disposing any view disposes the shared sequence. A factory returning `null` throws
+`InvalidOperationException`.
+
+**Why.** A second view over an HTTP response failed on the consumed body, and `WithStrategy` had no effect.
+
+**Migration.** A caller that relied on each view running the factory again creates a new enumerable per read.
+
 ### `MaterializeAsync()` reports `PageSize` and `CurrentPage` 0 (Xpandables.AsyncPaged)
 
 | Before | After |
