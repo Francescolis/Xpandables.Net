@@ -682,7 +682,13 @@ public sealed class DataQueryBuilder<TData>
 		ArgumentOutOfRangeException.ThrowIfNegative(pageIndex);
 		ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
 
-		return new(_state with { Skip = pageIndex * pageSize, Take = pageSize });
+		long skip = (long)pageIndex * pageSize;
+		if (skip > int.MaxValue)
+		{
+			throw new ArgumentOutOfRangeException(nameof(pageIndex), pageIndex, $"pageIndex * pageSize exceeds Int32.MaxValue (page size {pageSize}).");
+		}
+
+		return new(_state with { Skip = (int)skip, Take = pageSize });
 	}
 
 	/// <summary>

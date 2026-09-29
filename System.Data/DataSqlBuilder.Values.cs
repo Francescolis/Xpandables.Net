@@ -131,6 +131,10 @@ public partial class DataSqlBuilder
 		{
 			return false;
 		}
+		catch (NullReferenceException exception)
+		{
+			throw new InvalidOperationException($"Evaluating '{expression}' failed: a member was read on null.", exception);
+		}
 	}
 
 	/// <summary>

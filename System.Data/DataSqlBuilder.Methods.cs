@@ -354,6 +354,13 @@ public partial class DataSqlBuilder
 
 	private void WriteIndexOfCall(SqlWriter w, MethodCallExpression methodCall, Bindings bindings)
 	{
+		if (IsEmptyStringConstant(methodCall.Arguments[0]))
+		{
+			// C# finds "" at index 0 of every string; the SQL search functions disagree (0, 1 or NULL) on an empty search text.
+			w.Write('0');
+			return;
+		}
+
 		SqlFragment column = Fragment(w, methodCall.Object!, bindings);
 		SqlFragment search = Fragment(w, methodCall.Arguments[0], bindings);
 		if (IsCaseInsensitive(ExtractStringComparisonArgument(methodCall)))
@@ -533,10 +540,12 @@ public partial class DataSqlBuilder
 		ColumnBinding? targetColumn = TryGetColumnBinding(unwrappedItem, bindings);
 		IReadOnlyList<object?> values = ExtractCollectionValues(collectionExpr);
 
-		bool hasNull = values.Contains(null);
+		// Where '' is NULL, an empty string in the set is found the way a null is: with IS NULL.
+		bool emptyIsNull = Definition.EmptyStringIsNull;
+		bool hasNull = values.Any(value => value is null || (emptyIsNull && value is string { Length: 0 }));
 		if (hasNull)
 		{
-			values = [.. values.Where(value => value is not null)];
+			values = [.. values.Where(value => value is not null && !(emptyIsNull && value is string { Length: 0 }))];
 		}
 
 		if (values.Count == 0)
@@ -600,7 +609,11 @@ public partial class DataSqlBuilder
 
 		if (IsEntityMemberExpression(unwrappedArgument))
 		{
-			return (unwrappedArgument, objectExpr);
+			// "abc".Contains(o.Name) searches the constant for the column: swapping the operands would search the column for
+			// the constant, the opposite test. SQL has no portable way to write it with the C# meaning.
+			throw new NotSupportedException(
+				$"'{methodCall}' tests a constant against a column: the column is the searched text. Write the test on the " +
+				$"column ({unwrappedArgument}.{methodCall.Method.Name}(…)) or use SqlFunctions.Like.");
 		}
 
 		return (objectExpr, argumentExpr);

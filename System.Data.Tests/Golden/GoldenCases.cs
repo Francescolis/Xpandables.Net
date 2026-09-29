@@ -16,6 +16,7 @@ internal static class GoldenCases
 	private static readonly List<int?> IdsWithNull = [1, null];
 	private static readonly List<int?> OnlyNull = [null];
 	private static readonly GoldenStatus[] Statuses = [GoldenStatus.Active, GoldenStatus.Closed];
+	private static readonly string[] EmptyAndX = ["", "x"];
 	private static readonly DateTime Day = new(2024, 1, 1);
 
 	internal static string Shout(string value) => value.ToUpperInvariant();
@@ -178,6 +179,9 @@ internal static class GoldenCases
 		Where("string.concat.interpolated", o => $"{o.Name}:{o.Quantity}" == "a:1"),
 		Where("string.concat.decimal", o => o.Name + o.Price == "x"),
 		Where("string.length", o => o.Name.Length > 3),
+		Where("string.length.zero", o => o.Name.Length == 0),
+		Where("string.indexof.empty", o => o.Name.IndexOf("") == 0),
+		Where("string.reversed.contains", o => "abc".Contains(o.Name)),
 		Where("string.isnullorempty", o => string.IsNullOrEmpty(o.Note)),
 		Where("string.isnullorwhitespace", o => string.IsNullOrWhiteSpace(o.Note)),
 
@@ -221,6 +225,7 @@ internal static class GoldenCases
 		Where("set.empty", o => NoIds.Contains(o.Id)),
 		Where("set.withnull", o => IdsWithNull.Contains(o.ParentId)),
 		Where("set.onlynull", o => OnlyNull.Contains(o.ParentId)),
+		Where("set.emptystring", o => EmptyAndX.Contains(o.Name)),
 		Where("set.not", o => !Ids.Contains(o.Id)),
 		Where("set.batched", o => FiveIds.Contains(o.Id), new DataSqlBuilderOptions { InClauseBatchSize = 2 }),
 		Where("set.collectionparameter", o => FiveIds.Contains(o.Id), TableTypes()),

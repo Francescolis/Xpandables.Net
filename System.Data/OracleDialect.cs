@@ -145,7 +145,8 @@ public class OracleDialect : SqlDialectDefinition
 	public override void WriteLength(SqlWriter writer, SqlFragment operand)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.Write("LENGTH(").Write(operand).Write(')');
+		// LENGTH('') is NULL on Oracle, where '' is NULL; C# gives 0.
+		writer.Write("COALESCE(LENGTH(").Write(operand).Write("), 0)");
 	}
 
 	/// <inheritdoc/>

@@ -681,8 +681,20 @@ WHERE (((t0."Name" || :p0) || t0."Note") = :p1)
 === string.length
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (LENGTH(t0."Name") > :p0)
+WHERE (COALESCE(LENGTH(t0."Name"), 0) > :p0)
   p0 = 3
+=== string.length.zero
+SELECT t0."Id"
+FROM "Orders" t0
+WHERE (COALESCE(LENGTH(t0."Name"), 0) = :p0)
+  p0 = 0
+=== string.indexof.empty
+SELECT t0."Id"
+FROM "Orders" t0
+WHERE (0 = :p0)
+  p0 = 0
+=== string.reversed.contains
+!! NotSupportedException: '"abc".Contains(o.Name)' tests a constant against a column: the column is the searched text. Write the test on the column (o.Name.Contains(…)) or use SqlFunctions.Like.
 === string.isnullorempty
 SELECT t0."Id"
 FROM "Orders" t0
@@ -873,6 +885,11 @@ WHERE ((t0."ParentId" IN (:p0)) OR t0."ParentId" IS NULL)
 SELECT t0."Id"
 FROM "Orders" t0
 WHERE (t0."ParentId" IS NULL)
+=== set.emptystring
+SELECT t0."Id"
+FROM "Orders" t0
+WHERE ((t0."Name" IN (:p0)) OR t0."Name" IS NULL)
+  p0 = 'x'
 === set.not
 SELECT t0."Id"
 FROM "Orders" t0
