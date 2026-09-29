@@ -129,6 +129,15 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Events — E1
+
+- **Fixed** builds on Xpandables.Net and Xpandables.Data 10.1.0: the event entities are data records; no member requires unreferenced or dynamic code; version 10.1.0.
+- **Changed** Xpandables.Events depends on Xpandables.Generators; `AddX{Assembly}EventConsumers()` is generated (inbox consumers wrapped); new `AddXInboxEventConsumer<TEvent, TConsumer>()`.
+- **Removed** `AddXEventTypes`, `AddXEventConsumers`, `AddXEventConsumerInboxBehavior`, `AddXEventConverters(assemblies)` (now parameterless), `Aggregate.On<TEvent>(Delegate)`, `Aggregate.On(Type, Delegate)`.
+- **Fixed** `AggregateStore` rolls back a cancelled append; inside an outer transaction it no longer signals the scheduler early.
+- **Fixed** `SqliteEventTableScripts`: `Sequence` defaults to 0, the inbox table has `EventName` and no `EventData`.
+- **Added** (Xpandables.Generators) `EventConsumerRegistrationGenerator` (`XEC001`, `XEC002`).
+
 ### Xpandables.Handlers — generators re-review
 
 - **Changed** Xpandables.Handlers depends on Xpandables.Generators: the generated `AddX{Assembly}Handlers(HandlerBehaviors)` comes with the package.

@@ -69,6 +69,29 @@ See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) 10.1.0 for the rationale of eac
 
 This guide documents breaking changes introduced in version 2.0 of Xpandables.Net, which includes comprehensive architectural enhancements to the Result pattern, REST response handling, and ADO.NET repository infrastructure.
 
+## Migrating to Xpandables.Events 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| `AddXEventTypes(assemblies)` (removed) | `services.AddXCacheTypesGenerated()` (generated; the event name is `[EventName]`, else the type name) |
+| `AddXEventConsumers(assemblies)` (removed) | The generated `services.AddX{Assembly}EventConsumers()`, or `AddXEventConsumer<TEvent, TConsumer>(factory: null)` per consumer |
+| `AddXEventConsumerInboxBehavior()` (removed) | Nothing with the generated method (it wraps inbox consumers); by hand `AddXInboxEventConsumer<TEvent, TConsumer>()` |
+| `AddXEventConverters(assemblies)` | `AddXEventConverters()` for the built-in converters; `AddXEventConverter<TDataEvent, TEvent, TConverter>()` for a custom one |
+| `On<TEvent>(Delegate)` / `On(Type, Delegate)` in an aggregate | `On<TEvent>(Action<TEvent>)` |
+| A custom entity given to `AddXEventStore<,>()`, `AddXOutboxStore<>()`, `AddXInboxStore<>()` | Mark it `[DataRecord]` |
+| SQLite tables created by the 10.0 `SqliteEventTableScripts` | Default `Sequence` to 0; add `EventName` to the inbox table; attach the database as `Event` |
+
+```csharp
+// before
+services.AddXEventTypes(typeof(OrderPlaced).Assembly);
+services.AddXEventConsumers(typeof(OrderPlacedConsumer).Assembly);
+services.AddXEventConsumerInboxBehavior();
+
+// after (the generators come with Xpandables.Events)
+services.AddXCacheTypesGenerated();
+services.AddXMyAppEventConsumers();
+```
+
 ## Migrating to Xpandables.Handlers 10.1.0
 
 | Changed | Do instead |

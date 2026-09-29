@@ -835,6 +835,36 @@ same names, it binds the paged overload.
 
 **Migration.** Binary compatible. Rename the named arguments as in the table.
 
+### Reflection paths removed; consumers registered by generation (Xpandables.Events)
+
+Removed: `AddXEventTypes(assemblies)`, `AddXEventConsumers(assemblies)`, `AddXEventConsumerInboxBehavior()`,
+`AddXEventConverters(assemblies)` (now `AddXEventConverters()`, the four built-in converters),
+`Aggregate.On<TEvent>(Delegate)` and `Aggregate.On(Type, Delegate)`. Xpandables.Events now brings Xpandables.Generators:
+each assembly declaring consumers gets `AddX{Assembly}EventConsumers()`; `AddXInboxEventConsumer<TEvent, TConsumer>()`
+registers one inbox consumer by hand. The built-in entities are `[DataRecord]`s; a custom entity given to the stores must
+be one too.
+
+**Why.** They scanned assemblies, closed generics at run time or invoked delegates by reflection
+(`[RequiresUnreferencedCode]`, `[RequiresDynamicCode]`, `Delegate.DynamicInvoke`); the library has no reflection path.
+
+**Migration.** See MIGRATION, *Migrating to Xpandables.Events 10.1.0*.
+
+### AggregateStore: rollback is not cancellable; no scheduler signal inside an outer transaction (Xpandables.Events)
+
+A failed append rolls back with `CancellationToken.None` (before, a cancelled caller token failed the rollback itself).
+When the unit of work already has an active transaction (the append joins it: its commit does nothing), the store no
+longer signals the scheduler: the outer owner's commit makes the outbox rows visible, and the next poll delivers them (the
+early signal found nothing either).
+
+**Migration.** None.
+
+### SQLite event tables (Xpandables.Events)
+
+`SqliteEventTableScripts`: `Sequence` columns default to 0 (Xpandables.Data 10.1.0 omits database-generated columns from
+INSERT; the triggers number rows inserted with 0), the inbox table gains `EventName` and loses `EventData`, as the SQL
+Server and PostgreSQL scripts. An existing SQLite database keeps its tables (`CREATE TABLE IF NOT EXISTS`): add the
+default and the column by hand.
+
 ### Assembly scanning and open-generic built-in registrations removed (Xpandables.Handlers)
 
 `AddXRequestHandlers(assemblies)`, `AddXPipelineBehaviors(assemblies)` and the parameterless `AddXExceptionBehavior()`,

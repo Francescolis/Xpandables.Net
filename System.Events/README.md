@@ -23,6 +23,9 @@
 dotnet add package Xpandables.Events
 ```
 
+Xpandables.Events brings Xpandables.Generators: the consumer registrations, the event-name registry and the data
+records of the stores are generated at compile time (see [Native AOT](#-native-aot)).
+
 ---
 
 ## 📡 Event Bus (Pub/Sub)
@@ -68,7 +71,10 @@ public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedEvent>
     }
 }
 
-// Register in DI
+// Register every consumer of the assembly (generated for the assembly "MyApp")
+services.AddXMyAppEventConsumers();
+
+// ... or one consumer by hand
 services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: null);
 ```
 
@@ -117,6 +123,10 @@ await store.AppendSnapshotAsync(new SnapshotEvent
 | SQL Server | `SqlServerEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
 | PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
 | SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+
+On SQLite, the built-in entities' schema `Event` names an attached database: `"Event"."EventDomain"` is read from a
+database attached as `Event` (`ATTACH DATABASE 'events.db' AS "Event"` on every connection), where the SQLite script's
+tables are created.
 
 Scripts can be exported to disk:
 
@@ -216,10 +226,12 @@ public sealed class OrderSubmittedHandler :
     public async Task ConsumeAsync(OrderSubmittedIntegrationEvent @event, CancellationToken ct) { }
 }
 
-// Register with inbox idempotency
-services.AddXEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>(factory: null);
-services.AddXEventConsumerInboxBehavior();
+// Register with inbox idempotency: the consumer is wrapped in InboxEventConsumerBehavior
+services.AddXInboxEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHandler>();
 ```
+
+The generated `AddX{Assembly}EventConsumers()` does this for every consumer of an integration event that implements
+`IInboxConsumer`.
 
 ---
 
@@ -271,17 +283,34 @@ services.AddXDataSqlServiceAccessorFor(SqlDialect.PostgreSql);
 services.AddXDataUnitOfWork();
 ```
 
-For explicit consumers use `AddXEventConsumer<TEvent, TConsumer>(factory: null)`. `AddXEventConsumers(assemblies)` discovers sealed consumers through reflection. Call `AddXEventConsumerInboxBehavior()` after consumer registrations to wrap integration consumers that implement `IInboxConsumer` with inbox idempotency.
+The generated `AddX{Assembly}EventConsumers()` registers every consumer of the assembly, wrapping the inbox consumers of integration events. By hand, use `AddXEventConsumer<TEvent, TConsumer>(factory: null)`, or `AddXInboxEventConsumer<TEvent, TConsumer>()` for inbox idempotency. `services.AddXCacheTypesGenerated()` registers the event-name registry the stores read events back with.
 
 | Method | Purpose |
 |---|---|
 | `AddXEventContextAccessor` | Registers correlation/causation context access |
 | `AddXEventPublisher` | Registers the in-process publisher, subscriber, and consumer registry |
 | `AddXEventConsumer<TEvent, TConsumer>` | Registers one event consumer and its wrapper |
-| `AddXEventConsumers(assemblies)` | Reflection-scans sealed consumers |
+| `AddX{Assembly}EventConsumers` (generated) | Registers every consumer of the assembly, closed |
+| `AddXInboxEventConsumer<TEvent, TConsumer>` | Registers one consumer wrapped in the inbox behavior |
+| `AddXEventConverters` | Registers the four built-in event converters |
 | `AddXAllEventStores` | Registers ADO.NET event, inbox, and outbox stores |
 | `AddXAggregateStore<TAggregate>` | Registers an aggregate store |
 | `AddXHostedScheduler` | Starts the hosted integration-event scheduler |
+
+---
+
+## 🚀 Native AOT
+
+Xpandables.Events has no reflection path: nothing is scanned, no generic type is closed at run time, and no member
+requires unreferenced or dynamic code.
+
+- Consumers are registered by the generated `AddX{Assembly}EventConsumers()` or by hand with the closed methods.
+- Events are read back through the generated `AddXCacheTypesGenerated()` (name = `[EventName]`, else the type name; two
+  events sharing a name fail the build, `XCT001`).
+- The built-in entities (`DataEventDomain`, `DataEventSnapshot`, `DataEventInbox`, `DataEventOutbox`) are
+  `[DataRecord]`s. A custom entity given to `AddXEventStore<TDomain, TSnapshot>()`, `AddXOutboxStore<T>()` or
+  `AddXInboxStore<T>()` must be marked `[DataRecord]` too, or Xpandables.Data throws on first use.
+- Aggregates register their handlers with `On<TEvent>(Action<TEvent>)`.
 
 ---
 
