@@ -43,6 +43,7 @@ public sealed class EventStore<
 	private readonly IDataRepository<TDataEventSnapshot> _snapshotRepository;
 	private readonly IEventConverter<TDataEventDomain, IDomainEvent> _domainConverter;
 	private readonly IEventConverter<TDataEventSnapshot, ISnapshotEvent> _snapshotConverter;
+	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
 	/// <summary>
 	/// Initializes a new instance of the EventStore class.
@@ -66,15 +67,22 @@ public sealed class EventStore<
 		AppendRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		IDomainEvent[] batch = [.. request.Events.OfType<IDomainEvent>()];
-		if (batch.Length == 0)
+		IEvent[] events = [.. request.Events];
+		if (Array.Exists(events, static @event => @event is not IDomainEvent))
 		{
-			return AppendResult.Create(
-				request.ExpectedVersion.GetValueOrDefault() + 1,
-				request.ExpectedVersion.GetValueOrDefault());
+			throw new ArgumentException("Only domain events can be appended to a stream.", nameof(request));
 		}
 
-		long current = await GetStreamVersionCoreAsync(request.StreamId, cancellationToken).ConfigureAwait(false);
+		IDomainEvent[] batch = [.. events.Cast<IDomainEvent>()];
+
+		// Numbering continues after soft-deleted events: their rows keep their versions.
+		long current = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		if (batch.Length == 0)
+		{
+			long unchanged = request.ExpectedVersion ?? current;
+			return AppendResult.Create(unchanged + 1, unchanged);
+		}
+
 		if (request.ExpectedVersion.HasValue && current != request.ExpectedVersion)
 		{
 			throw new InvalidOperationException(
@@ -83,7 +91,8 @@ public sealed class EventStore<
 		}
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);
-		long next = request.ExpectedVersion.GetValueOrDefault();
+		long first = (request.ExpectedVersion ?? current) + 1;
+		long next = first - 1;
 
 		foreach (IDomainEvent? @event in batch)
 		{
@@ -101,7 +110,7 @@ public sealed class EventStore<
 		await _domainRepository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
 
 		Guid[] guids = [.. entities.ConvertAll(e => e.KeyId)];
-		return AppendResult.Create(guids, next, request.ExpectedVersion.GetValueOrDefault());
+		return AppendResult.Create(guids, first, next);
 	}
 
 	/// <inheritdoc/>
@@ -130,12 +139,22 @@ public sealed class EventStore<
 			await _domainRepository
 				.DeleteAsync(query, cancellationToken)
 				.ConfigureAwait(false);
+
+			// A snapshot left behind would restore the deleted aggregate.
+			DataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshots = DataQuery
+				.For<TDataEventSnapshot>()
+				.Where(e => e.OwnerId == request.StreamId)
+				.Build();
+			await _snapshotRepository
+				.DeleteAsync(snapshots, cancellationToken)
+				.ConfigureAwait(false);
 		}
 		else
 		{
 			DataUpdater<TDataEventDomain> updater = DataUpdater
 				.For<TDataEventDomain>()
-				.SetProperty(e => e.Status, nameof(EventStatus.DELETED));
+				.SetProperty(e => e.Status, DeletedStatus)
+				.SetProperty(e => e.DeletedOn, DateTime.UtcNow);
 
 			await _domainRepository
 				.UpdateAsync(query, updater, cancellationToken)
@@ -150,7 +169,7 @@ public sealed class EventStore<
 	{
 		DataQuery<TDataEventSnapshot, TDataEventSnapshot> query = DataQuery
 			.For<TDataEventSnapshot>()
-			.Where(e => e.OwnerId == ownerId)
+			.Where(e => e.OwnerId == ownerId && e.Status != DeletedStatus)
 			.OrderByDescending(e => e.Sequence)
 			.Take(1)
 			.Build();
@@ -179,19 +198,20 @@ public sealed class EventStore<
 
 	/// <inheritdoc/>
 	public async Task<long> GetStreamVersionAsync(Guid streamId, CancellationToken cancellationToken = default) =>
-		await GetStreamVersionCoreAsync(streamId, cancellationToken).ConfigureAwait(false);
+		await GetStreamVersionCoreAsync(streamId, includeDeleted: false, cancellationToken).ConfigureAwait(false);
 
 	/// <inheritdoc/>
 	public async IAsyncEnumerable<EnvelopeResult> ReadAllStreamsAsync(
 		ReadAllStreamsRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
+		DataQueryBuilder<TDataEventDomain> builder = DataQuery
 			.For<TDataEventDomain>()
-			.Where(e => e.Sequence > request.FromPosition)
-			.OrderBy(e => e.Sequence)
-			.Take(request.MaxCount)
-			.Build();
+			.Where(e => e.Sequence >= request.FromPosition && e.Status != DeletedStatus)
+			.OrderBy(e => e.Sequence);
+
+		// MaxCount 0 means no limit.
+		DataQuery<TDataEventDomain, TDataEventDomain> query = (request.MaxCount > 0 ? builder.Take(request.MaxCount) : builder).Build();
 
 		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
@@ -216,12 +236,11 @@ public sealed class EventStore<
 		ReadStreamRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
+		DataQueryBuilder<TDataEventDomain> builder = DataQuery
 			.For<TDataEventDomain>()
-			.Where(e => e.StreamId == request.StreamId && e.StreamVersion > request.FromVersion)
-			.OrderBy(e => e.StreamVersion)
-			.Take(request.MaxCount)
-			.Build();
+			.Where(e => e.StreamId == request.StreamId && e.StreamVersion >= request.FromVersion && e.Status != DeletedStatus)
+			.OrderBy(e => e.StreamVersion);
+		DataQuery<TDataEventDomain, TDataEventDomain> query = (request.MaxCount > 0 ? builder.Take(request.MaxCount) : builder).Build();
 
 		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
@@ -246,7 +265,7 @@ public sealed class EventStore<
 	{
 		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
-			.Where(e => e.StreamId == streamId)
+			.Where(e => e.StreamId == streamId && e.Status != DeletedStatus)
 			.Build();
 
 		return await _domainRepository
@@ -259,7 +278,7 @@ public sealed class EventStore<
 		TruncateStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		long currentVersion = await GetStreamVersionCoreAsync(request.StreamId, cancellationToken)
+		long currentVersion = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: false, cancellationToken)
 			.ConfigureAwait(false);
 
 		if (currentVersion == -1)
@@ -303,11 +322,12 @@ public sealed class EventStore<
 			cancellationToken);
 	}
 
-	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, CancellationToken cancellationToken)
+	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken)
 	{
-		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
-			.For<TDataEventDomain>()
-			.Where(e => e.StreamId == streamId)
+		DataQueryBuilder<TDataEventDomain> builder = includeDeleted
+			? DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == streamId)
+			: DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == streamId && e.Status != DeletedStatus);
+		DataQuery<TDataEventDomain, TDataEventDomain> query = builder
 			.OrderByDescending(e => e.StreamVersion)
 			.Build();
 
@@ -358,7 +378,7 @@ internal sealed class StreamSubscription<
 			{
 				DataQuery<TEntityEventDomain, TEntityEventDomain> query = DataQuery
 					.For<TEntityEventDomain>()
-					.Where(e => e.StreamId == _request.StreamId && e.StreamVersion > lastProcessedVersion)
+					.Where(e => e.StreamId == _request.StreamId && e.StreamVersion > lastProcessedVersion && e.Status != nameof(EventStatus.DELETED))
 					.OrderBy(e => e.StreamVersion)
 					.Take(100)
 					.Build();
@@ -442,7 +462,7 @@ internal sealed class AllStreamsSubscription<
 			{
 				DataQuery<TEntityEventDomain, TEntityEventDomain> query = DataQuery
 					.For<TEntityEventDomain>()
-					.Where(e => e.Sequence > lastProcessedSequence)
+					.Where(e => e.Sequence > lastProcessedSequence && e.Status != nameof(EventStatus.DELETED))
 					.OrderBy(e => e.Sequence)
 					.Take(100)
 					.Build();

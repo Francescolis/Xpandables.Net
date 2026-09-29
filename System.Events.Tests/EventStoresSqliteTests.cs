@@ -1,65 +1,21 @@
-﻿using System.Data;
-using System.Data.Common;
-using System.Events.Data;
-using System.Events.Data.Scripts;
+﻿using System.Events.Data;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
-using System.Text.Json;
+using System.Events.Tests.Support;
 using System.Text.Json.Serialization;
 
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
 
 /// <summary>The event, outbox and inbox stores over SQLite with the built-in [DataRecord] entities.</summary>
-/// <remarks>The built-in entities declare the schema <c>Event</c>, which Xpandables.Data puts in front of the table name;
-/// SQLite reads <c>"Event"."EventDomain"</c> as a table of an attached database named <c>Event</c>, so every connection
-/// attaches one.</remarks>
 public sealed class EventStoresSqliteTests : IDisposable
 {
-	private readonly string _main = Path.Combine(Path.GetTempPath(), $"events-{Guid.NewGuid():N}.db");
-	private readonly string _event = Path.Combine(Path.GetTempPath(), $"events-{Guid.NewGuid():N}-event.db");
+	private readonly SqliteEventsDatabase _database = new();
 
-	public EventStoresSqliteTests()
-	{
-		using var connection = new SqliteConnection($"Data Source={_event};Pooling=False");
-		connection.Open();
-		using SqliteCommand create = connection.CreateCommand();
-		create.CommandText = new SqliteEventTableScripts().GetCreateAllTablesScript();
-		create.ExecuteNonQuery();
-	}
+	public void Dispose() => _database.Dispose();
 
-	public void Dispose()
-	{
-		SqliteConnection.ClearAllPools();
-		File.Delete(_main);
-		File.Delete(_event);
-	}
-
-	private ServiceProvider CreateProvider()
-	{
-		var services = new ServiceCollection();
-		services.AddXData(data => data.UseDataSource(new AttachingDataSource($"Data Source={_main};Pooling=False", _event), SqlDialect.SQLite));
-		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type>
-		{
-			[nameof(SqliteDeposited)] = typeof(SqliteDeposited),
-			[nameof(SqliteShipped)] = typeof(SqliteShipped),
-		}));
-		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
-			new JsonSerializerOptions { TypeInfoResolver = SqliteEventsJsonContext.Default }));
-		services.AddXEventContextAccessor();
-		services.AddXIntegrationEventEnricher();
-		services.AddXEventConverterProvider();
-		services.AddXEventConverter<DataEventDomain, IDomainEvent, EventConverterDomain>();
-		services.AddXEventConverter<DataEventSnapshot, ISnapshotEvent, EventConverterSnapshot>();
-		services.AddXEventConverter<DataEventOutbox, IIntegrationEvent, EventConverterOutbox>();
-		services.AddXEventConverter<DataEventInbox, IIntegrationEvent, EventConverterInbox>();
-		services.AddXEventStore();
-		services.AddXOutboxStore();
-		services.AddXInboxStore();
-		return services.BuildServiceProvider();
-	}
+	private ServiceProvider CreateProvider() => _database.CreateProvider();
 
 	[Fact]
 	public async Task EventStore_AppendsAndReadsAStream()
@@ -118,24 +74,6 @@ public sealed class EventStoresSqliteTests : IDisposable
 
 		Assert.NotEqual(EventStatus.DUPLICATE, first.Status);
 		Assert.Equal(EventStatus.DUPLICATE, second.Status);
-	}
-
-	private sealed class AttachingDataSource(string connectionString, string eventDatabase) : DbDataSource
-	{
-		public override string ConnectionString => connectionString;
-
-		protected override DbConnection CreateDbConnection() => new AttachingConnection(connectionString, eventDatabase);
-	}
-
-	private sealed class AttachingConnection(string connectionString, string eventDatabase) : SqliteConnection(connectionString)
-	{
-		public override void Open()
-		{
-			base.Open();
-			using SqliteCommand attach = CreateCommand();
-			attach.CommandText = $"ATTACH DATABASE '{eventDatabase}' AS \"Event\"";
-			attach.ExecuteNonQuery();
-		}
 	}
 }
 

@@ -279,7 +279,7 @@ public sealed partial class AggregateStore<TAggregate>(
 		ReadStreamRequest request = new()
 		{
 			StreamId = streamId,
-			FromVersion = -1,
+			FromVersion = 0,
 			MaxCount = int.MaxValue
 		};
 
@@ -338,7 +338,8 @@ public sealed partial class AggregateStore<TAggregate>(
 
 		ReadStreamRequest request = new()
 		{
-			FromVersion = aggregate.StreamVersion,
+			// Reads are inclusive: the snapshot covers its own version.
+			FromVersion = aggregate.StreamVersion + 1,
 			MaxCount = int.MaxValue,
 			StreamId = streamId
 		};

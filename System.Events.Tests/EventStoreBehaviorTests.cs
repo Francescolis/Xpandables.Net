@@ -1,0 +1,171 @@
+﻿using System.Events.DomainEvents;
+using System.Events.Tests.Support;
+using System.States;
+using System.Text.Json.Serialization;
+
+using Microsoft.Extensions.DependencyInjection;
+
+namespace System.Events.Tests;
+
+/// <summary>EventStore versions, read bounds and deletes over SQLite.</summary>
+public sealed class EventStoreBehaviorTests : IDisposable
+{
+	private readonly SqliteEventsDatabase _database = new();
+
+	public void Dispose() => _database.Dispose();
+
+	[Fact]
+	public async Task NullExpectedVersion_OnANewStream_StartsAtZero()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)] });
+
+		Assert.Equal(new long[] { 0L, 1L }, await store.VersionsAsync(id, fromVersion: 0));
+		Assert.Equal(1, await store.Events.GetStreamVersionAsync(id));
+	}
+
+	[Fact]
+	public async Task NullExpectedVersion_OnAnExistingStream_ContinuesFromTheCurrentVersion()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)] });
+
+		Assert.Equal(new long[] { 0L, 1L, 2L }, await store.VersionsAsync(id, fromVersion: 0));
+	}
+
+	[Fact]
+	public async Task AppendResult_ReportsFirstAndLastAssignedVersions()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+
+		AppendResult result = await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		Assert.Equal(0, result.FirstAssignedStreamVersion);
+		Assert.Equal(2, result.LastAssignedStreamVersion);
+	}
+
+	[Fact]
+	public async Task ReadStream_FromVersion_IsInclusive()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		Assert.Equal(new long[] { 1L, 2L }, await store.VersionsAsync(id, fromVersion: 1));
+	}
+
+	[Fact]
+	public async Task ReadAllStreams_FromPosition_IsInclusive_AndMaxCountZeroMeansNoLimit()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+		long first = (await ReadStreamAsync(store.Events, id, 0))[0].GlobalPosition;
+
+		List<EnvelopeResult> all = [];
+		await foreach (EnvelopeResult envelope in store.Events.ReadAllStreamsAsync(new ReadAllStreamsRequest { FromPosition = first, MaxCount = 0 }))
+		{
+			all.Add(envelope);
+		}
+
+		Assert.Equal(3, all.Count);
+	}
+
+	[Fact]
+	public async Task SoftDelete_HidesTheStream()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		Assert.Empty(await store.VersionsAsync(id, fromVersion: 0));
+		Assert.False(await store.Events.StreamExistsAsync(id));
+		Assert.Equal(-1, await store.Events.GetStreamVersionAsync(id));
+	}
+
+	[Fact]
+	public async Task SoftDeletedStream_AppendContinuesVersions_OldEventsHidden()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)] });
+
+		Assert.Equal(new long[] { 2L }, await store.VersionsAsync(id, fromVersion: 0));
+	}
+
+	[Fact]
+	public async Task HardDelete_RemovesTheSnapshots()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		await store.Events.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, Memento = new StoreMemento(1) });
+
+		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = true });
+
+		Assert.Null(await store.Events.GetLatestSnapshotAsync(id));
+	}
+
+	[Fact]
+	public async Task Append_ANonDomainEvent_Throws()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+
+		await Assert.ThrowsAsync<ArgumentException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), new SqliteShipped { Reference = "x" }] }));
+	}
+
+	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
+
+	private static async Task<List<EnvelopeResult>> ReadStreamAsync(IEventStore store, Guid id, long fromVersion)
+	{
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in store.ReadStreamAsync(new ReadStreamRequest { StreamId = id, FromVersion = fromVersion, MaxCount = 100 }))
+		{
+			read.Add(envelope);
+		}
+
+		return read;
+	}
+
+	private Store Open() => new(_database.CreateProvider(
+		types: new Dictionary<string, Type> { ["Tests.StoreMemento"] = typeof(StoreMemento), [nameof(SnapshotEvent)] = typeof(SnapshotEvent) },
+		json: StoreJsonContext.Default));
+
+	private sealed class Store(ServiceProvider provider) : IAsyncDisposable
+	{
+		private readonly AsyncServiceScope _scope = provider.CreateAsyncScope();
+
+		public IEventStore Events => _scope.ServiceProvider.GetRequiredService<IEventStore>();
+
+		public async Task<long[]> VersionsAsync(Guid id, long fromVersion) =>
+			[.. (await ReadStreamAsync(Events, id, fromVersion)).Select(envelope => envelope.StreamVersion ?? -2)];
+
+		public async ValueTask DisposeAsync()
+		{
+			await _scope.DisposeAsync();
+			await provider.DisposeAsync();
+		}
+	}
+}
+
+[CacheType("Tests.StoreMemento")]
+public sealed record StoreMemento(int Count) : IMemento;
+
+[JsonSerializable(typeof(SqliteDeposited))]
+[JsonSerializable(typeof(SqliteShipped))]
+[JsonSerializable(typeof(SnapshotEvent))]
+[JsonSerializable(typeof(StoreMemento))]
+internal sealed partial class StoreJsonContext : JsonSerializerContext;
