@@ -105,6 +105,12 @@ public abstract class SqlDialectDefinition
 	public abstract void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy);
 
 	/// <summary>
+	/// Gets whether <see cref="WriteInsertReturning"/> selects the inserted row again, by its identity or its key (MySQL,
+	/// which has no <c>RETURNING</c>). A record with neither is then inserted without reading its generated columns back.
+	/// </summary>
+	public virtual bool SelectsInsertedRowByKey => false;
+
+	/// <summary>
 	/// Writes a single-row INSERT that returns the columns the database generates (<see cref="SqlInsertReturning.Returned"/>)
 	/// in the same round trip: as the first row of a result set, or as output parameters in order. The default is SQL
 	/// Server's <c>OUTPUT INSERTED</c>, and any other dialect must override it: returning generated columns has no portable

@@ -28,6 +28,16 @@ public sealed class GeneratedColumnReadBackTests
 		public string Upper { get; set; } = "";
 	}
 
+	[DataRecord]
+	[Table("Log")]
+	public sealed class LogLine
+	{
+		public string Text { get; set; } = "";
+
+		[DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+		public string Upper { get; set; } = "";
+	}
+
 	private static Task<SqliteDb> CreateAsync() =>
 		SqliteDb.CreateAsync(
 			"CREATE TABLE Stamped (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, Version INTEGER NOT NULL, Upper TEXT GENERATED ALWAYS AS (upper(Name)) STORED)");
@@ -120,5 +130,18 @@ public sealed class GeneratedColumnReadBackTests
 		Assert.EndsWith(" RETURNING \"Upper\"", update.Sql, StringComparison.Ordinal);
 		Assert.Equal([3], update.GeneratedColumns);
 		Assert.Equal(insert.Sql, builder.BuildInsertWithIdentity<Stamped, int>(entity).Sql);
+	}
+
+	[Fact]
+	public void MySqlKeylessRecord_InsertsWithoutReadingBack()
+	{
+		var line = new LogLine { Text = "a" };
+
+		SqlQueryResult mySql = new MyDataSqlBuilder().BuildInsert(line);
+		SqlQueryResult sqlite = new LiteDataSqlBuilder().BuildInsert(line);
+
+		Assert.Equal("INSERT INTO `Log` (`Text`) VALUES (@p0)", mySql.Sql);
+		Assert.Null(mySql.GeneratedColumns);
+		Assert.EndsWith(" RETURNING \"Upper\"", sqlite.Sql, StringComparison.Ordinal);
 	}
 }

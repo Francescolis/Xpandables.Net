@@ -485,7 +485,8 @@ therefore be updated again. `InsertAsync<TIdentity>(entity)` returns the identit
 | MySQL | `INSERT …; SELECT Id, Upper FROM t WHERE Id = LAST_INSERT_ID()` | `UPDATE … WHERE …; SELECT Upper FROM t WHERE <key> AND ROW_COUNT() > 0` |
 
 A generated column needs a setter to be refreshed (an `init` or private setter is enough); without one the build warns
-`XDR005`. A record without generated columns gets a plain `INSERT`/`UPDATE`. SQL Server rejects `OUTPUT` without `INTO`
+`XDR005`. A record without generated columns gets a plain `INSERT`/`UPDATE`; on MySQL, so does the insert of a record
+with neither an identity nor a key (the row cannot be selected again), whose generated columns are then not read back. SQL Server rejects `OUTPUT` without `INTO`
 on a table with an enabled trigger: such a table cannot use insert or update by entity when it has generated columns.
 SQLite reports a stored generated column in `RETURNING`; a value a trigger writes is not.
 

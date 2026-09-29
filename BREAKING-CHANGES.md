@@ -1432,7 +1432,9 @@ read-back path; `InsertAsync<TIdentity>(entity)` returns the identity and also s
 
 **Migration.** A definition deriving from a built-in dialect needs nothing. A definition deriving from
 `SqlDialectDefinition` directly for another database overrides both hooks (the defaults write SQL Server's form and
-throw `NotSupportedException` for another `SqlDialect`); `WriteReturnedColumns` writes the column list.
+throw `NotSupportedException` for another `SqlDialect`); `WriteReturnedColumns` writes the column list. A dialect
+that selects the inserted row again (as MySQL does) sets `SelectsInsertedRowByKey`: a record with neither identity nor
+key is then inserted without reading back.
 
 ### Custom-dialect API: `IsLiteralZero`, public `SqlWriter` constructor and `Literal`, public `CreateParameter` (Xpandables.Data)
 

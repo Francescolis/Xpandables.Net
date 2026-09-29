@@ -130,6 +130,7 @@ public sealed class SqlDialectDefinitionTests
 		{
 			Assert.All(result.Parameters, parameter => Assert.Equal(ParameterDirection.Output, parameter.Direction));
 			Assert.Equal([typeof(int), typeof(string)], result.Parameters.Select(parameter => parameter.Type));
+			Assert.Equal([0, 32767], result.Parameters.Select(parameter => parameter.Size));
 		}
 		else
 		{
@@ -167,6 +168,7 @@ public sealed class SqlDialectDefinitionTests
 			SqlParameter output = Assert.Single(result.Parameters);
 			Assert.Equal(ParameterDirection.Output, output.Direction);
 			Assert.Equal(typeof(byte[]), output.Type);
+			Assert.Equal(2000, output.Size);
 		}
 	}
 

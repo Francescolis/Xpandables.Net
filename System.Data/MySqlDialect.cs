@@ -199,6 +199,9 @@ public class MySqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
+	public override bool SelectsInsertedRowByKey => true;
+
+	/// <inheritdoc/>
 	/// <remarks>
 	/// MySQL has no <c>RETURNING</c>: a second statement selects the columns, by <c>LAST_INSERT_ID()</c> when the record has
 	/// an identity, else by the key the entity holds.

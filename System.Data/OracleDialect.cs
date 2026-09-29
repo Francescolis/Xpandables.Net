@@ -278,8 +278,10 @@ public class OracleDialect : SqlDialectDefinition
 				writer.Write(", ");
 			}
 
+			// ODP.NET needs the buffer size of a variable-length output parameter.
 			Type type = returned[i].ClrType;
-			writer.WriteParameter(name => new SqlParameter { Name = name, Direction = ParameterDirection.Output, Type = type });
+			int size = type == typeof(string) ? 32767 : type == typeof(byte[]) ? 2000 : 0;
+			writer.WriteParameter(name => new SqlParameter { Name = name, Direction = ParameterDirection.Output, Type = type, Size = size });
 		}
 	}
 

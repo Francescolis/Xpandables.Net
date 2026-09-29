@@ -112,6 +112,34 @@ public sealed class DataValueGeneratorTests
 	}
 
 	[Fact]
+	public void NullablePrimitive_NoWarningsInGeneratedCode()
+	{
+		CSharpCompilation compilation = Compile(Usings + """
+			namespace App;
+
+			[DataValue]
+			public sealed record Email(string? Value);
+
+			[DataRecord]
+			public sealed class Contact
+			{
+				public int Id { get; set; }
+
+				public Email? Mail { get; set; }
+
+				[System.ComponentModel.DataAnnotations.Schema.DatabaseGenerated(System.ComponentModel.DataAnnotations.Schema.DatabaseGeneratedOption.Computed)]
+				public Email? Alias { get; set; }
+			}
+			""");
+		_ = CSharpGeneratorDriver.Create(new DataValueGenerator(), new DataRecordGenerator())
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+
+		Assert.Empty(output.GetDiagnostics().Where(diagnostic =>
+			diagnostic.Severity >= DiagnosticSeverity.Warning
+			&& diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true));
+	}
+
+	[Fact]
 	public void NoAttribute_NothingEmitted() =>
 		Assert.Empty(Run(Usings + "namespace App; public readonly record struct OrderId(Guid Value);").Sources);
 
@@ -180,6 +208,7 @@ public sealed class DataValueGeneratorTests
 			typeof(object).Assembly.Location,
 			typeof(DataValues).Assembly.Location,
 			typeof(DbDataReader).Assembly.Location,
+			typeof(System.ComponentModel.DataAnnotations.Schema.TableAttribute).Assembly.Location,
 			System.IO.Path.Combine(runtimeDirectory, "System.Runtime.dll"),
 			System.IO.Path.Combine(runtimeDirectory, "System.Collections.dll"),
 			System.IO.Path.Combine(runtimeDirectory, "netstandard.dll"),

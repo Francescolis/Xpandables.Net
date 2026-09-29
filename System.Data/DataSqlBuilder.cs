@@ -218,7 +218,10 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		SqlWriter w = NewWriter();
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		int[] generated = GeneratedColumns(metadata, onUpdate: false);
-		if (generated.Length == 0)
+		DataColumnMetadata? identity = metadata.Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity);
+
+		// A dialect that selects the inserted row again cannot find a row with neither identity nor key: insert only.
+		if (generated.Length == 0 || (identity is null && metadata.Keys.Count == 0 && Definition.SelectsInsertedRowByKey))
 		{
 			WriteInsert(w, [entity], 0, 1, GetInsertColumns(typeof(TEntity)));
 			return w.ToResult();
@@ -227,7 +230,6 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		// Every generated column is read back in the same round trip.
 		InsertColumn[] columns = GetInsertColumns(typeof(TEntity));
 		string values = RenderInsertValues(w, entity, columns);
-		DataColumnMetadata? identity = metadata.Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity);
 		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(typeof(TEntity));
 		Definition.WriteInsertReturning(w, new SqlInsertReturning(
 			GetTableName<TEntity>(),
