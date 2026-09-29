@@ -97,7 +97,7 @@ public abstract record IntegrationEvent : EventBase, IIntegrationEvent
 /// </summary>
 /// <typeparam name="TDomainEvent">The type of the domain event associated with this integration event. Must implement <see cref="IDomainEvent"/> and
 /// cannot be null.</typeparam>
-public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IIntegrationEvent<TDomainEvent>
+public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IIntegrationEvent<TDomainEvent>, IDomainEventCarrier
 	where TDomainEvent : notnull, IDomainEvent
 {
 	/// <summary>
@@ -113,6 +113,9 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 		DomainEvent = domainEvent ?? throw new ArgumentNullException(nameof(domainEvent));
 
 	/// <inheritdoc/>
+	IDomainEvent IDomainEventCarrier.CarriedDomainEvent => DomainEvent;
+
+	/// <inheritdoc/>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0047:Remove unnecessary parentheses", Justification = "<Pending>")]
 	public override IIntegrationEvent<TDomainEvent> WithCausation(string causationId) =>
 		(IIntegrationEvent<TDomainEvent>)(base.WithCausation(causationId));
@@ -121,4 +124,14 @@ public abstract record IntegrationEvent<TDomainEvent> : IntegrationEvent, IInteg
 	[Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0047:Remove unnecessary parentheses", Justification = "<Pending>")]
 	public override IIntegrationEvent<TDomainEvent> WithCorrelation(string correlationId) =>
 		(IIntegrationEvent<TDomainEvent>)(base.WithCorrelation(correlationId));
+}
+
+/// <summary>
+/// An integration event that carries the domain event it was raised for, whatever that domain event's type: lets the
+/// enricher read it without knowing <c>TDomainEvent</c>.
+/// </summary>
+internal interface IDomainEventCarrier
+{
+	/// <summary>Gets the carried domain event.</summary>
+	IDomainEvent CarriedDomainEvent { get; }
 }

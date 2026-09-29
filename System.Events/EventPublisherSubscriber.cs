@@ -52,13 +52,25 @@ public sealed class EventPublisherSubscriber(
 
 			foreach (Func<IEvent, CancellationToken, Task> invoker in entry.Value.Invokers)
 			{
-				tasks.Add(invoker(@event, cancellationToken));
+				// A handler that throws before returning its task (a synchronous one) must not stop the others.
+				try
+				{
+					tasks.Add(invoker(@event, cancellationToken));
+				}
+#pragma warning disable CA1031 // Not swallowed: the faulted task is awaited with the others and surfaces the exception.
+				catch (Exception exception)
+#pragma warning restore CA1031
+				{
+					tasks.Add(Task.FromException(exception));
+				}
 			}
 		}
 
-		if (handlerRegistry.TryGetWrapper(eventType, out IEventConsumerWrapper? wrapper))
+		// The consumers of the event's type, base types and interfaces, most-derived first, one after another.
+		IReadOnlyList<IEventConsumerWrapper> wrappers = handlerRegistry.GetWrappers(eventType);
+		if (wrappers.Count > 0)
 		{
-			tasks.Add(wrapper.ConsumeAsync(@event, cancellationToken));
+			tasks.Add(ConsumeInOrderAsync(wrappers, @event, cancellationToken));
 		}
 
 		if (tasks.Count > 0)
@@ -140,6 +152,14 @@ public sealed class EventPublisherSubscriber(
 	public void Dispose()
 	{
 		_subscribers.Clear();
+	}
+
+	private static async Task ConsumeInOrderAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)
+	{
+		foreach (IEventConsumerWrapper wrapper in wrappers)
+		{
+			await wrapper.ConsumeAsync(@event, cancellationToken).ConfigureAwait(false);
+		}
 	}
 
 	private EventHandlerCollection GetOrCreateHandlersOf<TEvent>() where TEvent : class, IEvent

@@ -94,11 +94,13 @@ public static partial class IEventPublisherExtensions
 			ArgumentNullException.ThrowIfNull(eventPublisher);
 			ArgumentNullException.ThrowIfNull(events);
 
-			IEnumerable<Task> tasks = events.Select(@event => eventPublisher.PublishAsync(@event, cancellationToken));
-
 			try
 			{
-				await Task.WhenAll(tasks).ConfigureAwait(false);
+				// One after another, in order: consumers of a batch may share one scope (and its unit of work).
+				foreach (IEvent @event in events)
+				{
+					await eventPublisher.PublishAsync(@event, cancellationToken).ConfigureAwait(false);
+				}
 			}
 			catch (Exception exception)
 				when (exception is not InvalidOperationException)

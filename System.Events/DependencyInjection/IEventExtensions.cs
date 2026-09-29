@@ -209,8 +209,25 @@ public static class IEventExtensions
 	/// <param name="services"></param>
 	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with the XSubscriber service registered.</returns>
-	public static IServiceCollection AddXEventSubscriber(this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Singleton) =>
-		services.AddXEventSubscriber<EventPublisherSubscriber>(lifetime);
+	[Obsolete("A non-singleton subscriber loses its subscriptions: the lifetime is ignored. Use AddXEventSubscriber().")]
+	public static IServiceCollection AddXEventSubscriber(this IServiceCollection services, ServiceLifetime lifetime) =>
+		services.AddXEventSubscriber();
+
+	/// <summary>
+	/// Registers <see cref="IEventSubscriber"/> as the <see cref="EventPublisherSubscriber"/> singleton that
+	/// <see cref="AddXEventPublisher(IServiceCollection, EventRegistryMode, ServiceLifetime)"/> and
+	/// <see cref="AddXCompositeEventPublisher(IServiceCollection)"/> publish through, so that subscriptions are seen by
+	/// every publish.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXEventSubscriber(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<EventPublisherSubscriber>();
+		services.TryAddSingleton<IEventSubscriber>(static sp => sp.GetRequiredService<EventPublisherSubscriber>());
+		return services;
+	}
 
 	/// <summary>
 	/// Registers the specified scheduler implementation as a singleton service for dependency injection.
@@ -429,8 +446,7 @@ public static class IEventExtensions
 
 		_ = registryMode switch
 		{
-			EventRegistryMode.Default => services.AddSingleton<IEventConsumerRegistry, EventConsumerRegistry>(),
-			EventRegistryMode.Static => services.AddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>(),
+			EventRegistryMode.Default or EventRegistryMode.Static => services.AddSingleton<IEventConsumerRegistry, StaticEventConsumerRegistry>(),
 			EventRegistryMode.Dynamic => services
 				.AddSingleton<DynamicEventConsumerRegistry>()
 				.AddSingleton<IEventConsumerRegistry>(sp => sp.GetRequiredService<DynamicEventConsumerRegistry>()),

@@ -39,25 +39,35 @@ public interface IEventConsumerRegistry
 	/// null. This parameter is passed uninitialized.</param>
 	/// <returns>true if a consumer wrapper for the specified event type was found; otherwise, false.</returns>
 	bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper);
+
+	/// <summary>
+	/// Returns the wrappers whose consumers receive an event of <paramref name="eventType"/>, in dispatch order. By default,
+	/// the wrapper of that exact type; <see cref="StaticEventConsumerRegistry"/> also returns those of its base types and
+	/// interfaces, most-derived first.
+	/// </summary>
+	/// <param name="eventType">The runtime type of the event.</param>
+	/// <returns>The wrappers, possibly none.</returns>
+	IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType) =>
+		TryGetWrapper(eventType, out IEventConsumerWrapper? wrapper) ? [wrapper] : [];
 }
 
 /// <summary>
-/// Provides a registry for event consumer wrappers, enabling efficient lookup of consumers by event type.
+/// Resolves event consumer wrappers from the registered <see cref="IEventConsumerWrapper"/> services.
 /// </summary>
-/// <remarks>This registry queries the service provider for wrappers on each call, preferring the ambient
-/// request scope provider (via <see cref="RequestScopeAccessor.Current"/>) when available, and falling back
-/// to the root provider. This avoids captive dependency issues when scoped wrappers are registered.</remarks>
-/// <param name="rootProvider">The root service provider used as fallback when no ambient request scope exists.</param>
+/// <remarks>Obsolete: it forwards to a <see cref="StaticEventConsumerRegistry"/>, which <see cref="EventRegistryMode.Default"/>
+/// now registers (wrappers are singletons, so resolving them per publish bought nothing).</remarks>
+/// <param name="rootProvider">The root service provider.</param>
+[Obsolete("Use StaticEventConsumerRegistry; EventRegistryMode.Default now registers it.")]
 public sealed class EventConsumerRegistry(IServiceProvider rootProvider) : IEventConsumerRegistry
 {
+	private readonly StaticEventConsumerRegistry _inner = new(rootProvider);
+
 	/// <inheritdoc/>
-	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper)
-	{
-		IServiceProvider provider = RequestScopeAccessor.Current ?? rootProvider;
-		wrapper = provider.GetServices<IEventConsumerWrapper>()
-			.FirstOrDefault(w => w.EventType == eventType);
-		return wrapper is not null;
-	}
+	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>
+		_inner.TryGetWrapper(eventType, out wrapper);
+
+	/// <inheritdoc/>
+	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType) => _inner.GetWrappers(eventType);
 }
 
 /// <summary>
@@ -91,6 +101,37 @@ public sealed class StaticEventConsumerRegistry(IServiceProvider serviceProvider
 	/// <inheritdoc/>
 	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>
 		_mapper.TryGetValue(eventType, out wrapper);
+
+	/// <inheritdoc/>
+	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType)
+	{
+		ArgumentNullException.ThrowIfNull(eventType);
+		return _resolved.GetOrAdd(eventType, static (type, mapper) => ResolveWrappers(mapper, type), _mapper);
+	}
+
+	private readonly ConcurrentDictionary<Type, IEventConsumerWrapper[]> _resolved = new();
+
+	/// <summary>
+	/// The wrappers of <paramref name="eventType"/>, its base classes and its interfaces: the exact type first, then the
+	/// base classes from the most derived, then the interfaces. Built from the registered wrappers' types, without walking
+	/// the event type's interfaces by reflection.
+	/// </summary>
+	internal static IEventConsumerWrapper[] ResolveWrappers(IReadOnlyDictionary<Type, IEventConsumerWrapper> wrappers, Type eventType) =>
+		[.. wrappers.Values
+			.Where(wrapper => wrapper.EventType.IsAssignableFrom(eventType))
+			.OrderBy(wrapper => wrapper.EventType == eventType ? 0 : wrapper.EventType.IsInterface ? 2 : 1)
+			.ThenByDescending(wrapper => Depth(wrapper.EventType))];
+
+	private static int Depth(Type type)
+	{
+		int depth = 0;
+		for (Type? current = type.BaseType; current is not null; current = current.BaseType)
+		{
+			depth++;
+		}
+
+		return depth;
+	}
 }
 
 /// <summary>
@@ -150,4 +191,16 @@ public sealed class CompositeEventConsumerRegistry(
 	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>
 		dynamicRegistry.TryGetWrapper(eventType, out wrapper)
 		|| staticRegistry.TryGetWrapper(eventType, out wrapper);
+
+	/// <inheritdoc/>
+	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType)
+	{
+		IReadOnlyList<IEventConsumerWrapper> dynamic = ((IEventConsumerRegistry)dynamicRegistry).GetWrappers(eventType);
+		if (dynamic.Count == 0)
+		{
+			return staticRegistry.GetWrappers(eventType);
+		}
+
+		return [.. dynamic, .. staticRegistry.GetWrappers(eventType).Where(wrapper => !dynamic.Any(d => d.EventType == wrapper.EventType))];
+	}
 }

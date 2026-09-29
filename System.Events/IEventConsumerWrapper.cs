@@ -65,8 +65,26 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 				$"Invalid event type. Expected {typeof(TEvent).Name}, but got {@event.GetType().Name}.", nameof(@event));
 		}
 
-		IServiceProvider provider = RequestScopeAccessor.Current ?? rootProvider;
+		if (RequestScopeAccessor.Current is { } provider)
+		{
+			await ConsumeAsync(provider, instance, cancellationToken).ConfigureAwait(false);
+			return;
+		}
 
+		// Without an ambient request scope (a publish from an endpoint, a background service or a broker callback), the
+		// consumers get a scope of their own: resolving them from the root provider would capture their scoped services.
+		AsyncServiceScope scope = rootProvider.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+		await using (scope.ConfigureAwait(false))
+		{
+			using (RequestScopeAccessor.BeginScope(scope.ServiceProvider))
+			{
+				await ConsumeAsync(scope.ServiceProvider, instance, cancellationToken).ConfigureAwait(false);
+			}
+		}
+	}
+
+	private static async Task ConsumeAsync(IServiceProvider provider, TEvent instance, CancellationToken cancellationToken)
+	{
 		foreach (IEventConsumer<TEvent> handler in provider.GetServices<IEventConsumer<TEvent>>())
 		{
 			await handler.ConsumeAsync(instance, cancellationToken).ConfigureAwait(false);

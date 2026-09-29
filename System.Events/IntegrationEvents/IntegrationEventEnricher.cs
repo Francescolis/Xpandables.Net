@@ -41,10 +41,10 @@ public sealed class IntegrationEventEnricher(ICorrelationContextAccessor accesso
 		string? causationId = @event.CausationId;
 
 		// If it wraps a domain event, prefer that next
-		if (@event is IntegrationEvent<IDomainEvent> wrapper)
+		if (@event is IDomainEventCarrier carrier)
 		{
-			correlationId ??= wrapper.DomainEvent.CorrelationId;
-			causationId ??= wrapper.DomainEvent.CausationId;
+			correlationId ??= carrier.CarriedDomainEvent.CorrelationId;
+			causationId ??= carrier.CarriedDomainEvent.CausationId;
 		}
 
 		// Finally fallback to ambient context

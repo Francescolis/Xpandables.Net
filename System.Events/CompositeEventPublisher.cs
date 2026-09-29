@@ -38,11 +38,15 @@ public sealed class CompositeEventPublisher(IEnumerable<IEventPublisher> publish
             return;
         }
 
-        var tasks = new Task[_publishers.Length];
-
-        for (int i = 0; i < _publishers.Length; i++)
+        // An event bus only carries integration events: domain events stay with the in-process publishers.
+        bool integration = @event is IntegrationEvents.IIntegrationEvent;
+        var tasks = new List<Task>(_publishers.Length);
+        foreach (IEventPublisher publisher in _publishers)
         {
-            tasks[i] = _publishers[i].PublishAsync(@event, cancellationToken);
+            if (integration || publisher is not EventBusPublisher)
+            {
+                tasks.Add(publisher.PublishAsync(@event, cancellationToken));
+            }
         }
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
