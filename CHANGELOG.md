@@ -484,6 +484,12 @@
   INSERT and output parameters keep their names.
 - **Changed** `DataQueryBuilder<TData>` is immutable (`[Pure]` methods returning a new builder); `Having` twice combines
   with `AND`; joined predicates combine in any order and an incompatible pair throws at `Build()`/`Select`.
+- **Added** analyzer warning `XDQ004` (Xpandables.Generators): a `DataQueryBuilder<TData>` call whose result is dropped
+  changes nothing, and is reported.
+- **Added** `DataBuilder.UseSqlDialect(SqlDialectDefinition)`: `AddXData` writes the database's SQL with a custom dialect
+  definition, with the `ConfigureSqlBuilder` options.
+- **Fixed** a predicate folded away (`x == 5 && emptyList.Contains(y)` → `(1 = 0)`, or a `WHERE` that is always true)
+  no longer leaves parameters that the SQL does not name.
 - **Changed** `DataSqlBuilderOptions.UseRelationalNullSemantics` is replaced by `NullSemantics` (`Relational`, the
   default, or `CSharp`); under `CSharp` a nullable enum compared through `ToString()` matches C# (`== ""` is `IS NULL`,
   `!= "Name"` keeps NULL rows).

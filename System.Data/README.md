@@ -124,7 +124,8 @@ its size; parameters are named in the order their placeholders appear in the SQL
 
 The builder is immutable: every call returns a new builder and leaves the one it was called on unchanged, so a base
 query can be kept in a field and branched per request. Write `query = query.Where(...)` — a call whose result is
-dropped changes nothing.
+dropped changes nothing, and the build warns about it (`XDQ004`), since a dropped tenant or authorization filter would
+otherwise go unnoticed.
 
 Multiple `Where` calls combine with `AND`. `OrWhere` combines with `OR` and applies to the whole accumulated predicate, so `.Where(a).Where(b).OrWhere(c)` yields `(a AND b) OR c`. `WhereNot` negates its argument and combines with `AND`. Each has an overload taking a joined entity, so a join can be filtered on:
 
@@ -281,7 +282,7 @@ Outside an expression an `int` slot evaluates to a reserved negative marker (`Da
 
 #### What the generator emits
 
-For a `[DataQueryArgs] partial` type, the generator adds the `IDataQueryArgs` implementation, a `ReadSlots()` listing the public properties in declaration order (kept if you wrote one), and a module initializer calling `DataQueryArgs.Register<T>(placeholder, slotNames)` with a factory that runs the real constructor and puts the paging marker in every `int` slot. It reports an error at build time when the type is not `partial` (XDQ001), is generic or abstract (XDQ002), or has an `int` property that is neither a constructor parameter nor settable (XDQ003) — the one case where `Skip(args.X)` could silently read `0`. `Compile` still checks, once, that `ReadSlots()` and the registration agree on the slot order.
+For a `[DataQueryArgs] partial` type, the generator adds the `IDataQueryArgs` implementation, a `ReadSlots()` listing the public properties in declaration order (kept if you wrote one), and a module initializer calling `DataQueryArgs.Register<T>(placeholder, slotNames, nullableSlots)` with a factory that runs the real constructor and puts the paging marker in every `int` slot. It reports an error at build time when the type is not `partial` (XDQ001), is generic or abstract (XDQ002), or has an `int` property that is neither a constructor parameter nor settable (XDQ003) — the one case where `Skip(args.X)` could silently read `0`. `Compile` still checks, once, that `ReadSlots()` and the registration agree on the slot order.
 
 Measured with BenchmarkDotNet (`System.Data.Benchmarks`, .NET 10, SQL Server dialect, 3-term predicate with ordering and paging):
 

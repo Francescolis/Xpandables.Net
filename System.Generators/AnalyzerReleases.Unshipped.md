@@ -8,6 +8,7 @@ Rule ID | Category | Severity | Notes
 XDQ001 | Usage | Error | [DataQueryArgs] type must be partial
 XDQ002 | Usage | Error | [DataQueryArgs] type shape not supported
 XDQ003 | Usage | Error | int property cannot carry a paging marker
+XDQ004 | Usage | Warning | DataQueryBuilder result is discarded
 XSR001 | Usage | Warning | Service type has no accessible parameterless constructor
 XCT001 | Usage | Error | Duplicate cache type name
 XCT002 | Usage | Error | Cache type name is empty

@@ -27,7 +27,7 @@
 
 ## 🚀 Getting Started
 
-**Xpandables.Data** depends on this package, so its consumers get the data generators without referencing it: mark entities `[DataRecord]` and compiled-query argument types `[DataQueryArgs]`. See the Xpandables.Data README, sections *Data Records* and *Compiled Queries*. The Xpandables.Data diagnostics are `XDR001`–`XDR004` (data records) and `XDQ001`–`XDQ003` (argument types).
+**Xpandables.Data** depends on this package, so its consumers get the data generators without referencing it: mark entities `[DataRecord]` and compiled-query argument types `[DataQueryArgs]`. See the Xpandables.Data README, sections *Data Records* and *Compiled Queries*. The Xpandables.Data diagnostics are `XDR001`–`XDR004` (data records) and `XDQ001`–`XDQ003` (argument types), plus the warning `XDQ004` for a `DataQueryBuilder<T>` call whose result is dropped (the builder is immutable, so the call changes nothing).
 
 ```bash
 dotnet add package Xpandables.Generators

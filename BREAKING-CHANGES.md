@@ -1359,7 +1359,9 @@ the query is built, in any order; two lambdas whose joined types cannot share on
 predicates into the next.
 
 **Migration.** Use the returned builder: `query = query.Where(…)` instead of `query.Where(…);`. A statement that drops
-the result now changes nothing. Build the single `HAVING` you want if the old "last one wins" was relied on.
+the result now changes nothing — a dropped tenant or authorization filter would silently widen the query — so the build
+reports each one as warning `XDQ004` (Xpandables.Generators, which comes with Xpandables.Data); fix every occurrence.
+Build the single `HAVING` you want if the old "last one wins" was relied on.
 
 ### Compiled-query slot nullability comes from the generator (Xpandables.Data)
 

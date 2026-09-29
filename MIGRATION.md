@@ -91,7 +91,7 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 |---|---|
 | A custom builder deriving from `DataSqlBuilderBase` | Derive a `SqlDialectDefinition` (or a built-in: `SqlServerDialect`, `PostgreSqlDialect`, …) and register `new DataSqlBuilder(definition, options)`; see "Custom SQL builders" below |
 | `options.UseRelationalNullSemantics = true` | `options.NullSemantics = NullSemantics.CSharp` |
-| `query.Where(...);` (the builder mutated in place) | `query = query.Where(...);`: every builder method returns a new builder |
+| `query.Where(...);` (the builder mutated in place; warning `XDQ004` now) | `query = query.Where(...);`: every builder method returns a new builder |
 | Two `Having` calls, relying on the last one winning | They combine with `AND`: build the single `HAVING` you want |
 | Catching the joined-predicate `NotSupportedException` at `Where` | It is thrown at `Build()`/`Select` |
 | `Math.Round(x)`, `Math.Round(x, d)` or another midpoint mode in a predicate (`NotSupportedException` now) | `Math.Round(x, MidpointRounding.AwayFromZero)` / `Math.Round(x, d, MidpointRounding.AwayFromZero)` on a `decimal`; round a `double` on the client |
