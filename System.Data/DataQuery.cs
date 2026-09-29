@@ -1014,6 +1014,12 @@ public sealed class DataQueryBuilder<TData>
 			return null;
 		}
 
+		// The common case: one predicate, used as written.
+		if (terms.Length == 1 && !terms[0].Negate)
+		{
+			return terms[0].Lambda;
+		}
+
 		LambdaExpression shape = terms[0].Lambda;
 		foreach (PredicateTerm term in terms)
 		{
