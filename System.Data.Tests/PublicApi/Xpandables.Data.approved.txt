@@ -1137,11 +1137,12 @@ namespace System.Data
         public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
         public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
-        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteInsertReturning(System.Data.SqlWriter writer, System.Data.SqlInsertReturning insert) { }
         public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+        public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
     }
     public enum NullSemantics
     {
@@ -1174,7 +1175,7 @@ namespace System.Data
         public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
         public override void WriteInsertBatch(System.Data.SqlWriter writer, string table, string columns, System.Collections.Generic.IReadOnlyList<string> rows) { }
-        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteInsertReturning(System.Data.SqlWriter writer, System.Data.SqlInsertReturning insert) { }
         public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
@@ -1182,6 +1183,7 @@ namespace System.Data
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+        public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
     }
     public readonly struct OrderClause : System.IEquatable<System.Data.OrderClause>
     {
@@ -1214,13 +1216,14 @@ namespace System.Data
         public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
         public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
-        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteInsertReturning(System.Data.SqlWriter writer, System.Data.SqlInsertReturning insert) { }
         public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+        public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
     }
     public enum SelectorEvaluation
     {
@@ -1297,7 +1300,7 @@ namespace System.Data
         public virtual void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public virtual void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
         public virtual void WriteInsertBatch(System.Data.SqlWriter writer, string table, string columns, System.Collections.Generic.IReadOnlyList<string> rows) { }
-        public virtual void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public virtual void WriteInsertReturning(System.Data.SqlWriter writer, System.Data.SqlInsertReturning insert) { }
         public virtual void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public virtual void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public virtual void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
@@ -1305,7 +1308,9 @@ namespace System.Data
         public abstract void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy);
         public virtual void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public virtual void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+        public virtual void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
         protected static bool IsCaseInsensitive(System.StringComparison? comparison) { }
+        protected static void WriteReturnedColumns(System.Data.SqlWriter writer, System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> columns, string? prefix = null) { }
     }
     public readonly struct SqlFragment : System.IEquatable<System.Data.SqlFragment>
     {
@@ -1334,14 +1339,15 @@ namespace System.Data
         public static bool NotLike(string column, string pattern) { }
         public static T Sum<T>(T column) { }
     }
-    public readonly struct SqlIdentityInsert : System.IEquatable<System.Data.SqlIdentityInsert>
+    public sealed class SqlInsertReturning
     {
-        public SqlIdentityInsert(string Table, string Columns, string Values, string IdentityColumn, System.Type IdentityType) { }
-        public string Columns { get; init; }
-        public string IdentityColumn { get; init; }
-        public System.Type IdentityType { get; init; }
-        public string Table { get; init; }
-        public string Values { get; init; }
+        public SqlInsertReturning(string table, string columns, string values, System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> returned, string? identityColumn, System.Data.SqlFragment keyCondition) { }
+        public string Columns { get; }
+        public string? IdentityColumn { get; }
+        public System.Data.SqlFragment KeyCondition { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> Returned { get; }
+        public string Table { get; }
+        public string Values { get; }
     }
     public enum SqlJoinType
     {
@@ -1384,11 +1390,18 @@ namespace System.Data
     public readonly struct SqlQueryResult : System.IEquatable<System.Data.SqlQueryResult>
     {
         public SqlQueryResult(string Sql, System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters) { }
+        public System.Collections.Generic.IReadOnlyList<int>? GeneratedColumns { get; init; }
         public System.Collections.Generic.IReadOnlyList<System.Data.SqlParameter> Parameters { get; init; }
         public System.Collections.Generic.IReadOnlyList<int>? ProjectionLayout { get; init; }
         public string Sql { get; init; }
         public static System.Data.SqlQueryResult Empty { get; }
         public void ApplyParameters(System.Data.Common.DbCommand command, System.Data.SqlDialect dialect) { }
+    }
+    public readonly struct SqlReturnedColumn : System.IEquatable<System.Data.SqlReturnedColumn>
+    {
+        public SqlReturnedColumn(string Name, System.Type ClrType) { }
+        public System.Type ClrType { get; init; }
+        public string Name { get; init; }
     }
     public class SqlServerDialect : System.Data.SqlDialectDefinition
     {
@@ -1409,6 +1422,15 @@ namespace System.Data
         Both = 0,
         Start = 1,
         End = 2,
+    }
+    public sealed class SqlUpdateReturning
+    {
+        public SqlUpdateReturning(string table, System.Data.SqlFragment setClause, System.Data.SqlFragment whereClause, System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> returned, System.Data.SqlFragment keyCondition) { }
+        public System.Data.SqlFragment KeyCondition { get; }
+        public System.Collections.Generic.IReadOnlyList<System.Data.SqlReturnedColumn> Returned { get; }
+        public System.Data.SqlFragment SetClause { get; }
+        public string Table { get; }
+        public System.Data.SqlFragment WhereClause { get; }
     }
     public sealed class SqlValueSet
     {
@@ -1448,13 +1470,14 @@ namespace System.Data
         public override void WriteDatePart(System.Data.SqlWriter writer, System.Data.SqlDatePart part, System.Data.SqlFragment operand) { }
         public override void WriteDateTruncate(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteIndexOf(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment search) { }
-        public override void WriteInsertWithIdentity(System.Data.SqlWriter writer, System.Data.SqlIdentityInsert insert) { }
+        public override void WriteInsertReturning(System.Data.SqlWriter writer, System.Data.SqlInsertReturning insert) { }
         public override void WriteLength(System.Data.SqlWriter writer, System.Data.SqlFragment operand) { }
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WriteMathFunction(System.Data.SqlWriter writer, string methodName, System.Collections.Generic.IReadOnlyList<System.Data.SqlFragment> arguments) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteSubstring(System.Data.SqlWriter writer, System.Data.SqlFragment operand, System.Data.SqlFragment oneBasedStart, System.Data.SqlFragment? length) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+        public override void WriteUpdateReturning(System.Data.SqlWriter writer, System.Data.SqlUpdateReturning update) { }
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

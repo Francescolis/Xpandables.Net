@@ -199,12 +199,34 @@ public class MySqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>MySQL has no <c>RETURNING</c>; <c>LAST_INSERT_ID()</c> is per connection, so it reads this insert's key.</remarks>
-	public override void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	/// <remarks>
+	/// MySQL has no <c>RETURNING</c>: a second statement selects the columns, by <c>LAST_INSERT_ID()</c> when the record has
+	/// an identity, else by the key the entity holds.
+	/// </remarks>
+	public override void WriteInsertReturning(SqlWriter writer, SqlInsertReturning insert)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values)
-			.Write("; SELECT LAST_INSERT_ID();");
+		ArgumentNullException.ThrowIfNull(insert);
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values).Write("; SELECT ");
+		WriteReturnedColumns(writer, insert.Returned);
+		writer.Write(" FROM ").Write(insert.Table).Write(" WHERE ");
+		_ = insert.IdentityColumn is null
+			? writer.Write(insert.KeyCondition)
+			: writer.Write(insert.IdentityColumn).Write(" = LAST_INSERT_ID()");
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>
+	/// MySQL has no <c>RETURNING</c>: a second statement selects the columns by the key, and only when the UPDATE matched its
+	/// row (<c>ROW_COUNT() &gt; 0</c>), so a stale entity reads no row.
+	/// </remarks>
+	public override void WriteUpdateReturning(SqlWriter writer, SqlUpdateReturning update)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(update);
+		writer.Write("UPDATE ").Write(update.Table).Write(" SET ").Write(update.SetClause).Write(" WHERE ").Write(update.WhereClause).Write("; SELECT ");
+		WriteReturnedColumns(writer, update.Returned);
+		writer.Write(" FROM ").Write(update.Table).Write(" WHERE ").Write(update.KeyCondition).Write(" AND ROW_COUNT() > 0");
 	}
 
 	/// <inheritdoc/>

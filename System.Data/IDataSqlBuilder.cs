@@ -41,6 +41,13 @@ public readonly record struct SqlQueryResult(string Sql, IReadOnlyList<SqlParame
 	public IReadOnlyList<int>? ProjectionLayout { get; init; }
 
 	/// <summary>
+	/// Gets, for an INSERT or an UPDATE by key that returns the columns the database generates, the index in
+	/// <see cref="DataRecordMetadata.Columns"/> of each returned column, in the order the statement returns them (as the
+	/// first row of a result set, or as its output parameters). <see langword="null"/> for every other statement.
+	/// </summary>
+	public IReadOnlyList<int>? GeneratedColumns { get; init; }
+
+	/// <summary>
 	/// Applies the parameters to a <see cref="DbCommand"/>, setting all parameter metadata including type, direction, size, precision, and scale.
 	/// </summary>
 	/// <param name="command">The command to add parameters to.</param>

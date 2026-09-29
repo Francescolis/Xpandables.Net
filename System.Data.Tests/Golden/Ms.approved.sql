@@ -1042,7 +1042,7 @@ FROM [Orders] t0
 WHERE (@p0 = 1)
   p0 = True (Boolean)
 === insert
-INSERT INTO [Orders] ([Name], [Note], [Quantity], [Price], [Ratio], [Active], [Archived], [Created], [Shipped], [Status], [Stage], [Review], [Phase], [Flags], [CustomerId], [ParentId], [Rank], [Version]) VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17)
+INSERT INTO [Orders] ([Name], [Note], [Quantity], [Price], [Ratio], [Active], [Archived], [Created], [Shipped], [Status], [Stage], [Review], [Phase], [Flags], [CustomerId], [ParentId], [Rank], [Version]) OUTPUT INSERTED.[Id] VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17)
   p0 = 'bolt'
   p1 = NULL
   p2 = 3
@@ -1062,7 +1062,7 @@ INSERT INTO [Orders] ([Name], [Note], [Quantity], [Price], [Ratio], [Active], [A
   p16 = NULL
   p17 = 4
 === insert.identity
-INSERT INTO [Orders] ([Name], [Note], [Quantity], [Price], [Ratio], [Active], [Archived], [Created], [Shipped], [Status], [Stage], [Review], [Phase], [Flags], [CustomerId], [ParentId], [Rank], [Version]) OUTPUT INSERTED.[Id] VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17); 
+INSERT INTO [Orders] ([Name], [Note], [Quantity], [Price], [Ratio], [Active], [Archived], [Created], [Shipped], [Status], [Stage], [Review], [Phase], [Flags], [CustomerId], [ParentId], [Rank], [Version]) OUTPUT INSERTED.[Id] VALUES (@p0, @p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17)
   p0 = 'bolt'
   p1 = NULL
   p2 = 3

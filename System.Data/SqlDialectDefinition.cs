@@ -105,24 +105,75 @@ public abstract class SqlDialectDefinition
 	public abstract void WritePaging(SqlWriter writer, SqlFragment? skip, SqlFragment? take, bool hasOrderBy);
 
 	/// <summary>
-	/// Writes a single-row INSERT that returns its generated key. The default is SQL Server's <c>OUTPUT INSERTED</c>, and
-	/// any other dialect must override it: retrieving a generated key has no portable form.
+	/// Writes a single-row INSERT that returns the columns the database generates (<see cref="SqlInsertReturning.Returned"/>)
+	/// in the same round trip: as the first row of a result set, or as output parameters in order. The default is SQL
+	/// Server's <c>OUTPUT INSERTED</c>, and any other dialect must override it: returning generated columns has no portable
+	/// form.
 	/// </summary>
 	/// <param name="writer">The statement.</param>
 	/// <param name="insert">The parts of the INSERT.</param>
-	public virtual void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	/// <exception cref="NotSupportedException">The dialect is not SQL Server and does not override the hook.</exception>
+	public virtual void WriteInsertReturning(SqlWriter writer, SqlInsertReturning insert)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(insert);
+		ThrowIfNotSqlServer(nameof(WriteInsertReturning));
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" OUTPUT ");
+		WriteReturnedColumns(writer, insert.Returned, "INSERTED.");
+		writer.Write(" VALUES ").Write(insert.Values);
+	}
+
+	/// <summary>
+	/// Writes an UPDATE of one entity by its key that returns the columns the database recomputes
+	/// (<see cref="SqlUpdateReturning.Returned"/>) in the same round trip; no row (or no affected row, with output
+	/// parameters) means the entity was modified or deleted. The default is SQL Server's <c>OUTPUT INSERTED</c>, and any other
+	/// dialect must override it.
+	/// </summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="update">The parts of the UPDATE.</param>
+	/// <exception cref="NotSupportedException">The dialect is not SQL Server and does not override the hook.</exception>
+	public virtual void WriteUpdateReturning(SqlWriter writer, SqlUpdateReturning update)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(update);
+		ThrowIfNotSqlServer(nameof(WriteUpdateReturning));
+		writer.Write("UPDATE ").Write(update.Table).Write(" SET ").Write(update.SetClause).Write(" OUTPUT ");
+		WriteReturnedColumns(writer, update.Returned, "INSERTED.");
+		writer.Write(" WHERE ").Write(update.WhereClause);
+	}
+
+	/// <summary>Writes the returned columns as a comma-separated list, each name after <paramref name="prefix"/>.</summary>
+	/// <param name="writer">The statement.</param>
+	/// <param name="columns">The returned columns.</param>
+	/// <param name="prefix">The text before each name (<c>INSERTED.</c>), or <see langword="null"/>.</param>
+	protected static void WriteReturnedColumns(SqlWriter writer, IReadOnlyList<SqlReturnedColumn> columns, string? prefix = null)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(columns);
+		for (int i = 0; i < columns.Count; i++)
+		{
+			if (i > 0)
+			{
+				writer.Write(", ");
+			}
+
+			if (prefix is not null)
+			{
+				writer.Write(prefix);
+			}
+
+			writer.Write(columns[i].Name);
+		}
+	}
+
+	private void ThrowIfNotSqlServer(string hook)
+	{
 		if (Dialect is not SqlDialect.SqlServer)
 		{
 			throw new NotSupportedException(
-				$"{nameof(IDataSqlBuilder.BuildInsertWithIdentity)} has no dialect-agnostic form. " +
-				$"The {Dialect} definition must override {nameof(WriteInsertWithIdentity)} with the syntax that engine uses to return a " +
-				"generated key (for example RETURNING, LAST_INSERT_ID, or an OUTPUT parameter).");
+				$"Reading generated columns back has no dialect-agnostic form. The {Dialect} definition must override {hook} with " +
+				"the syntax that engine uses to return them (for example RETURNING, OUTPUT parameters, or a second SELECT).");
 		}
-
-		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns)
-			.Write(" OUTPUT INSERTED.").Write(insert.IdentityColumn).Write(" VALUES ").Write(insert.Values).Write("; ");
 	}
 
 	/// <summary>Writes one statement inserting several rows. Default: a multi-row <c>VALUES</c>.</summary>

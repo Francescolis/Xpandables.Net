@@ -216,19 +216,39 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	{
 		ArgumentNullException.ThrowIfNull(entity);
 		SqlWriter w = NewWriter();
-		WriteInsert(w, [entity], 0, 1, GetInsertColumns(typeof(TEntity)));
-		return w.ToResult();
+		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
+		int[] generated = GeneratedColumns(metadata, onUpdate: false);
+		if (generated.Length == 0)
+		{
+			WriteInsert(w, [entity], 0, 1, GetInsertColumns(typeof(TEntity)));
+			return w.ToResult();
+		}
+
+		// Every generated column is read back in the same round trip.
+		InsertColumn[] columns = GetInsertColumns(typeof(TEntity));
+		string values = RenderInsertValues(w, entity, columns);
+		DataColumnMetadata? identity = metadata.Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity);
+		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(typeof(TEntity));
+		Definition.WriteInsertReturning(w, new SqlInsertReturning(
+			GetTableName<TEntity>(),
+			RenderInsertColumns(columns),
+			values,
+			ReturnedColumns(metadata, generated),
+			identity is null ? null : QuoteIdentifier(identity.ColumnName),
+			w.Defer(x => WriteMatchByKey(x, metadata, entity, bindings, withTokens: false))));
+		return w.ToResult() with { GeneratedColumns = generated };
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>The statement is <see cref="BuildInsert{TEntity}(TEntity)"/>'s: the identity is one of the generated columns it returns.</remarks>
 	public SqlQueryResult BuildInsertWithIdentity<TData, TIdentity>(TData data)
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(data);
-		SqlWriter w = NewWriter();
-		SqlIdentityInsert insert = PrepareIdentityInsert(w, data);
-		Definition.WriteInsertWithIdentity(w, insert);
-		return w.ToResult();
+		_ = DataRecords.Get<TData>().Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity)
+			?? throw new InvalidOperationException(
+				$"'{typeof(TData).Name}' has no property marked [DatabaseGenerated(DatabaseGeneratedOption.Identity)].");
+		return BuildInsert(data);
 	}
 
 	/// <inheritdoc />
@@ -330,9 +350,40 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		ThrowIfKeyless(metadata);
 		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(typeof(TEntity));
+		if (!metadata.Columns.Any(column => column.Generation == DataColumnGeneration.None && (!column.IsKey || column.IsConcurrencyToken)))
+		{
+			throw new InvalidOperationException($"'{typeof(TEntity).Name}' has no column to update.");
+		}
 
 		SqlWriter w = NewWriter();
+		int[] generated = GeneratedColumns(metadata, onUpdate: true);
+		if (generated.Length > 0)
+		{
+			// The columns the database recomputes are read back in the same round trip.
+			Definition.WriteUpdateReturning(w, new SqlUpdateReturning(
+				GetTableName<TEntity>(),
+				w.Defer(x => WriteUpdateSet(x, metadata, entity, bindings)),
+				w.Defer(x => WriteMatchByKey(x, metadata, entity, bindings)),
+				ReturnedColumns(metadata, generated),
+				w.Defer(x => WriteMatchByKey(x, metadata, entity, bindings, withTokens: false))));
+			return w.ToResult() with { GeneratedColumns = generated };
+		}
+
 		w.Write("UPDATE ").Write(GetTableName<TEntity>()).Write(" SET ");
+		WriteUpdateSet(w, metadata, entity, bindings);
+		w.Write(" WHERE ");
+		WriteMatchByKey(w, metadata, entity, bindings);
+		return w.ToResult();
+	}
+
+	// Every mapped column that is not a key, not generated and not a concurrency token; each [ConcurrencyCheck] version is
+	// incremented.
+	private void WriteUpdateSet<TEntity>(
+		SqlWriter w,
+		DataRecordMetadata<TEntity> metadata,
+		TEntity entity,
+		IReadOnlyDictionary<string, ColumnBinding> bindings)
+	{
 		bool any = false;
 		for (int i = 0; i < metadata.Columns.Count; i++)
 		{
@@ -352,16 +403,29 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 				w.Write(name).Write(" = ").WriteParameter(parameter => CreateSqlParameter(parameter, value, binding));
 			}
 		}
+	}
 
-		if (!any)
+	/// <summary>
+	/// The indexes of the columns the database generates, in metadata order: every generated column after an INSERT; the
+	/// computed columns and the row version after an UPDATE (an identity never changes).
+	/// </summary>
+	private static int[] GeneratedColumns(DataRecordMetadata metadata, bool onUpdate)
+	{
+		var indexes = new List<int>();
+		for (int i = 0; i < metadata.Columns.Count; i++)
 		{
-			throw new InvalidOperationException($"'{typeof(TEntity).Name}' has no column to update.");
+			DataColumnGeneration generation = metadata.Columns[i].Generation;
+			if (generation != DataColumnGeneration.None && !(onUpdate && generation == DataColumnGeneration.Identity))
+			{
+				indexes.Add(i);
+			}
 		}
 
-		w.Write(" WHERE ");
-		WriteMatchByKey(w, metadata, entity, bindings);
-		return w.ToResult();
+		return [.. indexes];
 	}
+
+	private IReadOnlyList<SqlReturnedColumn> ReturnedColumns(DataRecordMetadata metadata, int[] indexes) =>
+		[.. indexes.Select(index => new SqlReturnedColumn(QuoteIdentifier(metadata.Columns[index].ColumnName), metadata.Columns[index].ClrType))];
 
 	/// <inheritdoc />
 	public SqlQueryResult BuildDeleteByKey<TEntity>(TEntity entity)
@@ -680,25 +744,6 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		return $"({string.Join(", ", values)})";
 	}
 
-	/// <summary>Renders the INSERT of <paramref name="data"/> and names its identity column, for the dialect to add the clause that returns it.</summary>
-	private SqlIdentityInsert PrepareIdentityInsert<TData>(SqlWriter w, TData data)
-		where TData : class
-	{
-		DataColumnMetadata identity = DataRecords.Get<TData>().Columns
-			.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity)
-			?? throw new InvalidOperationException(
-				$"'{typeof(TData).Name}' has no property marked [DatabaseGenerated(DatabaseGeneratedOption.Identity)].");
-
-		InsertColumn[] columns = GetInsertColumns(typeof(TData));
-		string values = RenderInsertValues(w, data, columns);
-		return new SqlIdentityInsert(
-			GetTableName<TData>(),
-			RenderInsertColumns(columns),
-			values,
-			QuoteIdentifier(identity.ColumnName),
-			identity.ClrType);
-	}
-
 	private static void ThrowIfKeyless(DataRecordMetadata metadata)
 	{
 		if (metadata.Keys.Count == 0)
@@ -707,15 +752,17 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		}
 	}
 
-	// Every key, then every concurrency token, compared with the value the entity holds; a NULL token matches IS NULL.
+	// Every key, then every concurrency token (unless withTokens is false), compared with the value the entity holds; a
+	// NULL token matches IS NULL.
 	private void WriteMatchByKey<TEntity>(
 		SqlWriter w,
 		DataRecordMetadata<TEntity> metadata,
 		TEntity entity,
-		IReadOnlyDictionary<string, ColumnBinding> bindings)
+		IReadOnlyDictionary<string, ColumnBinding> bindings,
+		bool withTokens = true)
 	{
 		bool any = false;
-		foreach (bool keys in new[] { true, false })
+		foreach (bool keys in withTokens ? [true, false] : (bool[])[true])
 		{
 			for (int i = 0; i < metadata.Columns.Count; i++)
 			{

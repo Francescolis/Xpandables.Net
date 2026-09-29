@@ -247,13 +247,40 @@ public class OracleDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
-	/// <remarks>Oracle returns the key through an output parameter of the identity's type.</remarks>
-	public override void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	/// <remarks>Oracle returns the columns into output parameters: <c>RETURNING … INTO :p4, :p5</c>.</remarks>
+	public override void WriteInsertReturning(SqlWriter writer, SqlInsertReturning insert)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values)
-			.Write(" RETURNING ").Write(insert.IdentityColumn).Write(" INTO ")
-			.WriteParameter(name => new SqlParameter { Name = name, Direction = ParameterDirection.Output, Type = insert.IdentityType });
+		ArgumentNullException.ThrowIfNull(insert);
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values);
+		WriteReturningInto(writer, insert.Returned);
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Oracle returns the columns into output parameters: <c>RETURNING … INTO :p4</c>.</remarks>
+	public override void WriteUpdateReturning(SqlWriter writer, SqlUpdateReturning update)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(update);
+		writer.Write("UPDATE ").Write(update.Table).Write(" SET ").Write(update.SetClause).Write(" WHERE ").Write(update.WhereClause);
+		WriteReturningInto(writer, update.Returned);
+	}
+
+	private static void WriteReturningInto(SqlWriter writer, IReadOnlyList<SqlReturnedColumn> returned)
+	{
+		writer.Write(" RETURNING ");
+		WriteReturnedColumns(writer, returned);
+		writer.Write(" INTO ");
+		for (int i = 0; i < returned.Count; i++)
+		{
+			if (i > 0)
+			{
+				writer.Write(", ");
+			}
+
+			Type type = returned[i].ClrType;
+			writer.WriteParameter(name => new SqlParameter { Name = name, Direction = ParameterDirection.Output, Type = type });
+		}
 	}
 
 	/// <inheritdoc/>

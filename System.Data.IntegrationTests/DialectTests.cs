@@ -12,6 +12,48 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	protected TFixture Db { get; } = db;
 
 	[Fact]
+	public async Task GeneratedColumns_InsertUpdateUpdate()
+	{
+		Func<string, string> q = Db.Q;
+		(string upper, string stamp) = Db.Dialect switch
+		{
+			SqlDialect.SqlServer => ($"AS UPPER({q("Name")}) PERSISTED", "rowversion"),
+			SqlDialect.MySql => ($"varchar(200) GENERATED ALWAYS AS (upper({q("Name")})) STORED", "varbinary(8) NULL"),
+			_ => ($"text GENERATED ALWAYS AS (upper({q("Name")})) STORED", "bytea NULL"),
+		};
+		await Db.RecreateAsync("Generated", $"CREATE TABLE {q("Generated")} ({q("Id")} {Db.Ddl.Identity}, {q("Name")} {Db.Ddl.Text} NOT NULL, {q("Upper")} {upper}, {q("Stamp")} {stamp}, {q("Version")} {Db.Ddl.Int} NOT NULL)");
+		DataRepository<GeneratedRow> rows = Db.Repository<GeneratedRow>();
+
+		var row = new GeneratedRow { Name = "a" };
+		await rows.InsertAsync(row);
+		Assert.True(row.Id > 0);
+		Assert.Equal("A", row.Upper);
+		Assert.Equal(Db.Dialect == SqlDialect.SqlServer, row.Stamp is not null);
+		GeneratedRow stale = await rows.QuerySingleAsync(DataQuery.For<GeneratedRow>().Where(r => r.Id == row.Id).Build());
+
+		row.Name = "b";
+		await rows.UpdateAsync(row);
+		Assert.Equal("B", row.Upper);
+		byte[]? before = row.Stamp;
+		row.Name = "c";
+		await rows.UpdateAsync(row);
+		Assert.Equal("C", row.Upper);
+		Assert.Equal(2, row.Version);
+		if (Db.Dialect == SqlDialect.SqlServer)
+		{
+			Assert.NotEqual(before, row.Stamp);
+		}
+
+		stale.Name = "x";
+		await Assert.ThrowsAsync<DBConcurrencyException>(() => rows.UpdateAsync(stale));
+		Assert.Equal("A", stale.Upper);
+	}
+
+	[Fact]
+	public async Task IndexOfEmpty_IsZero() =>
+		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.IndexOf("") == 0));
+
+	[Fact]
 	public async Task ValueObjectKey_RoundTrip()
 	{
 		Func<string, string> q = Db.Q;
@@ -279,6 +321,26 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 		Assert.Equal(expected, rows.Select(r => r.Id).Order());
 	}
+}
+
+[DataRecord]
+[Table("Generated")]
+public sealed class GeneratedRow
+{
+	[System.ComponentModel.DataAnnotations.Key]
+	[DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+	public int Id { get; set; }
+
+	public string Name { get; set; } = "";
+
+	[DatabaseGenerated(DatabaseGeneratedOption.Computed)]
+	public string? Upper { get; set; }
+
+	[System.ComponentModel.DataAnnotations.Timestamp]
+	public byte[]? Stamp { get; set; }
+
+	[System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+	public int Version { get; set; }
 }
 
 [DataValue]

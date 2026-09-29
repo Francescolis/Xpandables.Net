@@ -54,12 +54,17 @@ public sealed class DataRepositoryWriteTests
 		await using SqliteDb db = await CreateAsync();
 		var recorder = new Recorder();
 
-		_ = await db.Repository<Guest>(recorder).InsertAsync(new Guest { Name = "ann", Seats = 2, Version = [1], Label = "x" });
+		var guest = new Guest { Name = "ann", Seats = 2, Version = [1], Label = "x" };
+		_ = await db.Repository<Guest>(recorder).InsertAsync(guest);
 
+		// The generated columns are not written: they are read back.
 		string insert = Assert.Single(recorder.Commands);
-		Assert.DoesNotContain("Version", insert, StringComparison.Ordinal);
-		Assert.DoesNotContain("Label", insert, StringComparison.Ordinal);
+		string written = insert[..insert.IndexOf(" RETURNING ", StringComparison.Ordinal)];
+		Assert.DoesNotContain("Version", written, StringComparison.Ordinal);
+		Assert.DoesNotContain("Label", written, StringComparison.Ordinal);
 		Assert.Equal("ann!", await db.ScalarAsync("SELECT Label FROM Guests"));
+		Assert.Equal("ann!", guest.Label);
+		Assert.Null(guest.Version);
 	}
 
 	[Fact]
@@ -166,8 +171,9 @@ public sealed class DataRepositoryWriteTests
 		SqlQueryResult identity = oracle.BuildInsertWithIdentity<Guest, long>(new Guest { Name = "a", Seats = 1 });
 		SqlQueryResult batch = oracle.BuildInsertBatch(Guests(2));
 
-		SqlParameter output = Assert.Single(identity.Parameters, parameter => parameter.Direction == ParameterDirection.Output);
-		Assert.Equal(typeof(int), output.Type);
+		Assert.Equal(
+			[typeof(int), typeof(byte[]), typeof(string)],
+			identity.Parameters.Where(parameter => parameter.Direction == ParameterDirection.Output).Select(parameter => parameter.Type));
 		Assert.StartsWith("INSERT ALL", batch.Sql, StringComparison.Ordinal);
 		Assert.EndsWith("SELECT 1 FROM DUAL", batch.Sql, StringComparison.Ordinal);
 	}
@@ -185,7 +191,10 @@ public sealed class DataRepositoryWriteTests
 
 	[Fact]
 	public void MySql_IdentityUsesLastInsertId() =>
-		Assert.EndsWith("SELECT LAST_INSERT_ID();", new MyDataSqlBuilder().BuildInsertWithIdentity<Guest, long>(new Guest { Name = "a", Seats = 1 }).Sql.TrimEnd(), StringComparison.Ordinal);
+		Assert.EndsWith(
+			"; SELECT `Id`, `Version`, `Label` FROM `Guests` WHERE `Id` = LAST_INSERT_ID()",
+			new MyDataSqlBuilder().BuildInsertWithIdentity<Guest, long>(new Guest { Name = "a", Seats = 1 }).Sql,
+			StringComparison.Ordinal);
 
 	private static IEnumerable<Guest> Guests(int count) =>
 		Enumerable.Range(0, count).Select(i => new Guest { Name = $"guest-{i}", Seats = i % 7 });

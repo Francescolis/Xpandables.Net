@@ -216,11 +216,23 @@ public class PostgreSqlDialect : SqlDialectDefinition
 	}
 
 	/// <inheritdoc/>
-	public override void WriteInsertWithIdentity(SqlWriter writer, SqlIdentityInsert insert)
+	/// <remarks>PostgreSQL returns the columns with <c>RETURNING</c>.</remarks>
+	public override void WriteInsertReturning(SqlWriter writer, SqlInsertReturning insert)
 	{
 		ArgumentNullException.ThrowIfNull(writer);
-		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values)
-			.Write(" RETURNING ").Write(insert.IdentityColumn).Write("; ");
+		ArgumentNullException.ThrowIfNull(insert);
+		writer.Write("INSERT INTO ").Write(insert.Table).Write(' ').Write(insert.Columns).Write(" VALUES ").Write(insert.Values).Write(" RETURNING ");
+		WriteReturnedColumns(writer, insert.Returned);
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>PostgreSQL returns the columns with <c>RETURNING</c>.</remarks>
+	public override void WriteUpdateReturning(SqlWriter writer, SqlUpdateReturning update)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(update);
+		writer.Write("UPDATE ").Write(update.Table).Write(" SET ").Write(update.SetClause).Write(" WHERE ").Write(update.WhereClause).Write(" RETURNING ");
+		WriteReturnedColumns(writer, update.Returned);
 	}
 
 	/// <inheritdoc/>

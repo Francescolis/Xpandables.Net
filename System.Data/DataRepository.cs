@@ -540,6 +540,12 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(data);
 
 		SqlQueryResult queryResult = _sqlBuilder.BuildInsert(data);
+		if (queryResult.GeneratedColumns is not null)
+		{
+			_ = await ExecuteReadingBackAsync(queryResult, data, update: false, cancellationToken).ConfigureAwait(false);
+			return 1;
+		}
+
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.NonQuery, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
@@ -649,8 +655,27 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(entity);
 
 		SqlQueryResult queryResult = _sqlBuilder.BuildInsertWithIdentity<TData, TIdentity>(entity);
+		if (queryResult.GeneratedColumns is { } generated)
+		{
+			// Every generated column is set on the entity; the identity is returned from what the database sent, whether
+			// or not the entity can hold it.
+			object?[] values = await ExecuteReadingBackAsync(queryResult, entity, update: false, cancellationToken).ConfigureAwait(false);
+			IReadOnlyList<DataColumnMetadata> columns = DataRecords.Get<TData>().Columns;
+			for (int i = 0; i < generated.Count; i++)
+			{
+				if (columns[generated[i]].Generation == DataColumnGeneration.Identity)
+				{
+					return values[i] is null
+						? throw new InvalidOperationException($"The insert into '{_entityTypeName}' returned no identity value.")
+						: DataScalarConverter.Convert<TIdentity>(values[i]);
+				}
+			}
 
-		// Oracle returns the key through an output parameter; the other dialects select it.
+			throw new InvalidOperationException($"The insert into '{_entityTypeName}' returned no identity value.");
+		}
+
+		// A builder that does not report generated columns: Oracle returns the key through an output parameter; the other
+		// dialects select it.
 		bool outputParameter = queryResult.Parameters.Any(parameter => parameter.Direction is not ParameterDirection.Input);
 		var context = new DataCommandContext(
 			queryResult.Sql,
@@ -712,7 +737,16 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(entity);
 
-		await ExecuteByKeyAsync(_sqlBuilder.BuildUpdateByKey(entity), entity, cancellationToken).ConfigureAwait(false);
+		SqlQueryResult queryResult = _sqlBuilder.BuildUpdateByKey(entity);
+		if (queryResult.GeneratedColumns is null)
+		{
+			await ExecuteByKeyAsync(queryResult, entity, cancellationToken).ConfigureAwait(false);
+		}
+		else
+		{
+			_ = await ExecuteReadingBackAsync(queryResult, entity, update: true, cancellationToken).ConfigureAwait(false);
+		}
+
 		DataRecords.Get<TData>().IncrementVersion(entity);
 	}
 
@@ -737,13 +771,95 @@ public class DataRepository<TData>(
 
 		if (affected == 0)
 		{
-			DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
-			string key = string.Join(", ", metadata.Columns
-				.Select((column, index) => (column, index))
-				.Where(pair => pair.column.IsKey)
-				.Select(pair => $"{pair.column.PropertyName}={metadata.GetValue(entity, pair.index)}"));
-			throw new DBConcurrencyException($"The {typeof(TData).Name} with key {key} was modified or deleted by another user.");
+			throw ConcurrencyFailure(entity);
 		}
+	}
+
+	private static DBConcurrencyException ConcurrencyFailure(TData entity)
+	{
+		DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
+		string key = string.Join(", ", metadata.Columns
+			.Select((column, index) => (column, index))
+			.Where(pair => pair.column.IsKey)
+			.Select(pair => $"{pair.column.PropertyName}={metadata.GetValue(entity, pair.index)}"));
+		return new DBConcurrencyException($"The {typeof(TData).Name} with key {key} was modified or deleted by another user.");
+	}
+
+	/// <summary>
+	/// Runs an INSERT or an UPDATE by key that returns the columns the database generates, and sets them on
+	/// <paramref name="entity"/>. The values come from the first row of the first result set that has columns (MySQL's
+	/// statement batch starts with the write), or from the output parameters in order (Oracle). An update that returns no
+	/// row, or affects none, matched no row: the entity was modified or deleted.
+	/// </summary>
+	/// <returns>The returned values, in <see cref="SqlQueryResult.GeneratedColumns"/> order; <see langword="null"/> for <c>NULL</c>.</returns>
+	private async Task<object?[]> ExecuteReadingBackAsync(SqlQueryResult queryResult, TData entity, bool update, CancellationToken cancellationToken)
+	{
+		IReadOnlyList<int> generated = queryResult.GeneratedColumns!;
+		bool output = queryResult.Parameters.Any(parameter => parameter.Direction is not ParameterDirection.Input);
+		var context = new DataCommandContext(
+			queryResult.Sql,
+			queryResult.Parameters,
+			output ? DataCommandOperationType.NonQuery : DataCommandOperationType.Reader,
+			_entityTypeName);
+		object?[] values = new object?[generated.Count];
+
+		DbCommand command = ConnectionScope.CreateCommand(queryResult);
+		await using (command.ConfigureAwait(false))
+		{
+			if (output)
+			{
+				int affected = await ExecuteNonQueryInterceptedAsync(command, context, cancellationToken).ConfigureAwait(false);
+				if (affected == 0)
+				{
+					throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+				}
+
+				int next = 0;
+				foreach (DbParameter parameter in command.Parameters)
+				{
+					if (parameter.Direction is not ParameterDirection.Input && next < values.Length)
+					{
+						values[next++] = parameter.Value is DBNull ? null : parameter.Value;
+					}
+				}
+			}
+			else
+			{
+				DbDataReader reader = await ExecuteInterceptedAsync(
+					command,
+					context,
+					static (dbCommand, token) => dbCommand.ExecuteReaderAsync(token),
+					static _ => null,
+					cancellationToken).ConfigureAwait(false);
+				await using (reader.ConfigureAwait(false))
+				{
+					while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+					{
+					}
+
+					if (reader.FieldCount == 0 || !await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+					{
+						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+					}
+
+					for (int i = 0; i < values.Length; i++)
+					{
+						object value = reader.GetValue(i);
+						values[i] = value is DBNull ? null : value;
+					}
+				}
+			}
+		}
+
+		DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
+		for (int i = 0; i < values.Length; i++)
+		{
+			metadata.SetValue(entity, generated[i], values[i]);
+		}
+
+		return values;
+
+		static InvalidOperationException NoRowReturned() => new($"The insert into '{_entityTypeName}' returned no row.");
 	}
 
 	/// <inheritdoc />

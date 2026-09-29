@@ -112,17 +112,53 @@ public sealed class SqlDialectDefinitionTests
 	}
 
 	[Theory]
-	[InlineData("Ms", "INSERT INTO t (c) OUTPUT INSERTED.id VALUES (v); ")]
-	[InlineData("Postgre", "INSERT INTO t (c) VALUES (v) RETURNING id; ")]
-	[InlineData("Lite", "INSERT INTO t (c) VALUES (v) RETURNING id; ")]
-	[InlineData("My", "INSERT INTO t (c) VALUES (v); SELECT LAST_INSERT_ID();")]
-	[InlineData("Oracle", "INSERT INTO t (c) VALUES (v) RETURNING id INTO :p0")]
-	public void InsertWithIdentity(string dialect, string expected)
+	[InlineData("Ms", "INSERT INTO t (c) OUTPUT INSERTED.a, INSERTED.b VALUES (v)")]
+	[InlineData("Postgre", "INSERT INTO t (c) VALUES (v) RETURNING a, b")]
+	[InlineData("Lite", "INSERT INTO t (c) VALUES (v) RETURNING a, b")]
+	[InlineData("My", "INSERT INTO t (c) VALUES (v); SELECT a, b FROM t WHERE id = LAST_INSERT_ID()")]
+	[InlineData("Oracle", "INSERT INTO t (c) VALUES (v) RETURNING a, b INTO :p0, :p1")]
+	public void InsertReturning(string dialect, string expected)
 	{
 		SqlDialectDefinition definition = Definition(dialect);
 		SqlWriter writer = Writers.Create(definition);
 
-		definition.WriteInsertWithIdentity(writer, new SqlIdentityInsert("t", "(c)", "(v)", "id", typeof(int)));
+		definition.WriteInsertReturning(writer, new SqlInsertReturning("t", "(c)", "(v)", [new("a", typeof(int)), new("b", typeof(string))], "id", writer.Literal("k = 1")));
+		SqlQueryResult result = Writers.Result(writer);
+
+		Assert.Equal(expected, result.Sql);
+		if (dialect == "Oracle")
+		{
+			Assert.All(result.Parameters, parameter => Assert.Equal(ParameterDirection.Output, parameter.Direction));
+			Assert.Equal([typeof(int), typeof(string)], result.Parameters.Select(parameter => parameter.Type));
+		}
+		else
+		{
+			Assert.Empty(result.Parameters);
+		}
+	}
+
+	[Fact]
+	public void MySqlInsertReturning_WithoutIdentity_SelectsByKey()
+	{
+		SqlWriter writer = Writers.Create(SqlDialectDefinition.MySql);
+
+		SqlDialectDefinition.MySql.WriteInsertReturning(writer, new SqlInsertReturning("t", "(c)", "(v)", [new("a", typeof(int))], null, writer.Literal("k = 1")));
+
+		Assert.Equal("INSERT INTO t (c) VALUES (v); SELECT a FROM t WHERE k = 1", writer.ToString());
+	}
+
+	[Theory]
+	[InlineData("Ms", "UPDATE t SET s = 1 OUTPUT INSERTED.v WHERE w = 2")]
+	[InlineData("Postgre", "UPDATE t SET s = 1 WHERE w = 2 RETURNING v")]
+	[InlineData("Lite", "UPDATE t SET s = 1 WHERE w = 2 RETURNING v")]
+	[InlineData("My", "UPDATE t SET s = 1 WHERE w = 2; SELECT v FROM t WHERE k = 1 AND ROW_COUNT() > 0")]
+	[InlineData("Oracle", "UPDATE t SET s = 1 WHERE w = 2 RETURNING v INTO :p0")]
+	public void UpdateReturning(string dialect, string expected)
+	{
+		SqlDialectDefinition definition = Definition(dialect);
+		SqlWriter writer = Writers.Create(definition);
+
+		definition.WriteUpdateReturning(writer, new SqlUpdateReturning("t", writer.Literal("s = 1"), writer.Literal("w = 2"), [new("v", typeof(byte[]))], writer.Literal("k = 1")));
 		SqlQueryResult result = Writers.Result(writer);
 
 		Assert.Equal(expected, result.Sql);
@@ -130,7 +166,7 @@ public sealed class SqlDialectDefinitionTests
 		{
 			SqlParameter output = Assert.Single(result.Parameters);
 			Assert.Equal(ParameterDirection.Output, output.Direction);
-			Assert.Equal(typeof(int), output.Type);
+			Assert.Equal(typeof(byte[]), output.Type);
 		}
 	}
 
@@ -152,9 +188,15 @@ public sealed class SqlDialectDefinitionTests
 	}
 
 	[Fact]
-	public void CustomDefinitionWithoutIdentityOverride_Throws() =>
+	public void CustomDefinitionWithoutReturningOverride_Throws()
+	{
+		SqlWriter writer = Writers.Create();
+
 		Assert.Throws<NotSupportedException>(() =>
-			new NoIdentityDialect().WriteInsertWithIdentity(Writers.Create(), new SqlIdentityInsert("t", "(c)", "(v)", "id", typeof(int))));
+			new NoIdentityDialect().WriteInsertReturning(writer, new SqlInsertReturning("t", "(c)", "(v)", [new("id", typeof(int))], "id", writer.Literal("k = 1"))));
+		Assert.Throws<NotSupportedException>(() =>
+			new NoIdentityDialect().WriteUpdateReturning(writer, new SqlUpdateReturning("t", writer.Literal("s = 1"), writer.Literal("w = 2"), [new("v", typeof(int))], writer.Literal("k = 1"))));
+	}
 
 	[Fact]
 	public void OracleInsertBatch_IsInsertAll() =>
