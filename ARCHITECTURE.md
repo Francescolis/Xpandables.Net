@@ -315,7 +315,7 @@ consumer build — turns each `[DataRecord]` type into a `DataRecordMetadata<T>`
                                      (table, columns, keys, constructors, Read, GetValue, IncrementVersion)
                                                    │ [ModuleInitializer]
                                                    ▼
-                                              DataRecords  ◀── DataSqlBuilderBase (tables, columns, values)
+                                              DataRecords  ◀── DataSqlBuilder     (tables, columns, values)
                                                            ◀── DataSqlMapper      (rows → records, per-reader DataRecordPlan)
                                                            ◀── DataRepository     (update/delete by key)
 ```
@@ -326,15 +326,31 @@ the same whether or not the application is trimmed or published with Native AOT.
 
 #### SQL Builder Strategy
 
-**Why separate SQL builders per dialect?**
+**One translator, one definition per dialect.** `DataSqlBuilder` holds every translation rule — expression visiting,
+column bindings, null semantics, constant folding, set membership, statement shapes. A `SqlDialectDefinition` holds what
+a database spells differently: data (parameter prefix, limits, boolean literals, `TOP` or `LIMIT`) and a few hooks
+(quoting, paging, identity inserts, concatenation, `LIKE`, trimming, date parts, bitwise operators, set membership).
 
-Because each database has different:
-- Quoting: `[column]` vs `"column"` vs `` `column` ``
-- Parameters: `@param` vs `@param` vs `:param`
-- Pagination: `OFFSET/FETCH` vs `LIMIT/OFFSET`
-- Identity: `SCOPE_IDENTITY()` vs `RETURNING` vs `LAST_INSERT_ID()`
+```
+DataQuery ──▶ DataSqlBuilder ──writes──▶ SqlWriter (one buffer per statement) ──▶ SqlQueryResult
+                   │                          ▲
+                   │ hooks with SqlFragments  │ writes
+                   ▼                          │
+            SqlDialectDefinition ─────────────┘
+            (SqlServer, PostgreSql, MySql, Oracle, Sqlite, or a user's subclass)
+```
 
-**Example: LIMIT Clause**
+- `DataSqlBuilder` has no virtual member: a custom dialect cannot change the rules, only how its database writes them.
+  The named builders (`MsDataSqlBuilder`, …) are `DataSqlBuilder`s over the built-in definitions.
+- A hook receives its operands as `SqlFragment`s. The first `writer.Write(fragment)` translates the operand in place; a
+  later one copies the text already written, so a hook can repeat an operand (NULL-safe comparisons, `COALESCE(x, '')`)
+  without translating it twice or declaring its parameters twice.
+- Every statement is written once, from start to end, into one `SqlWriter`: no translated piece is copied into the one
+  enclosing it, so building a statement costs time linear in its size. Parameters are named as their placeholders are
+  written.
+- `DataQueryBuilder<TData>` is immutable; its predicate calls are merged when the query is built.
+
+**Example: paging**
 
 ```csharp
 // SQL Server - OFFSET/FETCH
@@ -342,10 +358,6 @@ builder.BuildSelect(query.Skip(10).Take(5))
   // SELECT ... OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY
 
 // PostgreSQL - LIMIT/OFFSET
-builder.BuildSelect(query.Skip(10).Take(5))
-  // SELECT ... LIMIT 5 OFFSET 10
-
-// MySQL - LIMIT/OFFSET
 builder.BuildSelect(query.Skip(10).Take(5))
   // SELECT ... LIMIT 5 OFFSET 10
 ```

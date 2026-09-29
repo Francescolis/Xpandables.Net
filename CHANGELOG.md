@@ -466,6 +466,36 @@
 - **Fixed** `Select(o => new { Order = o, o.Id })` failed in the SQL builder; a selector with an entity argument inside
   `new { }` is evaluated on the client.
 
+### Xpandables.Data — System.Data review (D3b)
+
+- **Added** `DataSqlBuilder`, one translator for every dialect, constructed from a `SqlDialectDefinition`: the dialect's
+  data and a small set of hooks. `SqlServerDialect`, `PostgreSqlDialect`, `MySqlDialect`, `OracleDialect` and
+  `SqliteDialect` are public and derivable (shared instances `SqlDialectDefinition.SqlServer`, …); `SqlWriter`,
+  `SqlFragment`, `SqlValueSet`, `SqlIdentityInsert`, `SqlTrimKind`, `SqlLikeKind` and `SqlBitwiseKind` serve the hooks.
+- **Changed** `MsDataSqlBuilder`, `PostgreDataSqlBuilder`, `MyDataSqlBuilder`, `OracleDataSqlBuilder` and
+  `LiteDataSqlBuilder` derive from `DataSqlBuilder` (same constructors). **Removed** `DataSqlBuilderBase`. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md) and the "Custom SQL builders" guide in [MIGRATION.md](./MIGRATION.md).
+- **Changed** every statement is written once into one buffer: build time is linear in the size of the expression (a
+  10,000-term `OR` and a 10,000-deep concatenation append at most twice their SQL length). Measured with
+  `QueryBenchmarks` (MediumRun): `BuildSelect` on a pre-built query 2.16 µs / 5,624 B → 1.99 µs / 4,496 B, building and
+  translating 7.16 µs / 10,382 B → 6.75 µs / 9,692 B, `BuildCount` 3,112 B → 2,816 B; the immutable query builder costs
+  2.0 µs / 3,720 B → 2.1 µs / 3,960 B; compiled queries are unchanged.
+- **Changed** parameter names follow the SQL text (`@p0`, `@p1`… in the order the placeholders appear); paging, `TOP`,
+  INSERT and output parameters keep their names.
+- **Changed** `DataQueryBuilder<TData>` is immutable (`[Pure]` methods returning a new builder); `Having` twice combines
+  with `AND`; joined predicates combine in any order and an incompatible pair throws at `Build()`/`Select`.
+- **Changed** `DataSqlBuilderOptions.UseRelationalNullSemantics` is replaced by `NullSemantics` (`Relational`, the
+  default, or `CSharp`); under `CSharp` a nullable enum compared through `ToString()` matches C# (`== ""` is `IS NULL`,
+  `!= "Name"` keeps NULL rows).
+- **Added** `DataQueryArgs.Register<TArgs>(placeholder, slotNames, nullableSlots)`: the `[DataQueryArgs]` generator
+  records each slot's nullability, and the builder no longer reads `NullabilityInfoContext`, so the SQL is the same in a
+  trimmed application.
+- **Fixed** Oracle: comparisons and string tests with `""` follow C# (`''` is NULL there): `IS NULL`/`IS NOT NULL`, and
+  `IsNullOrWhiteSpace` as `TRIM(x) IS NULL`.
+- **Fixed** a nullable enum on a text column is bound by name in predicates, INSERT and UPDATE, like a non-nullable one.
+- **Fixed** an override of `BuildSelect(query)` was bypassed by `First`, `Single`, `Exists` and paging: the builder has no
+  overridable member any more.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object

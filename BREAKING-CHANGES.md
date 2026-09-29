@@ -1261,6 +1261,117 @@ version). A project that referenced Xpandables.Generators and does not want its 
 argument. Such a selector is now evaluated on the client — all entity columns are selected and the selector runs on the
 materialised entity — as a member initializer with an entity argument already was.
 
+### `DataSqlBuilderBase` removed: one translator, `DataSqlBuilder`, over a `SqlDialectDefinition` (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `public abstract class DataSqlBuilderBase : IDataSqlBuilder`, with about 70 protected virtual members (`TranslateConcat`, `AppendPaging`, `TranslateBinaryExpression`, `BuildSelectColumns`, `CreateSqlParameter`, …) | `public class DataSqlBuilder : IDataSqlBuilder`, with no virtual or protected member, constructed from a `SqlDialectDefinition` |
+| `class MyBuilder : DataSqlBuilderBase { protected override … }` | `class MyDialect : SqlServerDialect { public override … }` then `new DataSqlBuilder(new MyDialect(), options)` |
+| `MsDataSqlBuilder`, `PostgreDataSqlBuilder`, `MyDataSqlBuilder`, `OracleDataSqlBuilder`, `LiteDataSqlBuilder` derive from `DataSqlBuilderBase` | They derive from `DataSqlBuilder` (same constructors) |
+| `protected DataSqlBuilderOptions Options` | `public DataSqlBuilderOptions Options`, and `public SqlDialectDefinition Definition` |
+| `protected virtual bool IsDatabaseGeneratedIdentity(DataColumnMetadata)` | None: the identity is the column marked `[DatabaseGenerated(DatabaseGeneratedOption.Identity)]` |
+| `DataQuerySource.Render(DataSqlBuilderBase, List<SqlParameter>)` (protected, not overridable outside the assembly) | Internal |
+
+The dialect's data (`ParameterPrefix`, `MaxParametersPerCommand`, `MaxRowsPerInsert`, `MaxInClauseValues`,
+`TrueLiteral`/`FalseLiteral`, `LimitKeyword`, `LimitBeforeColumns`, `ExistsFromClause`, `SupportsRightAndFullJoins`,
+`EmptyStringIsNull`) and its hooks (`QuoteIdentifier`, `WritePaging`, `WriteInsertWithIdentity`, `WriteInsertBatch`,
+`WriteConcat`, `WriteLength`, `WriteSubstring`, `WriteIndexOf`, `WriteTrim`, `WriteLike`, `EscapeLikePattern`,
+`WriteDatePart`, `WriteDateTruncate`, `WriteDateAdd`, `WriteMathFunction`, `WriteModulo`, `WriteBitwise`,
+`WriteCollectionMembership`, `EscapeStringLiteral`) are virtual members of `SqlDialectDefinition`. The built-ins are
+`SqlServerDialect`, `PostgreSqlDialect`, `MySqlDialect`, `OracleDialect` and `SqliteDialect` (shared instances
+`SqlDialectDefinition.SqlServer`, `.PostgreSql`, `.MySql`, `.Oracle`, `.Sqlite`). A hook writes into a `SqlWriter` and
+receives its operands as `SqlFragment`s.
+
+**Why.** Every dialect was a subclass that could override any step of translation, so a small dialect change meant
+inheriting 3,700 lines and their protected surface, and an override of `BuildSelect(query)` was bypassed by `First`,
+`Single`, `Exists` and paging. Each translation step also returned a string that its caller copied into a larger one:
+build time grew with the square of the expression depth. The translator is now fixed, a dialect is data plus a few
+hooks, and every statement is written once into one buffer.
+
+**Migration.** Replace the subclass by a definition: derive from the built-in closest to your database, override the
+hooks you overrode (see the table in [MIGRATION.md](./MIGRATION.md)), and register `new DataSqlBuilder(definition,
+options)` as the `IDataSqlBuilder`. Overrides of translator internals (expression visiting, bindings, SET clauses) have
+no replacement by design. Code that only constructs the named builders, or casts them to `IDataSqlBuilder`, is
+unchanged; code that cast to `DataSqlBuilderBase` casts to `DataSqlBuilder`.
+
+### Parameter names follow the SQL text (Xpandables.Data)
+
+A parameter is named when its placeholder is written, so `@p0`, `@p1`… appear in the order of the SQL text. Paging
+values, `TOP`, INSERT values and output parameters keep the names they had. The only statements whose names change are
+those where a dialect writes a later-translated operand first and both operands carry parameters: SQL Server `TOP (@p)`
+from a compiled-query slot together with a projection holding constants, and `CHARINDEX`/`LOCATE`/`DATEADD`/`TRIM(c FROM
+x)` over operands that both carry parameters.
+
+**Migration.** None for code that binds the returned `SqlQueryResult.Parameters`. A test that pins parameter names of
+such a statement updates its expected text.
+
+### `DataSqlBuilderOptions.UseRelationalNullSemantics` replaced by `NullSemantics` (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `options.UseRelationalNullSemantics = false` (default) | `options.NullSemantics = NullSemantics.Relational` (default) |
+| `options.UseRelationalNullSemantics = true` | `options.NullSemantics = NullSemantics.CSharp` |
+
+**Why.** The flag's name said the opposite of its effect: `true` expanded comparisons so that NULL behaves as in C#
+(Entity Framework Core's default), not as SQL's three-valued logic. The enum names the behaviour it selects.
+
+**Migration.** Replace `UseRelationalNullSemantics = true` by `NullSemantics = NullSemantics.CSharp`; remove
+`UseRelationalNullSemantics = false`.
+
+### Nullable enum names follow C# under `NullSemantics.CSharp` (Xpandables.Data)
+
+Under `NullSemantics.CSharp`, a nullable enum compared through `ToString()` matches what C# returns (a null
+`Nullable<T>.ToString()` is `""`): `== ""` is `IS NULL`, `!= ""` is `IS NOT NULL`, and `!= "Active"` keeps the NULL rows
+(`(Status <> @p) OR Status IS NULL`). Under the default `Relational` semantics the SQL is unchanged.
+
+**Migration.** None, unless a query relied on `!= "Name"` dropping NULL rows under `CSharp` semantics: add
+`&& e.Status != null`.
+
+### A nullable enum on a text column is bound by name (Xpandables.Data)
+
+A property such as `[Column(TypeName = "varchar(20)")] Status? Status` was bound as the enum's number in predicates,
+INSERT and UPDATE (the non-nullable form was already bound by name, as documented). It is now bound by name too.
+
+**Why.** A text column stores the name: that is what `Enum.Parse` reads back and what anyone querying the table sees.
+
+**Migration.** Rows written by earlier 10.1.0 builds may hold the number as text (`'1'`) in such a column; they are
+still read correctly, but name comparisons do not match them. Rewrite them once, for example
+`UPDATE t SET Status = 'Active' WHERE Status = '1'`.
+
+### Oracle: comparisons with `""` follow C# (Xpandables.Data)
+
+Oracle reads `''` as NULL, so `col = ''` never matched and `Contains("")` returned no row. On Oracle, `== ""` and
+`string.Equals(col, "")` are now `IS NULL`, `!= ""` is `IS NOT NULL`, `Contains("")`/`StartsWith("")`/`EndsWith("")` are
+`IS NOT NULL`, `string.IsNullOrEmpty(col)` is `col IS NULL` and `string.IsNullOrWhiteSpace(col)` is
+`col IS NULL OR TRIM(col) IS NULL`. Other dialects are unchanged.
+
+**Migration.** None; results now match the C# predicate. An empty string passed through a compiled-query argument is
+still a parameter, which Oracle compares as NULL.
+
+### `DataQueryBuilder<TData>` is immutable (Xpandables.Data)
+
+Every method returns a new builder and leaves the one it was called on unchanged. `Having` called twice combines the
+two predicates with `AND` instead of keeping the last one. Predicates over different joined entities are combined when
+the query is built, in any order; two lambdas whose joined types cannot share one parameter list
+(`.Where<A>(…).Where<B>(…)`) throw `NotSupportedException` at `Build()`/`Select` instead of at the second `Where`.
+
+**Why.** A base query kept in a field and branched per request leaked one branch's joins, ordering, paging and
+predicates into the next.
+
+**Migration.** Use the returned builder: `query = query.Where(…)` instead of `query.Where(…);`. A statement that drops
+the result now changes nothing. Build the single `HAVING` you want if the old "last one wins" was relied on.
+
+### Compiled-query slot nullability comes from the generator (Xpandables.Data)
+
+`DataQueryArgs.Register<TArgs>(placeholder, string[] slotNames, bool[] nullableSlots)` is added, and the
+`[DataQueryArgs]` generator calls it with each slot's nullability (a `Nullable<T>`, or a reference type annotated `?` or
+oblivious). A non-nullable reference slot of a generated type is compared with a plain `=` in every application, trimmed
+or not; the builder no longer reads `NullabilityInfoContext` or its `AppContext` switch. Types registered with
+`Register(placeholder, slotNames)`, and the generic `DataQueryArgs<T1…>` holders, keep treating reference slots as
+nullable.
+
+**Migration.** None. Rebuild the assembly that declares `[DataQueryArgs]` types so that the generator emits the new call.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

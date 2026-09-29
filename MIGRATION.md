@@ -89,7 +89,11 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 
 | Changed | Do instead |
 |---|---|
-| A custom builder overriding `AppendPaging(sql, skip, take)` | Override `AppendPaging(sql, skip, take, hasOrderBy)` |
+| A custom builder deriving from `DataSqlBuilderBase` | Derive a `SqlDialectDefinition` (or a built-in: `SqlServerDialect`, `PostgreSqlDialect`, …) and register `new DataSqlBuilder(definition, options)`; see "Custom SQL builders" below |
+| `options.UseRelationalNullSemantics = true` | `options.NullSemantics = NullSemantics.CSharp` |
+| `query.Where(...);` (the builder mutated in place) | `query = query.Where(...);`: every builder method returns a new builder |
+| Two `Having` calls, relying on the last one winning | They combine with `AND`: build the single `HAVING` you want |
+| Catching the joined-predicate `NotSupportedException` at `Where` | It is thrown at `Build()`/`Select` |
 | `Math.Round(x)`, `Math.Round(x, d)` or another midpoint mode in a predicate (`NotSupportedException` now) | `Math.Round(x, MidpointRounding.AwayFromZero)` / `Math.Round(x, d, MidpointRounding.AwayFromZero)` on a `decimal`; round a `double` on the client |
 | `e.Status.ToString()` over a numeric enum column other than `== "Name"`, or `+` with a `bool`, date, `double`, `decimal`, `Guid` or enum operand (`NotSupportedException` now) | Compare the enum value; format the value in C# before concatenating |
 | Arithmetic on a compiled-query paging slot (`Take(args.Size - 1)`, `Skip((args.Page - 1) * args.Size)`) | Compute the value before binding and pass it as an argument, or use `Page(args.Index, args.Size)` |
@@ -108,8 +112,8 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | A mapped property whose type is not a column type (`XDR002` at build time) | Mark it `[NotMapped]` |
 | A `[ConcurrencyCheck]` column that is not an `int`/`long` version (`XDR004`) | Use an `int`/`long` version, or `[Timestamp]` for a database row version |
 | `services.AddXDataRepositories(lifetime, assemblies)` | `services.AddXDataRepositoriesGenerated(lifetime)` in the assembly that declares the repositories |
-| A builder overriding `IsDatabaseGeneratedIdentity(PropertyInfo)` | Override `IsDatabaseGeneratedIdentity(DataColumnMetadata)` |
-| A class implementing `IDataRepository<T>` or `IDataSqlBuilder` directly | Implement `UpdateAsync(T)`/`DeleteAsync(T)` and `BuildUpdateByKey`/`BuildDeleteByKey` (forward to `DataRepository<T>`/`DataSqlBuilderBase`) |
+| A builder overriding `IsDatabaseGeneratedIdentity(PropertyInfo)` | Mark the identity `[DatabaseGenerated(DatabaseGeneratedOption.Identity)]`: the override point is gone with `DataSqlBuilderBase` |
+| A class implementing `IDataRepository<T>` or `IDataSqlBuilder` directly | Implement `UpdateAsync(T)`/`DeleteAsync(T)` and `BuildUpdateByKey`/`BuildDeleteByKey` (forward to `DataRepository<T>`/`DataSqlBuilder`) |
 | A `Where`/`DataUpdater` written to update one entity by its id | `repository.UpdateAsync(entity)` / `DeleteAsync(entity)`, with `DBConcurrencyException` when the row changed |
 | An explicit `Xpandables.Generators` reference added for Xpandables.Data | Remove it: it comes with Xpandables.Data |
 | Relying on `QueryRawAsync(sql, selector)` mapping DTO columns by name | The selector now runs on the materialised entity; select the entity's columns |
@@ -127,8 +131,63 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | Several `AddXData*` calls per database, or keyed registrations assembled by hand | `services.AddXData(data => data.UsePostgreSql(cs).AddRepository<Order>())`, keyed with `AddXData("key", …)` |
 
 Results change where they were wrong: string `+`, `Math.Log`, PostgreSQL `Millisecond`/`Second`, SQLite and Oracle case
-handling, `enum.ToString() == "Name"`, and a text enum column stores the enum's name. Inserts skip `[Timestamp]` and
+handling, `enum.ToString() == "Name"`, a text enum column (nullable or not) stores the enum's name, and Oracle compares
+`""` as the NULL it stores. Inserts skip `[Timestamp]` and
 computed columns; batch inserts are split and run in one transaction; see [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+
+### Custom SQL builders
+
+A class deriving from `DataSqlBuilderBase` becomes a dialect definition. Derive from the built-in closest to your
+database and override only what differs:
+
+```csharp
+// Before
+public sealed class MyBuilder : DataSqlBuilderBase
+{
+    public override SqlDialect Dialect => SqlDialect.SqlServer;
+    public override string ParameterPrefix => "@";
+    protected override string LimitKeyword => "TOP";
+    protected override bool LimitBeforeColumns => true;
+    protected override int MaxInClauseValues => 500;
+    public override string QuoteIdentifier(string identifier) => $"[{identifier}]";
+    protected override string TranslateConcat(string left, string right) => $"({left} + {right})";
+    protected override void AppendPaging(StringBuilder sql, string? skip, string? take, bool hasOrderBy) { /* … */ }
+}
+
+// After
+public sealed class MyDialect : SqlServerDialect
+{
+    public override int MaxInClauseValues => 500;
+
+    public override void WriteConcat(SqlWriter writer, SqlFragment left, SqlFragment right) =>
+        writer.Write('(').Write(left).Write(" + ").Write(right).Write(')');
+}
+
+services.AddSingleton<IDataSqlBuilder>(new DataSqlBuilder(new MyDialect()));
+```
+
+| `DataSqlBuilderBase` member | `SqlDialectDefinition` member |
+|---|---|
+| `Dialect`, `ParameterPrefix`, `QuoteIdentifier`, `LimitKeyword`, `LimitBeforeColumns`, `MaxParametersPerCommand`, `MaxRowsPerInsert`, `MaxInClauseValues`, `ExistsFromClause`, `EscapeStringLiteral` | Same names |
+| `TrueBooleanLiteral`, `FalseBooleanLiteral` | `TrueLiteral`, `FalseLiteral` |
+| `AppendPaging(sql, skip, take, hasOrderBy)` | `WritePaging(writer, skip, take, hasOrderBy)` (`skip.IsZero` replaces `IsZeroPagingValue`) |
+| `BuildInsertWithIdentity<TData, TIdentity>` | `WriteInsertWithIdentity(writer, SqlIdentityInsert)` |
+| `RenderInsertBatch` (internal) | `WriteInsertBatch(writer, table, columns, rows)` |
+| `TranslateConcat`, `TranslateModulo` | `WriteConcat`, `WriteModulo` |
+| `TranslateBitwiseAnd`/`Or`/`Xor` | `WriteBitwise(writer, SqlBitwiseKind, left, right)` |
+| `TranslateMathFunction` | `WriteMathFunction` |
+| `TranslateStringLength`, `TranslateSubstring`, `TranslateIndexOf` | `WriteLength`, `WriteSubstring`, `WriteIndexOf` |
+| `TranslateTrim`/`TrimStart`/`TrimEnd` (both overloads each) | `WriteTrim(writer, SqlTrimKind, operand, characters?, count)` |
+| `TranslateStringContains`/`StartsWith`/`EndsWith` | `WriteLike(writer, SqlLikeKind, comparison, operand, pattern, value)` and `EscapeLikePattern` |
+| `TranslateDatePart`, `TranslateDateTruncate`, `TranslateDateAdd` | `WriteDatePart`, `WriteDateTruncate`, `WriteDateAdd` |
+| `TranslateInCollection` | `WriteCollectionMembership(writer, column, SqlValueSet, options)`, with `writer.WriteInLists` for the `IN` lists |
+| `AppendJoins` (SQLite's `RIGHT`/`FULL` check) | `SupportsRightAndFullJoins` |
+| `IsDatabaseGeneratedIdentity` | `[DatabaseGenerated(DatabaseGeneratedOption.Identity)]` |
+| Every other protected member (`TranslateExpression`, `TranslateBinaryExpression`, `BuildSelectColumns`, `CreateSqlParameter`, bindings, SET clauses, …) | None: the translator is fixed |
+
+A hook writes into the `SqlWriter` and never sees an operand's text: `writer.Write(fragment)` translates it on its
+first write and copies it on a later one, and `writer.WriteParameter(name => new SqlParameter { Name = name, … })`
+declares a parameter where it is written.
 
 ## Overview of Changes
 

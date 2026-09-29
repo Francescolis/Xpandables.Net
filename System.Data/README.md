@@ -85,7 +85,41 @@ DataQuerySource.Subquery(activeProducts)                                   // an
 
 Interpolated values in `Raw` and `Subquery` are always parameters; the text of the string is yours and is dialect-specific by nature (Oracle wants `TABLE(fn())`, for instance). `Subquery(IDataQuery)` merges the inner query's parameters — compiled-query slots included — with the outer statement's. A query with a source can be read and counted but not updated or deleted. The columns a source exposes must match the entity's properties.
 
+### Dialects
+
+One translator, `DataSqlBuilder`, holds every translation rule. A dialect is a `SqlDialectDefinition`: its data (parameter
+prefix, limits, boolean literals, paging keyword) and a small set of hooks that write what dialects spell differently —
+paging, identity inserts, concatenation, `LIKE`, trimming, date parts, bitwise operators, set membership. The five
+built-ins are `SqlDialectDefinition.SqlServer`, `.PostgreSql`, `.MySql`, `.Oracle` and `.Sqlite`; `MsDataSqlBuilder`,
+`PostgreDataSqlBuilder`, `MyDataSqlBuilder`, `OracleDataSqlBuilder` and `LiteDataSqlBuilder` are `DataSqlBuilder`s over
+them.
+
+To adjust a dialect, derive from its built-in definition and override what differs. A hook receives its operands as
+`SqlFragment`s and writes them with `SqlWriter.Write`: the first write translates the operand, a later one copies it, so
+a hook can use an operand twice without declaring its parameters twice.
+
+```csharp
+public sealed class LegacySqlServerDialect : SqlServerDialect
+{
+    // An older server with a lower IN-list ceiling, and CONCAT written with +.
+    public override int MaxInClauseValues => 500;
+
+    public override void WriteConcat(SqlWriter writer, SqlFragment left, SqlFragment right) =>
+        writer.Write("(ISNULL(").Write(left).Write(", '') + ISNULL(").Write(right).Write(", ''))");
+}
+
+services.AddSingleton<IDataSqlBuilder>(new DataSqlBuilder(new LegacySqlServerDialect()));
+```
+
+A definition is stateless and shared by every statement. `DataSqlBuilder` itself has no virtual member: deriving from
+it cannot change what it writes. Each statement is written once into one buffer, so building it costs time linear in
+its size; parameters are named in the order their placeholders appear in the SQL.
+
 ### Predicate Composition
+
+The builder is immutable: every call returns a new builder and leaves the one it was called on unchanged, so a base
+query can be kept in a field and branched per request. Write `query = query.Where(...)` — a call whose result is
+dropped changes nothing.
 
 Multiple `Where` calls combine with `AND`. `OrWhere` combines with `OR` and applies to the whole accumulated predicate, so `.Where(a).Where(b).OrWhere(c)` yields `(a AND b) OR c`. `WhereNot` negates its argument and combines with `AND`. Each has an overload taking a joined entity, so a join can be filtered on:
 
@@ -97,6 +131,11 @@ DataQuery<Order, Order> query = DataQuery
     .OrWhere(order => order.Total > 10_000m)
     .Build();
 ```
+
+Predicates over different joined entities combine in any order: the calls are merged when the query is built, onto
+the parameters of the widest lambda. Two lambdas whose joined types cannot share one parameter list
+(`Where<A>(...)` then `Where<B>(...)`) throw `NotSupportedException` at `Build()`/`Select`; write them in one lambda,
+`Where<A, B>(...)`. Several `Having` calls combine with `AND` too.
 
 ### Supported Predicate Shapes
 
@@ -132,6 +171,11 @@ String and date functions are emitted per dialect, with the meaning of the C# ex
 - `%`, `&` and `|` become `MOD`, `BITAND` and `a + b - BITAND(a, b)` on Oracle, whose `Ceiling` and `Log10` are `CEIL`
   and `LOG(10, x)`.
 - On PostgreSQL a `DateTime` parameter is `timestamp`, or `timestamptz` when its kind is UTC.
+- Oracle reads `''` as `NULL`. A comparison with an empty string (`== ""`, `!= ""`, `string.Equals(x, "")`, a captured
+  empty string) is written as `IS NULL` / `IS NOT NULL`, `Contains("")`/`StartsWith("")`/`EndsWith("")` as
+  `IS NOT NULL`, `string.IsNullOrEmpty(x)` as `x IS NULL` and `string.IsNullOrWhiteSpace(x)` as
+  `x IS NULL OR TRIM(x) IS NULL`, which is what C# returns. An empty string passed through a compiled-query argument is
+  bound as a parameter, which Oracle compares as `NULL`.
 
 Two differences are inherent rather than papered over: T-SQL's `LEN` ignores trailing spaces while
 `LENGTH`/`CHAR_LENGTH` do not, and SQLite date translation relies on dates being stored as ISO-8601 text, which is how
@@ -139,13 +183,35 @@ this library maps them.
 
 ### Null Semantics
 
-By default `a != b` emits `(a <> b)`, which SQL's three-valued logic evaluates to `NULL` — and so excludes — when either side is `NULL`. `Where(p => p.Category != "x")` therefore drops rows whose `Category` is `NULL`, unlike the equivalent in-memory query. Enable Entity Framework Core's behaviour with:
+`DataSqlBuilderOptions.NullSemantics` says how `==` and `!=` treat `NULL`.
+
+- `NullSemantics.Relational` (the default) writes `a != b` as `(a <> b)`, which SQL's three-valued logic evaluates to
+  `NULL` — and so excludes — when either side is `NULL`. `Where(p => p.Category != "x")` therefore drops rows whose
+  `Category` is `NULL`, unlike the equivalent in-memory query.
+- `NullSemantics.CSharp` gives Entity Framework Core's behaviour: comparisons involving a nullable column are expanded to
+  be null-aware.
 
 ```csharp
-services.AddXDataSqlBuilderOptions(options => options.UseRelationalNullSemantics = true);
+services.AddXDataSqlBuilderOptions(options => options.NullSemantics = NullSemantics.CSharp);
 ```
 
-Comparisons involving a nullable column are then expanded to be null-aware. Column nullability comes from nullable reference type annotations and `[Required]`; an entity assembly compiled without NRT reports every reference-typed column as nullable, which over-expands the predicate but never returns wrong rows. The expansion applies to `WHERE`, `HAVING` and `JOIN ... ON` alike, so enabling it can change join cardinality.
+Column nullability comes from nullable reference type annotations and `[Required]`; an entity assembly compiled without
+NRT reports every reference-typed column as nullable, which over-expands the predicate but never returns wrong rows. The
+expansion applies to `WHERE`, `HAVING` and `JOIN ... ON` alike, so it can change join cardinality.
+
+Under `CSharp`, a nullable enum compared through `ToString()` matches what C# returns — a null `Nullable<T>` gives `""`:
+
+| C# | SQL |
+| --- | --- |
+| `e.Status.ToString() == ""` | `Status IS NULL` |
+| `e.Status.ToString() != ""` | `Status IS NOT NULL` |
+| `e.Status.ToString() == "Active"` | `Status = @p` |
+| `e.Status.ToString() != "Active"` | `(Status <> @p) OR Status IS NULL` |
+
+A compiled-query slot is compared NULL-safely when it can hold `null`: a `Nullable<T>`, or a reference-typed property of
+a `[DataQueryArgs]` type annotated `?` (or compiled without nullable annotations). The generator records this at compile
+time, so the SQL is the same in a trimmed application. The generic `DataQueryArgs<T1…>` holders, and types registered by
+hand with `DataQueryArgs.Register(placeholder, slotNames)`, treat every reference slot as nullable.
 
 ### Large `IN` Sets
 
@@ -402,7 +468,7 @@ DbProviderFactories.RegisterFactory("Npgsql", NpgsqlFactory.Instance);
 
 services.AddXData(data => data
     .UsePostgreSql(connectionString)
-    .ConfigureSqlBuilder(options => options.UseRelationalNullSemantics = true)
+    .ConfigureSqlBuilder(options => options.NullSemantics = NullSemantics.CSharp)
     .AddRepository<Order>()
     .AddLogging());
 ```
