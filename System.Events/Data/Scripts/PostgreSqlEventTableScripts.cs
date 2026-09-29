@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventOutbox}}" (
 CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventSnapshot}}" (
     "KeyId" UUID NOT NULL PRIMARY KEY,
     "OwnerId" UUID NOT NULL,
+    "StreamVersion" BIGINT NOT NULL DEFAULT 0,
     "Status" VARCHAR(255) NOT NULL,
     "CausationId" VARCHAR(64) NULL,
     "CorrelationId" VARCHAR(64) NULL,

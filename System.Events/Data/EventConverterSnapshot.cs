@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
+using System.States;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -35,17 +36,22 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 	public DataEventSnapshot ConvertEventToData(ISnapshotEvent @event)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
+		ArgumentNullException.ThrowIfNull(@event.Memento);
 
+		// The memento is written by its own type, under its cache name: the snapshot event only declares IMemento,
+		// which System.Text.Json can neither write (it sees no members) nor read back.
+		Type mementoType = @event.Memento.GetType();
 		try
 		{
-			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(@event.GetType());
-			string data = JsonSerializer.Serialize(@event, typeInfo);
+			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(mementoType);
+			string data = JsonSerializer.Serialize(@event.Memento, typeInfo);
 
 			return new DataEventSnapshot
 			{
 				KeyId = @event.EventId,
 				OwnerId = @event.OwnerId,
-				EventName = @event.GetEventName(),
+				StreamVersion = @event.StreamVersion,
+				EventName = CacheTypeNames.Of(mementoType),
 				EventData = data,
 				CausationId = @event.CausationId,
 				CorrelationId = @event.CorrelationId
@@ -55,7 +61,7 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 			when (exception is not InvalidOperationException and not ValidationException)
 		{
 			throw new InvalidOperationException(
-				$"Failed to convert the event {@event.GetType().Name} to data event. " +
+				$"Failed to convert the snapshot of {mementoType.Name} to data event. " +
 				"See inner exception for details.",
 				exception);
 		}
@@ -66,22 +72,33 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 	{
 		ArgumentNullException.ThrowIfNull(entity);
 
+		Type mementoType = _typeResolver.TryResolve(entity.EventName)
+			?? throw new InvalidOperationException(
+				$"The snapshot memento type '{entity.EventName}' is not registered: mark it [CacheType] (or register it " +
+				"with the ICacheTypeResolver) and add it to the JSON serializer context.");
 		try
 		{
-			Type targetType = _typeResolver.Resolve(entity.EventName);
-			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(targetType);
-
-			object? @event = JsonSerializer.Deserialize(entity.EventData, typeInfo)
+			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(mementoType);
+			IMemento memento = JsonSerializer.Deserialize(entity.EventData, typeInfo) as IMemento
 				?? throw new InvalidOperationException(
-					$"Failed to deserialize the event data to {typeInfo.Type.Name}.");
+					$"Failed to deserialize the snapshot memento to {mementoType.Name}.");
 
-			return (ISnapshotEvent)@event;
+			return new SnapshotEvent
+			{
+				EventId = entity.KeyId,
+				OwnerId = entity.OwnerId,
+				StreamVersion = entity.StreamVersion,
+				Memento = memento,
+				OccurredOn = entity.CreatedOn,
+				CausationId = entity.CausationId,
+				CorrelationId = entity.CorrelationId
+			};
 		}
 		catch (Exception exception)
 			when (exception is not InvalidOperationException and not ValidationException)
 		{
 			throw new InvalidOperationException(
-				"Failed to convert the data event to event. See inner exception for details.",
+				"Failed to convert the data event to a snapshot. See inner exception for details.",
 				exception);
 		}
 	}

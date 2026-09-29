@@ -192,7 +192,7 @@ public sealed class EventStore<
 			OccurredOn = last.CreatedOn,
 			StreamId = last.OwnerId,
 			StreamName = null,
-			StreamVersion = last.Sequence
+			StreamVersion = last.StreamVersion
 		};
 	}
 

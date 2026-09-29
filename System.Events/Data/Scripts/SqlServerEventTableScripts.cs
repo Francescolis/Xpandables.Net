@@ -88,6 +88,7 @@ IF OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
     [OwnerId] UNIQUEIDENTIFIER NOT NULL,
+    [StreamVersion] BIGINT NOT NULL DEFAULT 0,
     [Status] NVARCHAR(255) NOT NULL,
     [CausationId] NVARCHAR(64) NULL,
     [CorrelationId] NVARCHAR(64) NULL,

@@ -32,6 +32,10 @@ public sealed class DataEventSnapshot : DataEvent, IDataEventSnapshot
 	[Column("OwnerId")]
 	public required Guid OwnerId { get; init; }
 
+	/// <summary>Gets the version of the owner's stream the snapshot was taken at.</summary>
+	[Column("StreamVersion")]
+	public long StreamVersion { get; init; }
+
 	/// <inheritdoc />
 	[Column("EventData")]
 	public required string EventData { get; init; }

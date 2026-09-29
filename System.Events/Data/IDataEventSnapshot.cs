@@ -26,6 +26,9 @@ public interface IDataEventSnapshot : IDataEvent
     /// </summary>
     Guid OwnerId { get; }
 
+    /// <summary>Gets the version of the owner's stream the snapshot was taken at.</summary>
+    long StreamVersion => 0;
+
     /// <summary>
     /// Gets the JSON data associated with this instance.
     /// </summary>
