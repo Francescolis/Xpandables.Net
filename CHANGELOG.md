@@ -133,7 +133,7 @@
 
 - **Changed** Xpandables.Handlers depends on Xpandables.Generators: the generated `AddX{Assembly}Handlers(HandlerBehaviors)` comes with the package.
 - **Removed** `AddXRequestHandlers(assemblies)`, `AddXPipelineBehaviors(assemblies)` and the parameterless `AddXExceptionBehavior()`, `AddXAuthorizationBehavior()`, `AddXCachingBehavior()`; no member requires unreferenced or dynamic code.
-- **Changed** deferred paged results (pre-behaviors, paged policy check) are built by `AsyncPagedEnumerable.Create`; a failed composition runs again on the next use.
+- **Changed** deferred paged results (pre-behaviors, paged policy check) are built by `AsyncPagedEnumerable.Create`; a failed composition runs again on the next use, and cancelling the first use cancels the pre-behaviors or the policy check.
 - **Changed** (Xpandables.Generators) `HandlerSourceGenerator` generates nothing in the assembly that declares the handler contracts.
 
 ### Xpandables.AsyncPaged — generators re-review

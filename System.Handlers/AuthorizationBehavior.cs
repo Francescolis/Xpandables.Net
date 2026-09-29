@@ -389,9 +389,12 @@ public sealed class PagedAuthorizationBehavior<TRequest, TResponse> : IStreamPag
 		}
 
 		return AsyncPagedEnumerable.Create<TResponse>(
-			async _ =>
+			async first =>
 			{
-				await AuthorizationGuard.EvaluatePolicyAsync(_policyEvaluator, principal, policyName, request, cancellationToken).ConfigureAwait(false);
+				// Cancelling either the request or the first use cancels the evaluation; a denied or cancelled check is
+				// not kept: the next use evaluates again.
+				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, first);
+				await AuthorizationGuard.EvaluatePolicyAsync(_policyEvaluator, principal, policyName, request, linked.Token).ConfigureAwait(false);
 				return nextHandler();
 			},
 			PaginationStrategy.None);

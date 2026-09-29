@@ -98,9 +98,12 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 		TRequest request,
 		CancellationToken ct) =>
 		AsyncPagedEnumerable.Create<TResponse>(
-			async _ =>
+			async first =>
 			{
-				await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
+				// The pre-behaviors run for the first use; cancelling either the request or that use cancels them (a
+				// composition that failed is not kept: the next use runs them again).
+				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct, first);
+				await PipelineServices.RunPreBehaviorsAsync(pre, request, linked.Token).ConfigureAwait(false);
 				return compose();
 			},
 			PaginationStrategy.None);

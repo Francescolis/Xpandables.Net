@@ -851,7 +851,9 @@ the library has no reflection path.
 
 A paged request's pre-behaviors, and a paged authorization policy check, run on the first use of the result. When they
 throw, the failure is no longer cached: the next pagination request or enumeration runs them again (and throws again).
-A successful composition still runs once and is shared by every `WithStrategy` view.
+A successful composition still runs once and is shared by every `WithStrategy` view. They receive a token linked from
+the request's token and the token of that first use: cancelling the enumeration or pagination that started them now
+cancels them (before, it only stopped waiting for them).
 
 **Why.** The paged result is now built by `AsyncPagedEnumerable.Create(factory)` instead of a Handlers-only duplicate.
 

@@ -93,6 +93,21 @@ public sealed class AuthorizationPolicyTests
 	}
 
 	[Fact]
+	public async Task PagedPolicy_CancellingTheEnumeration_CancelsARunningEvaluation()
+	{
+		var evaluator = new BlockingPolicyEvaluator();
+		IAsyncPagedEnumerable<int> paged = new PagedAuthorizationBehavior<PolicyPaged, int>(new FakePrincipalAccessor(Admin), evaluator)
+			.HandleAsync(new PolicyPaged("P"), PagedItems);
+		using var cancellation = new CancellationTokenSource();
+
+		Task<Pagination> pagination = Task.Run(() => paged.GetPaginationAsync(cancellation.Token));
+		await evaluator.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await cancellation.CancelAsync();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pagination.WaitAsync(TimeSpan.FromSeconds(5)));
+	}
+
+	[Fact]
 	public async Task EvaluatorReceivesPrincipalPolicyAndRequest()
 	{
 		var evaluator = new FakePolicyEvaluator(result: true);
@@ -175,6 +190,19 @@ public sealed record PolicyStream(string? Policy) : IStreamRequest<int>, IAuthor
 public sealed record PolicyPaged(string? Policy) : IStreamPagedRequest<int>, IAuthorizedRequest
 {
 	public string? PolicyName => Policy;
+}
+
+/// <summary>Signals that it started, then waits until its token is cancelled.</summary>
+public sealed class BlockingPolicyEvaluator : IPipelinePolicyEvaluator
+{
+	public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+	public async ValueTask<bool> EvaluateAsync(ClaimsPrincipal principal, string policyName, object request, CancellationToken cancellationToken)
+	{
+		Started.TrySetResult();
+		await Task.Delay(Timeout.Infinite, cancellationToken);
+		return true;
+	}
 }
 
 public sealed class FakePolicyEvaluator(bool result) : IPipelinePolicyEvaluator

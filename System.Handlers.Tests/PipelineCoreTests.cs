@@ -148,6 +148,33 @@ public sealed class PipelineCoreTests
 	}
 
 	[Fact]
+	public async Task PagedDispatch_CancellingTheEnumeration_CancelsARunningPreBehavior()
+	{
+		var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddSingleton(started);
+		services.AddXStreamPagedRequestHandler<CoreBlockedPagedRequest, int, CoreBlockedPagedHandler>();
+		services.AddXPipelinePreBehavior<CoreBlockedPagedRequest, CoreBlockingPreBehavior>();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		IAsyncPagedEnumerable<int> paged = provider.GetRequiredService<IMediator>()
+			.CreateStreamPagedAsync<CoreBlockedPagedRequest, int>(new CoreBlockedPagedRequest());
+		using var cancellation = new CancellationTokenSource();
+
+		Task enumeration = Task.Run(async () =>
+		{
+			await foreach (int _ in paged.WithCancellation(cancellation.Token))
+			{
+			}
+		});
+		await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+		await cancellation.CancelAsync();
+
+		// The pre-behavior honours its token: cancelling the enumeration reaches it, rather than waiting for it.
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => enumeration.WaitAsync(TimeSpan.FromSeconds(5)));
+	}
+
+	[Fact]
 	public async Task PagedDispatch_WithPreBehaviors_TwoViews_RunThePreBehaviorsOnce()
 	{
 		var log = new CoreLog();
@@ -314,6 +341,24 @@ public sealed class CoreFailingPagedPreBehavior(CoreLog log) : IPipelinePreBehav
 	{
 		log.Entries.Add("PRE");
 		throw new InvalidOperationException("Denied.");
+	}
+}
+
+public sealed record CoreBlockedPagedRequest : IStreamPagedRequest<int>;
+
+public sealed class CoreBlockedPagedHandler : IStreamPagedRequestHandler<CoreBlockedPagedRequest, int>
+{
+	public IAsyncPagedEnumerable<int> HandleAsync(CoreBlockedPagedRequest request, CancellationToken cancellationToken = default) =>
+		throw new NotSupportedException("The pre-behavior never completes.");
+}
+
+/// <summary>Signals that it started, then waits until its token is cancelled.</summary>
+public sealed class CoreBlockingPreBehavior(TaskCompletionSource started) : IPipelinePreBehavior<CoreBlockedPagedRequest>
+{
+	public async ValueTask HandleAsync(CoreBlockedPagedRequest request, CancellationToken cancellationToken = default)
+	{
+		started.TrySetResult();
+		await Task.Delay(Timeout.Infinite, cancellationToken);
 	}
 }
 
