@@ -51,7 +51,7 @@ scheduler before the rows it enqueued are visible. The JSON event converters alr
   on their entity type parameters are removed. A custom entity type given to them must be a `[DataRecord]` (documented).
 - **Removed** (public, breaking): `IEventExtensions.AddXEventTypes(IServiceCollection, params IEnumerable<Assembly>)`
   (use `services.AddXCacheTypesGenerated()`), `AddXEventConsumers(IServiceCollection, params IEnumerable<Assembly>)`,
-  `AddXEventConsumerInboxBehavior(IServiceCollection)`, the private `GetMethod` lookup they used; `Aggregate.On<TEvent>(Delegate)`
+  `AddXEventConsumerInboxBehavior(IServiceCollection)`, the private `GetMethod` lookup they used, `AddXEventConverters(IServiceCollection, params IEnumerable<Assembly>)` (scanning; replaced by a parameterless `AddXEventConverters()` registering the four built-in converters — added while planning); `Aggregate.On<TEvent>(Delegate)`
   and `Aggregate.On(Type, Delegate)` (protected). `Aggregate` stores each handler registered by `On<TEvent>(Action<TEvent>)`
   as an `Action<IDomainEvent>` and invokes it directly; an event without a handler still throws
   `UnauthorizedAccessException` (the 403 mapping is confirmed as intended).
