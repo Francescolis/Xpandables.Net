@@ -91,6 +91,12 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		Compilation compilation = ctx.SemanticModel.Compilation;
+		var known = new KnownTypes(compilation);
+		if (!known.Any)
+		{
+			return Discovery.Empty;
+		}
+
 		var types = new List<ServiceTypeInfo>();
 		var diagnostics = new List<Diagnostic>();
 
@@ -98,7 +104,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// diagnostic; Execute collapses them by value (see DistinctDiagnostics), since Diagnostic does not
 		// compare its message arguments by value and each part builds its own fullName string instance.
 		Location location = type.Locations.FirstOrDefault(static l => l.IsInSource) ?? Location.None;
-		Classify(type, new KnownTypes(compilation), compilation, location, types, diagnostics);
+		Classify(type, known, compilation, location, types, diagnostics);
 
 		return types.Count == 0 && diagnostics.Count == 0
 			? Discovery.Empty
@@ -328,6 +334,12 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private static void Execute(Compilation compilation, ImmutableArray<Discovery> declared, SourceProductionContext context)
 	{
 		var known = new KnownTypes(compilation);
+		if (!known.Any)
+		{
+			// None of the contracts is referenced: nothing to register, and no referenced assembly to walk.
+			return;
+		}
+
 		var types = new List<ServiceTypeInfo>();
 		var diagnostics = new List<Diagnostic>();
 
@@ -673,6 +685,9 @@ internal static class GeneratedCacheTypeExtensions
 		public INamedTypeSymbol? Event { get; }
 
 		public INamedTypeSymbol? EventNameAttribute { get; }
+
+		/// <summary>Whether any contract is referenced by the compilation.</summary>
+		public bool Any => AddService is not null || UseService is not null || CacheTypeAttribute is not null || Event is not null || EventNameAttribute is not null;
 
 		/// <summary>The contracts whose implementations are instantiated with their parameterless constructor.</summary>
 		public ImmutableArray<(INamedTypeSymbol? Contract, ServiceKind Kind)> Services { get; }

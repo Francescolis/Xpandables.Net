@@ -602,6 +602,31 @@ public sealed class HandlerSourceGeneratorTests
 		return Assembly.Load(stream.ToArray());
 	}
 
+	[Fact]
+	public void HandlerGenerator_WithoutContracts_EmitsNothing()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"NoHandlers",
+			[CSharpSyntaxTree.ParseText("""
+				namespace Other
+				{
+					public interface IRequestHandler<TRequest> { }
+					public sealed class Ping { }
+					public sealed class PingHandler : IRequestHandler<Ping> { }
+				}
+				""")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new HandlerSourceGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+
+		GeneratorRunResult result = driver.RunGenerators(compilation).GetRunResult().Results[0];
+
+		Assert.Empty(result.GeneratedSources);
+		Assert.False(result.TrackedSteps.ContainsKey("HandlerTypes"), "the handler syntax step ran without the contracts");
+	}
+
 	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
 	{
 		public string Output => Result.GeneratedTrees.Single().GetText().ToString();

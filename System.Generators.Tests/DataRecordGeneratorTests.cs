@@ -522,6 +522,166 @@ public sealed class DataRecordGeneratorTests
 	}
 
 	[Fact]
+	public void TwoPropertiesOneColumn_Xdr006()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Twice
+			{
+				public int Id { get; set; }
+
+				[Column("code")]
+				public string A { get; set; } = "";
+
+				[Column("Code")]
+				public string B { get; set; } = "";
+			}
+			""");
+
+		Diagnostic error = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XDR006");
+		Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+		Assert.Contains("'App.Twice.A' and 'App.Twice.B' both map to column 'Code'", error.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void VerbatimPropertyName_Compiles()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Keyworded
+			{
+				public int Id { get; set; }
+
+				public string @class { get; set; } = "";
+
+				[ConcurrencyCheck]
+				public int @event { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("record.@class = ", run.Source("App.Keyworded.DataRecord.g.cs"));
+	}
+
+	[Fact]
+	public void ObsoleteProperty_NoWarningInGeneratedCode()
+	{
+		CSharpCompilation compilation = Compile(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Aging
+			{
+				public int Id { get; set; }
+
+				[Obsolete]
+				public string Old { get; set; } = "";
+
+				[Obsolete("Use Id.")]
+				public string Older { get; set; } = "";
+			}
+			""");
+		_ = CSharpGeneratorDriver.Create(new DataRecordGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+
+		Assert.DoesNotContain(
+			output.GetDiagnostics(),
+			diagnostic => diagnostic.Id is "CS0612" or "CS0618" && diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true);
+	}
+
+	[Fact]
+	public void RefStructConstructor_IsSkipped()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Spanned
+			{
+				public Spanned()
+				{
+				}
+
+				public Spanned(Span<int> values) => Id = values.Length;
+
+				public unsafe Spanned(int* value) => Id = *value;
+
+				public int Id { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		string output = run.Source("App.Spanned.DataRecord.g.cs");
+		Assert.DoesNotContain("ReadArgument<global::System.Span<int>>", output);
+		Assert.DoesNotContain("int*", output);
+	}
+
+	[Fact]
+	public void StructWithUnsatisfiedRequired_Xdr003()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public struct Point
+			{
+				public required int Id { get; set; }
+			}
+			""");
+
+		Diagnostic error = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XDR003");
+		Assert.Contains("a struct with required members needs a constructor marked [SetsRequiredMembers]", error.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NotMappedNewProperty_HidesTheBase()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public class Coded
+			{
+				public string Code { get; set; } = "";
+			}
+
+			[DataRecord]
+			public sealed class Derived : Coded
+			{
+				public int Id { get; set; }
+
+				[NotMapped]
+				public new string Code { get; set; } = "";
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("\"Code\"", run.Source("App.Derived.DataRecord.g.cs"));
+	}
+
+	[Fact]
+	public void SafeNames_DoNotCollide()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace A
+			{
+				[DataRecord]
+				public sealed class B_C { public int Id { get; set; } }
+			}
+
+			namespace A_B
+			{
+				[DataRecord]
+				public sealed class C { public int Id { get; set; } }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+	}
+
+	[Fact]
 	public void UnchangedInput_IsCached()
 	{
 		CSharpCompilation compilation = Compile(Usings + """
@@ -586,7 +746,7 @@ public sealed class DataRecordGeneratorTests
 			"App",
 			[CSharpSyntaxTree.ParseText(source)],
 			References(),
-			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: true));
 
 	private static MetadataReference[] References()
 	{

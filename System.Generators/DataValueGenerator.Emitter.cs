@@ -41,7 +41,7 @@ public sealed partial class DataValueGenerator
 			foreach (ValueModel value in values)
 			{
 				sb.Append("            global::System.Data.DataValues.Register<").Append(value.FullyQualifiedName).Append(", ").Append(value.PrimitiveTypeName)
-					.Append(">(static value => value.").Append(value.ValueProperty)
+					.Append(">(static value => value.").Append(Identifiers.Member(value.ValueProperty))
 					.Append(", static primitive => ").Append(value.WrapExpression)
 					.Append(", \"").Append(value.ValueProperty).AppendLine("\");");
 			}

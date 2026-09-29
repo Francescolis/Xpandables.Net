@@ -77,6 +77,14 @@ public sealed partial class DataRecordGenerator
 			DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
 
+		private static readonly DiagnosticDescriptor _sharedColumn = new(
+			"XDR006",
+			"Two properties map to one column",
+			"'{0}.{1}' and '{0}.{2}' both map to column '{3}'",
+			"Usage",
+			DiagnosticSeverity.Error,
+			isEnabledByDefault: true);
+
 		public static EquatableArray<RecordModel> Parse(GeneratorAttributeSyntaxContext context, CancellationToken cancellationToken)
 		{
 			Compilation compilation = context.SemanticModel.Compilation;
@@ -116,6 +124,15 @@ public sealed partial class DataRecordGenerator
 			}
 
 			bool hasRequiredMembers = HasRequiredMembers(type);
+			if (type.IsValueType
+				&& hasRequiredMembers
+				&& !type.InstanceConstructors.Any(constructor => constructor.DeclaredAccessibility == Accessibility.Public && HasAttribute(constructor, SetsRequiredMembersAttribute)))
+			{
+				// A struct's default value is created without a constructor call an unsafe accessor could reach.
+				diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, location, displayName, "a struct with required members needs a constructor marked [SetsRequiredMembers]"));
+				return Model([], [], hasParameterless: false, parameterlessIsUnsafe: false);
+			}
+
 			HashSet<string>? declaredValues = null;
 			HashSet<string> DeclaredValues() => declaredValues ??= DataValueShape.DeclaredByAssemblies(compilation);
 			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics, DeclaredValues);
@@ -125,7 +142,11 @@ public sealed partial class DataRecordGenerator
 			bool parameterlessIsUnsafe = false;
 			foreach (IMethodSymbol constructor in type.InstanceConstructors)
 			{
-				if (constructor.DeclaredAccessibility != Accessibility.Public)
+				// A ref struct, pointer or by-reference parameter cannot be read from a column.
+				if (constructor.DeclaredAccessibility != Accessibility.Public
+					|| constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None
+						|| parameter.Type.IsRefLikeType
+						|| parameter.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer))
 				{
 					continue;
 				}
@@ -162,7 +183,7 @@ public sealed partial class DataRecordGenerator
 				return new RecordModel(
 					FullyQualifiedName: fullName,
 					HintName: displayName + ".DataRecord.g.cs",
-					SafeName: SafeIdentifier(displayName),
+					SafeName: Identifiers.Safe(displayName),
 					IsValueType: type.IsValueType,
 					Table: FirstString(table) ?? type.Name,
 					Schema: NamedString(table, "Schema"),
@@ -190,12 +211,13 @@ public sealed partial class DataRecordGenerator
 			{
 				foreach (IPropertySymbol property in current.GetMembers().OfType<IPropertySymbol>())
 				{
+					// The name is taken before [NotMapped] is checked: a [NotMapped] 'new' property hides the base one.
 					if (property.DeclaredAccessibility == Accessibility.Public
 						&& !property.IsStatic
 						&& !property.IsIndexer
 						&& property.GetMethod is { DeclaredAccessibility: Accessibility.Public }
-						&& !HasAttribute(property, NotMappedAttribute)
-						&& names.Add(property.Name))
+						&& names.Add(property.Name)
+						&& !HasAttribute(property, NotMappedAttribute))
 					{
 						properties.Add(property);
 					}
@@ -260,6 +282,19 @@ public sealed partial class DataRecordGenerator
 					Setter: setter,
 					DeclaringType: property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					Value: value));
+			}
+
+			var byColumn = new Dictionary<string, ColumnModel>(StringComparer.OrdinalIgnoreCase);
+			foreach (ColumnModel column in columns)
+			{
+				if (byColumn.TryGetValue(column.ColumnName, out ColumnModel? first))
+				{
+					diagnostics.Add(DiagnosticInfo.Create(_sharedColumn, location, displayName, first.PropertyName, column.PropertyName, column.ColumnName));
+				}
+				else
+				{
+					byColumn.Add(column.ColumnName, column);
+				}
 			}
 
 			return columns;
@@ -381,19 +416,5 @@ public sealed partial class DataRecordGenerator
 
 		private static string? NamedString(AttributeData? attribute, string name) =>
 			attribute?.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value.Value as string;
-
-		private static string SafeIdentifier(string name)
-		{
-			char[] characters = name.ToCharArray();
-			for (int i = 0; i < characters.Length; i++)
-			{
-				if (!char.IsLetterOrDigit(characters[i]))
-				{
-					characters[i] = '_';
-				}
-			}
-
-			return new string(characters);
-		}
 	}
 }

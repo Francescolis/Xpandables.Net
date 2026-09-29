@@ -14,23 +14,34 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace System.Generators;
 
 /// <summary>Turns names into C# identifiers for generated types.</summary>
 internal static class Identifiers
 {
-	/// <summary>Replaces every character that cannot appear in an identifier with <c>_</c>, and prefixes a leading digit.</summary>
+	/// <summary>
+	/// Turns a dotted name into one identifier: <c>_</c> becomes <c>__</c> and every other character that cannot appear in
+	/// an identifier becomes <c>_</c>, so <c>A.B_C</c> and <c>A_B.C</c> stay distinct; a leading digit is prefixed.
+	/// </summary>
 	public static string Safe(string name)
 	{
-		char[] characters = name.ToCharArray();
-		for (int i = 0; i < characters.Length; i++)
+		var builder = new System.Text.StringBuilder(name.Length + 4);
+		if (name.Length > 0 && char.IsDigit(name[0]))
 		{
-			if (!char.IsLetterOrDigit(characters[i]))
-			{
-				characters[i] = '_';
-			}
+			_ = builder.Append('_');
 		}
 
-		return characters.Length > 0 && char.IsDigit(characters[0]) ? "_" + new string(characters) : new string(characters);
+		foreach (char character in name)
+		{
+			_ = character == '_' ? builder.Append("__") : builder.Append(char.IsLetterOrDigit(character) ? character : '_');
+		}
+
+		return builder.ToString();
 	}
+
+	/// <summary>Writes a member name as an identifier: a keyword (<c>class</c>) is escaped (<c>@class</c>).</summary>
+	public static string Member(string name) =>
+		SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
 }

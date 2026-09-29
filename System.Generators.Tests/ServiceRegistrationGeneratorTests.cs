@@ -1104,6 +1104,27 @@ public sealed class ServiceRegistrationGeneratorTests
 		return count;
 	}
 
+	[Fact]
+	public void ServiceGenerator_WithoutContracts_EmitsNothing()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"NoServices",
+			[CSharpSyntaxTree.ParseText("""
+				namespace Other
+				{
+					public interface IAddService { }
+					public sealed class Registrar : IAddService { }
+				}
+				""")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		(GeneratorDriverRunResult result, _) = Run(compilation);
+
+		Assert.Empty(result.GeneratedTrees);
+		Assert.Empty(result.Diagnostics);
+	}
+
 	private static (GeneratorDriverRunResult Result, Compilation Output) Run(params string[] sources) =>
 		Run(CreateCompilation("test", sources));
 
