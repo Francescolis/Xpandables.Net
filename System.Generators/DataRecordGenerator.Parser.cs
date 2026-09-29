@@ -198,7 +198,7 @@ public sealed partial class DataRecordGenerator
 				Location? propertyLocation = property.Locations.FirstOrDefault() ?? location;
 				ITypeSymbol propertyType = property.Type;
 
-				if (!IsScalar(propertyType))
+				if (!ColumnTypes.IsScalar(propertyType))
 				{
 					diagnostics.Add(DiagnosticInfo.Create(_unsupportedColumn, propertyLocation, displayName, property.Name, propertyType.ToDisplayString()));
 				}
@@ -297,47 +297,6 @@ public sealed partial class DataRecordGenerator
 					_ => "None",
 				}
 				: "None";
-
-		private static bool IsScalar(ITypeSymbol type)
-		{
-			if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-			{
-				type = nullable.TypeArguments[0];
-			}
-
-			if (type.TypeKind == TypeKind.Enum || type is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte })
-			{
-				return true;
-			}
-
-			switch (type.SpecialType)
-			{
-				case SpecialType.System_Boolean:
-				case SpecialType.System_Char:
-				case SpecialType.System_SByte:
-				case SpecialType.System_Byte:
-				case SpecialType.System_Int16:
-				case SpecialType.System_UInt16:
-				case SpecialType.System_Int32:
-				case SpecialType.System_UInt32:
-				case SpecialType.System_Int64:
-				case SpecialType.System_UInt64:
-				case SpecialType.System_Single:
-				case SpecialType.System_Double:
-				case SpecialType.System_Decimal:
-				case SpecialType.System_String:
-				case SpecialType.System_DateTime:
-				case SpecialType.System_IntPtr:
-				case SpecialType.System_UIntPtr:
-				case SpecialType.System_Object:
-					return true;
-				default:
-					break;
-			}
-
-			return type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly"
-				or "System.TimeSpan" or "System.Int128" or "System.UInt128" or "System.Half";
-		}
 
 		private static bool HasRequiredMembers(INamedTypeSymbol type)
 		{

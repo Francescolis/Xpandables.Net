@@ -1,4 +1,4 @@
-; Unshipped analyzer release
+﻿; Unshipped analyzer release
 ; https://github.com/dotnet/roslyn-analyzers/blob/main/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
 
 ### New Rules
@@ -23,3 +23,6 @@ XDR001 | Usage | Error | Data record has no usable constructor
 XDR002 | Usage | Error | Data record column type not supported
 XDR003 | Usage | Error | Data record type not supported
 XDR004 | Usage | Error | Concurrency check column not supported
+XDV001 | Usage | Error | Data value has no single scalar value
+XDV002 | Usage | Error | Data value primitive is not a column type
+XDV003 | Usage | Error | Data value type not supported
