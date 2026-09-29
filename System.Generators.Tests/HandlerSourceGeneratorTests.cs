@@ -627,6 +627,52 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.False(result.TrackedSteps.ContainsKey("HandlerTypes"), "the handler syntax step ran without the contracts");
 	}
 
+	[Fact]
+	public void ContractsAssembly_GetsNothing()
+	{
+		// The assembly that declares the handler contracts (Xpandables.Handlers itself) declares open built-in behaviors
+		// and may declare requests: none of it is registered, and nothing is reported.
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"Contracts",
+			[CSharpSyntaxTree.ParseText("""
+				using System.Threading;
+				using System.Threading.Tasks;
+
+				namespace System.Handlers
+				{
+					public interface IRequest<TResponse> { }
+					public interface IRequestHandler<TRequest> { }
+					public interface IRequestHandler<TRequest, TResponse> where TRequest : class, IRequest<TResponse>
+					{
+						ValueTask<TResponse> HandleAsync(TRequest request, CancellationToken cancellationToken = default);
+					}
+					public delegate ValueTask<TResponse> RequestHandler<TResponse>();
+					public interface IPipelineBehavior<TRequest, TResponse> where TRequest : class, IRequest<TResponse>
+					{
+						ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default);
+					}
+					public sealed class ExceptionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+						where TRequest : class, IRequest<TResponse>
+					{
+						public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+					}
+					public sealed record Ping : IRequest<string>;
+					public sealed class PingHandler : IRequestHandler<Ping, string>
+					{
+						public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("pong");
+					}
+				}
+				""")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+		GeneratorRunResult result = CSharpGeneratorDriver.Create(new HandlerSourceGenerator())
+			.RunGenerators(compilation).GetRunResult().Results[0];
+
+		Assert.Empty(result.GeneratedSources);
+		Assert.Empty(result.Diagnostics);
+	}
+
 	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
 	{
 		public string Output => Result.GeneratedTrees.Single().GetText().ToString();

@@ -32,8 +32,12 @@ public sealed partial class HandlerSourceGenerator
 
 		public static TypeModel? Parse(GeneratorSyntaxContext context, CancellationToken cancellationToken)
 		{
-			// Without the handler contracts (Xpandables.Handlers not referenced) no class can be a handler: nothing to parse.
-			if (context.SemanticModel.Compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`1") is null)
+			// Without the handler contracts (Xpandables.Handlers not referenced) no class can be a handler; the assembly
+			// that declares them (Xpandables.Handlers itself, whose open built-in behaviors are closed by the applications)
+			// registers nothing: nothing to parse.
+			Compilation compilation = context.SemanticModel.Compilation;
+			if (compilation.GetTypeByMetadataName("System.Handlers.IRequestHandler`1") is not { } contracts
+				|| SymbolEqualityComparer.Default.Equals(contracts.ContainingAssembly, compilation.Assembly))
 			{
 				return null;
 			}

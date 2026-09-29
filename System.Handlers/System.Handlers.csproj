@@ -81,6 +81,9 @@
   <ItemGroup>
     <ProjectReference Include="..\System.AsyncPaged\System.AsyncPaged.csproj" />
     <ProjectReference Include="..\System.Net\System.Net.csproj" />
+    <!-- Flows to the applications (package dependency): the generated AddX{Assembly}Handlers(HandlerBehaviors)
+         registers handlers and behaviors with closed types, so that the pipeline works under Native AOT. -->
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />
   </ItemGroup>
 
   <ItemGroup>
