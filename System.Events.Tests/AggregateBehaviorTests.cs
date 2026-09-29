@@ -21,13 +21,18 @@ public sealed class AggregateBehaviorTests
 	}
 
 	[Fact]
-	public void AppendingWhileReplaying_Throws()
+	public void HistoryOfAHandlerRaisedEvent_Replays()
 	{
-		var shop = new Cascade();
-		Guid id = Guid.CreateVersion7();
+		var original = new Cascade();
+		original.Start(Guid.CreateVersion7());
+		IDomainEvent[] history = [.. original.GetUncommittedEvents()];
 
-		Assert.Throws<InvalidOperationException>(() =>
-			shop.LoadFromHistory([new CascadeStarted { StreamId = id, StreamVersion = 0 }]));
+		// Replaying runs the handler again; the event it raised is already in the history, so its append is skipped.
+		var replayed = new Cascade();
+		replayed.LoadFromHistory(history);
+
+		Assert.Equal(1, replayed.StreamVersion);
+		Assert.Empty(replayed.GetUncommittedEvents());
 	}
 
 	[Fact]

@@ -45,7 +45,8 @@ public sealed partial class AggregateStore<TAggregate>(
 	IEventPublisher publisher,
 	IDataUnitOfWork unitOfWork,
 	IPendingIntegrationEvents pendingIntegrationEvents,
-	IEventSchedulerTrigger schedulerTrigger) : IAggregateStore<TAggregate>
+	IEventSchedulerTrigger schedulerTrigger,
+	IServiceProvider? serviceProvider = null) : IAggregateStore<TAggregate>
 	where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
 {
 	private readonly IEventStore _eventStore = eventStore;
@@ -56,6 +57,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	private readonly IDataUnitOfWork _unitOfWork = unitOfWork;
 	private readonly IPendingIntegrationEvents _pendingIntegrationEvents = pendingIntegrationEvents;
 	private readonly IEventSchedulerTrigger _schedulerTrigger = schedulerTrigger;
+	private readonly IServiceProvider? _serviceProvider = serviceProvider;
 
 	/// <inheritdoc />
 	public async Task<TAggregate> ReadAsync(
@@ -112,14 +114,17 @@ public sealed partial class AggregateStore<TAggregate>(
 		CancellationToken cancellationToken)
 	{
 		IReadOnlyCollection<IDomainEvent> pending = aggregate.GetUncommittedEvents();
-		if (pending.Count == 0 && integrationEvents.Length == 0 && _pendingIntegrationEvents.Snapshot().Count == 0)
+
+		// The integration events queued before this append are carried by it; those the domain consumers add while it
+		// publishes are recreated by a retry, so a failed attempt discards them and puts back only the carried ones.
+		IIntegrationEvent[] carried = [.. _pendingIntegrationEvents.Drain()];
+		if (pending.Count == 0 && integrationEvents.Length == 0 && carried.Length == 0)
 		{
 			return AppendResult.Empty;
 		}
 
 		IDomainEvent[] enriched = [.. pending.Select(_eventEnricher.Enrich)];
 		long expectedVersion = aggregate.ExpectedStreamVersion;
-		IIntegrationEvent[] drained = [];
 
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
@@ -140,17 +145,23 @@ public sealed partial class AggregateStore<TAggregate>(
 
 					await AppendSnapshotIfDueAsync(aggregate, expectedVersion, cancellationToken).ConfigureAwait(false);
 
-					foreach (IDomainEvent enrichedEvent in enriched)
+					// The consumers run in this store's scope, so that what they queue lands in this transaction; without an
+					// ambient request scope they would get a scope of their own.
+					using (RequestScopeAccessor.Current is null && _serviceProvider is not null
+						? RequestScopeAccessor.BeginScope(_serviceProvider)
+						: null)
 					{
-						await _publisher
-							.PublishAsync(enrichedEvent, cancellationToken)
-							.ConfigureAwait(false);
+						foreach (IDomainEvent enrichedEvent in enriched)
+						{
+							await _publisher
+								.PublishAsync(enrichedEvent, cancellationToken)
+								.ConfigureAwait(false);
+						}
 					}
 				}
 
 				// Drained after publishing: integration events added by domain consumers belong to this transaction.
-				drained = [.. _pendingIntegrationEvents.Drain()];
-				IIntegrationEvent[] outgoing = [.. integrationEvents, .. drained];
+				IIntegrationEvent[] outgoing = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
 				if (outgoing.Length > 0)
 				{
 					await _outboxStore
@@ -173,11 +184,12 @@ public sealed partial class AggregateStore<TAggregate>(
 			}
 			catch
 			{
-				// The aggregate keeps its uncommitted events and the drained integration events go back: a retry resends
-				// everything.
-				if (drained.Length > 0)
+				// The aggregate keeps its uncommitted events and the carried integration events go back; those the consumers
+				// added are dropped, a retry publishes again and they add them again.
+				_ = _pendingIntegrationEvents.Drain().Count();
+				if (carried.Length > 0)
 				{
-					_pendingIntegrationEvents.AddRange(drained);
+					_pendingIntegrationEvents.AddRange(carried);
 				}
 
 				// A cancelled operation must still roll back.
@@ -276,6 +288,14 @@ public sealed partial class AggregateStore<TAggregate>(
 		{
 			throw new InvalidOperationException(
 				$"Latest snapshot for aggregate '{streamId}' is not an ISnapshotEvent.");
+		}
+
+		// A snapshot whose stream version is unknown (written by a converter that predates it) cannot say where the tail
+		// starts: the stream is replayed in full rather than applying events twice.
+		if (snapshot.StreamVersion < 0)
+		{
+			return await ReadFullStreamAsync(streamId, cancellationToken)
+				.ConfigureAwait(false);
 		}
 
 		TAggregate aggregate = TAggregate.Create(CreateArgs.Empty);

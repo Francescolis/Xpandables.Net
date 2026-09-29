@@ -149,7 +149,12 @@ public abstract class Aggregate : IAggregate
 	public void AppendVersioningEvent(IDomainEvent @event)
 	{
 		ArgumentNullException.ThrowIfNull(@event);
-		ThrowIfReplaying();
+
+		// Replaying runs the handlers again: an event a handler raised is already in the history, in order.
+		if (_replaying)
+		{
+			return;
+		}
 
 		long nextStreamVersion = StreamVersion + 1;
 
@@ -180,7 +185,10 @@ public abstract class Aggregate : IAggregate
 		where TEvent : notnull, IDomainEvent
 	{
 		ArgumentNullException.ThrowIfNull(eventFactory);
-		ThrowIfReplaying();
+		if (_replaying)
+		{
+			return;
+		}
 		AppendVersioningEvent(eventFactory(StreamVersion + 1));
 	}
 
@@ -257,14 +265,6 @@ public abstract class Aggregate : IAggregate
 			StreamVersion = previousVersion;
 			StreamId = previousId;
 			throw;
-		}
-	}
-
-	private void ThrowIfReplaying()
-	{
-		if (_replaying)
-		{
-			throw new InvalidOperationException("Events cannot be appended while the aggregate replays its history.");
 		}
 	}
 

@@ -86,31 +86,65 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | A custom entity given to `AddXEventStore<,>()`, `AddXOutboxStore<>()`, `AddXInboxStore<>()` | Mark it `[DataRecord]` |
 | SQLite tables created by the 10.0 `SqliteEventTableScripts` | Default `Sequence` to 0; add `EventName` to the inbox table; attach the database as `Event` |
 
-Existing event tables (created by the 10.0 scripts) need these changes:
+Existing event tables (created by the 10.0 scripts) need these changes. Back up first; run each block once.
 
 ```sql
--- SQL Server
+-- SQL Server. The 10.0 script's default table names were DomainEvents/InboxEvents/OutboxEvents/SnapshotEvents:
+-- rename them to the entities' names (skip for tables created with explicit names that already match).
+EXEC sp_rename '[Event].[DomainEvents]', 'EventDomain';
+EXEC sp_rename '[Event].[InboxEvents]', 'EventInbox';
+EXEC sp_rename '[Event].[OutboxEvents]', 'EventOutbox';
+EXEC sp_rename '[Event].[SnapshotEvents]', 'EventSnapshot';
 ALTER TABLE [Event].[EventSnapshot] ADD [StreamVersion] BIGINT NOT NULL CONSTRAINT DF_EventSnapshot_StreamVersion DEFAULT 0;
-ALTER TABLE [Event].[EventDomain] ALTER COLUMN [CorrelationId] NVARCHAR(100) NULL;  -- same for CausationId, and in every event table
-ALTER TABLE [Event].[EventDomain] ALTER COLUMN [EventName] NVARCHAR(500) NOT NULL;  -- every event table
+-- every event table: CausationId/CorrelationId NVARCHAR(100), EventName NVARCHAR(500)
+ALTER TABLE [Event].[EventDomain] ALTER COLUMN [CausationId] NVARCHAR(100) NULL;
+ALTER TABLE [Event].[EventDomain] ALTER COLUMN [CorrelationId] NVARCHAR(100) NULL;
+ALTER TABLE [Event].[EventDomain] ALTER COLUMN [EventName] NVARCHAR(500) NOT NULL;
+DROP INDEX [IX_DomainEvents_StreamName] ON [Event].[EventDomain];  -- the index on the column being widened (its 10.0 name)
 ALTER TABLE [Event].[EventDomain] ALTER COLUMN [StreamName] NVARCHAR(500) NOT NULL;
-ALTER TABLE [Event].[EventInbox] ALTER COLUMN [Consumer] NVARCHAR(500) NOT NULL;
--- inbox key: drop the primary key on KeyId (its generated name: SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID('[Event].[EventInbox]')),
--- then: ALTER TABLE [Event].[EventInbox] ADD CONSTRAINT [PK_EventInbox] PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer]);
+CREATE INDEX [IX_EventDomain_StreamName] ON [Event].[EventDomain] ([StreamName]);
+ALTER TABLE [Event].[EventInbox] ALTER COLUMN [Consumer] NVARCHAR(500) NOT NULL;  -- after dropping the unique index below
+-- inbox key: drop the unique (KeyId, Consumer) index and the primary key on KeyId, then key the table per consumer
+DROP INDEX [IX_InboxEvents_EventId_Consumer_Unique] ON [Event].[EventInbox];
+DECLARE @pk sysname = (SELECT name FROM sys.key_constraints WHERE type = 'PK' AND parent_object_id = OBJECT_ID('[Event].[EventInbox]'));
+EXEC('ALTER TABLE [Event].[EventInbox] DROP CONSTRAINT [' + @pk + ']');
+ALTER TABLE [Event].[EventInbox] ADD CONSTRAINT [PK_EventInbox] PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer]);
 DELETE FROM [Event].[EventSnapshot];  -- their memento was never written
 
 -- PostgreSQL
 ALTER TABLE "Event"."EventSnapshot" ADD COLUMN "StreamVersion" BIGINT NOT NULL DEFAULT 0;
-ALTER TABLE "Event"."EventDomain" ALTER COLUMN "CreatedOn" TYPE TIMESTAMPTZ USING "CreatedOn" AT TIME ZONE 'UTC';  -- every date column of every table
-ALTER TABLE "Event"."EventDomain" ALTER COLUMN "CorrelationId" TYPE VARCHAR(100);  -- CausationId; EventName/StreamName/Consumer VARCHAR(500)
+-- every date column of every table (CreatedOn, UpdatedOn, DeletedOn, NextAttemptOn):
+ALTER TABLE "Event"."EventDomain" ALTER COLUMN "CreatedOn" TYPE TIMESTAMPTZ USING "CreatedOn" AT TIME ZONE 'UTC';
+-- every event table: CausationId/CorrelationId VARCHAR(100), EventName VARCHAR(500); StreamName, Consumer VARCHAR(500)
+ALTER TABLE "Event"."EventDomain" ALTER COLUMN "CorrelationId" TYPE VARCHAR(100);
+DROP INDEX IF EXISTS "Event"."IX_EventInbox_EventId_Consumer_Unique";
 ALTER TABLE "Event"."EventInbox" DROP CONSTRAINT "EventInbox_pkey", ADD PRIMARY KEY ("KeyId", "Consumer");
 DELETE FROM "Event"."EventSnapshot";
 
--- SQLite (tables without schema, in the database attached as "Event")
+-- SQLite (the tables live in the database attached as "Event"; run this connected to that database).
+-- SQLite cannot change a primary key: rebuild the inbox. Renaming keeps its trigger and indexes attached under their old
+-- names, which would stop the script from creating the new ones: drop them first.
+DROP TRIGGER IF EXISTS "TR_EventInbox_Sequence";
+DROP INDEX IF EXISTS "IX_EventInbox_EventId_Consumer_Unique";
+DROP INDEX IF EXISTS "IX_EventInbox_ClaimId";
+DROP INDEX IF EXISTS "IX_EventInbox_Processing";
+DROP INDEX IF EXISTS "IX_EventInbox_Retry";
+DROP INDEX IF EXISTS "IX_EventInbox_Status_NextAttemptOn";
+DROP INDEX IF EXISTS "IX_EventInbox_Sequence";
+ALTER TABLE "EventInbox" RENAME TO "EventInbox_10_0";
+-- now run SqliteEventTableScripts.GetCreateAllTablesScript() (it creates the new EventInbox, its trigger and indexes), then:
+INSERT INTO "EventInbox" ("KeyId", "ErrorMessage", "AttemptCount", "NextAttemptOn", "ClaimId", "Consumer", "Status",
+    "CausationId", "CorrelationId", "CreatedOn", "UpdatedOn", "DeletedOn", "EventName", "Sequence")
+SELECT "KeyId", "ErrorMessage", "AttemptCount", "NextAttemptOn", "ClaimId", "Consumer", "Status",
+    "CausationId", "CorrelationId", "CreatedOn", "UpdatedOn", "DeletedOn", '', "Sequence" FROM "EventInbox_10_0";
+DROP TABLE "EventInbox_10_0";
 ALTER TABLE "EventSnapshot" ADD COLUMN "StreamVersion" INTEGER NOT NULL DEFAULT 0;
--- the inbox key cannot be altered in SQLite: create the new "EventInbox" table from the script, copy the rows, drop the old one
 DELETE FROM "EventSnapshot";
 ```
+
+Integration events queued before a failed `AggregateStore` append stay queued for the retry; a custom `IAggregate`
+(not derived from `Aggregate`) must return the persisted version from `ExpectedStreamVersion` and set its identity and
+version in `Restore`.
 
 ```csharp
 // before

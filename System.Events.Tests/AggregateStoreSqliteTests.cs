@@ -149,7 +149,83 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		Assert.Equal(1, read.Restores);
 	}
 
-	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false) =>
+	[Fact]
+	public async Task Append_ConsumerAddedIntegrationEvent_IsWrittenOnceAfterARetry()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(1), addPendingFromConsumer: true, pendingBeforeThrowing: true);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			session.Pending.Add(new InboxProbeEvent());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => session.Store.AppendAsync(counter));
+			await session.Store.AppendAsync(counter);
+		}
+
+		// The caller's event once, and the consumer's event once: the first attempt's copy was discarded.
+		Assert.Equal(2, (await DequeueAsync(provider)).Count);
+	}
+
+	[Fact]
+	public async Task SoftDeletedAggregate_IsNotRestoredFromItsSnapshot()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 1);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+		counter.Increment(id);
+
+		await using Session session = new(provider);
+		await session.Store.AppendAsync(counter);
+		await session.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
+
+		Assert.Null(await session.Events.GetLatestSnapshotAsync(id));
+		await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(() => session.Store.ReadAsync(id));
+	}
+
+	[Fact]
+	public async Task SnapshotWithoutAStreamVersion_FallsBackToAFullReplay()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 1000);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+		counter.Increment(id);
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(counter);
+
+			// As a converter written before the StreamVersion column would build it: the version is unknown.
+			await session.Events.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, Memento = new CounterMemento(3) });
+		}
+
+		await using Session reader = new(provider);
+		SnapshotCounter read = await reader.Store.ReadAsync(id);
+		Assert.Equal(3, read.Count);
+		Assert.Equal(2, read.StreamVersion);
+	}
+
+	[Fact]
+	public async Task Append_WithoutAnAmbientScope_KeepsConsumerAddedIntegrationEvents()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), addPendingFromConsumer: true);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<IAggregateStore<SnapshotCounter>>().AppendAsync(counter);
+		}
+
+		Assert.Single(await DequeueAsync(provider));
+	}
+
+	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false, bool pendingBeforeThrowing = false) =>
 		_database.CreateProvider(
 			types: new Dictionary<string, Type>
 			{
@@ -165,8 +241,13 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 				services.AddXDomainEventEnricher();
 				services.AddXPendingIntegrationEvents();
 				services.AddXEventPublisher();
+				if (pendingBeforeThrowing)
+				{
+					services.AddXEventConsumer<CounterIncremented, PendingAddingConsumer>(factory: null);
+				}
+
 				services.AddXEventConsumer<CounterIncremented, ThrowingCounterConsumer>(factory: null);
-				if (addPendingFromConsumer)
+				if (addPendingFromConsumer && !pendingBeforeThrowing)
 				{
 					services.AddXEventConsumer<CounterIncremented, PendingAddingConsumer>(factory: null);
 				}

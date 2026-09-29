@@ -38,9 +38,9 @@ public interface ISnapshotEvent : IEvent
 
 	/// <summary>
 	/// Gets the version of the owner's stream the snapshot was taken at: the stream is read after it when the snapshot
-	/// is restored.
+	/// is restored; <c>-1</c> when unknown (the stream is then replayed in full).
 	/// </summary>
-	long StreamVersion => 0;
+	long StreamVersion => -1;
 
 	/// <summary>
 	/// Associates the specified owner identifier with the snapshot event.
@@ -65,7 +65,7 @@ public sealed record SnapshotEvent : EventBase, ISnapshotEvent
 	public required Guid OwnerId { get; init; }
 
 	/// <inheritdoc />
-	public long StreamVersion { get; init; }
+	public long StreamVersion { get; init; } = -1;
 
 	/// <inheritdoc />
 	public ISnapshotEvent WithOwnerId(Guid ownerId) => this with { OwnerId = ownerId };

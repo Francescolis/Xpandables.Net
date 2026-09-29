@@ -845,18 +845,24 @@ same names, it binds the paged overload.
   scheduler is signalled only when outbox rows were written.
 - A snapshot is taken when an append crosses a multiple of `SnapshotFrequency` events (before: only when the last
   version was a multiple); `SnapshotFrequency <= 0` disables snapshots (before: `DivideByZeroException` in every append).
-- An event appended from an event handler gets the next version, after the event being handled; appending while the
-  aggregate replays its history throws `InvalidOperationException`; a handler that throws takes back its event.
+- An event appended from an event handler gets the next version, after the event being handled; while the aggregate
+  replays its history such appends are skipped (the raised event is already in the history); a handler that throws takes
+  back its event. Integration events queued before an append go back to the buffer when it fails; those the domain
+  consumers added are dropped (a retry publishes again and they add them again).
 - `IAggregate.ExpectedStreamVersion` is the persisted version (before: the in-memory version, uncommitted events
   included). Reading from a snapshot sets the aggregate's `StreamId` and `StreamVersion` from the snapshot (an
   `Aggregate`'s `Restore` only rebuilds state).
 
-**Migration.** None for callers; an aggregate whose `Restore` set `StreamVersion` itself can drop that code.
+**Migration.** None for callers of `Aggregate`. A custom `IAggregate` implementation (not derived from `Aggregate`) must
+return the persisted version from `ExpectedStreamVersion` (the store no longer computes `StreamVersion - pending`), and,
+as an `IOriginator`, set its identity and `StreamVersion` in `Restore`. Without an ambient request scope the store now
+runs the domain consumers in its own scope (they used to be resolved from the root provider).
 
 ### Snapshots persist the memento by its own type (Xpandables.Events)
 
 The snapshot row stores the memento serialized by its runtime type, under its `[CacheType]` name (else its type name),
-and a new `StreamVersion` column; `ISnapshotEvent`/`SnapshotEvent` gain `StreamVersion`. Before, the memento (declared
+and a new `StreamVersion` column; `ISnapshotEvent`/`SnapshotEvent` gain `StreamVersion` (`-1`, unknown, by default: such a
+snapshot is ignored and the stream replayed in full). A soft delete also hides the stream's snapshots. Before, the memento (declared
 `IMemento`) was written as `{}` and every read of a snapshotted aggregate failed.
 
 **Migration.** Mark memento types `[CacheType]` and add them to the JSON serializer context; add the `StreamVersion`

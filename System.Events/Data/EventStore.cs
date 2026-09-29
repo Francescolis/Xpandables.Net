@@ -159,6 +159,19 @@ public sealed class EventStore<
 			await _domainRepository
 				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
+
+			// A visible snapshot would restore the deleted aggregate.
+			DataQuery<TDataEventSnapshot, TDataEventSnapshot> snapshots = DataQuery
+				.For<TDataEventSnapshot>()
+				.Where(e => e.OwnerId == request.StreamId)
+				.Build();
+			DataUpdater<TDataEventSnapshot> hideSnapshots = DataUpdater
+				.For<TDataEventSnapshot>()
+				.SetProperty(e => e.Status, DeletedStatus)
+				.SetProperty(e => e.DeletedOn, DateTime.UtcNow);
+			await _snapshotRepository
+				.UpdateAsync(snapshots, hideSnapshots, cancellationToken)
+				.ConfigureAwait(false);
 		}
 	}
 

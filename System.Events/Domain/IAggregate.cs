@@ -40,7 +40,7 @@ public interface IAggregate : IEventSourcing
     string StreamName { get; }
 
     /// <summary>
-    /// Current persisted version of the stream (-1 if new stream is also acceptable, here 0-based).
+    /// The version of the aggregate's last event, uncommitted events included (0-based; -1 for a new aggregate).
     /// </summary>
     long StreamVersion { get; }
 
@@ -55,7 +55,10 @@ public interface IAggregate : IEventSourcing
     bool IsEmpty { get; }
 
     /// <summary>
-    /// Expected version for optimistic concurrency.
+    /// The persisted version: the version of the last event loaded from the store or committed (-1 for a new
+    /// aggregate). <c>AggregateStore</c> appends the uncommitted events with it as the expected version.
     /// </summary>
+    /// <remarks>An implementation that is not an <c>Aggregate</c> must track it itself, and, as an <c>IOriginator</c>,
+    /// must set its identity and <see cref="StreamVersion"/> in <c>Restore</c>.</remarks>
     long ExpectedStreamVersion { get; }
 }

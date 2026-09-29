@@ -34,7 +34,7 @@ public sealed class DataEventSnapshot : DataEvent, IDataEventSnapshot
 
 	/// <summary>Gets the version of the owner's stream the snapshot was taken at.</summary>
 	[Column("StreamVersion")]
-	public long StreamVersion { get; init; }
+	public long StreamVersion { get; init; } = -1;
 
 	/// <inheritdoc />
 	[Column("EventData")]
