@@ -1,0 +1,126 @@
+﻿using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace System.AsyncPaged.Tests;
+
+/// <summary>
+/// The views returned by <c>WithStrategy</c> on a factory-based enumerable share one factory call and apply their own
+/// strategy (System.AsyncPaged re-review).
+/// </summary>
+public sealed class FactoryViewTests
+{
+	private static IAsyncPagedEnumerable<int> Items(PaginationStrategy strategy = PaginationStrategy.Manual) =>
+		AsyncPagedEnumerable.Create(new[] { 1, 2, 3 }.ToAsyncEnumerable(), static _ => new ValueTask<Pagination>(Pagination.FromTotalCount(3)), strategy);
+
+	private sealed class CountingFactory(Func<IAsyncPagedEnumerable<int>> create)
+	{
+		private int _calls;
+
+		public int Calls => Volatile.Read(ref _calls);
+
+		public ValueTask<IAsyncPagedEnumerable<int>> Invoke(CancellationToken cancellationToken)
+		{
+			_ = Interlocked.Increment(ref _calls);
+			return new ValueTask<IAsyncPagedEnumerable<int>>(create());
+		}
+	}
+
+	[Fact]
+	public async Task TwoViews_OneFactoryCall()
+	{
+		var factory = new CountingFactory(static () => Items());
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(factory.Invoke);
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+
+		_ = await root.GetPaginationAsync();
+		int[] items = await view.ToArrayAsync();
+
+		Assert.Equal([1, 2, 3], items);
+		Assert.Equal(1, factory.Calls);
+	}
+
+	[Fact]
+	public async Task View_AppliesItsStrategy()
+	{
+		IAsyncPagedEnumerable<int> view = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items()))
+			.WithStrategy(PaginationStrategy.PerItem);
+
+		await using IAsyncPagedEnumerator<int> enumerator = view.GetAsyncEnumerator();
+		Assert.True(await enumerator.MoveNextAsync());
+
+		Assert.Equal(PaginationStrategy.PerItem, enumerator.Strategy);
+	}
+
+	[Fact]
+	public async Task Root_KeepsTheInnerStrategy()
+	{
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items(PaginationStrategy.PerPage)));
+
+		await using IAsyncPagedEnumerator<int> enumerator = root.GetAsyncEnumerator();
+		Assert.True(await enumerator.MoveNextAsync());
+
+		Assert.Equal(PaginationStrategy.PerPage, enumerator.Strategy);
+	}
+
+	[Fact]
+	public async Task ConcurrentFirstUse_OneFactoryCall()
+	{
+		var factory = new CountingFactory(static () => Items());
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(factory.Invoke);
+		IAsyncPagedEnumerable<int>[] views = [root, .. Enumerable.Range(0, 9).Select(i => root.WithStrategy(i % 2 == 0 ? PaginationStrategy.PerItem : PaginationStrategy.PerPage))];
+
+		_ = await Task.WhenAll(views.Select(view => Task.Run(() => view.GetPaginationAsync())));
+
+		Assert.Equal(1, factory.Calls);
+	}
+
+	[Fact]
+	public async Task DisposedView_OtherViewThrows()
+	{
+		var inner = new TrackingPagedSource<int>([1, 2, 3]);
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(_ => new ValueTask<IAsyncPagedEnumerable<int>>(inner));
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+		_ = await view.GetPaginationAsync();
+
+		await view.DisposeAsync();
+
+		Assert.Equal(1, inner.DisposeCount);
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(() => root.GetPaginationAsync());
+	}
+
+	[Fact]
+	public async Task HttpContent_TwoViews_ReadOnce()
+	{
+		using var buffer = new MemoryStream();
+		await JsonSerializer.SerializeAsyncPaged(buffer, Items(), TestItemJsonContext.Default.Int32);
+		using var content = new StreamContent(new ForwardOnlyStream(buffer.ToArray()));
+
+		IAsyncPagedEnumerable<int> root = content.ReadFromJsonAsAsyncPagedEnumerable(TestItemJsonContext.Default.Int32);
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+
+		Pagination pagination = await root.GetPaginationAsync();
+		int[] items = await view.ToArrayAsync();
+
+		Assert.Equal(3, pagination.TotalCount);
+		Assert.Equal([1, 2, 3], items);
+	}
+
+	/// <summary>A stream that can be read once, front to back: a second reader finds it exhausted.</summary>
+	private sealed class ForwardOnlyStream(byte[] data) : MemoryStream(data)
+	{
+		public override bool CanSeek => false;
+
+		public override long Seek(long offset, SeekOrigin loc) => throw new NotSupportedException();
+
+		public override long Position
+		{
+			get => base.Position;
+			set => throw new NotSupportedException();
+		}
+	}
+}

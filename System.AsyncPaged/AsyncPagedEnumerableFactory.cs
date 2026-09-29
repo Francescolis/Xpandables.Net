@@ -109,8 +109,9 @@ public static class AsyncPagedEnumerable
     /// Creates a new asynchronous paged enumerable using the specified factory and pagination strategy.
     /// </summary>
     /// <remarks>Use this method to construct an <see cref="IAsyncPagedEnumerable{T}"/> when you need to defer creation or
-    /// customize pagination behavior. The factory function is invoked each time enumeration begins, allowing for fresh
-    /// state or context per enumeration.</remarks>
+    /// customize pagination behavior. The factory function is invoked once, on first use (enumeration or a pagination
+    /// request) by the returned enumerable or any view <c>WithStrategy</c> returns, and its result is shared by all of them;
+    /// disposing any of them disposes it.</remarks>
     /// <typeparam name="T">The type of the elements in the paged enumerable.</typeparam>
     /// <param name="factory">A factory function that, given a cancellation token, returns a task that produces an asynchronous paged
     /// enumerable of type T. Cannot be null.</param>

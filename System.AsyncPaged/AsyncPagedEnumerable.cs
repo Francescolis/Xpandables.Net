@@ -621,26 +621,32 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 /// Provides an asynchronously paged enumerable that uses a factory function to lazily initialize the underlying
 /// enumerable sequence.
 /// </summary>
-/// <remarks>The factory function is invoked once when enumeration begins or when pagination information is first
-/// requested. Initialization is thread-safe and the result is cached for subsequent operations.</remarks>
+/// <remarks>The factory is invoked once, on first use by any view — the first enumeration or pagination request — and
+/// its result is shared by every view returned by <see cref="WithStrategy"/>: an HTTP response body behind it is read
+/// once. A view enumerates the shared sequence with its own strategy; this instance enumerates it with the sequence's
+/// own. Disposing any view disposes the shared sequence. Initialization is thread-safe.</remarks>
 /// <typeparam name="T">The type of elements in the enumerable sequence.</typeparam>
 public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, IDisposable
 {
-	private readonly Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> _factory;
+	private readonly Source _source;
 	private readonly PaginationStrategy _strategy;
-	private readonly SemaphoreSlim _initializationLock = new(1, 1);
-	private int _disposed;
-	private IAsyncPagedEnumerable<T>? _inner;
-	private Pagination _pagination = Pagination.Empty;
-	private volatile bool _initialized;
+
+	// Null for the enumerable Create(factory) returns, which enumerates the inner sequence as it is; the requested
+	// strategy for a view returned by WithStrategy.
+	private readonly PaginationStrategy? _override;
 
 	internal AsyncPagedFactoryEnumerable(
 		Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory,
 		PaginationStrategy strategy)
+		: this(new Source(factory ?? throw new ArgumentNullException(nameof(factory))), strategy, strategyOverride: null)
 	{
-		ArgumentNullException.ThrowIfNull(factory);
-		_factory = factory;
+	}
+
+	private AsyncPagedFactoryEnumerable(Source source, PaginationStrategy strategy, PaginationStrategy? strategyOverride)
+	{
+		_source = source;
 		_strategy = strategy;
+		_override = strategyOverride;
 	}
 
 	/// <inheritdoc/>
@@ -650,79 +656,87 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 	/// <inheritdoc/>
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
-		if (_initialized)
+		IAsyncPagedEnumerable<T> inner = await _source.GetInnerAsync(cancellationToken).ConfigureAwait(false);
+		return await ViewOf(inner).GetPaginationAsync(cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>The view shares this instance's factory call and sequence, and enumerates it with <paramref name="strategy"/>.</remarks>
+	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
+		_override == strategy ? this : new AsyncPagedFactoryEnumerable<T>(_source, strategy, strategy);
+
+	/// <inheritdoc/>
+	/// <remarks>Disposes the sequence shared by every view.</remarks>
+	public void Dispose() => _source.Dispose();
+
+	/// <inheritdoc/>
+	/// <remarks>Disposes the sequence shared by every view.</remarks>
+	public ValueTask DisposeAsync() => _source.DisposeAsync();
+
+	private IAsyncPagedEnumerable<T> ViewOf(IAsyncPagedEnumerable<T> inner) =>
+		_override is { } strategy ? inner.WithStrategy(strategy) : inner;
+
+	/// <summary>The factory call and the sequence it produced, shared by an enumerable and its views.</summary>
+	private sealed class Source(Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory) : IDisposable, IAsyncDisposable
+	{
+		private readonly SemaphoreSlim _initializationLock = new(1, 1);
+		private IAsyncPagedEnumerable<T>? _inner;
+		private int _disposed;
+
+		public async ValueTask<IAsyncPagedEnumerable<T>> GetInnerAsync(CancellationToken cancellationToken)
 		{
-			if (_inner is null)
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+			if (Volatile.Read(ref _inner) is { } ready)
 			{
-				return _pagination;
+				return ready;
 			}
 
-			_pagination = await _inner.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
-			return _pagination;
-		}
-
-		await _initializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-		try
-		{
-			if (!_initialized)
+			await _initializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+			try
 			{
-				_inner = await _factory(cancellationToken).ConfigureAwait(false);
-				_initialized = true;
+				ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+				if (_inner is null)
+				{
+					IAsyncPagedEnumerable<T> created = await factory(cancellationToken).ConfigureAwait(false)
+						?? throw new InvalidOperationException("The factory of the paged enumerable returned null.");
+					Volatile.Write(ref _inner, created);
+				}
+
+				return _inner!;
+			}
+			finally
+			{
+				_ = _initializationLock.Release();
 			}
 		}
-		finally
+
+		public void Dispose()
 		{
-			_initializationLock.Release();
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+
+			// The inner sequence is what actually owns the expensive resource - typically an HTTP response or a
+			// PipeReader over its body.
+			(Volatile.Read(ref _inner) as IDisposable)?.Dispose();
+			_initializationLock.Dispose();
 		}
 
-		if (_inner is null)
+		public async ValueTask DisposeAsync()
 		{
-			return _pagination;
+			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			{
+				return;
+			}
+
+			if (Volatile.Read(ref _inner) is { } inner)
+			{
+				await inner.DisposeAsync().ConfigureAwait(false);
+			}
+
+			_initializationLock.Dispose();
 		}
-
-		_pagination = await _inner.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
-		return _pagination;
-	}
-
-	/// <inheritdoc/>
-	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy)
-	{
-		if (_strategy == strategy)
-		{
-			return this;
-		}
-
-		return new AsyncPagedFactoryEnumerable<T>(_factory, strategy);
-	}
-
-	/// <inheritdoc/>
-	public void Dispose()
-	{
-		if (Interlocked.Exchange(ref _disposed, 1) != 0)
-		{
-			return;
-		}
-
-		// The inner sequence is what actually owns the expensive resource - typically an HTTP response
-		// or a PipeReader over its body. Disposing only the lock leaked one per created sequence.
-		(_inner as IDisposable)?.Dispose();
-		_initializationLock.Dispose();
-	}
-
-	/// <inheritdoc/>
-	public async ValueTask DisposeAsync()
-	{
-		if (Interlocked.Exchange(ref _disposed, 1) != 0)
-		{
-			return;
-		}
-
-		if (_inner is not null)
-		{
-			await _inner.DisposeAsync().ConfigureAwait(false);
-		}
-
-		_initializationLock.Dispose();
 	}
 
 	private sealed class Enumerator(AsyncPagedFactoryEnumerable<T> parent, CancellationToken token) : IAsyncPagedEnumerator<T>
@@ -730,7 +744,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 		[Diagnostics.CodeAnalysis.SuppressMessage(
 			"Usage",
 			"CA2213:Disposable fields should be disposed",
-			Justification = "The enumerator borrows its parent; the parent owns and disposes the inner sequence.")]
+			Justification = "The enumerator borrows its parent; the parent's shared source owns and disposes the inner sequence.")]
 		private readonly AsyncPagedFactoryEnumerable<T> _parent = parent;
 		private readonly CancellationToken _token = token;
 		private IAsyncPagedEnumerator<T>? _inner;
@@ -740,33 +754,19 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public ref readonly Pagination Pagination => ref (_inner is not null ? ref _inner.Pagination : ref _fallbackPagination);
 
-		public PaginationStrategy Strategy => _inner?.Strategy ?? _parent._strategy;
+		public PaginationStrategy Strategy => _inner?.Strategy ?? _parent._override ?? _parent._strategy;
 
 		public async ValueTask<bool> MoveNextAsync()
 		{
 			_token.ThrowIfCancellationRequested();
 
-			if (!_parent._initialized)
+			if (_inner is null)
 			{
-				await _parent._initializationLock.WaitAsync(_token).ConfigureAwait(false);
-				try
-				{
-					if (!_parent._initialized)
-					{
-						_parent._inner = await _parent._factory(_token).ConfigureAwait(false);
-						_parent._initialized = true;
-					}
-				}
-				finally
-				{
-					_parent._initializationLock.Release();
-				}
+				IAsyncPagedEnumerable<T> inner = await _parent._source.GetInnerAsync(_token).ConfigureAwait(false);
+				_inner = _parent.ViewOf(inner).GetAsyncEnumerator(_token);
 			}
 
-			_inner ??= _parent._inner!.GetAsyncEnumerator(_token);
-			bool moved = await _inner.MoveNextAsync().ConfigureAwait(false);
-			_parent._pagination = _inner.Pagination;
-			return moved;
+			return await _inner.MoveNextAsync().ConfigureAwait(false);
 		}
 
 		public async ValueTask DisposeAsync()
