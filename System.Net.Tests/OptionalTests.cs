@@ -8,6 +8,9 @@ namespace System.Net.Tests;
 
 public sealed class OptionalTests
 {
+	// Until the Optional<T> generator runs on this project (Task 2), Optional<string> is registered by hand.
+	static OptionalTests() => OptionalJsonConverters.Register<string>();
+
 	[Fact]
 	public void Default_IsEmpty() => AssertEmpty(default(Optional<string>), "x");
 

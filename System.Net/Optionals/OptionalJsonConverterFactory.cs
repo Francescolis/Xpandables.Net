@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -69,22 +68,18 @@ public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
 
         Type valueType = typeToConvert.GetGenericArguments()[0];
 
-        return CreateKnownConverter(valueType) ?? CreateDynamicConverter(valueType);
+        return CreateKnownConverter(valueType)
+            ?? OptionalJsonConverters.TryCreate(valueType)
+            ?? throw new NotSupportedException(
+                $"'Optional<{valueType.FullName}>' has no JSON converter: reference Xpandables.Net in the project that uses " +
+                $"it so that its converter is generated (or call OptionalJsonConverters.Register<{valueType.Name}>()).");
     }
 
     /// <summary>
-    /// Constructs a converter for the value types covered by <see cref="OptionalJsonContext"/> without
-    /// reflection, returning <see langword="null"/> for anything else.
+    /// Constructs a converter for the value types covered by <see cref="OptionalJsonContext"/>, returning
+    /// <see langword="null"/> for anything else: every other <c>Optional&lt;T&gt;</c> is registered with
+    /// <see cref="OptionalJsonConverters"/> by the code Xpandables.Generators generates in the assembly that uses it.
     /// </summary>
-    /// <remarks>
-    /// Every entry here is a value type. <c>MakeGenericType</c> over a value type argument needs a
-    /// distinct generic instantiation, which NativeAOT can only provide if that instantiation is
-    /// statically reachable — so the reflective path in <see cref="CreateDynamicConverter"/> throws for
-    /// exactly these types unless something else in the program already forced them into existence.
-    /// Naming them here makes them reachable by construction and keeps the common cases off that path.
-    /// Reference types are absent deliberately: they share one canonical instantiation and the reflective
-    /// path handles them correctly under AOT.
-    /// </remarks>
     private static JsonConverter? CreateKnownConverter(Type valueType) =>
         valueType == typeof(int) ? new OptionalJsonConverter<int>()
         : valueType == typeof(long) ? new OptionalJsonConverter<long>()
@@ -99,34 +94,4 @@ public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
         : valueType == typeof(DateTimeOffset) ? new OptionalJsonConverter<DateTimeOffset>()
         : valueType == typeof(Guid) ? new OptionalJsonConverter<Guid>()
         : null;
-
-    /// <summary>
-    /// Constructs a converter reflectively for a value type not covered by <see cref="OptionalJsonContext"/>.
-    /// </summary>
-    /// <exception cref="NotSupportedException">
-    /// The runtime could not build the converter — under NativeAOT this means the
-    /// <c>Optional&lt;T&gt;</c> instantiation was never statically reachable.
-    /// </exception>
-    [UnconditionalSuppressMessage("AOT", "IL3050",
-        Justification = "Reached only for types outside OptionalJsonContext. Reference-type arguments " +
-            "share a canonical instantiation and are safe under AOT; a value-type argument that was never " +
-            "statically reachable throws, and is translated below into a message naming the type and the " +
-            "fix. The failure is therefore diagnosable rather than silent.")]
-    private static JsonConverter CreateDynamicConverter(Type valueType)
-    {
-        try
-        {
-            Type converterType = typeof(OptionalJsonConverter<>).MakeGenericType(valueType);
-            return (JsonConverter)Activator.CreateInstance(converterType)!;
-        }
-        catch (Exception exception) when (exception is PlatformNotSupportedException or NotSupportedException)
-        {
-            throw new NotSupportedException(
-                $"No JSON converter could be constructed for 'Optional<{valueType}>'. Under Native AOT a " +
-                $"converter for a value type has to be statically reachable. Register " +
-                $"'Optional<{valueType}>' with [JsonSerializable] on a source-generated " +
-                $"JsonSerializerContext and add that context to the options' TypeInfoResolverChain.",
-                exception);
-        }
-    }
 }
