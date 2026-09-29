@@ -399,6 +399,8 @@ namespace System.Data
         public static int PagingMarker(int index) { }
         public static void Register<TArgs>(System.Func<TArgs> placeholder, params string[] slotNames)
             where TArgs : System.Data.IDataQueryArgs { }
+        public static void Register<TArgs>(System.Func<TArgs> placeholder, string[] slotNames, bool[] nullableSlots)
+            where TArgs : System.Data.IDataQueryArgs { }
         public static int? ResolvePaging(int? value, System.Collections.Generic.IReadOnlyList<object?> arguments) { }
         public static bool TryGetPagingSlot(int value, out int slot, out int multiplierSlot) { }
         public static bool TryGetSlot(System.Reflection.MemberInfo member, out int index) { }

@@ -353,7 +353,37 @@ public static class DataQueryArgs
 			throw new ArgumentException($"A compiled query supports at most {MaxArity} argument slots; '{typeof(TArgs).Name}' declares {slotNames.Length}.", nameof(slotNames));
 		}
 
-		_registrations[typeof(TArgs)] = new Registration(() => placeholder(), slotNames);
+		_registrations[typeof(TArgs)] = new Registration(() => placeholder(), slotNames, null);
+	}
+
+	/// <summary>
+	/// Registers an argument type with the nullability of each slot, as the <c>[DataQueryArgs]</c> source generator does: a
+	/// slot that can hold <see langword="null"/> compares NULL-safely (<c>IS NULL</c> when bound to null), one that cannot
+	/// compares with a plain <c>=</c>. The generator reads the annotations at compile time, so the SQL does not depend on
+	/// whether the application is trimmed.
+	/// </summary>
+	/// <typeparam name="TArgs">The argument type.</typeparam>
+	/// <param name="placeholder">Builds the placeholder; see <see cref="Register{TArgs}(Func{TArgs}, string[])"/>.</param>
+	/// <param name="slotNames">The property names, in the order <see cref="IDataQueryArgs.ReadSlots"/> returns them.</param>
+	/// <param name="nullableSlots">Whether each slot, in the same order, can hold <see langword="null"/>.</param>
+	public static void Register<TArgs>(Func<TArgs> placeholder, string[] slotNames, bool[] nullableSlots)
+		where TArgs : IDataQueryArgs
+	{
+		ArgumentNullException.ThrowIfNull(placeholder);
+		ArgumentNullException.ThrowIfNull(slotNames);
+		ArgumentNullException.ThrowIfNull(nullableSlots);
+		if (slotNames.Length > MaxArity)
+		{
+			throw new ArgumentException($"A compiled query supports at most {MaxArity} argument slots; '{typeof(TArgs).Name}' declares {slotNames.Length}.", nameof(slotNames));
+		}
+
+		if (nullableSlots.Length != slotNames.Length)
+		{
+			throw new ArgumentException(
+				$"'{typeof(TArgs).Name}' declares {slotNames.Length} slots but {nullableSlots.Length} nullability flags.", nameof(nullableSlots));
+		}
+
+		_registrations[typeof(TArgs)] = new Registration(() => placeholder(), slotNames, nullableSlots);
 	}
 
 	/// <summary>
@@ -382,7 +412,27 @@ public static class DataQueryArgs
 				"with the Xpandables.Generators package referenced, or call DataQueryArgs.Register<T>(placeholder, slotNames).");
 	}
 
-	private sealed record Registration(Func<IDataQueryArgs> Placeholder, string[] SlotNames);
+	private sealed record Registration(Func<IDataQueryArgs> Placeholder, string[] SlotNames, bool[]? NullableSlots);
+
+	/// <summary>
+	/// Returns whether a slot can be bound to <see langword="null"/>: a <see cref="Nullable{T}"/> value, a reference type the
+	/// generator saw annotated <c>?</c> or oblivious, or any reference slot of a generic holder or of a type registered
+	/// without nullability (unknown is nullable: a longer predicate, never a wrong row).
+	/// </summary>
+	internal static bool IsNullableSlot(PropertyInfo property, int index)
+	{
+		Type type = property.PropertyType;
+		if (type.IsValueType)
+		{
+			return Nullable.GetUnderlyingType(type) is not null;
+		}
+
+		return property.DeclaringType is not { } declaring
+			|| IsGenericHolder(declaring)
+			|| !_registrations.TryGetValue(declaring, out Registration? registration)
+			|| registration.NullableSlots is not { } flags
+			|| flags[index];
+	}
 
 	internal static T Placeholder<T>(int index) =>
 		typeof(T) == typeof(int) ? (T)(object)PagingMarker(index) : default!;

@@ -29,6 +29,7 @@ public sealed class DataQueryArgsGeneratorTests
 			{
 				public static int PagingMarker(int index) => int.MinValue + index;
 				public static void Register<TArgs>(System.Func<TArgs> placeholder, params string[] slotNames) where TArgs : IDataQueryArgs { }
+				public static void Register<TArgs>(System.Func<TArgs> placeholder, string[] slotNames, bool[] nullableSlots) where TArgs : IDataQueryArgs { }
 			}
 		}
 		""";
@@ -53,7 +54,7 @@ public sealed class DataQueryArgsGeneratorTests
 		Assert.Contains(
 			"new global::App.ProductFilter(default!, global::System.Data.DataQueryArgs.PagingMarker(1), default!, global::System.Data.DataQueryArgs.PagingMarker(3), global::System.Data.DataQueryArgs.PagingMarker(4)),",
 			output);
-		Assert.Contains("\"MinPrice\", \"CategoryId\", \"NamePart\", \"PageIndex\", \"PageSize\");", output);
+		Assert.Contains("new string[] { \"MinPrice\", \"CategoryId\", \"NamePart\", \"PageIndex\", \"PageSize\" }, new bool[] { false, false, false, false, false });", output);
 		AssertCompiles(source);
 	}
 
@@ -100,8 +101,45 @@ public sealed class DataQueryArgsGeneratorTests
 		Assert.DoesNotContain(": global::System.Data.IDataQueryArgs", output);
 		Assert.DoesNotContain("public object?[] ReadSlots()", output);
 		Assert.Contains("Register<global::App.Filter>", output);
-		Assert.Contains("\"Top\");", output);
+		Assert.Contains("new string[] { \"Top\" }, new bool[] { false });", output);
 		AssertCompiles(source);
+	}
+
+	[Fact]
+	public void EmitsSlotNullability()
+	{
+		const string source = """
+			#nullable enable
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial record Filter(string Name, string? Alias, int? Age, int Count, System.Collections.Generic.List<int>? Ids);
+			""";
+
+		string output = GetGeneratedOutput(source, "App.Filter.DataQueryArgs.g.cs");
+
+		Assert.Contains("new string[] { \"Name\", \"Alias\", \"Age\", \"Count\", \"Ids\" }, new bool[] { false, true, true, false, true });", output);
+		AssertCompiles(source);
+	}
+
+	[Fact]
+	public void ObliviousReferenceSlot_IsNullable()
+	{
+		const string source = """
+			#nullable disable
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial record Filter(string Name);
+			""";
+
+		string output = GetGeneratedOutput(source, "App.Filter.DataQueryArgs.g.cs");
+
+		Assert.Contains("new bool[] { true });", output);
 	}
 
 	[Fact]

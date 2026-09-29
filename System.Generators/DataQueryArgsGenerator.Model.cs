@@ -37,8 +37,11 @@ public sealed partial class DataQueryArgsGenerator
 	/// <summary>A containing type the partial declaration is nested in.</summary>
 	private sealed record ContainerModel(string Keyword, string Name);
 
-	/// <summary>One argument slot: a public readable property, in declaration order.</summary>
-	private sealed record SlotModel(string Name, bool IsInt, int ParameterIndex, bool Settable);
+	/// <summary>
+	/// One argument slot: a public readable property, in declaration order. <paramref name="IsNullable"/> says whether it can
+	/// hold null: a Nullable&lt;T&gt; value, or a reference type not annotated non-null (oblivious counts as nullable).
+	/// </summary>
+	private sealed record SlotModel(string Name, bool IsInt, int ParameterIndex, bool Settable, bool IsNullable);
 
 	/// <summary>A parameter of the constructor the placeholder calls.</summary>
 	private sealed record ParameterModel(string Name, string Type);

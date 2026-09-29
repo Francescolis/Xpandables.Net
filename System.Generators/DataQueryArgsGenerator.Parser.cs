@@ -146,7 +146,13 @@ public sealed partial class DataQueryArgsGenerator
 					diagnostics.Add(DiagnosticInfo.Create(_intPropertyNotMarkable, property.Locations.FirstOrDefault() ?? location, display, property.Name));
 				}
 
-				slotInfos.Add(new SlotModel(property.Name, isInt, parameterIndex, settable));
+				// A Nullable<T> value is nullable; a reference type is nullable unless annotated non-null (oblivious counts as
+				// nullable); an unconstrained type parameter is neither a value nor a reference type, and counts as nullable.
+				bool isNullable = property.Type.IsValueType
+					? property.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+					: !property.Type.IsReferenceType || property.NullableAnnotation != NullableAnnotation.NotAnnotated;
+
+				slotInfos.Add(new SlotModel(property.Name, isInt, parameterIndex, settable, isNullable));
 			}
 
 			bool declaresReadSlots = type.GetMembers("ReadSlots")

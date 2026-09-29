@@ -108,7 +108,9 @@ public sealed partial class DataQueryArgsGenerator
 			}
 
 			sb.AppendLine(",");
-			Indent(sb, indent + 2).Append(string.Join(", ", info.Slots.Items.Select(static s => $"\"{s.Name}\""))).AppendLine(");");
+			Indent(sb, indent + 2)
+				.Append("new string[] { ").Append(string.Join(", ", info.Slots.Items.Select(static s => $"\"{s.Name}\""))).Append(" }, ")
+				.Append("new bool[] { ").Append(string.Join(", ", info.Slots.Items.Select(static s => s.IsNullable ? "true" : "false"))).AppendLine(" });");
 
 			indent--;
 			Indent(sb, indent).AppendLine("}");

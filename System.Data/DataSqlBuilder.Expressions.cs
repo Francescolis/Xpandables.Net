@@ -256,9 +256,8 @@ public partial class DataSqlBuilder
 	}
 
 	/// <summary>
-	/// Returns <see langword="true"/> when <paramref name="operand"/> reads a compiled-query argument slot that can be
-	/// bound to <see langword="null"/>: a <see cref="Nullable{T}"/> slot, a reference-type slot of a generic argument
-	/// holder, or a reference-type slot whose property is not annotated as non-nullable.
+	/// Returns <see langword="true"/> when <paramref name="operand"/> reads a compiled-query argument slot that can be bound
+	/// to <see langword="null"/>, as the generator recorded it (<see cref="DataQueryArgs.IsNullableSlot"/>).
 	/// </summary>
 	private static bool IsNullableArgumentSlot(Expression operand)
 	{
@@ -267,22 +266,9 @@ public partial class DataSqlBuilder
 			operand = convert.Operand;
 		}
 
-		if (operand is not MemberExpression { Member: PropertyInfo property } || !DataQueryArgs.TryGetSlot(property, out _))
-		{
-			return false;
-		}
-
-		Type type = property.PropertyType;
-		if (type.IsValueType)
-		{
-			return Nullable.GetUnderlyingType(type) is not null;
-		}
-
-		// NullabilityInfoContext is off in trimmed applications (it throws unless the feature switch enables it): the
-		// annotation is then unknown, and unknown is treated as nullable - a longer predicate, never a wrong row.
-		return property.DeclaringType is { IsGenericType: true }
-			|| (AppContext.TryGetSwitch("System.Reflection.NullabilityInfoContext.IsSupported", out bool supported) && !supported)
-			|| new NullabilityInfoContext().Create(property).ReadState != NullabilityState.NotNull;
+		return operand is MemberExpression { Member: PropertyInfo property }
+			&& DataQueryArgs.TryGetSlot(property, out int index)
+			&& DataQueryArgs.IsNullableSlot(property, index);
 	}
 
 	/// <summary>
