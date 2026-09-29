@@ -99,6 +99,9 @@ public sealed partial class AggregateStore<TAggregate>(
 			ExpectedVersion = expectedVersion
 		};
 
+		// Inside an outer transaction the rows become visible when its owner commits: the next poll delivers them.
+		bool joined = _unitOfWork.HasActiveTransaction;
+
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
 			.ConfigureAwait(false);
@@ -151,7 +154,7 @@ public sealed partial class AggregateStore<TAggregate>(
 
 				aggregate.MarkEventsAsCommitted();
 
-				if (pendingIntegrationEventsList.Count > 0)
+				if (!joined && pendingIntegrationEventsList.Count > 0)
 				{
 					_schedulerTrigger.Signal();
 				}
@@ -160,8 +163,9 @@ public sealed partial class AggregateStore<TAggregate>(
 			}
 			catch
 			{
+				// A cancelled operation must still roll back.
 				await transaction
-					.RollbackAsync(cancellationToken)
+					.RollbackAsync(CancellationToken.None)
 					.ConfigureAwait(false);
 
 				throw;
@@ -201,6 +205,9 @@ public sealed partial class AggregateStore<TAggregate>(
 			Events = enriched,
 			ExpectedVersion = expectedVersion
 		};
+
+		// Inside an outer transaction the rows become visible when its owner commits: the next poll delivers them.
+		bool joined = _unitOfWork.HasActiveTransaction;
 
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
@@ -255,14 +262,18 @@ public sealed partial class AggregateStore<TAggregate>(
 
 				aggregate.MarkEventsAsCommitted();
 
-				_schedulerTrigger.Signal();
+				if (!joined)
+				{
+					_schedulerTrigger.Signal();
+				}
 
 				return result;
 			}
 			catch
 			{
+				// A cancelled operation must still roll back.
 				await transaction
-					.RollbackAsync(cancellationToken)
+					.RollbackAsync(CancellationToken.None)
 					.ConfigureAwait(false);
 
 				throw;
