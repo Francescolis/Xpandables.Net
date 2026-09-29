@@ -146,8 +146,8 @@ public sealed class PipelineIntegrationTests
 
         services.AddXMediator();
         services.AddXRequestHandler<FullPipelineRequest, string, FullPipelineHandler>();
-        services.AddXCachingBehavior();
-        services.AddXAuthorizationBehavior();
+        services.AddXCachingBehavior<FullPipelineRequest, string>();
+        services.AddXAuthorizationBehavior<FullPipelineRequest, string>();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
 
         ClaimsPrincipal principal = unauthenticated
@@ -184,9 +184,9 @@ public sealed class PipelineIntegrationTests
         });
 
         services.AddXRequestHandler<FullPipelineRequest, string, FullPipelineHandler>();
-        services.AddXExceptionBehavior();
-        services.AddXCachingBehavior();
-        services.AddXAuthorizationBehavior();
+        services.AddXExceptionBehavior<FullPipelineRequest, string>();
+        services.AddXCachingBehavior<FullPipelineRequest, string>();
+        services.AddXAuthorizationBehavior<FullPipelineRequest, string>();
         services.AddXRequestHandlerException<FullPipelineRequest, string, TestExceptionHandler>();
         services.AddXPipelinePreBehavior<FullPipelineRequest, TestPreBehavior>();
         services.AddXPipelinePostBehavior<FullPipelineRequest, string, TestPostBehavior>();
@@ -207,7 +207,7 @@ public sealed class PipelineIntegrationTests
 
         services.AddXMediator();
         services.AddXRequestHandler<CacheOnlyRequest, string, CacheOnlyHandler>();
-        services.AddXCachingBehavior();
+        services.AddXCachingBehavior<CacheOnlyRequest, string>();
         services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
         services.AddSingleton(new HandlerOptions
         {

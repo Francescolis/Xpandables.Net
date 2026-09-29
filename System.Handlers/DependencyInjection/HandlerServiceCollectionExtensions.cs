@@ -18,7 +18,6 @@
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
-using System.Reflection;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -305,28 +304,6 @@ public static class HandlerServiceCollectionExtensions
 		return services;
 	}
 
-	private const string OpenBuiltInMessage =
-		"Registers the built-in behavior as an open generic: under Native AOT the container cannot close it over a value-type "
-		+ "response or item and throws at resolution. Register it per request with the closed overloads "
-		+ "(AddXExceptionBehavior<TRequest, TResponse>() and the like) or the generated AddX{Assembly}Handlers(HandlerBehaviors).";
-
-	/// <summary>
-	/// Adds the authorization pipeline behavior for every void, response, stream and paged request implementing
-	/// <see cref="IAuthorizedRequest"/>, as open generics. A second call adds nothing.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for chaining.</returns>
-	[RequiresDynamicCode(OpenBuiltInMessage)]
-	public static IServiceCollection AddXAuthorizationBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<,>), typeof(AuthorizationBehavior<,>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<>), typeof(AuthorizationBehavior<>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IStreamPipelineBehavior<,>), typeof(StreamAuthorizationBehavior<,>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IStreamPagedPipelineBehavior<,>), typeof(PagedAuthorizationBehavior<,>)));
-		return services;
-	}
-
 	/// <summary>Adds the authorization behavior for the void request <typeparamref name="TRequest"/> (Native AOT safe).</summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <param name="services">The service collection.</param>
@@ -362,27 +339,6 @@ public static class HandlerServiceCollectionExtensions
 		where TRequest : class, IStreamPagedRequest<TResponse>, IAuthorizedRequest =>
 		services.AddBuiltIn(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, PagedAuthorizationBehavior<TRequest, TResponse>>());
 
-	/// <summary>
-	/// Adds the caching pipeline behavior for every void and response request implementing
-	/// <see cref="ICacheableRequest"/>, as open generics, and a memory cache. A second call adds nothing.
-	/// Stream/paged shapes are intentionally skipped because caching conflicts with streaming semantics.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for chaining.</returns>
-	[RequiresDynamicCode(OpenBuiltInMessage)]
-	public static IServiceCollection AddXCachingBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		// CachingBehavior takes an IMemoryCache. Without this, adding the behavior compiled and
-		// registered fine and then failed to resolve on the first request that went through it.
-		services.AddMemoryCache();
-
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<,>), typeof(CachingBehavior<,>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<>), typeof(CachingBehavior<>)));
-		return services;
-	}
-
 	/// <summary>Adds the caching behavior for the void request <typeparamref name="TRequest"/>, and a memory cache (Native AOT safe).</summary>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <param name="services">The service collection.</param>
@@ -406,23 +362,6 @@ public static class HandlerServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.AddMemoryCache();
 		return services.AddBuiltIn(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, CachingBehavior<TRequest, TResponse>>());
-	}
-
-	/// <summary>
-	/// Adds the exception behavior for every void, response, stream and paged request, as open generics. A second call
-	/// adds nothing.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <returns>The service collection for chaining.</returns>
-	[RequiresDynamicCode(OpenBuiltInMessage)]
-	public static IServiceCollection AddXExceptionBehavior(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<,>), typeof(ExceptionBehavior<,>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IPipelineBehavior<>), typeof(ExceptionBehavior<>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IStreamPipelineBehavior<,>), typeof(StreamExceptionBehavior<,>)));
-		services.TryAddEnumerable(ServiceDescriptor.Scoped(typeof(IStreamPagedPipelineBehavior<,>), typeof(PagedExceptionBehavior<,>)));
-		return services;
 	}
 
 	/// <summary>Adds the exception behavior for the void request <typeparamref name="TRequest"/> (Native AOT safe).</summary>
@@ -501,175 +440,6 @@ public static class HandlerServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddEnumerable(descriptor);
 		return services;
-	}
-
-	/// <summary>
-	/// Registers request handlers and exception handlers found in the specified assemblies.
-	/// </summary>
-	/// <remarks>
-	/// <para>Registers every non-abstract, non-generic class implementing <see cref="IRequestHandler{TRequest}"/>,
-	/// <see cref="IRequestHandler{TRequest, TResponse}"/>, <see cref="IStreamRequestHandler{TRequest, TResponse}"/>,
-	/// <see cref="IStreamPagedRequestHandler{TRequest, TResponse}"/>, <see cref="IRequestHandlerException{TRequest}"/> or
-	/// <see cref="IRequestHandlerException{TRequest, TResponse}"/>, once per implemented interface, as scoped services,
-	/// with the resolvers that back the mediator's untyped overloads. A service already registered is kept.</para>
-	/// <para>Without assemblies, the calling assembly is scanned. That assembly is found with
-	/// <see cref="Assembly.GetCallingAssembly"/>, which can return another assembly when the JIT inlines the caller:
-	/// pass the assemblies explicitly.</para>
-	/// </remarks>
-	/// <param name="services">The service collection to add the handlers to.</param>
-	/// <param name="assemblies">The assemblies to scan for handler types. If empty or null, uses the calling assembly.</param>
-	/// <returns>The service collection for chaining.</returns>
-	[RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which handlers are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator instead — it emits the equivalent explicit registrations at compile time.")]
-	[RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Use the Xpandables source generator for AOT applications.")]
-	public static IServiceCollection AddXRequestHandlers(
-		this IServiceCollection services,
-		params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		Scan(services, assembliesArray, HandlerRules);
-		return services;
-	}
-
-	/// <summary>
-	/// Registers pipeline behaviors found in the specified assemblies.
-	/// </summary>
-	/// <remarks>
-	/// <para>Registers every non-abstract class implementing <see cref="IPipelineBehavior{TRequest}"/>,
-	/// <see cref="IPipelineBehavior{TRequest, TResponse}"/>, <see cref="IPipelinePreBehavior{TRequest}"/>,
-	/// <see cref="IPipelinePostBehavior{TRequest}"/>, <see cref="IPipelinePostBehavior{TRequest, TResponse}"/>,
-	/// <see cref="IStreamPipelineBehavior{TRequest, TResponse}"/>, <see cref="IStreamPagedPipelineBehavior{TRequest, TResponse}"/>,
-	/// <see cref="IStreamPipelinePostBehavior{TRequest, TResponse}"/> or <see cref="IStreamPagedPipelinePostBehavior{TRequest, TResponse}"/>,
-	/// once per implemented interface, as scoped services. A generic behavior whose type parameters are the interface's
-	/// (<c>LoggingBehavior&lt;TRequest, TResponse&gt; : IPipelineBehavior&lt;TRequest, TResponse&gt;</c>) is registered
-	/// as an open generic. Scanning twice registers nothing new.</para>
-	/// <para>Without assemblies, the calling assembly is scanned. That assembly is found with
-	/// <see cref="Assembly.GetCallingAssembly"/>, which can return another assembly when the JIT inlines the caller:
-	/// pass the assemblies explicitly.</para>
-	/// </remarks>
-	/// <param name="services">The service collection to add the behaviors to.</param>
-	/// <param name="assemblies">The assemblies to scan for behavior types. If empty or null, uses the calling assembly.</param>
-	/// <returns>The service collection for chaining.</returns>
-	[RequiresUnreferencedCode("Assembly scanning enumerates every type in the given assemblies; the trimmer cannot see which behaviors are used, so they may be removed. For a trim-safe and AOT-safe application, reference the Xpandables source generator or register behaviors explicitly with AddXPipelineBehavior<,,>().")]
-	[RequiresDynamicCode("Assembly scanning closes generic service types over the discovered type arguments at run time, which requires code generation when a response type is a value type. Use the Xpandables source generator or register behaviors explicitly with AddXPipelineBehavior<,,>() for AOT applications.")]
-	public static IServiceCollection AddXPipelineBehaviors(
-		this IServiceCollection services,
-		params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		Scan(services, assembliesArray, BehaviorRules);
-		return services;
-	}
-
-	/// <summary>A scanned service interface: handlers keep the first registration, behaviors accumulate.</summary>
-	private readonly record struct ScanRule(Type Service, bool IsBehavior, Type? Resolver = null);
-
-	private static readonly ScanRule[] HandlerRules =
-	[
-		new(typeof(IRequestHandler<>), IsBehavior: false),
-		new(typeof(IRequestHandler<,>), IsBehavior: false, typeof(RequestResolver<,>)),
-		new(typeof(IStreamRequestHandler<,>), IsBehavior: false, typeof(StreamRequestResolver<,>)),
-		new(typeof(IStreamPagedRequestHandler<,>), IsBehavior: false, typeof(StreamPagedRequestResolver<,>)),
-		new(typeof(IRequestHandlerException<>), IsBehavior: false),
-		new(typeof(IRequestHandlerException<,>), IsBehavior: false),
-	];
-
-	private static readonly ScanRule[] BehaviorRules =
-	[
-		new(typeof(IPipelineBehavior<>), IsBehavior: true),
-		new(typeof(IPipelineBehavior<,>), IsBehavior: true),
-		new(typeof(IPipelinePreBehavior<>), IsBehavior: true),
-		new(typeof(IPipelinePostBehavior<>), IsBehavior: true),
-		new(typeof(IPipelinePostBehavior<,>), IsBehavior: true),
-		new(typeof(IStreamPipelineBehavior<,>), IsBehavior: true),
-		new(typeof(IStreamPipelinePostBehavior<,>), IsBehavior: true),
-		new(typeof(IStreamPagedPipelineBehavior<,>), IsBehavior: true),
-		new(typeof(IStreamPagedPipelinePostBehavior<,>), IsBehavior: true),
-	];
-
-	[RequiresUnreferencedCode("Enumerates the types of the assemblies and registers them by reflection.")]
-	[RequiresDynamicCode("Closes generic resolver types over discovered type arguments.")]
-	private static void Scan(IServiceCollection services, Assembly[] assemblies, ScanRule[] rules)
-	{
-		foreach (Assembly assembly in assemblies)
-		{
-			Type?[] types;
-
-			try
-			{
-				types = assembly.GetTypes();
-			}
-			catch (ReflectionTypeLoadException ex)
-			{
-				types = ex.Types;
-			}
-
-			foreach (Type? type in types)
-			{
-				// Static classes are abstract; interfaces, structs and delegates are not candidates.
-				if (type is not { IsClass: true, IsAbstract: false } || typeof(Delegate).IsAssignableFrom(type))
-				{
-					continue;
-				}
-
-				foreach (Type contract in type.GetInterfaces())
-				{
-					if (!contract.IsGenericType)
-					{
-						continue;
-					}
-
-					Type definition = contract.GetGenericTypeDefinition();
-					int index = Array.FindIndex(rules, rule => rule.Service == definition);
-
-					if (index >= 0)
-					{
-						Register(services, type, contract, definition, rules[index]);
-					}
-				}
-			}
-		}
-	}
-
-	[RequiresUnreferencedCode("Registers a discovered type by reflection.")]
-	[RequiresDynamicCode("Closes a generic resolver type over discovered type arguments.")]
-	private static void Register(IServiceCollection services, Type type, Type contract, Type definition, ScanRule rule)
-	{
-		if (type.IsGenericTypeDefinition)
-		{
-			// Only a behavior that forwards its own type parameters, in order, can be registered open; the container
-			// closes it per request. Anything else (a handler, a partially closed behavior) cannot be registered.
-			if (rule.IsBehavior && contract.GetGenericArguments().SequenceEqual(type.GetGenericArguments()))
-			{
-				services.TryAddEnumerable(ServiceDescriptor.Scoped(definition, type));
-			}
-
-			return;
-		}
-
-		if (contract.ContainsGenericParameters)
-		{
-			return;
-		}
-
-		if (rule.IsBehavior)
-		{
-			services.TryAddEnumerable(ServiceDescriptor.Scoped(contract, type));
-			return;
-		}
-
-		services.TryAdd(ServiceDescriptor.Scoped(contract, type));
-
-		if (rule.Resolver is { } resolver)
-		{
-			services.TryAddEnumerable(
-				ServiceDescriptor.Singleton(typeof(IRequestResolver), resolver.MakeGenericType(contract.GetGenericArguments())));
-		}
 	}
 
 	/// <summary>

@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.Tests;
@@ -76,26 +75,12 @@ public sealed class HandlerOptionsRegistrationTests
     }
 
     [Fact]
-    public void AddXCachingBehavior_RegistersAMemoryCache()
-    {
-        ServiceCollection services = new();
-        services.AddXMediator();
-        services.AddXCachingBehavior();
-
-        using ServiceProvider provider = services.BuildServiceProvider();
-
-        // CachingBehavior takes an IMemoryCache; without this the behavior registered fine and then
-        // failed to resolve on the first request that went through it.
-        Assert.NotNull(provider.GetService<IMemoryCache>());
-    }
-
-    [Fact]
     public void RegisteringTheSameHandlerTwice_StillResolves()
     {
         ServiceCollection services = new();
         services.AddXMediator();
 
-        // Explicit registration plus what an assembly scan would add. Registration now dedupes via
+        // Explicit registration plus what the generated registration adds. Registration now dedupes via
         // TryAddEnumerable, so the duplicate never reaches the resolver map at all.
         services.AddXRequestHandler<DuplicateRequest, string, DuplicateHandler>();
         services.AddXRequestHandler<DuplicateRequest, string, DuplicateHandler>();

@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Handlers.Generated;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -13,19 +14,15 @@ public sealed class RegistrationTests
 	{
 		var services = new ServiceCollection();
 		services.AddXMediator();
-		services.AddXExceptionBehavior();
-		services.AddXExceptionBehavior();
 		services.AddXExceptionBehavior<RegisteredQuery, string>();
 		services.AddXExceptionBehavior<RegisteredQuery, string>();
 		services.AddXRequestHandler<RegisteredQuery, string, RegisteredQueryHandler>();
 		await using ServiceProvider provider = services.BuildServiceProvider();
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
-		IPipelineBehavior<RegisteredQuery, string>[] behaviors = [.. scope.ServiceProvider.GetServices<IPipelineBehavior<RegisteredQuery, string>>()];
-
-		// One open registration and one closed registration: each added once.
-		Assert.Equal(2, behaviors.Length);
-		Assert.All(behaviors, behavior => Assert.IsType<ExceptionBehavior<RegisteredQuery, string>>(behavior));
+		// The closed registration, added twice, is added once.
+		IPipelineBehavior<RegisteredQuery, string> behavior = Assert.Single(scope.ServiceProvider.GetServices<IPipelineBehavior<RegisteredQuery, string>>());
+		Assert.IsType<ExceptionBehavior<RegisteredQuery, string>>(behavior);
 	}
 
 	[Fact]
@@ -58,16 +55,17 @@ public sealed class RegistrationTests
 		Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(Microsoft.Extensions.Caching.Memory.IMemoryCache));
 	}
 
-	[Theory]
-	[InlineData(nameof(HandlerServiceCollectionExtensions.AddXExceptionBehavior))]
-	[InlineData(nameof(HandlerServiceCollectionExtensions.AddXAuthorizationBehavior))]
-	[InlineData(nameof(HandlerServiceCollectionExtensions.AddXCachingBehavior))]
-	public void OpenGenericBuiltIns_AreRequiresDynamicCode(string name)
+	[Fact]
+	public void Library_HasNoTrimmingOrDynamicCodeRequirement()
 	{
-		MethodInfo method = typeof(HandlerServiceCollectionExtensions).GetMethods()
-			.Single(candidate => candidate.Name == name && !candidate.IsGenericMethodDefinition);
+		const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 
-		Assert.NotNull(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+		string[] annotated = [.. typeof(IMediator).Assembly.GetTypes()
+			.SelectMany(type => type.GetMethods(All).Cast<MemberInfo>().Concat(type.GetConstructors(All)))
+			.Where(member => member.IsDefined(typeof(RequiresUnreferencedCodeAttribute)) || member.IsDefined(typeof(RequiresDynamicCodeAttribute)))
+			.Select(member => $"{member.DeclaringType}.{member.Name}")];
+
+		Assert.Empty(annotated);
 	}
 
 	[Fact]
@@ -92,41 +90,15 @@ public sealed class RegistrationTests
 	}
 
 	[Fact]
-	public void Scanning_RegistersOpenGenericBehaviorsAsOpenGenerics()
+	public void GeneratedRegistration_RegistersTheAssemblyHandlers()
 	{
 		var services = new ServiceCollection();
 
-		services.AddXPipelineBehaviors(typeof(RegistrationTests).Assembly);
+		services.AddXSystemHandlersTestsHandlers();
 
 		Assert.Contains(services, descriptor =>
-			descriptor.ServiceType == typeof(IPipelineBehavior<,>) && descriptor.ImplementationType == typeof(ScannedOpenBehavior<,>));
-		Assert.DoesNotContain(services, descriptor => descriptor.ServiceType.ContainsGenericParameters && !descriptor.ServiceType.IsGenericTypeDefinition);
-	}
-
-	[Fact]
-	public void Scanning_RegistersNonSealedClassesAndEveryInterface()
-	{
-		var services = new ServiceCollection();
-
-		services.AddXRequestHandlers(typeof(RegistrationTests).Assembly);
-
-		Assert.Contains(services, descriptor =>
-			descriptor.ServiceType == typeof(IRequestHandler<ScannedQuery, string>) && descriptor.ImplementationType == typeof(ScannedTwoWayHandler));
-		Assert.Contains(services, descriptor =>
-			descriptor.ServiceType == typeof(IRequestHandlerException<ScannedQuery, string>) && descriptor.ImplementationType == typeof(ScannedTwoWayHandler));
-		Assert.DoesNotContain(services, descriptor => descriptor.ImplementationType == typeof(ScannedAbstractHandler));
-	}
-
-	[Fact]
-	public void Scanning_Twice_DoesNotDuplicateBehaviors()
-	{
-		var services = new ServiceCollection();
-
-		services.AddXPipelineBehaviors(typeof(RegistrationTests).Assembly);
-		int once = services.Count;
-		services.AddXPipelineBehaviors(typeof(RegistrationTests).Assembly);
-
-		Assert.Equal(once, services.Count);
+			descriptor.ServiceType == typeof(IRequestHandler<RegisteredQuery, string>) && descriptor.ImplementationType == typeof(RegisteredQueryHandler));
+		Assert.DoesNotContain(services, descriptor => descriptor.ServiceType.ContainsGenericParameters);
 	}
 
 	private static void AssertRegistered<TService, TImplementation>(IServiceCollection services) =>
@@ -183,27 +155,4 @@ public sealed class RegisteredFallback :
 
 	public ValueTask<int> HandleAsync(RegisteredPaged request, Exception exception, CancellationToken cancellationToken = default) =>
 		ValueTask.FromResult(-1);
-}
-
-public sealed class ScannedOpenBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
-	where TRequest : class, IRequest<TResponse>
-{
-	public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> nextHandler, CancellationToken cancellationToken = default) =>
-		nextHandler();
-}
-
-public sealed record ScannedQuery : IRequest<string>;
-
-public class ScannedTwoWayHandler : IRequestHandler<ScannedQuery, string>, IRequestHandlerException<ScannedQuery, string>
-{
-	public ValueTask<string> HandleAsync(ScannedQuery request, CancellationToken cancellationToken = default) =>
-		ValueTask.FromResult("ok");
-
-	public ValueTask<string> HandleAsync(ScannedQuery request, Exception exception, CancellationToken cancellationToken = default) =>
-		ValueTask.FromResult("recovered");
-}
-
-public abstract class ScannedAbstractHandler : IRequestHandler<ScannedQuery, string>
-{
-	public abstract ValueTask<string> HandleAsync(ScannedQuery request, CancellationToken cancellationToken = default);
 }

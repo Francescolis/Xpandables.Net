@@ -555,7 +555,7 @@ public sealed class HandlerSourceGeneratorTests
 	}
 
 	[Fact]
-	public void Parity_ScanningAndGeneratedRegistration_RegisterTheSameServices()
+	public void GeneratedRegistration_RegistersEveryShapeAndClosesOpenBehaviors()
 	{
 		string source = EveryShape + """
 
@@ -568,30 +568,41 @@ public sealed class HandlerSourceGeneratorTests
 		GeneratorRun run = Run(source, "Parity");
 		Assert.Empty(run.Errors);
 		Assembly assembly = Load(run.Compilation);
+		Type Shape(string name) => assembly.GetType($"Shapes.{name}", throwOnError: true)!;
+		Type command = Shape("Command"), query = Shape("Query"), numbers = Shape("Numbers"), pages = Shape("Pages");
 
-		var scanned = new ServiceCollection();
-		scanned.AddXRequestHandlers(assembly);
-		scanned.AddXPipelineBehaviors(assembly);
 		var generated = new ServiceCollection();
 		assembly.GetType("System.Handlers.Generated.ParityHandlerRegistrations", throwOnError: true)!
 			.GetMethod("AddXParityHandlers")!
 			.Invoke(null, [generated, HandlerBehaviors.None]);
 
-		HashSet<(Type, Type?)> expected = [.. scanned.Where(d => !d.ServiceType.IsGenericTypeDefinition).Select(d => (d.ServiceType, d.ImplementationType))];
-		(Type Service, Type Implementation)[] open = [.. scanned.Where(d => d.ServiceType.IsGenericTypeDefinition).Select(d => (d.ServiceType, d.ImplementationType!))];
-		HashSet<(Type, Type?)> closedOpen = [.. generated.Where(d => IsClosedFrom(d, open)).Select(d => (d.ServiceType, d.ImplementationType))];
-		HashSet<(Type, Type?)> actual = [.. generated.Select(d => (d.ServiceType, d.ImplementationType))];
-		actual.ExceptWith(closedOpen);
+		(Type Service, Type Implementation)[] expected =
+		[
+			(typeof(IRequestHandler<>).MakeGenericType(command), Shape("CommandHandler")),
+			(typeof(IRequestHandler<,>).MakeGenericType(query, typeof(string)), Shape("QueryHandler")),
+			(typeof(IStreamRequestHandler<,>).MakeGenericType(numbers, typeof(int)), Shape("NumbersHandler")),
+			(typeof(IStreamPagedRequestHandler<,>).MakeGenericType(pages, typeof(int)), Shape("PagesHandler")),
+			(typeof(IPipelineBehavior<>).MakeGenericType(command), Shape("CommandBehavior")),
+			(typeof(IPipelineBehavior<,>).MakeGenericType(query, typeof(string)), Shape("QueryBehavior")),
+			(typeof(IStreamPipelineBehavior<,>).MakeGenericType(numbers, typeof(int)), Shape("NumbersBehavior")),
+			(typeof(IStreamPagedPipelineBehavior<,>).MakeGenericType(pages, typeof(int)), Shape("PagesBehavior")),
+			(typeof(IPipelinePreBehavior<>).MakeGenericType(query), Shape("QueryPre")),
+			(typeof(IPipelinePreBehavior<>).MakeGenericType(numbers), Shape("NumbersPre")),
+			(typeof(IPipelinePreBehavior<>).MakeGenericType(pages), Shape("PagesPre")),
+			(typeof(IPipelinePostBehavior<>).MakeGenericType(command), Shape("CommandPost")),
+			(typeof(IPipelinePostBehavior<,>).MakeGenericType(query, typeof(string)), Shape("QueryPost")),
+			(typeof(IStreamPipelinePostBehavior<,>).MakeGenericType(numbers, typeof(int)), Shape("NumbersPost")),
+			(typeof(IStreamPagedPipelinePostBehavior<,>).MakeGenericType(pages, typeof(int)), Shape("PagesPost")),
+			(typeof(IRequestHandlerException<>).MakeGenericType(command), Shape("CommandFailure")),
+			(typeof(IRequestHandlerException<,>).MakeGenericType(query, typeof(string)), Shape("QueryFailure")),
+			(typeof(IRequestHandlerException<,>).MakeGenericType(numbers, typeof(int)), Shape("NumbersFailure")),
+			(typeof(IRequestHandlerException<,>).MakeGenericType(pages, typeof(int)), Shape("PagesFailure")),
+			(typeof(IPipelineBehavior<,>).MakeGenericType(query, typeof(string)), Shape("Logging`2").MakeGenericType(query, typeof(string))),
+		];
 
-		Assert.Equal(expected.OrderBy(Describe), actual.OrderBy(Describe));
-		Assert.All(open, o => Assert.Contains(generated, d => IsClosedFrom(d, [o])));
-
-		static bool IsClosedFrom(ServiceDescriptor d, (Type Service, Type Implementation)[] open) =>
-			d.ImplementationType is { IsGenericType: true } implementation
-			&& d.ServiceType.IsGenericType
-			&& open.Any(o => o.Implementation == implementation.GetGenericTypeDefinition() && o.Service == d.ServiceType.GetGenericTypeDefinition());
-
-		static string Describe((Type, Type?) pair) => $"{pair.Item1} -> {pair.Item2}";
+		Assert.All(expected, pair => Assert.Contains(generated, descriptor =>
+			descriptor.ServiceType == pair.Service && descriptor.ImplementationType == pair.Implementation));
+		Assert.DoesNotContain(generated, descriptor => descriptor.ServiceType.ContainsGenericParameters);
 	}
 
 	private static Assembly Load(Compilation compilation)

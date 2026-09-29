@@ -14,9 +14,9 @@ public sealed class PipelineOrderingTests
 		var services = new ServiceCollection();
 		services.AddXMediator();
 		services.AddSingleton<IPipelinePrincipalAccessor>(principal);
-		services.AddXExceptionBehavior();
-		services.AddXCachingBehavior();
-		services.AddXAuthorizationBehavior();
+		services.AddXExceptionBehavior<SecretQuery, string>();
+		services.AddXCachingBehavior<SecretQuery, string>();
+		services.AddXAuthorizationBehavior<SecretQuery, string>();
 		services.AddXRequestHandler<SecretQuery, string, SecretQueryHandler>();
 		await using ServiceProvider provider = services.BuildServiceProvider();
 
@@ -57,8 +57,8 @@ public sealed class PipelineOrderingTests
 		var services = new ServiceCollection();
 		services.AddXMediator();
 		services.AddSingleton<IPipelinePrincipalAccessor>(new SwitchablePrincipalAccessor());
-		services.AddXAuthorizationBehavior();
-		services.AddXExceptionBehavior();
+		services.AddXStreamAuthorizationBehavior<SecretStream, int>();
+		services.AddXStreamExceptionBehavior<SecretStream, int>();
 		services.AddXStreamRequestHandler<SecretStream, int, SecretStreamHandler>();
 		services.AddScoped<IRequestHandlerException<SecretStream, int>, SecretStreamFallback>();
 		await using ServiceProvider provider = services.BuildServiceProvider();
