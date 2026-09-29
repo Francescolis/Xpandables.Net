@@ -640,6 +640,7 @@ namespace System.Data
         public abstract object? GetValueObject(object record, int column);
         public abstract void IncrementVersionObject(object record);
         public abstract object ReadObject(System.Data.Common.DbDataReader reader, System.Data.DataRecordPlan plan);
+        public abstract void SetValueObject(object record, int column, object? value);
     }
     public abstract class DataRecordMetadata<T> : System.Data.DataRecordMetadata
     {
@@ -650,6 +651,8 @@ namespace System.Data
         public override sealed void IncrementVersionObject(object record) { }
         public abstract T Read(System.Data.Common.DbDataReader reader, System.Data.DataRecordPlan plan);
         public override sealed object ReadObject(System.Data.Common.DbDataReader reader, System.Data.DataRecordPlan plan) { }
+        public abstract void SetValue(T record, int column, object? value);
+        public override sealed void SetValueObject(object record, int column, object? value) { }
     }
     public sealed class DataRecordPlan
     {
@@ -660,6 +663,7 @@ namespace System.Data
     }
     public static class DataRecordValue
     {
+        public static T Convert<T>(object? value) { }
         public static T Read<T>(System.Data.Common.DbDataReader reader, int ordinal) { }
         public static T ReadArgument<T>(System.Data.Common.DbDataReader reader, int ordinal, string parameterName) { }
         public static object? ReadObject(System.Data.Common.DbDataReader reader, int ordinal, System.Type type) { }

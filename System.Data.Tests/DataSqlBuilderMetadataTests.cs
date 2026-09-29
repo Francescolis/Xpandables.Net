@@ -32,6 +32,8 @@ public sealed class DataSqlBuilderMetadataTests
 		public override void IncrementVersion(MetaTabled record)
 		{
 		}
+
+		public override void SetValue(MetaTabled record, int column, object? value) => throw new NotSupportedException();
 	}
 
 	[Fact]

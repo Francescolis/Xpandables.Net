@@ -46,6 +46,8 @@ public sealed class DataRecordMetadataTests
 		public override void IncrementVersion(T record)
 		{
 		}
+
+		public override void SetValue(T record, int column, object? value) => throw new NotSupportedException();
 	}
 
 	private static async Task<(SqliteConnection Connection, DbDataReader Reader)> ReadAsync(string select)
@@ -220,5 +222,27 @@ public sealed class DataRecordMetadataTests
 			Assert.Null(DataRecordValue.Read<int?>(reader, 1));
 			Assert.Equal(5m, DataRecordValue.ReadObject(reader, 0, typeof(decimal)));
 		}
+	}
+
+	[DataRecord]
+	public sealed class Numbered
+	{
+		[System.ComponentModel.DataAnnotations.Key]
+		[System.ComponentModel.DataAnnotations.Schema.DatabaseGenerated(System.ComponentModel.DataAnnotations.Schema.DatabaseGeneratedOption.Identity)]
+		public long Id { get; set; }
+
+		public string Name { get; set; } = "";
+	}
+
+	[Fact]
+	public void SetValue_ConvertsAndAssigns()
+	{
+		var numbered = new Numbered();
+
+		DataRecords.Get<Numbered>().SetValue(numbered, 0, 5);
+		Assert.Equal(5L, numbered.Id);
+
+		DataRecords.Get(typeof(Numbered)).SetValueObject(numbered, 0, 6);
+		Assert.Equal(6L, numbered.Id);
 	}
 }

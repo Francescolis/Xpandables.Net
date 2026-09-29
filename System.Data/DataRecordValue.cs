@@ -24,6 +24,13 @@ namespace System.Data;
 /// </summary>
 public static class DataRecordValue
 {
+	/// <summary>Converts a database value to <typeparamref name="T"/>, as a column read converts it.</summary>
+	/// <typeparam name="T">The value type.</typeparam>
+	/// <param name="value">The database value.</param>
+	/// <returns>The value, or the default of <typeparamref name="T"/> for <see langword="null"/> or <see cref="DBNull"/>.</returns>
+	/// <exception cref="InvalidCastException">The value cannot be converted.</exception>
+	public static T Convert<T>(object? value) => DataScalarConverter.Convert<T>(value);
+
 	/// <summary>Reads the column <paramref name="ordinal"/> as <typeparamref name="T"/>.</summary>
 	/// <typeparam name="T">The value type.</typeparam>
 	/// <param name="reader">The reader, positioned on a row.</param>

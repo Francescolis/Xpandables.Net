@@ -37,6 +37,8 @@ public sealed class DataSqlMapperMetadataTests
 		public override void IncrementVersion(SentinelRow record)
 		{
 		}
+
+		public override void SetValue(SentinelRow record, int column, object? value) => throw new NotSupportedException();
 	}
 
 	private static DbDataReader Reader(params (string Name, object Value)[] columns)

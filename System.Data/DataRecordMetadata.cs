@@ -83,6 +83,15 @@ public abstract class DataRecordMetadata
 	/// <summary>Increments the <c>[ConcurrencyCheck]</c> version columns of <paramref name="record"/>.</summary>
 	/// <param name="record">The record.</param>
 	public abstract void IncrementVersionObject(object record);
+
+	/// <summary>
+	/// Sets the database-generated column <paramref name="column"/> (an index in <see cref="Columns"/>) of
+	/// <paramref name="record"/> from a value the database returned; any other column is left unchanged.
+	/// </summary>
+	/// <param name="record">The record.</param>
+	/// <param name="column">The column index.</param>
+	/// <param name="value">The database value, converted to the property type.</param>
+	public abstract void SetValueObject(object record, int column, object? value);
 }
 
 /// <summary>The metadata of the data record <typeparamref name="T"/>. Generated; see <see cref="DataRecordMetadata"/>.</summary>
@@ -121,6 +130,15 @@ public abstract class DataRecordMetadata<T> : DataRecordMetadata
 	/// <param name="record">The record.</param>
 	public abstract void IncrementVersion(T record);
 
+	/// <summary>
+	/// Sets the database-generated column <paramref name="column"/> (an index in <see cref="DataRecordMetadata.Columns"/>)
+	/// of <paramref name="record"/> from a value the database returned; any other column is left unchanged.
+	/// </summary>
+	/// <param name="record">The record.</param>
+	/// <param name="column">The column index.</param>
+	/// <param name="value">The database value, converted to the property type.</param>
+	public abstract void SetValue(T record, int column, object? value);
+
 	/// <inheritdoc/>
 	public sealed override object ReadObject(DbDataReader reader, DataRecordPlan plan) => Read(reader, plan)!;
 
@@ -137,5 +155,17 @@ public abstract class DataRecordMetadata<T> : DataRecordMetadata
 		}
 
 		IncrementVersion((T)record);
+	}
+
+	/// <inheritdoc/>
+	/// <exception cref="NotSupportedException"><typeparamref name="T"/> is a value type: the boxed copy would be set, not the caller's value.</exception>
+	public sealed override void SetValueObject(object record, int column, object? value)
+	{
+		if (typeof(T).IsValueType)
+		{
+			throw new NotSupportedException($"'{typeof(T).Name}' is a value type: its columns cannot be set through a boxed copy.");
+		}
+
+		SetValue((T)record, column, value);
 	}
 }

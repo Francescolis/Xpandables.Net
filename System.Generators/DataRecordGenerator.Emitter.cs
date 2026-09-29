@@ -47,6 +47,7 @@ public sealed partial class DataRecordGenerator
 			EmitRead(sb, record);
 			EmitGetValue(sb, record);
 			EmitIncrementVersion(sb, record);
+			EmitSetValue(sb, record);
 			EmitAccessors(sb, record);
 
 			sb.AppendLine("    }");
@@ -240,6 +241,45 @@ public sealed partial class DataRecordGenerator
 				}
 			}
 
+			sb.AppendLine("        }");
+		}
+
+		/// <summary>
+		/// Writes <c>SetValue</c>: one case per database-generated column the record can assign. A struct record gets none:
+		/// the record is passed by value, so there is nothing to refresh.
+		/// </summary>
+		private static void EmitSetValue(StringBuilder sb, RecordModel record)
+		{
+			sb.AppendLine();
+			sb.Append("        public override void SetValue(").Append(record.FullyQualifiedName).AppendLine(" record, int column, object? value)");
+			sb.AppendLine("        {");
+			sb.AppendLine("            switch (column)");
+			sb.AppendLine("            {");
+			for (int i = 0; i < record.Columns.Length && !record.IsValueType; i++)
+			{
+				ColumnModel column = record.Columns[i];
+				if (column.Generation == "None" || column.Setter == SetterKind.None)
+				{
+					continue;
+				}
+
+				string converted = column.Value switch
+				{
+					null => $"global::System.Data.DataRecordValue.Convert<{column.TypeName}>(value)",
+					{ IsReference: true } or { IsNullableStruct: true } =>
+						$"value is null || value is global::System.DBNull ? default({column.TypeName}){(column.Value.IsReference ? "!" : string.Empty)} : "
+						+ Wrap(column.Value, $"global::System.Data.DataRecordValue.Convert<{column.Value.PrimitiveTypeName}>(value)"),
+					{ } value => Wrap(value, $"global::System.Data.DataRecordValue.Convert<{value.PrimitiveTypeName}>(value)"),
+				};
+
+				sb.Append("                case ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(":");
+				sb.Append("                    ")
+					.Append(column.Setter == SetterKind.Direct ? $"record.{column.PropertyName} = {converted}" : $"__Set_{column.PropertyName}(record, {converted})")
+					.AppendLine(";");
+				sb.AppendLine("                    break;");
+			}
+
+			sb.AppendLine("            }");
 			sb.AppendLine("        }");
 		}
 
