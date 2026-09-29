@@ -106,7 +106,6 @@ public sealed record ElementEntry
 [JsonSerializable(typeof(ElementEntry[]))]
 [JsonSerializable(typeof(List<ElementEntry>))]
 [JsonSerializable(typeof(IEnumerable<ElementEntry>))]
-[JsonSerializable(typeof(ElementEntryJsonConverterFactory))]
 [JsonSerializable(typeof(StringValues))]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(string))]

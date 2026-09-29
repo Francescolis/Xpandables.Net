@@ -429,7 +429,7 @@ public static partial class ResultExtensions
 		}
 
 		if (statusElement.ValueKind == JsonValueKind.Number && statusElement.TryGetInt32(out int statusValue)
-			&& Enum.IsDefined(typeof(HttpStatusCode), statusValue))
+			&& Enum.IsDefined((HttpStatusCode)statusValue))
 		{
 			statusCode = (HttpStatusCode)statusValue;
 			return true;
@@ -539,7 +539,7 @@ public static partial class ResultExtensions
 		}
 
 		ReadOnlySpan<char> statusCodeSpan = afterColon[..spaceIndex];
-		if (int.TryParse(statusCodeSpan, out int statusValue) && Enum.IsDefined(typeof(HttpStatusCode), statusValue))
+		if (int.TryParse(statusCodeSpan, out int statusValue) && Enum.IsDefined((HttpStatusCode)statusValue))
 		{
 			statusCode = (HttpStatusCode)statusValue;
 			return true;
