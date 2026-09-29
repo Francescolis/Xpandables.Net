@@ -34,48 +34,49 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventDomain}}" (
     "KeyId" UUID NOT NULL PRIMARY KEY,
     "StreamId" UUID NOT NULL,
     "StreamVersion" BIGINT NOT NULL,
-    "StreamName" VARCHAR(450) NOT NULL,
+    "StreamName" VARCHAR(500) NOT NULL,
     "Status" VARCHAR(255) NOT NULL,
-    "CausationId" VARCHAR(64) NULL,
-    "CorrelationId" VARCHAR(64) NULL,
-    "CreatedOn" TIMESTAMP WITHOUT TIME ZONE NOT NULL,
-    "UpdatedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "DeletedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "EventName" VARCHAR(255) NOT NULL,
+    "CausationId" VARCHAR(100) NULL,
+    "CorrelationId" VARCHAR(100) NULL,
+    "CreatedOn" TIMESTAMPTZ NOT NULL,
+    "UpdatedOn" TIMESTAMPTZ NULL,
+    "DeletedOn" TIMESTAMPTZ NULL,
+    "EventName" VARCHAR(500) NOT NULL,
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventInbox}}" (
-    "KeyId" UUID NOT NULL PRIMARY KEY,
+    "KeyId" UUID NOT NULL,
     "ErrorMessage" TEXT NULL,
     "AttemptCount" INTEGER NOT NULL DEFAULT 0,
-    "NextAttemptOn" TIMESTAMP WITHOUT TIME ZONE NULL,
+    "NextAttemptOn" TIMESTAMPTZ NULL,
     "ClaimId" UUID NULL,
-    "Consumer" VARCHAR(256) NOT NULL,
+    "Consumer" VARCHAR(500) NOT NULL,
     "Status" VARCHAR(255) NOT NULL,
-    "CausationId" VARCHAR(64) NULL,
-    "CorrelationId" VARCHAR(64) NULL,
-    "CreatedOn" TIMESTAMP WITHOUT TIME ZONE NOT NULL,
-    "UpdatedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "DeletedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-	"EventName" VARCHAR(255) NOT NULL,
-    "Sequence" BIGSERIAL NOT NULL
+    "CausationId" VARCHAR(100) NULL,
+    "CorrelationId" VARCHAR(100) NULL,
+    "CreatedOn" TIMESTAMPTZ NOT NULL,
+    "UpdatedOn" TIMESTAMPTZ NULL,
+    "DeletedOn" TIMESTAMPTZ NULL,
+	"EventName" VARCHAR(500) NOT NULL,
+    "Sequence" BIGSERIAL NOT NULL,
+    PRIMARY KEY ("KeyId", "Consumer")
 );
 
 CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventOutbox}}" (
     "KeyId" UUID NOT NULL PRIMARY KEY,
     "ErrorMessage" TEXT NULL,
     "AttemptCount" INTEGER NOT NULL DEFAULT 0,
-    "NextAttemptOn" TIMESTAMP WITHOUT TIME ZONE NULL,
+    "NextAttemptOn" TIMESTAMPTZ NULL,
     "ClaimId" UUID NULL,
     "Status" VARCHAR(255) NOT NULL,
-    "CausationId" VARCHAR(64) NULL,
-    "CorrelationId" VARCHAR(64) NULL,
-    "CreatedOn" TIMESTAMP WITHOUT TIME ZONE NOT NULL,
-    "UpdatedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "DeletedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "EventName" VARCHAR(255) NOT NULL,
+    "CausationId" VARCHAR(100) NULL,
+    "CorrelationId" VARCHAR(100) NULL,
+    "CreatedOn" TIMESTAMPTZ NOT NULL,
+    "UpdatedOn" TIMESTAMPTZ NULL,
+    "DeletedOn" TIMESTAMPTZ NULL,
+    "EventName" VARCHAR(500) NOT NULL,
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );
@@ -85,12 +86,12 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventSnapshot}}" (
     "OwnerId" UUID NOT NULL,
     "StreamVersion" BIGINT NOT NULL DEFAULT 0,
     "Status" VARCHAR(255) NOT NULL,
-    "CausationId" VARCHAR(64) NULL,
-    "CorrelationId" VARCHAR(64) NULL,
-    "CreatedOn" TIMESTAMP WITHOUT TIME ZONE NOT NULL,
-    "UpdatedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "DeletedOn" TIMESTAMP WITHOUT TIME ZONE NULL,
-    "EventName" VARCHAR(255) NOT NULL,
+    "CausationId" VARCHAR(100) NULL,
+    "CorrelationId" VARCHAR(100) NULL,
+    "CreatedOn" TIMESTAMPTZ NOT NULL,
+    "UpdatedOn" TIMESTAMPTZ NULL,
+    "DeletedOn" TIMESTAMPTZ NULL,
+    "EventName" VARCHAR(500) NOT NULL,
     "EventData" TEXT NOT NULL,
     "Sequence" BIGSERIAL NOT NULL
 );
@@ -101,7 +102,6 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{schema}}"."{{ev
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{schema}}"."{{eventDomain}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{schema}}"."{{eventInbox}}" ("ClaimId");
-CREATE UNIQUE INDEX IF NOT EXISTS "IX_{{eventInbox}}_EventId_Consumer_Unique" ON "{{schema}}"."{{eventInbox}}" ("KeyId", "Consumer");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{schema}}"."{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{schema}}"."{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Status_NextAttemptOn" ON "{{schema}}"."{{eventInbox}}" ("Status", "NextAttemptOn");

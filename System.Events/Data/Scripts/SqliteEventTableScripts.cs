@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS "{{eventDomain}}" (
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
-    "KeyId" TEXT NOT NULL PRIMARY KEY,
+    "KeyId" TEXT NOT NULL,
     "ErrorMessage" TEXT NULL,
     "AttemptCount" INTEGER NOT NULL DEFAULT 0,
     "NextAttemptOn" TEXT NULL,
@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL DEFAULT 0
+    "Sequence" INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY ("KeyId", "Consumer")
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventOutbox}}" (
@@ -109,7 +110,7 @@ FOR EACH ROW WHEN NEW."Sequence" = 0
 BEGIN
     UPDATE "{{eventInbox}}"
     SET "Sequence" = (SELECT COALESCE(MAX("Sequence"), 0) + 1 FROM "{{eventInbox}}")
-    WHERE "KeyId" = NEW."KeyId";
+    WHERE "KeyId" = NEW."KeyId" AND "Consumer" = NEW."Consumer";
 END;
 
 CREATE TRIGGER IF NOT EXISTS "TR_{{eventOutbox}}_Sequence"
@@ -136,7 +137,6 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{eventDomain}}" 
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{eventDomain}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{eventInbox}}" ("ClaimId");
-CREATE UNIQUE INDEX IF NOT EXISTS "IX_{{eventInbox}}_EventId_Consumer_Unique" ON "{{eventInbox}}" ("KeyId", "Consumer");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Status_NextAttemptOn" ON "{{eventInbox}}" ("Status", "NextAttemptOn");
@@ -155,7 +155,7 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{eventOutbox}}" ("
 		string? eventDomain = "EventDomain",
 		string? eventInbox = "EventInbox",
 		string? eventOutbox = "EventOutbox",
-		string? eventSnapshot = "EventSnapshot") => """
+		string? eventSnapshot = "EventSnapshot") => $$"""
 DROP TRIGGER IF EXISTS "TR_{{eventSnapshot}}_Sequence";
 DROP TRIGGER IF EXISTS "TR_{{eventOutbox}}_Sequence";
 DROP TRIGGER IF EXISTS "TR_{{eventInbox}}_Sequence";

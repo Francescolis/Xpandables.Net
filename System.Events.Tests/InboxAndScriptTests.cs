@@ -1,0 +1,105 @@
+﻿using System.Events.Data.Scripts;
+using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
+
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace System.Events.Tests;
+
+/// <summary>The inbox keyed per consumer, and the table scripts matching the entities.</summary>
+public sealed class InboxAndScriptTests : IDisposable
+{
+	private readonly SqliteEventsDatabase _database = new();
+
+	public void Dispose() => _database.Dispose();
+
+	[Fact]
+	public async Task TwoInboxConsumers_OfOneEvent_BothReceive()
+	{
+		await using ServiceProvider provider = _database.CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+		var shipped = new SqliteShipped { Reference = "C-3" };
+
+		InboxReceiveResult billing = await inbox.ReceiveAsync(shipped, "billing");
+		InboxReceiveResult shipping = await inbox.ReceiveAsync(shipped, "shipping");
+		await inbox.CompleteAsync(CancellationToken.None, new CompletedInboxEvent(shipped.EventId, "billing"));
+
+		Assert.NotEqual(EventStatus.DUPLICATE, billing.Status);
+		Assert.NotEqual(EventStatus.DUPLICATE, shipping.Status);
+		Assert.Equal(EventStatus.DUPLICATE, (await inbox.ReceiveAsync(shipped, "billing")).Status);
+		Assert.Equal(EventStatus.PROCESSING, (await inbox.ReceiveAsync(shipped, "shipping")).Status);
+	}
+
+	[Fact]
+	public async Task ConcurrentFirstReceive_IsReportedAsProcessing()
+	{
+		await using ServiceProvider provider = _database.CreateProvider();
+		var shipped = new SqliteShipped { Reference = "D-4" };
+		using var start = new ManualResetEventSlim();
+
+		async Task<InboxReceiveResult> ReceiveAsync()
+		{
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+			start.Wait();
+			return await inbox.ReceiveAsync(shipped, "billing");
+		}
+
+		Task<InboxReceiveResult> first = Task.Run(ReceiveAsync);
+		Task<InboxReceiveResult> second = Task.Run(ReceiveAsync);
+		start.Set();
+		InboxReceiveResult[] results = await Task.WhenAll(first, second);
+
+		Assert.Contains(results, result => result.Status == EventStatus.PROCESSING);
+	}
+
+	[Fact]
+	public void SqliteDropScript_DropsTheTables()
+	{
+		using SqliteConnection connection = _database.OpenEventDatabase();
+		using SqliteCommand drop = connection.CreateCommand();
+		drop.CommandText = new SqliteEventTableScripts().GetDropAllTablesScript();
+		drop.ExecuteNonQuery();
+
+		using SqliteCommand count = connection.CreateCommand();
+		count.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'Event%'";
+		Assert.Equal(0L, (long)count.ExecuteScalar()!);
+	}
+
+	[Fact]
+	public void SqlServerScript_DefaultsAndWidthsMatchTheEntities()
+	{
+		string script = new SqlServerEventTableScripts().GetCreateAllTablesScript();
+
+		Assert.Contains("[Event].[EventDomain]", script, StringComparison.Ordinal);
+		Assert.Contains("[Event].[EventInbox]", script, StringComparison.Ordinal);
+		Assert.Contains("[Event].[EventOutbox]", script, StringComparison.Ordinal);
+		Assert.Contains("[Event].[EventSnapshot]", script, StringComparison.Ordinal);
+		Assert.Contains("[CorrelationId] NVARCHAR(100)", script, StringComparison.Ordinal);
+		Assert.Contains("[CausationId] NVARCHAR(100)", script, StringComparison.Ordinal);
+		Assert.Contains("[EventName] NVARCHAR(500)", script, StringComparison.Ordinal);
+		Assert.Contains("[StreamName] NVARCHAR(500)", script, StringComparison.Ordinal);
+		Assert.Contains("[Consumer] NVARCHAR(500)", script, StringComparison.Ordinal);
+		Assert.Contains("PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer])", script, StringComparison.Ordinal);
+		Assert.DoesNotContain("NVARCHAR(64)", script, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void PostgreSqlScript_UsesTimestampTzAndTheEntityWidths()
+	{
+		string script = new PostgreSqlEventTableScripts().GetCreateAllTablesScript();
+
+		Assert.Contains("TIMESTAMPTZ", script, StringComparison.Ordinal);
+		Assert.DoesNotContain("WITHOUT TIME ZONE", script, StringComparison.Ordinal);
+		Assert.Contains("\"CorrelationId\" VARCHAR(100)", script, StringComparison.Ordinal);
+		Assert.Contains("\"EventName\" VARCHAR(500)", script, StringComparison.Ordinal);
+		Assert.Contains("\"Consumer\" VARCHAR(500)", script, StringComparison.Ordinal);
+		Assert.Contains("PRIMARY KEY (\"KeyId\", \"Consumer\")", script, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SqliteScript_KeysTheInboxPerConsumer() =>
+		Assert.Contains("PRIMARY KEY (\"KeyId\", \"Consumer\")", new SqliteEventTableScripts().GetCreateAllTablesScript(), StringComparison.Ordinal);
+}

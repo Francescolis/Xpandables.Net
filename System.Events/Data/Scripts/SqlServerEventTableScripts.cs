@@ -24,10 +24,10 @@ public sealed class SqlServerEventTableScripts : IEventTableScriptProvider
 	/// <inheritdoc />
 	public string GetCreateAllTablesScript(
 		string schema = "Event",
-		string? eventDomain = "DomainEvents",
-		string? eventInbox = "InboxEvents",
-		string? eventOutbox = "OutboxEvents",
-		string? eventSnapshot = "SnapshotEvents") => $$"""
+		string? eventDomain = "EventDomain",
+		string? eventInbox = "EventInbox",
+		string? eventOutbox = "EventOutbox",
+		string? eventSnapshot = "EventSnapshot") => $$"""
 IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{{schema}}')
     EXEC('CREATE SCHEMA [{{schema}}]');
 
@@ -36,34 +36,35 @@ CREATE TABLE [{{schema}}].[{{eventDomain}}] (
     [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
     [StreamId] UNIQUEIDENTIFIER NOT NULL,
     [StreamVersion] BIGINT NOT NULL,
-    [StreamName] NVARCHAR(450) NOT NULL,
+    [StreamName] NVARCHAR(500) NOT NULL,
     [Status] NVARCHAR(255) NOT NULL,
-    [CausationId] NVARCHAR(64) NULL,
-    [CorrelationId] NVARCHAR(64) NULL,
+    [CausationId] NVARCHAR(100) NULL,
+    [CorrelationId] NVARCHAR(100) NULL,
     [CreatedOn] DATETIME2 NOT NULL,
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
-    [EventName] NVARCHAR(255) NOT NULL,
+    [EventName] NVARCHAR(500) NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
 
 IF OBJECT_ID('[{{schema}}].[{{eventInbox}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventInbox}}] (
-    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    [KeyId] UNIQUEIDENTIFIER NOT NULL,
     [ErrorMessage] NVARCHAR(MAX) NULL,
     [AttemptCount] INT NOT NULL CONSTRAINT DF_{{eventInbox}}_AttemptCount DEFAULT 0,
     [NextAttemptOn] DATETIME2 NULL,
     [ClaimId] UNIQUEIDENTIFIER NULL,
-    [Consumer] NVARCHAR(256) NOT NULL,
+    [Consumer] NVARCHAR(500) NOT NULL,
     [Status] NVARCHAR(255) NOT NULL,
-    [CausationId] NVARCHAR(64) NULL,
-    [CorrelationId] NVARCHAR(64) NULL,
+    [CausationId] NVARCHAR(100) NULL,
+    [CorrelationId] NVARCHAR(100) NULL,
     [CreatedOn] DATETIME2 NOT NULL,
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
-	[EventName] NVARCHAR(255) NOT NULL,
-    [Sequence] BIGINT IDENTITY(1,1) NOT NULL
+	[EventName] NVARCHAR(500) NOT NULL,
+    [Sequence] BIGINT IDENTITY(1,1) NOT NULL,
+    CONSTRAINT [PK_{{eventInbox}}] PRIMARY KEY NONCLUSTERED ([KeyId], [Consumer])
 );
 
 IF OBJECT_ID('[{{schema}}].[{{eventOutbox}}]', 'U') IS NULL
@@ -74,12 +75,12 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
     [NextAttemptOn] DATETIME2 NULL,
     [ClaimId] UNIQUEIDENTIFIER NULL,
     [Status] NVARCHAR(255) NOT NULL,
-    [CausationId] NVARCHAR(64) NULL,
-    [CorrelationId] NVARCHAR(64) NULL,
+    [CausationId] NVARCHAR(100) NULL,
+    [CorrelationId] NVARCHAR(100) NULL,
     [CreatedOn] DATETIME2 NOT NULL,
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
-    [EventName] NVARCHAR(255) NOT NULL,
+    [EventName] NVARCHAR(500) NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -90,12 +91,12 @@ CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [OwnerId] UNIQUEIDENTIFIER NOT NULL,
     [StreamVersion] BIGINT NOT NULL DEFAULT 0,
     [Status] NVARCHAR(255) NOT NULL,
-    [CausationId] NVARCHAR(64) NULL,
-    [CorrelationId] NVARCHAR(64) NULL,
+    [CausationId] NVARCHAR(100) NULL,
+    [CorrelationId] NVARCHAR(100) NULL,
     [CreatedOn] DATETIME2 NOT NULL,
     [UpdatedOn] DATETIME2 NULL,
     [DeletedOn] DATETIME2 NULL,
-    [EventName] NVARCHAR(255) NOT NULL,
+    [EventName] NVARCHAR(500) NOT NULL,
     [EventData] NVARCHAR(MAX) NOT NULL,
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
@@ -111,8 +112,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Sequen
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_ClaimId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_ClaimId] ON [{{schema}}].[{{eventInbox}}] ([ClaimId]);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_EventId_Consumer_Unique' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
-    CREATE UNIQUE INDEX [IX_{{eventInbox}}_EventId_Consumer_Unique] ON [{{schema}}].[{{eventInbox}}] ([KeyId], [Consumer]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Processing' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_Processing] ON [{{schema}}].[{{eventInbox}}] ([Status], [NextAttemptOn], [Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Retry' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))

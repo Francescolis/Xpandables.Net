@@ -54,6 +54,8 @@ public sealed class DataEventInbox : DataEvent, IDataEventInbox
 	public Guid? ClaimId { get; set; }
 
 	/// <inheritdoc/>
+	/// <remarks>Part of the key with <c>KeyId</c>: every consumer of an event has its own inbox row.</remarks>
+	[Key]
 	[Column("Consumer")]
 	[StringLength(500)]
 	public string Consumer { get; set; } = string.Empty;

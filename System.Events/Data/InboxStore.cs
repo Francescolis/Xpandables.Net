@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
 using System.Events.IntegrationEvents;
 
 namespace System.Events.Data;
@@ -117,7 +118,23 @@ public sealed class InboxStore<
 		entity.ClaimId = Guid.NewGuid();
 		entity.NextAttemptOn = DateTime.UtcNow.Add(visibilityTimeout ?? TimeSpan.FromMinutes(5));
 
-		await _inboxRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
+		try
+		{
+			await _inboxRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
+		}
+		catch (DbException)
+		{
+			// Another receiver of the same event and consumer inserted first (a unique-key violation): it is processing it.
+			TDataEventInbox? winner = await _inboxRepository
+				.QueryFirstOrDefaultAsync(query, cancellationToken)
+				.ConfigureAwait(false);
+			if (winner is null)
+			{
+				throw;
+			}
+
+			return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
+		}
 
 		return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
 	}
