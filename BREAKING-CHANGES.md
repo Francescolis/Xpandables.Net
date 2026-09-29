@@ -1374,6 +1374,111 @@ nullable.
 
 **Migration.** None. Rebuild the assembly that declares `[DataQueryArgs]` types so that the generator emits the new call.
 
+### A wrapper value is converted only when it is a data value: `[DataValue]` (Xpandables.Data)
+
+Before, `SqlParameterBinder` looked for a public `op_Implicit` to an ADO.NET type on any parameter value it did not
+recognise and called it through reflection. That lookup is gone. A value object is declared `[DataValue]` (or
+`[assembly: DataValue(typeof(T))]` for a type you do not own) and the generator registers its conversions with
+`DataValues`; any other value reaches the provider unchanged.
+
+```csharp
+// Before: converted by reflection over op_Implicit
+public readonly record struct OrderId(Guid Value) { public static implicit operator Guid(OrderId id) => id.Value; }
+
+// After
+[DataValue]
+public readonly record struct OrderId(Guid Value);
+```
+
+**Why.** The reflection could not be trimmed or compiled ahead of time safely, and was silently skipped when the
+trimmer removed the operator. A data value is now also a column type, a predicate operand and a result type.
+
+**Migration.** Mark each wrapper type `[DataValue]`; it needs a public one-parameter constructor (or a static
+`From`/`Create`) and a public property of that parameter's type. The build reports `XDV001`–`XDV003` for a type that
+does not fit.
+
+### A data value property is a column; `DataColumnMetadata.ClrType` is its primitive (Xpandables.Data)
+
+`DataColumnMetadata` gains `Type? ValueType` (the declared value-object type, `null` for other columns). For a
+value-object column `ClrType` is the primitive (`Guid` for `OrderId`, `int?` for `CustomerKey?`).
+
+**Migration.** Code that reads `ClrType` to find the property type reads `ValueType ?? ClrType`.
+
+### Generated columns are read back into the entity (Xpandables.Data)
+
+`InsertAsync(entity)` now sets every database-generated column on the entity (identity, `[DatabaseGenerated(Computed)]`,
+`[Timestamp]`), and `UpdateAsync(entity)` the computed columns and the row version, in the same round trip: `OUTPUT
+INSERTED` on SQL Server, `RETURNING` on PostgreSQL and SQLite, `RETURNING … INTO` output parameters on Oracle, a second
+`SELECT` on MySQL. An update that returns no row throws `DBConcurrencyException`, as before. The statement of a record
+with a generated column changes accordingly (interceptors see a `Reader` operation, or `NonQuery` with output
+parameters on Oracle); a record without one gets the same SQL as before. `InsertAsync(entity)` returns 1 on the
+read-back path; `InsertAsync<TIdentity>(entity)` returns the identity and also sets it on the entity.
+
+**Why.** A `[Timestamp]` entity could not be updated twice without reading it again, and computed values stayed stale.
+
+**Migration.** Copy the entity first if you need its values from before the write. SQL Server rejects `OUTPUT` without
+`INTO` on a table with an enabled trigger: such a table cannot use insert or update by entity with generated columns.
+
+### `SqlIdentityInsert` and `WriteInsertWithIdentity` replaced by the returning hooks (Xpandables.Data)
+
+| Before | After |
+|---|---|
+| `SqlDialectDefinition.WriteInsertWithIdentity(SqlWriter, SqlIdentityInsert)` | `WriteInsertReturning(SqlWriter, SqlInsertReturning)` and `WriteUpdateReturning(SqlWriter, SqlUpdateReturning)` |
+| `SqlIdentityInsert(Table, Columns, Values, IdentityColumn, IdentityType)` | `SqlInsertReturning(table, columns, values, returned, identityColumn, keyCondition)` with `SqlReturnedColumn(Name, ClrType)` |
+| — | `SqlQueryResult.GeneratedColumns`: the metadata index of each returned column |
+| `BuildInsertWithIdentity` text ending with `; ` (or `; SELECT LAST_INSERT_ID();`) | The statement `BuildInsert` writes, returning every generated column |
+
+**Why.** The identity insert returned one column; the read-back returns all of them, after inserts and updates.
+
+**Migration.** A definition deriving from a built-in dialect needs nothing. A definition deriving from
+`SqlDialectDefinition` directly for another database overrides both hooks (the defaults write SQL Server's form and
+throw `NotSupportedException` for another `SqlDialect`); `WriteReturnedColumns` writes the column list.
+
+### Custom-dialect API: `IsLiteralZero`, public `SqlWriter` constructor and `Literal`, public `CreateParameter` (Xpandables.Data)
+
+`SqlFragment.IsZero` is renamed `IsLiteralZero`. `SqlWriter` gains a public constructor `SqlWriter(SqlDialectDefinition)`
+and a public `Literal(string)`, so a hook can be tested alone; `SqlValueSet.CreateParameter(name, value)` is public, so
+a custom `WriteCollectionMembership` can bind each value like the column. `SqlServerDialect.WritePaging` writes a take
+without a skip (`OFFSET 0 ROWS FETCH NEXT n ROWS ONLY`) for a subclass that turns `LimitBeforeColumns` off.
+
+**Migration.** Rename `IsZero` to `IsLiteralZero`.
+
+### `DataRecordMetadata<T>` gains `SetValue` (Xpandables.Data)
+
+`DataRecordMetadata<T>.SetValue(T record, int column, object? value)` (abstract) and
+`DataRecordMetadata.SetValueObject(object, int, object?)` set a database-generated column; the generator implements
+them, and `DataRecordValue.Convert<T>(object?)` converts the value as a column read does.
+
+**Migration.** Metadata written by hand implements `SetValue` (a generated column's assignment, or nothing).
+
+### Shapes the translator used to get wrong now throw or follow C# (Xpandables.Data)
+
+- `"abc".Contains(o.Code)` (and `StartsWith`/`EndsWith` with the column as the argument) throws
+  `NotSupportedException`; it was translated as the reverse test.
+- A comparison through an operator a data value defines (`o.Rank > rank`) throws `NotSupportedException`: compare the
+  value property (`o.Rank.Value > rank.Value`).
+- `Page(pageIndex, pageSize)` whose offset overflows `int` throws `ArgumentOutOfRangeException` (argument slots:
+  `OverflowException` at bind).
+- Evaluating a captured value that reads a member on `null` throws `InvalidOperationException` naming the expression
+  (the `NullReferenceException` is its inner exception).
+- `IndexOf("")` is `0` on every dialect; on Oracle `Length` is `COALESCE(LENGTH(x), 0)` and an empty string in a set is
+  tested with `IS NULL`.
+
+**Migration.** Write `o.Code.Contains("abc")` for the column test, or `SqlFunctions.Like` for a pattern; compare value
+properties; validate paging input.
+
+### New build diagnostics; generated class names escape `_` (Xpandables.Generators)
+
+`XDV001`–`XDV003` (errors) report a `[DataValue]` type without a single scalar value, with a primitive that is not a
+column type, or that cannot be a data value. `XDR005` (warning) reports a database-generated column without a setter:
+it is not refreshed after writes. `XDR006` (error) reports two properties mapped to one column. A struct record with
+`required` members and no `[SetsRequiredMembers]` constructor now reports `XDR003`. The generated metadata class of a
+record whose name contains `_` is renamed (`_` is doubled so `A.B_C` and `A_B.C` no longer collide); generated code is
+internal, so only reflection over those names is affected.
+
+**Migration.** Give the generated column a setter (an `init` or private setter is enough), rename one of the two
+properties or columns, fix the value-object shape.
+
 ## 10.0.15
 
 ### `IDataSpecification` and friends renamed to `IDataQuery`

@@ -150,8 +150,10 @@ public static class DataRecordValue { public static T Read<T>(DbDataReader reade
   column (-1 when the result set does not contain it). It is built once per reader and kept in the reader-scoped cache
   that `DataSqlMapper` already uses (`ConditionalWeakTable<DbDataReader, …>`). A row costs one read and one conversion
   per bound column.
-- **Absent columns.** A constructor parameter whose column is absent receives its default; a property whose column is
-  absent is not assigned. This is today's behavior.
+- **Absent columns.** The parameterless constructor is used when there is one; otherwise a constructor with a
+  parameter whose column is absent is skipped and the widest constructor whose every parameter has a column is
+  called. A property whose column is absent is not assigned. (Corrected in D3c: an earlier wording said the parameter
+  received its default.)
 - **Scalars.** `MapToScalar` and scalar results are unchanged.
 - **`MapToResult<TResult>(reader)`** (raw SQL): a scalar goes through the converter; any other type goes through
   `DataRecords.Get<TResult>()` and throws the G1 error when it is not a record.

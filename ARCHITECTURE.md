@@ -312,13 +312,21 @@ consumer build — turns each `[DataRecord]` type into a `DataRecordMetadata<T>`
 
 ```
 [DataRecord] class Order ──build──▶ OrderDataRecordMetadata : DataRecordMetadata<Order>
-                                     (table, columns, keys, constructors, Read, GetValue, IncrementVersion)
+                                     (table, columns, keys, constructors, Read, GetValue, SetValue, IncrementVersion)
                                                    │ [ModuleInitializer]
                                                    ▼
                                               DataRecords  ◀── DataSqlBuilder     (tables, columns, values)
                                                            ◀── DataSqlMapper      (rows → records, per-reader DataRecordPlan)
-                                                           ◀── DataRepository     (update/delete by key)
+                                                           ◀── DataRepository     (update/delete by key, generated columns read back)
+
+[DataValue] struct OrderId ──build──▶ DataValues.Register<OrderId, Guid>(unwrap, wrap)   [ModuleInitializer]
+                                              DataValues   ◀── DataScalarConverter (primitive → value object)
+                                                           ◀── SqlParameterBinder  (value object → primitive)
+                                                           ◀── DataSqlBuilder      (o.Id.Value, argument slots)
 ```
+
+A data value is stored as its primitive: the record's metadata carries the primitive as the column's `ClrType` and the
+value object as `ValueType`, and the generated reader wraps what it reads.
 
 Projections to other types (anonymous types, DTOs) are compiled from the selector alone and cached by the selector's
 shape; the compiled-query overloads and the repository registrations are generated too. The library therefore behaves
@@ -329,7 +337,7 @@ the same whether or not the application is trimmed or published with Native AOT.
 **One translator, one definition per dialect.** `DataSqlBuilder` holds every translation rule — expression visiting,
 column bindings, null semantics, constant folding, set membership, statement shapes. A `SqlDialectDefinition` holds what
 a database spells differently: data (parameter prefix, limits, boolean literals, `TOP` or `LIMIT`) and a few hooks
-(quoting, paging, identity inserts, concatenation, `LIKE`, trimming, date parts, bitwise operators, set membership).
+(quoting, paging, inserts and updates that return generated columns, concatenation, `LIKE`, trimming, date parts, bitwise operators, set membership).
 
 ```
 DataQuery ──▶ DataSqlBuilder ──writes──▶ SqlWriter (one buffer per statement) ──▶ SqlQueryResult

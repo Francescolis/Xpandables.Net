@@ -129,6 +129,16 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | `new DataConnectionFactory(provider, connectionString)` created per call | Keep one per database and dispose it: it owns a `DbDataSource` and, with Npgsql and MySqlConnector, a connection pool |
 | SQLite inside a `TransactionScope` | Microsoft.Data.Sqlite does not enlist: use a local transaction (`BeginTransactionAsync` outside any `TransactionScope`) |
 | Several `AddXData*` calls per database, or keyed registrations assembled by hand | `services.AddXData(data => data.UsePostgreSql(cs).AddRepository<Order>())`, keyed with `AddXData("key", …)` |
+| A wrapper type bound through its `op_Implicit` (passed to the provider unchanged now) | Mark it `[DataValue]` (or `[assembly: DataValue(typeof(T))]`); it is then a column, predicate and result type too |
+| Reading `DataColumnMetadata.ClrType` as the property type | `ValueType ?? ClrType`: `ClrType` is the primitive of a data-value column |
+| An entity whose generated columns you expected to stay unchanged after `InsertAsync(entity)`/`UpdateAsync(entity)` | Copy it first: identity, computed and row-version columns are read back into it |
+| `SqlDialectDefinition.WriteInsertWithIdentity` / `SqlIdentityInsert` in a custom dialect | Override `WriteInsertReturning` and `WriteUpdateReturning` (over `SqlInsertReturning`/`SqlUpdateReturning`) |
+| `SqlFragment.IsZero` | `IsLiteralZero` |
+| Metadata written by hand (`DataRecordMetadata<T>` subclass) | Implement `SetValue(T record, int column, object? value)` |
+| `"abc".Contains(o.Code)` (reversed string test, `NotSupportedException` now) | `o.Code.Contains("abc")` for the column test, `SqlFunctions.Like` for a pattern |
+| A data value's own `<`/`>` in a predicate (`NotSupportedException` now) | Compare the value property: `o.Rank.Value > rank.Value` |
+| `XDR005` (a generated column without a setter) | Give it a setter (`init` or private is enough), or accept that it is not refreshed |
+| `XDR006` (two properties mapped to one column) | Rename one property or its `[Column]` |
 
 Results change where they were wrong: string `+`, `Math.Log`, PostgreSQL `Millisecond`/`Second`, SQLite and Oracle case
 handling, `enum.ToString() == "Name"`, a text enum column (nullable or not) stores the enum's name, and Oracle compares
@@ -170,8 +180,8 @@ services.AddSingleton<IDataSqlBuilder>(new DataSqlBuilder(new MyDialect()));
 |---|---|
 | `Dialect`, `ParameterPrefix`, `QuoteIdentifier`, `LimitKeyword`, `LimitBeforeColumns`, `MaxParametersPerCommand`, `MaxRowsPerInsert`, `MaxInClauseValues`, `ExistsFromClause`, `EscapeStringLiteral` | Same names |
 | `TrueBooleanLiteral`, `FalseBooleanLiteral` | `TrueLiteral`, `FalseLiteral` |
-| `AppendPaging(sql, skip, take, hasOrderBy)` | `WritePaging(writer, skip, take, hasOrderBy)` (`skip.IsZero` replaces `IsZeroPagingValue`) |
-| `BuildInsertWithIdentity<TData, TIdentity>` | `WriteInsertWithIdentity(writer, SqlIdentityInsert)` |
+| `AppendPaging(sql, skip, take, hasOrderBy)` | `WritePaging(writer, skip, take, hasOrderBy)` (`skip.IsLiteralZero` replaces `IsZeroPagingValue`) |
+| `BuildInsertWithIdentity<TData, TIdentity>` | `WriteInsertReturning(writer, SqlInsertReturning)` (and `WriteUpdateReturning` for updates by entity) |
 | `RenderInsertBatch` (internal) | `WriteInsertBatch(writer, table, columns, rows)` |
 | `TranslateConcat`, `TranslateModulo` | `WriteConcat`, `WriteModulo` |
 | `TranslateBitwiseAnd`/`Or`/`Xor` | `WriteBitwise(writer, SqlBitwiseKind, left, right)` |

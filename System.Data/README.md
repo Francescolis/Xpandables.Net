@@ -338,6 +338,8 @@ The type does not need to be `partial`: the reader calls a public constructor, a
 | `XDR002` | a mapped property's type is not a column type (mark it `[NotMapped]`) |
 | `XDR003` | the type is generic, abstract or static, or generated code cannot reach it (a private nested or file-local type) |
 | `XDR004` | a `[ConcurrencyCheck]` property is not an `int`/`long` with a `set` accessor, or is declared on a struct |
+| `XDR005` | (warning) a database-generated column has no setter: it is not refreshed after writes |
+| `XDR006` | two properties map to the same column |
 
 Projections — anonymous types, DTOs — need no declaration: they are built from the selector itself. In a trimmed or
 Native AOT application prefer a constructor (`Select(o => new OrderView(o.Id, o.Customer))`): the C# compiler builds an
@@ -347,6 +349,55 @@ the LINQ provider; the query still runs.
 
 A record reads each column by name. When a result set has two columns of the same name (a raw `SELECT` over a join),
 the first occurrence binds.
+
+## Value Objects
+
+A value object stored in one column — an identifier, an e-mail address — is a data value, declared with `[DataValue]`:
+
+```csharp
+[DataValue]
+public readonly record struct OrderId(Guid Value);
+
+[DataRecord]
+public sealed class Order
+{
+    [Key]
+    public OrderId Id { get; set; }
+
+    public OrderId? Parent { get; set; }
+}
+
+// A type you do not own:
+[assembly: DataValue(typeof(ThirdParty.Email))]
+```
+
+The type has one scalar value, its primitive: the parameter of a public one-parameter constructor (or of a public
+static `From`/`Create` method returning the type), read back through the public property of that type (`Value` here).
+The primitive is a column type (not another data value). The generator registers each type's conversions with
+`DataValues` from a module initializer, and reports at build time:
+
+| Id | When |
+|---|---|
+| `XDV001` | the type has no single scalar value (constructor or factory, and property) |
+| `XDV002` | the primitive is not a column type |
+| `XDV003` | the type is generic, abstract or static, or generated code cannot reach it |
+
+A data value is then a column (a key too), stored as its primitive: `DataColumnMetadata.ClrType` is the primitive and
+`ValueType` the declared type. It works everywhere a scalar does, and is always bound as its primitive:
+
+```csharp
+DataQuery.For<Order>().Where(o => o.Id == id);              // WHERE Id = @p0 (a Guid)
+DataQuery.For<Order>().Where(o => ids.Contains(o.Id));      // IN (@p0, @p1)
+DataQuery.For<Order>().Where(o => o.Parent == null);        // IS NULL
+DataQuery.For<Order>().Where(o => o.Id.Value == guid);      // the value property is the column
+DataQuery.For<Order>().Select(o => o.Id);                   // read back as OrderId
+repository.QueryRawAsync<OrderId>("SELECT Id FROM Orders");
+```
+
+A compiled-query argument of a data value type is bound as its primitive. An operator the type defines (`<`, `>`) is not
+translated — it may mean anything — and throws `NotSupportedException`: compare the value property instead. A wrapper
+type that is not a data value reaches the provider unchanged; the implicit conversion operators the library used to
+call by reflection are no longer looked for.
 
 ## Table and Column Metadata
 
@@ -416,10 +467,27 @@ await repository.DeleteAsync(order, cancellationToken);
 
 The row is matched by every key and every concurrency token the entity holds. A `[ConcurrencyCheck]` column is a
 version number (`int` or `long`): the statement increments it and, on success, the repository increments the entity's,
-so the same instance can be updated again. A `[Timestamp]` row version is written by the database and not refreshed on
-the entity: read the entity again before updating it a second time. When no row matches — it was deleted, or changed
-since it was read — the call throws `DBConcurrencyException`. A record without a key throws `InvalidOperationException`
-before any SQL runs.
+so the same instance can be updated again. The increment is made in memory: a transaction rolled back afterwards does
+not undo it, so reload the entity after a rollback. When no row matches — it was deleted, or changed since it was
+read — the call throws `DBConcurrencyException`. A record without a key throws `InvalidOperationException` before any
+SQL runs.
+
+The columns the database generates are read back into the entity by the statement that writes it: after
+`InsertAsync(entity)` the identity, the `[DatabaseGenerated(DatabaseGeneratedOption.Computed)]` columns and the
+`[Timestamp]` row version; after `UpdateAsync(entity)` the computed columns and the row version. The same instance can
+therefore be updated again. `InsertAsync<TIdentity>(entity)` returns the identity and sets it on the entity too.
+
+| Dialect | Insert | Update |
+|---|---|---|
+| SQL Server | `INSERT … OUTPUT INSERTED.[Id], INSERTED.[Stamp] VALUES (…)` | `UPDATE … SET … OUTPUT INSERTED.[Stamp] WHERE …` |
+| PostgreSQL, SQLite | `INSERT … VALUES (…) RETURNING "Id", "Upper"` | `UPDATE … WHERE … RETURNING "Upper"` |
+| Oracle | `INSERT … VALUES (…) RETURNING "Id", "Upper" INTO :p5, :p6` | `UPDATE … WHERE … RETURNING "Upper" INTO :p4` |
+| MySQL | `INSERT …; SELECT Id, Upper FROM t WHERE Id = LAST_INSERT_ID()` | `UPDATE … WHERE …; SELECT Upper FROM t WHERE <key> AND ROW_COUNT() > 0` |
+
+A generated column needs a setter to be refreshed (an `init` or private setter is enough); without one the build warns
+`XDR005`. A record without generated columns gets a plain `INSERT`/`UPDATE`. SQL Server rejects `OUTPUT` without `INTO`
+on a table with an enabled trigger: such a table cannot use insert or update by entity when it has generated columns.
+SQLite reports a stored generated column in `RETURNING`; a value a trigger writes is not.
 
 ## Unit of Work and Transactions
 
@@ -555,6 +623,7 @@ trimmed application can see come from its own expression trees that build anonym
 - `DataQuery`, `DataQuerySource`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
 - `DataUpdater<TEntity>`
 - `DataRecordAttribute`, `DataRecords`, `DataRecordMetadata<T>` and `DataRecordPlan`
+- `DataValueAttribute` and `DataValues`
 - `IDataSqlBuilder` and the five dialect builders
 - `DataSqlMapper`
 - `SqlQueryResult` and `SqlParameter`

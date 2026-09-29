@@ -502,6 +502,37 @@
 - **Fixed** an override of `BuildSelect(query)` was bypassed by `First`, `Single`, `Exists` and paging: the builder has no
   overridable member any more.
 
+### Xpandables.Data — System.Data review (D3c)
+
+- **Added** `[DataValue]` value objects (`DataValueAttribute`, `DataValues`): the generator registers each type's
+  conversions, and a data value is a column (key included), a predicate operand (`o.Id == id`, `ids.Contains(o.Id)`,
+  `o.Id.Value > 3`), a compiled-query argument and a result (`Select(o => o.Id)`, `QueryRawAsync<OrderId>`), always bound
+  as its primitive. `DataColumnMetadata.ValueType` names the declared type.
+- **Removed** the reflection over `op_Implicit` in the parameter binder and its trimming suppression.
+- **Added** read-back of database-generated columns: `InsertAsync(entity)` sets identity, computed and row-version
+  columns, `UpdateAsync(entity)` the computed and row-version ones, in the same round trip on every dialect
+  (`SqlDialectDefinition.WriteInsertReturning`/`WriteUpdateReturning`, `SqlInsertReturning`, `SqlUpdateReturning`,
+  `SqlReturnedColumn`, `SqlQueryResult.GeneratedColumns`, `DataRecordMetadata<T>.SetValue`,
+  `DataRecordValue.Convert<T>`). **Removed** `SqlIdentityInsert` and `WriteInsertWithIdentity`.
+- **Changed** `SqlFragment.IsZero` → `IsLiteralZero`; **added** a public `SqlWriter(SqlDialectDefinition)` constructor,
+  `SqlWriter.Literal` and a public `SqlValueSet.CreateParameter`.
+- **Fixed** `"abc".Contains(col)` was translated as the reverse test (it throws now); `IndexOf("")` is `0`; Oracle
+  `Length` and empty strings in sets follow C#; a null member read while evaluating a captured value, and a literal
+  `Page` overflow, throw clear exceptions; a data value's own ordering operators throw.
+- **Fixed** a selector whose parameter is a base type shared by two entities threw `InvalidCastException` on the second;
+  a selector instance is no longer re-walked when its query runs again; a server projection looks up its result type
+  once per reader instead of once per row; discarding folded-away SQL is linear.
+- **Fixed** `SqlServerDialect.WritePaging` ignored a take without a skip when a subclass turned `TOP` off.
+
+### Xpandables.Generators — System.Data review (D3c)
+
+- **Added** `DataValueGenerator` (`XDV001`–`XDV003`) and the diagnostics `XDR005` (generated column without a setter,
+  warning) and `XDR006` (two properties mapped to one column).
+- **Fixed** the data record generator: keyword property names, `[Obsolete]` properties, constructors taking a ref
+  struct, pointer or by-reference parameter, structs with `required` members (`XDR003`), a `[NotMapped] new` property
+  hiding the base one, and generated class names that collided (`A.B_C` / `A_B.C`).
+- **Changed** the handler and service registration generators do no work in a compilation without their contracts.
+
 ## v10.0.15 - 2026-09-12
 
 ### Xpandables.Data — compiled queries and a clearer name for the query object
