@@ -127,6 +127,40 @@ public sealed class PipelineCoreTests
 		Assert.Equal(PaginationStrategy.PageAware, enumerator.Strategy);
 	}
 
+	[Fact]
+	public async Task PagedDispatch_WithAFailingPreBehavior_RunsItAgainOnTheNextUse()
+	{
+		var log = new CoreLog();
+		var services = new ServiceCollection();
+		services.AddXMediator();
+		services.AddSingleton(log);
+		services.AddXStreamPagedRequestHandler<CoreFailingPagedRequest, int, CoreFailingPagedHandler>();
+		services.AddXPipelinePreBehavior<CoreFailingPagedRequest, CoreFailingPagedPreBehavior>();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		IAsyncPagedEnumerable<int> paged = provider.GetRequiredService<IMediator>()
+			.CreateStreamPagedAsync<CoreFailingPagedRequest, int>(new CoreFailingPagedRequest());
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<InvalidOperationException>(async () => await paged.ToListAsync());
+
+		Assert.Equal(["PRE", "PRE"], log.Entries);
+	}
+
+	[Fact]
+	public async Task PagedDispatch_WithPreBehaviors_TwoViews_RunThePreBehaviorsOnce()
+	{
+		var log = new CoreLog();
+		await using ServiceProvider provider = BuildStreamProvider(log);
+
+		IAsyncPagedEnumerable<int> paged = provider.GetRequiredService<IMediator>()
+			.CreateStreamPagedAsync<CorePagedRequest, int>(new CorePagedRequest());
+		_ = await paged.GetPaginationAsync();
+		_ = await paged.WithStrategy(PaginationStrategy.PageAware).ToListAsync();
+
+		Assert.Equal(1, log.Entries.Count(entry => entry == "PRE"));
+	}
+
 	[Theory]
 	[InlineData("System.Handlers.RequestPipelineCache`1")]
 	[InlineData("System.Handlers.RequestPipelineCache`2")]
@@ -263,6 +297,23 @@ public sealed class CorePagedPreBehavior(CoreLog log) : IPipelinePreBehavior<Cor
 	{
 		log.Entries.Add("PRE");
 		return ValueTask.CompletedTask;
+	}
+}
+
+public sealed record CoreFailingPagedRequest : IStreamPagedRequest<int>;
+
+public sealed class CoreFailingPagedHandler : IStreamPagedRequestHandler<CoreFailingPagedRequest, int>
+{
+	public IAsyncPagedEnumerable<int> HandleAsync(CoreFailingPagedRequest request, CancellationToken cancellationToken = default) =>
+		throw new NotSupportedException("The pre-behavior fails first.");
+}
+
+public sealed class CoreFailingPagedPreBehavior(CoreLog log) : IPipelinePreBehavior<CoreFailingPagedRequest>
+{
+	public ValueTask HandleAsync(CoreFailingPagedRequest request, CancellationToken cancellationToken = default)
+	{
+		log.Entries.Add("PRE");
+		throw new InvalidOperationException("Denied.");
 	}
 }
 

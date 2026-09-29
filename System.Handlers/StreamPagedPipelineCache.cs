@@ -92,16 +92,18 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 		return result;
 	}
 
-	private static DeferredPagedEnumerable<TResponse> ComposeAfterPreBehaviors(
+	private static IAsyncPagedEnumerable<TResponse> ComposeAfterPreBehaviors(
 		IPipelinePreBehavior<TRequest>[] pre,
 		Func<IAsyncPagedEnumerable<TResponse>> compose,
 		TRequest request,
 		CancellationToken ct) =>
-		new(async () =>
-		{
-			await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
-			return compose();
-		});
+		AsyncPagedEnumerable.Create<TResponse>(
+			async _ =>
+			{
+				await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
+				return compose();
+			},
+			PaginationStrategy.None);
 
 	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>
 	private static IAsyncPagedEnumerable<TResponse> InvokeChain(

@@ -388,10 +388,12 @@ public sealed class PagedAuthorizationBehavior<TRequest, TResponse> : IStreamPag
 			return nextHandler();
 		}
 
-		return new DeferredPagedEnumerable<TResponse>(async () =>
-		{
-			await AuthorizationGuard.EvaluatePolicyAsync(_policyEvaluator, principal, policyName, request, cancellationToken).ConfigureAwait(false);
-			return nextHandler();
-		});
+		return AsyncPagedEnumerable.Create<TResponse>(
+			async _ =>
+			{
+				await AuthorizationGuard.EvaluatePolicyAsync(_policyEvaluator, principal, policyName, request, cancellationToken).ConfigureAwait(false);
+				return nextHandler();
+			},
+			PaginationStrategy.None);
 	}
 }

@@ -80,6 +80,19 @@ public sealed class AuthorizationPolicyTests
 	}
 
 	[Fact]
+	public async Task PagedPolicyDenied_IsEvaluatedAgainOnTheNextUse()
+	{
+		var evaluator = new FakePolicyEvaluator(result: false);
+		IAsyncPagedEnumerable<int> paged = new PagedAuthorizationBehavior<PolicyPaged, int>(new FakePrincipalAccessor(Admin), evaluator)
+			.HandleAsync(new PolicyPaged("P"), PagedItems);
+
+		await Assert.ThrowsAsync<UnauthorizedAccessException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<UnauthorizedAccessException>(() => paged.ToListAsync().AsTask());
+
+		Assert.Equal(2, evaluator.Calls);
+	}
+
+	[Fact]
 	public async Task EvaluatorReceivesPrincipalPolicyAndRequest()
 	{
 		var evaluator = new FakePolicyEvaluator(result: true);
@@ -172,8 +185,11 @@ public sealed class FakePolicyEvaluator(bool result) : IPipelinePolicyEvaluator
 
 	public object? Request { get; private set; }
 
+	public int Calls { get; private set; }
+
 	public ValueTask<bool> EvaluateAsync(ClaimsPrincipal principal, string policyName, object request, CancellationToken cancellationToken)
 	{
+		Calls++;
 		Principal = principal;
 		PolicyName = policyName;
 		Request = request;
