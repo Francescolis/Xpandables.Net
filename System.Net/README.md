@@ -58,11 +58,10 @@ services.AddXJsonSerializerContext<MyJsonContext>();
 
 ### Service discovery (source-generated)
 
-Add the generator package next to Xpandables.Net:
+Xpandables.Net brings Xpandables.Generators with it: there is nothing to install. The generated entry points
+(`AddXServicesGenerated`, `AddXCacheTypesGenerated`) always exist in a project that references Xpandables.Net, so the
+call compiles before the first `IAddService` or `[CacheType]` is declared.
 
-```xml
-<PackageReference Include="Xpandables.Generators" Version="10.1.0" PrivateAssets="all" />
-```
 
 Every concrete `IAddService` implementation in the application and in referenced assemblies that depend on
 an `Xpandables.*` package is discovered at compile time:

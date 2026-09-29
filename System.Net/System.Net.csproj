@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -87,5 +87,13 @@
     </None>
   </ItemGroup>
 
+
+  <ItemGroup>
+    <!-- Build-time generation for this library, and a package dependency whose analyzer flows to consumers
+         (PrivateAssets="none"): an application gets the service, cache-type and Optional<T> converter generation by
+         installing Xpandables.Net. ReferenceOutputAssembly stays true so that pack writes the dependency; Private="false"
+         keeps the generator assembly out of this library's output. -->
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />
+  </ItemGroup>
 
 </Project>
