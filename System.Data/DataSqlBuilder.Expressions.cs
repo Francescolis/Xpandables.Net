@@ -168,6 +168,15 @@ public partial class DataSqlBuilder
 			return;
 		}
 
+		// Oracle reads '' as NULL: `col = ''` is never true there, while C# finds the empty strings. The dialect has no
+		// empty string to find, so the NULL test is what matches.
+		if (equality && Definition.EmptyStringIsNull && (IsEmptyStringConstant(binary.Right) || IsEmptyStringConstant(binary.Left)))
+		{
+			w.Write('(').Write(IsEmptyStringConstant(binary.Right) ? left : right)
+				.Write(binary.NodeType == ExpressionType.Equal ? " IS NULL)" : " IS NOT NULL)");
+			return;
+		}
+
 		// A nullable compiled-query argument may be bound to null at execution time; it then compares like a null
 		// constant (IS NULL), which a plain `col = @p` would not do.
 		if (equality && IsNullableArgumentSlot(binary.Left) != IsNullableArgumentSlot(binary.Right))
@@ -520,6 +529,13 @@ public partial class DataSqlBuilder
 	/// <summary>Determines whether an expression yields a boolean, ignoring nullability.</summary>
 	private static bool IsBooleanExpression(Expression expression) =>
 		(Nullable.GetUnderlyingType(expression.Type) ?? expression.Type) == typeof(bool);
+
+	/// <summary>Returns whether an expression is the empty string known at translation time (not an argument slot).</summary>
+	private static bool IsEmptyStringConstant(Expression expression) =>
+		expression.Type == typeof(string)
+		&& !DataQueryArgs.TryGetSlot(expression, out _, out _)
+		&& TryEvaluateConstant(expression, out object? value)
+		&& value is string { Length: 0 };
 
 	/// <summary>Returns whether an expression is a null value known at translation time (not an argument slot).</summary>
 	private static bool IsNullConstant(Expression expression) =>

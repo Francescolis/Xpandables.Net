@@ -200,6 +200,11 @@ public partial class DataSqlBuilder
 			case "Concat":
 				WriteConcatCall(w, methodCall, bindings);
 				return;
+			case "IsNullOrEmpty" when Definition.EmptyStringIsNull:
+				w.Write('(');
+				WriteExpression(w, methodCall.Arguments[0], bindings);
+				w.Write(" IS NULL)");
+				return;
 			case "IsNullOrEmpty":
 			{
 				SqlFragment column = Fragment(w, methodCall.Arguments[0], bindings);
@@ -212,7 +217,9 @@ public partial class DataSqlBuilder
 				SqlFragment column = Fragment(w, methodCall.Arguments[0], bindings);
 				w.Write('(').Write(column).Write(" IS NULL OR ");
 				Definition.WriteTrim(w, SqlTrimKind.Both, column, null, 0);
-				w.Write(" = '')");
+
+				// On Oracle a trimmed blank string is '', which is NULL.
+				w.Write(Definition.EmptyStringIsNull ? " IS NULL)" : " = '')");
 				return;
 			}
 
@@ -231,6 +238,15 @@ public partial class DataSqlBuilder
 	{
 		(Expression columnExpression, Expression valueExpression) = GetStringMethodOperands(call);
 		StringComparison? comparison = ExtractStringComparisonArgument(call);
+		if (Definition.EmptyStringIsNull && IsEmptyStringConstant(valueExpression))
+		{
+			// Every string contains, starts and ends with "": the test holds for any non-null string, and '' is NULL here.
+			w.Write('(');
+			WriteExpression(w, columnExpression, bindings);
+			w.Write(" IS NOT NULL)");
+			return;
+		}
+
 		SqlFragment operand = Fragment(w, columnExpression, bindings);
 		SqlDialectDefinition definition = Definition;
 		Func<string, string> wrap = kind switch
@@ -278,6 +294,14 @@ public partial class DataSqlBuilder
 		{
 			w.Write('(');
 			WriteExpression(w, IsNullConstant(rightExpr) ? leftExpr : rightExpr, bindings);
+			w.Write(" IS NULL)");
+			return;
+		}
+
+		if (Definition.EmptyStringIsNull && (IsEmptyStringConstant(rightExpr) || IsEmptyStringConstant(leftExpr)))
+		{
+			w.Write('(');
+			WriteExpression(w, IsEmptyStringConstant(rightExpr) ? leftExpr : rightExpr, bindings);
 			w.Write(" IS NULL)");
 			return;
 		}

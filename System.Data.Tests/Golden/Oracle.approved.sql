@@ -517,13 +517,11 @@ WHERE (t0."Name" LIKE :p0 ESCAPE '\')
 === string.contains.empty
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Name" LIKE :p0 ESCAPE '\')
-  p0 = '%%'
+WHERE (t0."Name" IS NOT NULL)
 === string.contains.empty.ci
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (UPPER(t0."Name") LIKE UPPER(:p0) ESCAPE '\')
-  p0 = '%%'
+WHERE (t0."Name" IS NOT NULL)
 === string.startswith
 SELECT t0."Id"
 FROM "Orders" t0
@@ -537,8 +535,7 @@ WHERE (UPPER(t0."Name") LIKE UPPER(:p0) ESCAPE '\')
 === string.startswith.empty
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Name" LIKE :p0 ESCAPE '\')
-  p0 = '%'
+WHERE (t0."Name" IS NOT NULL)
 === string.endswith
 SELECT t0."Id"
 FROM "Orders" t0
@@ -552,8 +549,7 @@ WHERE (UPPER(t0."Name") LIKE UPPER(:p0) ESCAPE '\')
 === string.endswith.empty
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Name" LIKE :p0 ESCAPE '\')
-  p0 = '%'
+WHERE (t0."Name" IS NOT NULL)
 === string.equals
 SELECT t0."Id"
 FROM "Orders" t0
@@ -571,23 +567,19 @@ WHERE (t0."Note" IS NULL)
 === string.equals.empty
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Name" = :p0)
-  p0 = ''
+WHERE (t0."Name" IS NULL)
 === string.empty.eq
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Name" = :p0)
-  p0 = ''
+WHERE (t0."Name" IS NULL)
 === string.empty.ne
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Note" <> :p0)
-  p0 = ''
+WHERE (t0."Note" IS NOT NULL)
 === string.empty.captured
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Name" = :p0)
-  p0 = ''
+WHERE (t0."Name" IS NULL)
 === string.tolower
 SELECT t0."Id"
 FROM "Orders" t0
@@ -694,11 +686,11 @@ WHERE (LENGTH(t0."Name") > :p0)
 === string.isnullorempty
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Note" IS NULL OR t0."Note" = '')
+WHERE (t0."Note" IS NULL)
 === string.isnullorwhitespace
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Note" IS NULL OR TRIM(t0."Note") = '')
+WHERE (t0."Note" IS NULL OR TRIM(t0."Note") IS NULL)
 === date.year
 SELECT t0."Id"
 FROM "Orders" t0
