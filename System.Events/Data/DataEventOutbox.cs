@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data;
 
 namespace System.Events.Data;
 
@@ -25,6 +26,7 @@ namespace System.Events.Data;
 /// <remarks>Use this type to track events that require guaranteed delivery or retry logic. The outbox pattern
 /// helps ensure that events are not lost and are processed even in the presence of failures. This class includes
 /// properties for tracking delivery attempts, scheduling retries, and recording error information.</remarks>
+[DataRecord]
 [Table("EventOutbox", Schema = "Event")]
 public sealed class DataEventOutbox : DataEvent, IDataEventOutbox
 {

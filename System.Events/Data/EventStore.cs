@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Data;
-using System.Diagnostics.CodeAnalysis;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
 
@@ -34,10 +33,9 @@ namespace System.Events.Data;
 /// This class is not thread-safe; concurrent usage should be managed externally if required.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class EventStore<
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventDomain,
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventSnapshot> : IEventStore
+	TDataEventDomain,
+	TDataEventSnapshot> : IEventStore
 	where TDataEventDomain : class, IDataEventDomain
 	where TDataEventSnapshot : class, IDataEventSnapshot
 {
@@ -324,10 +322,9 @@ public sealed class EventStore<
 /// <summary>
 /// Polling-based stream subscription for ADO.NET.
 /// </summary>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 #pragma warning disable CA1812 // Avoid uninstantiated internal classes
 internal sealed class StreamSubscription<
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntityEventDomain>
+	TEntityEventDomain>
 	: IAsyncDisposable
 	where TEntityEventDomain : class, IDataEventDomain
 #pragma warning restore CA1812
@@ -409,10 +406,9 @@ internal sealed class StreamSubscription<
 /// <summary>
 /// Polling-based all-streams subscription for ADO.NET.
 /// </summary>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 #pragma warning disable CA1812 // Avoid uninstantiated internal classes
 internal sealed class AllStreamsSubscription<
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TEntityEventDomain>
+	TEntityEventDomain>
 	: IAsyncDisposable
 	where TEntityEventDomain : class, IDataEventDomain
 #pragma warning restore CA1812

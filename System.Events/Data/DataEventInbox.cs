@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data;
 
 namespace System.Events.Data;
 
@@ -26,6 +27,7 @@ namespace System.Events.Data;
 /// <remarks>Use this class to monitor and manage the lifecycle of entity events that require reliable processing,
 /// including retry attempts and error handling. This type is typically used in scenarios where event delivery
 /// guarantees and processing status tracking are required.</remarks>
+[DataRecord]
 [Table("EventInbox", Schema = "Event")]
 public sealed class DataEventInbox : DataEvent, IDataEventInbox
 {

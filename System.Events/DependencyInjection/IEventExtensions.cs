@@ -76,42 +76,6 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers every <see cref="IEvent"/> type found in the given assemblies with the type registry, under its
-	/// persisted name.
-	/// </summary>
-	/// <remarks>
-	/// <para>Reading a stored event needs the reverse of <see cref="IEvent.GetEventName"/>: a name recovered from
-	/// the store has to map back to a CLR type. Nothing performed that registration, so
-	/// <c>EventConverterOutbox.ConvertDataToEvent</c> and its siblings failed to resolve every persisted event
-	/// unless the consumer happened to call <see cref="CacheTypeResolver.RegisterAssemblies(Predicate{Type}, IEnumerable{Assembly})"/>
-	/// themselves — and that overload registers by CLR type name, which is not what
-	/// <see cref="IEvent.GetEventName"/> returns once a type declares <see cref="EventNameAttribute"/>.</para>
-	/// <para>Registering two event types under one name throws here, at startup, rather than surfacing later as an
-	/// unresolvable row.</para>
-	/// </remarks>
-	/// <param name="services">The service collection.</param>
-	/// <param name="assemblies">The assemblies to scan. The calling assembly when none are given.</param>
-	/// <returns>The service collection for chaining.</returns>
-	/// <exception cref="InvalidOperationException">Two event types share a persisted name.</exception>
-	[RequiresUnreferencedCode("Scanning assemblies for event types uses reflection over every exported type.")]
-	public static IServiceCollection AddXEventTypes(
-		this IServiceCollection services,
-		params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		CacheTypeResolver.RegisterAssemblies(
-			static type => type is { IsClass: true, IsAbstract: false } && typeof(IEvent).IsAssignableFrom(type),
-			EventNameResolver.GetName,
-			assembliesArray);
-
-		return services.AddXCacheTypeResolver();
-	}
-
-	/// <summary>
 	/// Adds a scoped domain event enricher of the specified type to the service collection.
 	/// </summary>
 	/// <remarks>If an IDomainEventEnricher service has not already been registered, this method
@@ -707,7 +671,6 @@ public static class IEventExtensions
 	/// <param name="services">The service collection.</param>
 	/// <param name="factory">An optional factory function to create the data unit of work.</param>
 	/// <returns>The service collection for chaining.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 	public static IServiceCollection AddXEventStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -723,8 +686,8 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create the data unit of work. If <see langword="null"/>, a default registration is
 	/// used.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXEventStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventDomain,
-		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventSnapshot>(
+	public static IServiceCollection AddXEventStore<TDataEventDomain,
+		TDataEventSnapshot>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 		where TDataEventDomain : class, IDataEventDomain
@@ -769,7 +732,6 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to resolve the IDataUnitOfWork instance. If null, the default resolution mechanism is
 	/// used.</param>
 	/// <returns>The same service collection so that multiple calls can be chained.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 	public static IServiceCollection AddXOutboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -784,7 +746,7 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. When <see langword="null"/>,
 	/// default registration is used.</param>
 	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXOutboxStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventOutbox>(
+	public static IServiceCollection AddXOutboxStore<TDataEventOutbox>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 		where TDataEventOutbox : class, IDataEventOutbox
@@ -830,7 +792,6 @@ public static class IEventExtensions
 	/// <param name="services">The service collection to add services to.</param>
 	/// <param name="factory">Optional factory to create the data unit of work instance.</param>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 	public static IServiceCollection AddXInboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
@@ -845,7 +806,7 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. If <see langword="null"/>, the
 	/// default registration is used.</param>
 	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXInboxStore<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventInbox>(
+	public static IServiceCollection AddXInboxStore<TDataEventInbox>(
 		this IServiceCollection services,
 		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 		where TDataEventInbox : class, IDataEventInbox
@@ -906,8 +867,6 @@ public static class IEventExtensions
 	/// <param name="factory">An optional factory function that creates an <see cref="IDataUnitOfWork"/> instance. If <see langword="null"/>,
 	/// default registration is used.</param>
 	/// <returns>The service collection to enable method chaining.</returns>
-	[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
-	[RequiresUnreferencedCode("ADO.NET event store registration uses generic instantiation.")]
 	public static IServiceCollection AddXAllEventStores(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);

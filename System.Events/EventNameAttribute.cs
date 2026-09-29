@@ -27,8 +27,8 @@ namespace System.Events;
 /// <para>Without this attribute an event is persisted under its simple CLR type name, which couples stored data to
 /// two things it should not depend on. Renaming the class orphans every row already written — the name in the store
 /// no longer resolves to any type, and those events can never be replayed. And two events with the same class name
-/// in different namespaces collide: the type registry keeps whichever was registered first, so events of the other
-/// type deserialize into the wrong CLR type or fail outright.</para>
+/// in different namespaces collide: two event types sharing a name fail the build (<c>XCT001</c>,
+/// Xpandables.Generators).</para>
 /// <para>The name is a wire contract. Once events have been written under it, it must not change even if the class
 /// is renamed or moved — that is the whole point of stating it separately from the type.</para>
 /// </remarks>

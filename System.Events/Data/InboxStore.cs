@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Data;
-using System.Diagnostics.CodeAnalysis;
 using System.Events.IntegrationEvents;
 
 namespace System.Events.Data;
@@ -30,9 +29,8 @@ namespace System.Events.Data;
 /// providing idempotent event processing with exactly-once semantics.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class InboxStore<
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventInbox> : IInboxStore
+	TDataEventInbox> : IInboxStore
 	where TDataEventInbox : class, IDataEventInbox
 {
 	private readonly IDataRepository<TDataEventInbox> _inboxRepository;

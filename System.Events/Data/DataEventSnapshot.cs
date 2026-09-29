@@ -15,12 +15,14 @@
  *
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data;
 
 namespace System.Events.Data;
 
 /// <summary>
 /// Represents a snapshot of an event data.
 /// </summary>
+[DataRecord]
 [Table("EventSnapshot", Schema = "Event")]
 public sealed class DataEventSnapshot : DataEvent, IDataEventSnapshot
 {

@@ -68,38 +68,9 @@ public sealed class EventNameTests
         Assert.Throws<ArgumentNullException>(() => EventNameResolver.GetName(null!));
 
     [Fact]
-    public void TwoTypesUnderOneName_FailAtRegistrationRatherThanSilently()
-    {
-        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => CacheTypeResolver.RegisterAssemblies(
-                static type => type == typeof(CollidingA) || type == typeof(CollidingB),
-                static _ => "Collides",
-                typeof(EventNameTests).Assembly));
-
-        // Previously TryAdd kept the first type and dropped the second with no diagnostic, so every value
-        // stored under the losing type became unresolvable long after the fact.
-        Assert.Contains(nameof(CollidingA), exception.Message, StringComparison.Ordinal);
-        Assert.Contains(nameof(CollidingB), exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void RegisteringTheSameTypeTwice_IsANoOp()
-    {
-        static void Register() => CacheTypeResolver.RegisterAssemblies(
-            static type => type == typeof(PlainEvent),
-            EventNameResolver.GetName,
-            typeof(EventNameTests).Assembly);
-
-        Register();
-        Register();
-
-        Assert.Equal(typeof(PlainEvent), new CacheTypeResolver().Resolve(nameof(PlainEvent)));
-    }
+    public void Resolver_ResolvesARegisteredName() =>
+        Assert.Equal(typeof(PlainEvent), new CacheTypeResolver(new Dictionary<string, Type> { [nameof(PlainEvent)] = typeof(PlainEvent) }).Resolve(nameof(PlainEvent)));
 }
-
-public sealed record CollidingA : EventBase;
-
-public sealed record CollidingB : EventBase;
 
 public sealed record PlainEvent : EventBase;
 

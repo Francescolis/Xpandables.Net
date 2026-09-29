@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -49,10 +49,10 @@
     <EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
     <Deterministic>true</Deterministic>
 
-    <Version>10.0.15</Version>
-    <AssemblyVersion>10.0.15.0</AssemblyVersion>
-    <FileVersion>10.0.15.0</FileVersion>
-    <PackageVersion>10.0.15</PackageVersion>
+    <Version>10.1.0</Version>
+    <AssemblyVersion>10.1.0.0</AssemblyVersion>
+    <FileVersion>10.1.0.0</FileVersion>
+    <PackageVersion>10.1.0</PackageVersion>
 
     <!-- Package validation compares this package's API against its predecessor. 10.0.10 was never
          published, so the comparison is opt-in until it is: publish 10.0.10, then build release
@@ -82,6 +82,9 @@
   <ItemGroup>
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
     <ProjectReference Include="..\System.Net\System.Net.csproj" />
+    <!-- Flows to the applications (package dependency): data records, cache types and consumer registrations are
+         generated at compile time, so that Xpandables.Events works under Native AOT. -->
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" Private="false" PrivateAssets="none" />
   </ItemGroup>
 
   <ItemGroup>

@@ -16,12 +16,14 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data;
 
 namespace System.Events.Data;
 
 /// <summary>
 /// Represents a class for event data in a domain context.
 /// </summary>
+[DataRecord]
 [Table("EventDomain", Schema = "Event")]
 public sealed class DataEventDomain : DataEvent, IDataEventDomain
 {

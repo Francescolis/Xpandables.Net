@@ -16,7 +16,6 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Data;
-using System.Diagnostics.CodeAnalysis;
 using System.Events.IntegrationEvents;
 
 namespace System.Events.Data;
@@ -36,9 +35,8 @@ namespace System.Events.Data;
 /// marking events as completed, and handling event failures.
 /// </para>
 /// </remarks>
-[RequiresDynamicCode("Expression compilation requires dynamic code generation.")]
 public sealed class OutboxStore<
-	[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] TDataEventOutbox> : IOutboxStore
+	TDataEventOutbox> : IOutboxStore
 	where TDataEventOutbox : class, IDataEventOutbox
 {
 	private readonly IDataRepository<TDataEventOutbox> _outboxRepository;

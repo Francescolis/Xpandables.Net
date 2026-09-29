@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS "{{eventDomain}}" (
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
     "EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL
+    "Sequence" INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
@@ -57,8 +57,8 @@ CREATE TABLE IF NOT EXISTS "{{eventInbox}}" (
     "CreatedOn" TEXT NOT NULL,
     "UpdatedOn" TEXT NULL,
     "DeletedOn" TEXT NULL,
-	"EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL
+    "EventName" TEXT NOT NULL,
+    "Sequence" INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventOutbox}}" (
@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS "{{eventOutbox}}" (
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
     "EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL
+    "Sequence" INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS "{{eventSnapshot}}" (
@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS "{{eventSnapshot}}" (
     "DeletedOn" TEXT NULL,
     "EventName" TEXT NOT NULL,
     "EventData" TEXT NOT NULL,
-    "Sequence" INTEGER NOT NULL
+    "Sequence" INTEGER NOT NULL DEFAULT 0
 );
 
 -- Auto-increment triggers for Sequence columns
