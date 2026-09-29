@@ -28,7 +28,7 @@ public sealed class AggregateStoreTransactionTests
 	}
 
 	[Fact]
-	public async Task AppendAsync_InsideAnActiveTransaction_DoesNotSignal()
+	public async Task AppendAsync_InsideAnActiveTransaction_StillSignals()
 	{
 		var trigger = new CountingTrigger();
 		var outbox = new ListOutbox();
@@ -38,7 +38,9 @@ public sealed class AggregateStoreTransactionTests
 
 		await store.AppendAsync(counter, [new InboxProbeEvent()]);
 
-		Assert.Equal(0, trigger.Signals);
+		// Until Xpandables.Data offers a post-commit hook: with locking reads the woken scheduler waits for the outer
+		// commit and delivers at once; otherwise the next poll does.
+		Assert.Equal(1, trigger.Signals);
 		Assert.Single(outbox.Enqueued);
 	}
 

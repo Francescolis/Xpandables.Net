@@ -854,14 +854,10 @@ A consumer that is `file`-local or nested in a generic type is not registered (`
 
 **Migration.** See MIGRATION, *Migrating to Xpandables.Events 10.1.0*.
 
-### AggregateStore: rollback is not cancellable; no scheduler signal inside an outer transaction (Xpandables.Events)
+### AggregateStore: rollback is not cancellable (Xpandables.Events)
 
-A failed append rolls back with `CancellationToken.None` (before, a cancelled caller token failed the rollback itself).
-When the unit of work already has an active transaction (the append joins it: its commit does nothing), the store no
-longer signals the scheduler: the outer owner's commit makes the outbox rows visible, and the next poll delivers them.
-Where readers do not wait for uncommitted rows (PostgreSQL, SQL Server with READ_COMMITTED_SNAPSHOT, SQLite in WAL mode)
-the early signal found nothing anyway; with locking reads (SQL Server's default READ COMMITTED) the woken scheduler waited
-for the outer commit and delivered at once — there, delivery now waits for the next poll (`SchedulerFrequency`).
+A failed append rolls back with `CancellationToken.None` (before, a cancelled caller token failed the rollback itself,
+and the rollback's `OperationCanceledException` replaced the original exception).
 
 **Migration.** None.
 

@@ -99,9 +99,6 @@ public sealed partial class AggregateStore<TAggregate>(
 			ExpectedVersion = expectedVersion
 		};
 
-		// Inside an outer transaction the rows become visible when its owner commits: the next poll delivers them.
-		bool joined = _unitOfWork.HasActiveTransaction;
-
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
 			.ConfigureAwait(false);
@@ -154,7 +151,7 @@ public sealed partial class AggregateStore<TAggregate>(
 
 				aggregate.MarkEventsAsCommitted();
 
-				if (!joined && pendingIntegrationEventsList.Count > 0)
+				if (pendingIntegrationEventsList.Count > 0)
 				{
 					_schedulerTrigger.Signal();
 				}
@@ -205,9 +202,6 @@ public sealed partial class AggregateStore<TAggregate>(
 			Events = enriched,
 			ExpectedVersion = expectedVersion
 		};
-
-		// Inside an outer transaction the rows become visible when its owner commits: the next poll delivers them.
-		bool joined = _unitOfWork.HasActiveTransaction;
 
 		IDataTransaction transaction = await _unitOfWork
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
@@ -262,10 +256,7 @@ public sealed partial class AggregateStore<TAggregate>(
 
 				aggregate.MarkEventsAsCommitted();
 
-				if (!joined)
-				{
-					_schedulerTrigger.Signal();
-				}
+				_schedulerTrigger.Signal();
 
 				return result;
 			}
