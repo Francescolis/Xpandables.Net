@@ -58,11 +58,13 @@ public partial class DataSqlBuilder
 	/// <summary>Creates a parameter while respecting the mapped SQL type of an entity column.</summary>
 	private static SqlParameter CreateSqlParameter(string name, object? value, ColumnBinding? column)
 	{
-		if (value is not null && column is not null && column.ClrType.IsEnum)
+		// A nullable enum column is an enum column: its values are bound the same way.
+		Type? columnType = column is null ? null : Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
+		if (value is not null && column is not null && columnType!.IsEnum)
 		{
 			if (IsStringSqlType(column.SqlTypeName))
 			{
-				if (value is string enumText && Enum.TryParse(column.ClrType, enumText, ignoreCase: true, out object? parsed))
+				if (value is string enumText && Enum.TryParse(columnType, enumText, ignoreCase: true, out object? parsed))
 				{
 					value = parsed;
 				}
@@ -71,11 +73,11 @@ public partial class DataSqlBuilder
 				// querying the table by hand expects to see. A value with no declared name - a flags combination, or an
 				// integer outside the enum - still renders as its number, because that is what ToString() gives it; nothing
 				// else can represent such a value, and Enum.Parse reads it back unchanged.
-				Type enumType = value.GetType().IsEnum ? value.GetType() : column.ClrType;
+				Type enumType = value.GetType().IsEnum ? value.GetType() : columnType;
 				object enumValue = value.GetType().IsEnum ? value : Enum.ToObject(enumType, value);
 				value = enumValue.ToString();
 			}
-			else if (value is string enumText && Enum.TryParse(column.ClrType, enumText, ignoreCase: true, out object? parsed))
+			else if (value is string enumText && Enum.TryParse(columnType, enumText, ignoreCase: true, out object? parsed))
 			{
 				value = parsed;
 			}

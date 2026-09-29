@@ -33,7 +33,7 @@ namespace System.Data;
 /// <code>
 /// services.AddXDataSqlBuilderOptions(options =>
 /// {
-///     options.UseRelationalNullSemantics = true;
+///     options.NullSemantics = NullSemantics.CSharp;
 ///     options.TableTypeNames[typeof(int)] = "dbo.IntList";
 /// });
 /// </code>
@@ -54,27 +54,21 @@ public sealed class DataSqlBuilderOptions
 				: null;
 
 	/// <summary>
-	/// Gets or sets whether <c>==</c> and <c>!=</c> are expanded into null-aware SQL.
+	/// Gets or sets how <c>==</c> and <c>!=</c> treat NULL. Defaults to <see cref="NullSemantics.Relational"/>.
 	/// </summary>
 	/// <remarks>
 	/// <para>
-	/// When <see langword="false"/> (default), <c>a != b</c> translates to <c>(a &lt;&gt; b)</c>, which SQL's
-	/// three-valued logic evaluates to <c>NULL</c> — and therefore excludes — whenever either side is
-	/// <c>NULL</c>. <c>Where(p =&gt; p.Category != "x")</c> then silently drops every row whose
-	/// <c>Category</c> is <c>NULL</c>, unlike the equivalent in-memory LINQ query.
+	/// With <see cref="NullSemantics.Relational"/>, <c>a != b</c> translates to <c>(a &lt;&gt; b)</c>, which SQL's
+	/// three-valued logic evaluates to <c>NULL</c> — and therefore excludes — whenever either side is <c>NULL</c>.
 	/// </para>
 	/// <para>
-	/// When <see langword="true"/>, comparisons between nullable columns — and between a nullable column
-	/// and a non-null value — are expanded so that <c>NULL</c> behaves as C# does. This matches Entity
-	/// Framework Core's default behaviour.
-	/// </para>
-	/// <para>
-	/// The expansion applies uniformly to <c>WHERE</c>, <c>HAVING</c> and <c>JOIN ... ON</c>, because all
-	/// three route through the same binary translation. Enabling it can therefore change join cardinality,
-	/// not only filter results. The expanded predicate is also longer and less SARGable.
+	/// With <see cref="NullSemantics.CSharp"/>, comparisons between nullable columns — and between a nullable column and a
+	/// non-null value — are expanded so that <c>NULL</c> behaves as C# does. This matches Entity Framework Core's default
+	/// behaviour. The expansion applies uniformly to <c>WHERE</c>, <c>HAVING</c> and <c>JOIN ... ON</c>, so it can change
+	/// join cardinality, not only filter results; the expanded predicate is also longer and less SARGable.
 	/// </para>
 	/// </remarks>
-	public bool UseRelationalNullSemantics { get; set; }
+	public NullSemantics NullSemantics { get; set; }
 
 	/// <summary>
 	/// Gets or sets whether large <c>Contains</c> sets may be bound as a single table-valued or array

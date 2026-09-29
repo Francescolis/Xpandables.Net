@@ -746,9 +746,9 @@ namespace System.Data
         public DataSqlBuilderOptions() { }
         public int CollectionParameterThreshold { get; set; }
         public int? InClauseBatchSize { get; set; }
+        public System.Data.NullSemantics NullSemantics { get; set; }
         public System.Collections.Generic.IDictionary<System.Type, string> TableTypeNames { get; }
         public bool UseCollectionParameters { get; set; }
-        public bool UseRelationalNullSemantics { get; set; }
     }
     public sealed class DataSqlMapper : System.Data.IDataSqlMapper
     {
@@ -1122,6 +1122,11 @@ namespace System.Data
         public override void WriteLike(System.Data.SqlWriter writer, System.Data.SqlLikeKind kind, System.StringComparison? comparison, System.Data.SqlFragment operand, System.Data.SqlFragment pattern, System.Data.SqlFragment value) { }
         public override void WritePaging(System.Data.SqlWriter writer, System.Data.SqlFragment? skip, System.Data.SqlFragment? take, bool hasOrderBy) { }
         public override void WriteTrim(System.Data.SqlWriter writer, System.Data.SqlTrimKind kind, System.Data.SqlFragment operand, System.Data.SqlFragment? characters, int count) { }
+    }
+    public enum NullSemantics
+    {
+        Relational = 0,
+        CSharp = 1,
     }
     public sealed class OracleDataSqlBuilder : System.Data.DataSqlBuilder
     {

@@ -35,7 +35,7 @@ internal sealed record TableBinding(Type EntityType, string Alias, IReadOnlyDict
 /// <param name="ClrType">The declared CLR type of the property.</param>
 /// <param name="SqlTypeName">The database type name from <see cref="ColumnAttribute.TypeName"/>, if any.</param>
 /// <param name="IsNullable">Whether the column can hold <c>NULL</c>. Consumed only by
-/// <see cref="DataSqlBuilderOptions.UseRelationalNullSemantics"/>. Defaults to <see langword="true"/>, which over-expands
+/// <see cref="NullSemantics.CSharp"/>. Defaults to <see langword="true"/>, which over-expands
 /// comparisons rather than silently dropping rows.</param>
 internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true);
 

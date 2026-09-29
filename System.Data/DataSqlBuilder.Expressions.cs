@@ -177,7 +177,7 @@ public partial class DataSqlBuilder
 			return;
 		}
 
-		if (equality && Options.UseRelationalNullSemantics && TryWriteNullAware(w, binary, left, right, bindings))
+		if (equality && Options.NullSemantics == NullSemantics.CSharp && TryWriteNullAware(w, binary, left, right, bindings))
 		{
 			return;
 		}
@@ -295,6 +295,17 @@ public partial class DataSqlBuilder
 
 		bool equal = binary.NodeType == ExpressionType.Equal;
 		Type enumType = Nullable.GetUnderlyingType(enumOperand.Type) ?? enumOperand.Type;
+		bool csharpNull = Options.NullSemantics == NullSemantics.CSharp && Nullable.GetUnderlyingType(enumOperand.Type) is not null;
+
+		// C# gives a null Nullable<T> the text "": under C# semantics that name matches exactly the NULL rows.
+		if (csharpNull && name.Length == 0)
+		{
+			w.Write('(');
+			WriteExpression(w, enumOperand, bindings);
+			w.Write(equal ? " IS NULL)" : " IS NOT NULL)");
+			return true;
+		}
+
 		if (!Enum.TryParse(enumType, name, ignoreCase: false, out object? value)
 			|| !string.Equals(value.ToString(), name, StringComparison.Ordinal))
 		{
@@ -302,10 +313,19 @@ public partial class DataSqlBuilder
 			return true;
 		}
 
-		w.Write('(');
-		WriteExpression(w, enumOperand, bindings);
-		w.Write(equal ? " = " : " <> ");
-		WriteConstantValue(w, value, TryGetColumnBinding(enumOperand, bindings));
+		SqlFragment column = Fragment(w, enumOperand, bindings);
+		ColumnBinding? target = TryGetColumnBinding(enumOperand, bindings);
+		if (csharpNull && !equal)
+		{
+			// A NULL enum's name is "", which differs from every other name: the NULL rows are kept.
+			w.Write("((").Write(column).Write(" <> ");
+			WriteConstantValue(w, value, target);
+			w.Write(") OR ").Write(column).Write(" IS NULL)");
+			return true;
+		}
+
+		w.Write('(').Write(column).Write(equal ? " = " : " <> ");
+		WriteConstantValue(w, value, target);
 		w.Write(')');
 		return true;
 

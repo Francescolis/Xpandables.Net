@@ -39,7 +39,7 @@ internal static class GoldenCases
 	private static GoldenCase Select<TResult>(string name, IDataQuery<GoldenOrder, TResult> query, DataSqlBuilderOptions? options = null) =>
 		new(name, b => b.BuildSelect(query), options);
 
-	private static DataSqlBuilderOptions CSharpNulls() => new() { UseRelationalNullSemantics = true };
+	private static DataSqlBuilderOptions CSharpNulls() => new() { NullSemantics = NullSemantics.CSharp };
 
 	public static IReadOnlyList<GoldenCase> All { get; } =
 	[

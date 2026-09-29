@@ -13,7 +13,7 @@ public sealed class DataSqlBuilderOptionsTests
 	{
 		var options = new DataSqlBuilderOptions();
 
-		Assert.False(options.UseRelationalNullSemantics);
+		Assert.Equal(NullSemantics.Relational, options.NullSemantics);
 		Assert.True(options.UseCollectionParameters);
 		Assert.Equal(200, options.CollectionParameterThreshold);
 		Assert.Empty(options.TableTypeNames);
@@ -38,14 +38,14 @@ public sealed class DataSqlBuilderOptionsTests
 
 		_ = services.AddXDataSqlBuilderOptions(options =>
 		{
-			options.UseRelationalNullSemantics = true;
+			options.NullSemantics = NullSemantics.CSharp;
 			options.CollectionParameterThreshold = 42;
 		});
 
 		using ServiceProvider provider = services.BuildServiceProvider();
 		var resolved = provider.GetRequiredService<DataSqlBuilderOptions>();
 
-		Assert.True(resolved.UseRelationalNullSemantics);
+		Assert.Equal(NullSemantics.CSharp, resolved.NullSemantics);
 		Assert.Equal(42, resolved.CollectionParameterThreshold);
 	}
 
@@ -53,7 +53,7 @@ public sealed class DataSqlBuilderOptionsTests
 	public void Registered_Options_Should_Reach_A_Container_Built_Builder()
 	{
 		var services = new ServiceCollection();
-		_ = services.AddXDataSqlBuilderOptions(options => options.UseRelationalNullSemantics = true);
+		_ = services.AddXDataSqlBuilderOptions(options => options.NullSemantics = NullSemantics.CSharp);
 		_ = services.AddXDataMsSqlBuilder();
 
 		using ServiceProvider provider = services.BuildServiceProvider();

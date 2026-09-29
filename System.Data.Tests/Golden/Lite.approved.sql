@@ -466,7 +466,7 @@ FROM "Orders" t0
 SELECT t0."Id"
 FROM "Orders" t0
 WHERE (t0."Phase" <> @p0)
-  p0 = GoldenStatus.Active (GoldenStatus)
+  p0 = 'Active'
 === enum.name.nullable.csharp.eq
 SELECT t0."Id"
 FROM "Orders" t0
@@ -475,20 +475,21 @@ WHERE (t0."Review" = @p0)
 === enum.name.nullable.csharp.ne
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Review" <> @p0)
+WHERE ((t0."Review" <> @p0) OR t0."Review" IS NULL)
   p0 = GoldenStatus.Active (GoldenStatus)
 === enum.name.nullable.csharp.empty
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (1 = 0)
+WHERE (t0."Review" IS NULL)
 === enum.name.nullable.csharp.notempty
 SELECT t0."Id"
 FROM "Orders" t0
+WHERE (t0."Review" IS NOT NULL)
 === enum.name.nullable.text.csharp.ne
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (t0."Phase" <> @p0)
-  p0 = GoldenStatus.Active (GoldenStatus)
+WHERE ((t0."Phase" <> @p0) OR t0."Phase" IS NULL)
+  p0 = 'Active'
 === enum.text.tostring
 SELECT t0."Id"
 FROM "Orders" t0
@@ -1036,7 +1037,7 @@ INSERT INTO "Orders" ("Name", "Note", "Quantity", "Price", "Ratio", "Active", "A
   p9 = GoldenStatus.Active (GoldenStatus)
   p10 = 'Closed'
   p11 = NULL
-  p12 = GoldenStatus.Draft (GoldenStatus)
+  p12 = 'Draft'
   p13 = GoldenFlags.A, C (GoldenFlags)
   p14 = 2
   p15 = NULL
@@ -1056,7 +1057,7 @@ INSERT INTO "Orders" ("Name", "Note", "Quantity", "Price", "Ratio", "Active", "A
   p9 = GoldenStatus.Active (GoldenStatus)
   p10 = 'Closed'
   p11 = NULL
-  p12 = GoldenStatus.Draft (GoldenStatus)
+  p12 = 'Draft'
   p13 = GoldenFlags.A, C (GoldenFlags)
   p14 = 2
   p15 = NULL
@@ -1076,7 +1077,7 @@ INSERT INTO "Orders" ("Name", "Note", "Quantity", "Price", "Ratio", "Active", "A
   p9 = GoldenStatus.Active (GoldenStatus)
   p10 = 'Closed'
   p11 = NULL
-  p12 = GoldenStatus.Draft (GoldenStatus)
+  p12 = 'Draft'
   p13 = GoldenFlags.A, C (GoldenFlags)
   p14 = 2
   p15 = NULL
@@ -1129,7 +1130,7 @@ UPDATE "Orders" SET "Name" = @p0, "Note" = @p1, "Quantity" = @p2, "Price" = @p3,
   p9 = GoldenStatus.Active (GoldenStatus)
   p10 = 'Closed'
   p11 = NULL
-  p12 = GoldenStatus.Draft (GoldenStatus)
+  p12 = 'Draft'
   p13 = GoldenFlags.A, C (GoldenFlags)
   p14 = 2
   p15 = NULL

@@ -227,6 +227,43 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 	[Fact]
 	public async Task IgnoreCaseContains_MatchesAnyCase() =>
 		Assert.Equal(new[] { 1, 2 }, await IdsAsync(await MeasuresAsync(), m => m.Name.Contains("Bc", StringComparison.OrdinalIgnoreCase)));
+
+	[Theory]
+	[InlineData("== \"\"", new[] { 3 })]
+	[InlineData("!= \"\"", new[] { 1, 2 })]
+	[InlineData("== \"Active\"", new[] { 1 })]
+	[InlineData("!= \"Active\"", new[] { 2, 3 })]
+	public async Task NullableEnumName_CSharpSemantics(string name, int[] expected)
+	{
+		Func<string, string> q = Db.Q;
+		await Db.RecreateAsync("Reviews", $"CREATE TABLE {q("Reviews")} ({q("Id")} {Db.Ddl.Int} PRIMARY KEY, {q("Review")} {Db.Ddl.Int} NULL)");
+		await Db.ExecuteAsync($"INSERT INTO {q("Reviews")} ({q("Id")}, {q("Review")}) VALUES (1, 1)");
+		await Db.ExecuteAsync($"INSERT INTO {q("Reviews")} ({q("Id")}, {q("Review")}) VALUES (2, 2)");
+		await Db.ExecuteAsync($"INSERT INTO {q("Reviews")} ({q("Id")}, {q("Review")}) VALUES (3, NULL)");
+		DataRepository<Reviewed> reviews = Db.Repository<Reviewed>(new DataSqlBuilderOptions { NullSemantics = NullSemantics.CSharp });
+		System.Linq.Expressions.Expression<Func<Reviewed, bool>> predicate = name switch
+		{
+			"== \"\"" => r => r.Review.ToString() == "",
+			"!= \"\"" => r => r.Review.ToString() != "",
+			"== \"Active\"" => r => r.Review.ToString() == "Active",
+			_ => r => r.Review.ToString() != "Active",
+		};
+
+		List<Reviewed> rows = await reviews.QueryAsync(DataQuery.For<Reviewed>().Where(predicate).Build()).ToListAsync();
+
+		Assert.Equal(expected, rows.Select(r => r.Id).Order());
+	}
+}
+
+public enum ReviewState { Draft = 0, Active = 1, Closed = 2 }
+
+[DataRecord]
+[Table("Reviews")]
+public sealed class Reviewed
+{
+	public int Id { get; set; }
+
+	public ReviewState? Review { get; set; }
 }
 
 public sealed class PostgreSqlTests(PostgreSqlFixture db) : DialectTests<PostgreSqlFixture>(db);

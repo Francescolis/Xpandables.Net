@@ -71,6 +71,10 @@ public abstract class DatabaseFixture : IAsyncLifetime
 	public DataRepository<T> Repository<T>(IDataCommandInterceptor? interceptor = null)
 		where T : class => new(Scope, new DataSqlServiceAccessor(Builder, Mapper), interceptor);
 
+	/// <summary>A repository over a builder of this dialect with other translation options.</summary>
+	public DataRepository<T> Repository<T>(DataSqlBuilderOptions options)
+		where T : class => new(Scope, new DataSqlServiceAccessor(new DataSqlBuilder(((DataSqlBuilder)Builder).Definition, options), Mapper));
+
 	public async Task<int> ExecuteAsync(string sql)
 	{
 		await using DbCommand command = Connection.CreateCommand();
