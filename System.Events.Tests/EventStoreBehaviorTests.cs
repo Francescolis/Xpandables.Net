@@ -92,16 +92,34 @@ public sealed class EventStoreBehaviorTests : IDisposable
 	}
 
 	[Fact]
-	public async Task SoftDeletedStream_AppendContinuesVersions_OldEventsHidden()
+	public async Task SoftDeletedStream_RejectsAppends_AsANewStreamOrAContinuation()
 	{
 		await using Store store = Open();
 		Guid id = Guid.CreateVersion7();
 		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
 		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
 
-		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)] });
+		// A soft delete keeps the id taken (a tombstone): a new aggregate with that id, or an append after the old events.
+		EventStreamDeletedException asNew = await Assert.ThrowsAsync<EventStreamDeletedException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 }));
+		await Assert.ThrowsAsync<EventStreamDeletedException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)] }));
 
-		Assert.Equal(new long[] { 2L }, await store.VersionsAsync(id, fromVersion: 0));
+		Assert.Equal(id, asNew.StreamId);
+		Assert.Empty(await store.VersionsAsync(id, fromVersion: 0));
+	}
+
+	[Fact]
+	public async Task HardDeletedStream_CanBeReused_FromVersionZero()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		await store.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = true });
+
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+
+		Assert.Equal(new long[] { 0L }, await store.VersionsAsync(id, fromVersion: 0));
 	}
 
 	[Fact]

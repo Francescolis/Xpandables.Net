@@ -99,12 +99,19 @@ public sealed class EventStore<
 
 		IDomainEvent[] batch = [.. events.Cast<IDomainEvent>()];
 
-		// Numbering continues after soft-deleted events: their rows keep their versions.
-		long current = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		// Soft-deleted rows keep their versions (the unique (StreamId, StreamVersion) index), so the latest row, deleted or
+		// not, gives the stream's version; a deleted latest row means the stream is a tombstone.
+		TDataEventDomain? latest = await LatestRowAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		long current = latest?.StreamVersion ?? -1;
 		if (batch.Length == 0)
 		{
 			long unchanged = request.ExpectedVersion ?? current;
 			return AppendResult.Create(unchanged + 1, unchanged);
+		}
+
+		if (latest?.Status == DeletedStatus)
+		{
+			throw new EventStreamDeletedException(request.StreamId);
 		}
 
 		if (request.ExpectedVersion is { } expectedVersion && current != expectedVersion)
@@ -441,7 +448,10 @@ public sealed class EventStore<
 		}
 	}
 
-	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken)
+	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken) =>
+		(await LatestRowAsync(streamId, includeDeleted, cancellationToken).ConfigureAwait(false))?.StreamVersion ?? -1;
+
+	private async Task<TDataEventDomain?> LatestRowAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken)
 	{
 		DataQueryBuilder<TDataEventDomain> builder = includeDeleted
 			? DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == streamId)
@@ -450,10 +460,8 @@ public sealed class EventStore<
 			.OrderByDescending(e => e.StreamVersion)
 			.Build();
 
-		TDataEventDomain? @event = await _domainRepository
+		return await _domainRepository
 			.QueryFirstOrDefaultAsync(query, cancellationToken)
 			.ConfigureAwait(false);
-
-		return @event?.StreamVersion ?? -1;
 	}
 }
