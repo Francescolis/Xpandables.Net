@@ -97,9 +97,9 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 		{
 			return jsonSerializerContext.ResolveJsonTypeInfo(contentType);
 		}
-		catch (InvalidOperationException exception)
+		catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException)
 		{
-			throw new InvalidOperationException(
+			throw new RestConfigurationException(
 				$"No JSON metadata is registered for the request body type '{contentType}'. " +
 				"Add it to a source-generated JsonSerializerContext with [JsonSerializable(typeof(...))] and " +
 				"register that context. If the body is an anonymous type, replace it with a named type — " +

@@ -30,7 +30,7 @@ public sealed partial class RestGeneratedRequestTests
 	[Fact]
 	public void RequestWithoutAttributeOrBuilder_MessageNamesPartialAndXrr005()
 	{
-		InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Provider.GetRestAttribute(new UndecoratedRequest(), Services));
+		RestConfigurationException error = Assert.Throws<RestConfigurationException>(() => Provider.GetRestAttribute(new UndecoratedRequest(), Services));
 
 		Assert.Contains("UndecoratedRequest", error.Message, StringComparison.Ordinal);
 		Assert.Contains("partial", error.Message, StringComparison.Ordinal);

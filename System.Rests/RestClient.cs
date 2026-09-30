@@ -197,6 +197,13 @@ public partial class RestClient(
 					timeoutCts = null;
 				}
 
+				// A composer that hands out a view over the content (a binary body's stream) takes the
+				// response over; disposing it here would close that stream before the caller reads it.
+				if (restResponse.Owns(response))
+				{
+					disposeResponse = false;
+				}
+
 				return restResponse;
 			}
 			finally
@@ -225,9 +232,10 @@ public partial class RestClient(
 			// The caller cancelled: that is theirs to handle, not a failed response.
 			throw;
 		}
-		catch (Exception exception)
-			when (exception is not ArgumentNullException)
+		catch (Exception exception) when (exception is not ArgumentNullException and not RestConfigurationException)
 		{
+			// Not caught: a configuration error, which is a programming error to fix and not an HTTP status
+			// to handle (it used to come back as a 405 or a 500), and the caller's cancellation (above).
 			LogRequestFailed(_logger, exception, request.Name);
 
 			return new RestResponse
@@ -236,7 +244,7 @@ public partial class RestClient(
 				// No request headers here: HttpClient.DefaultRequestHeaders typically holds the
 				// Authorization header, and a Result's headers can be written to an HTTP response
 				// (ResultHeaderWriter) - the caller's credentials would reach whoever reads it.
-				Result = Result.Failure(exception.GetHttpStatusCode())
+				Result = Result.Failure(GetFailureStatusCode(exception))
 					.WithException(exception)
 			};
 		}
@@ -246,6 +254,27 @@ public partial class RestClient(
 		}
 	}
 
+	/// <summary>
+	/// Returns the status that reports <paramref name="exception"/>, raised by the client rather than returned by
+	/// the server. The exception itself is attached to the failure result, so a caller can tell the two apart.
+	/// </summary>
+	/// <remarks>
+	/// A transport failure used to be reported as <c>500 Internal Server Error</c>, as if the server had
+	/// answered. It is now mapped from <see cref="HttpRequestException.HttpRequestError"/>: the server could not
+	/// be reached (name resolution, connection, TLS, proxy tunnel) → <c>503 Service Unavailable</c>; it was
+	/// reached but the exchange failed → <c>502 Bad Gateway</c>. An exception that carries a status code
+	/// (<c>EnsureSuccessStatusCode</c>) keeps it.
+	/// </remarks>
+	private static HttpStatusCode GetFailureStatusCode(Exception exception) => exception switch
+	{
+		HttpRequestException { StatusCode: { } statusCode } => statusCode,
+		HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError
+			or HttpRequestError.ConnectionError
+			or HttpRequestError.SecureConnectionError
+			or HttpRequestError.ProxyTunnelError } => HttpStatusCode.ServiceUnavailable,
+		HttpRequestException => HttpStatusCode.BadGateway,
+		_ => exception.GetHttpStatusCode()
+	};
 
 	/// <summary>
 	/// Maps the configured <see cref="RestLogLevel"/> onto the logging framework's level.

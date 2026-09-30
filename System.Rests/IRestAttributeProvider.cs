@@ -31,7 +31,7 @@ public interface IRestAttributeProvider
     /// sees the caller's scope rather than the root.</param>
     /// <returns>Returns the corresponding RestAttribute for the provided request.</returns>
     /// <exception cref="ArgumentNullException">Thrown when the request or the service provider is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the request does not implement IRestAttributeBuilder
+    /// <exception cref="RestConfigurationException">Thrown when the request does not implement IRestAttributeBuilder
     /// (generated from its RestAttribute, or written by hand).</exception>
     RestAttribute GetRestAttribute(IRestRequest request, IServiceProvider serviceProvider);
 }

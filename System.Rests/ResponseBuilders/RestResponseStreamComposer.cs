@@ -58,7 +58,7 @@ public sealed class RestResponseStreamComposer(
 		await Task.Yield();
 
 		IRestStreamDeserializer deserializer = context.Request as IRestStreamDeserializer
-			?? throw new InvalidOperationException(
+			?? throw new RestConfigurationException(
 				$"{nameof(ComposeAsync)}: The stream request '{context.Request.GetType().Name}' does not implement " +
 				$"{nameof(IRestStreamDeserializer)}<T>: declare it partial so that the RestRequestGenerator adds it (XRR005), or implement it.");
 		object? asyncResult = deserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);

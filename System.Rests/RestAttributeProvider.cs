@@ -31,7 +31,7 @@ public sealed class RestAttributeProvider : IRestAttributeProvider
 
         return request is IRestAttributeBuilder builder
             ? builder.Build(serviceProvider)
-            : throw new InvalidOperationException(
+            : throw new RestConfigurationException(
                 $"The request '{request.GetType().Name}' does not implement {nameof(IRestAttributeBuilder)}: decorate it with a " +
                 $"{nameof(RestAttribute)} and declare it partial, so that the RestRequestGenerator of Xpandables.Generators " +
                 "implements it (XRR005 reports a request that is not partial), or implement it. A request declared in an " +

@@ -1050,8 +1050,34 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   they are called.
 - `IRestRequestStreamPaged<T>` implements `IRestRequestStreamPaged.ResultType`: a paged request no longer declares it.
 - `RestClient` rethrows `OperationCanceledException` when the caller's token is cancelled (it returned a failed
-  response, 504); a timeout stays a 408 response; other failures take the System.Net status mapping (`IOException`
-  500, was 409; an `HttpRequestException` with a status code keeps it, was 500).
+  response, 504); a timeout stays a 408 response. A transport failure is a 503 when the server could not be reached
+  (name resolution, connection, TLS, proxy) and a 502 when the exchange failed after it was reached (both were 500);
+  an `HttpRequestException` with a status code keeps it; other failures take the System.Net mapping (`IOException` 500).
+- Configuration errors throw the new `RestConfigurationException` (an `InvalidOperationException`) instead of coming
+  back as a 405 or 500 result: no JSON metadata for a body, result or stream element type; a `Location` or `BodyFormat`
+  that disagrees with the interfaces the request implements (an `IRestPathString` without `Location.Path` used to go
+  out with its `{placeholders}`); a path that is not a valid URI; a request without `IRestAttributeBuilder`.
+- A request with no parameters and no body is sent (it was refused: "No request builder found"). Request interceptors
+  write into the message that is sent (their headers were discarded); the message is disposed when an interceptor or
+  a composer fails.
+- `Accept-Language` is no longer sent by default (it was `CurrentCulture`): `AddXRestAcceptLanguage()` sends
+  `CurrentUICulture`.
+- Retries apply to `RestRetryOptions.RetryableMethods`, by default GET, HEAD, OPTIONS, TRACE, PUT and DELETE: a POST or
+  a PATCH is sent once.
+- A binary response body is a `Stream` readable until the response is disposed; `ToRestResponse<T>()` hands over what
+  the response owns (the result value, the HTTP response of a stream) to the converted response, which the caller
+  disposes.
+- Sends are isolated: a request built with `RestRequestBuilder` is immutable (it owns a copy of the builder's state and
+  hands out read-only views), and the values its path, authentication and headers factories compute belong to one
+  send. `RestClient` takes the caller's `IServiceProvider` (the scope that resolved it) in its constructor and passes it
+  to attribute builders, factories, composers and interceptors, which the default request and response factories
+  resolve per call instead of capturing in a singleton. Failure results no longer carry
+  `HttpClient.DefaultRequestHeaders` (typically `Authorization`).
+- `IRestAttributeProvider.GetRestAttribute(request, serviceProvider)` replaces `GetRestAttribute(request)`;
+  `RestAttributeProvider` has no constructor parameter. `RestRequestContext` and `RestResponseContext` have
+  `Services`.
+- Xpandables.Net: `DefaultJsonSerializerContext.ResolveJsonTypeInfo` throws the documented `InvalidOperationException`
+  for a type without metadata (the `NotSupportedException` of `GetTypeInfo` escaped).
 
 **Migration.** See MIGRATION.
 

@@ -6,8 +6,6 @@ review passes over correctness, performance and duplication, then their fixes (e
 
 ## Known candidates (found during R1)
 
-- A request with no composable part (a plain `IRestRequest`, e.g. `GET /health`) is refused by `RestRequestFactory`
-  ("No request builder found"): the base message (method, path, Accept) is enough to send it.
 - `RestClient` answers an interceptor abort with 408 (Request Timeout), which is not a timeout.
 
 ## Passes

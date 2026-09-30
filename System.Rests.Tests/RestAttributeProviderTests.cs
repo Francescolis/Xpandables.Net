@@ -51,7 +51,7 @@ public sealed class RestAttributeProviderTests
         var serviceProvider = new TestServiceProvider();
         var request = new UndecoratedRequest();
 
-		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+		RestConfigurationException exception = Assert.Throws<RestConfigurationException>(
             () => provider.GetRestAttribute(request, serviceProvider));
 
         Assert.Contains(nameof(RestAttribute), exception.Message);

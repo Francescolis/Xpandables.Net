@@ -34,32 +34,32 @@ using System.Rests;
 
 // POST with JSON body
 [RestPost("/api/users")]
-public sealed record CreateUserRequest(string Name, string Email)
+public sealed partial record CreateUserRequest(string Name, string Email)
     : IRestRequestResult<User>, IRestString;
 
 // GET with query string
 [RestGet("/api/users")]
-public sealed record GetUsersRequest(int? Page = null, int? PageSize = null)
+public sealed partial record GetUsersRequest(int? Page = null, int? PageSize = null)
     : IRestRequestResult<User[]>, IRestQueryString;
 
 // GET with path parameters
 [RestGet("/api/users/{userId}")]
-public sealed record GetUserRequest(Guid UserId)
+public sealed partial record GetUserRequest(Guid UserId)
     : IRestRequestResult<User>, IRestPathString;
 
 // DELETE
 [RestDelete("/api/users/{userId}")]
-public sealed record DeleteUserRequest(Guid UserId)
+public sealed partial record DeleteUserRequest(Guid UserId)
     : IRestRequest, IRestPathString;
 
 // PATCH with JSON Patch (RFC 6902)
 [RestPatch("/api/users/{userId}")]
-public sealed record PatchUserRequest(Guid UserId)
+public sealed partial record PatchUserRequest(Guid UserId)
     : IRestRequestResult<User>, IRestPathString, IRestPatch;
 
 // Authentication
 [RestGet("/api/admin/users")]
-public sealed record GetAdminUsersRequest()
+public sealed partial record GetAdminUsersRequest()
     : IRestRequestResult<User[]>, IRestBasicAuthentication;
 ```
 
@@ -93,6 +93,13 @@ public sealed record GetAdminUsersRequest()
 | `IRestBasicAuthentication` | Basic auth header |
 | `IRestPatch` | JSON Patch operations |
 
+The attribute's `Location` (and, for a body, its `BodyFormat`) must agree with the interfaces the request
+implements: every interface above needs its location flag (`IRestPathString` → `Path`, `IRestHeader` →
+`Header`, a body interface → `Body` with a `BodyFormat` it serves), and `Path`, `Header`, `Cookie` and
+`BasicAuth` need their interface. A disagreement throws `RestConfigurationException` instead of silently
+dropping the values. A request with no parameters and no body (`[RestGet("/health")] partial record Ping :
+IRestRequest`) is sent as is.
+
 ---
 
 ## 📨 Sending Requests
@@ -102,22 +109,34 @@ using System.Rests;
 
 IRestClient client = ...;
 
-// Send and get typed response
-RestResponse<User> response = (RestResponse<User>)await client.SendAsync(
-    new CreateUserRequest("John", "john@example.com"));
+// Send, then convert to the typed response
+using RestResponse<User> response = (await client.SendAsync(
+    new CreateUserRequest("John", "john@example.com"))).ToRestResponse<User>();
 
-if (response.IsSuccess)
+if (response.Result.IsSuccess)
 {
-    User user = response.Result;
+    User user = response.Result.Value!;
     Console.WriteLine($"Created user {user.Id}");
 }
 else
 {
-    Console.WriteLine($"Error: {response.StatusCode}");
-    foreach (var error in response.Headers)
-        Console.WriteLine($"{error.Key}: {error.Value}");
+    Console.WriteLine($"Error: {response.Result.StatusCode}");
 }
 ```
+
+### Failures
+
+| What happened | What `SendAsync` does |
+|---|---|
+| The server answered with an error status | Failure result with that status |
+| The client timed out (`RestClientOptions.Timeout`) | Failure result, `408 Request Timeout` |
+| The server could not be reached (DNS, connection, TLS, proxy) | Failure result, `503 Service Unavailable`, with the `HttpRequestException` |
+| The exchange failed after the server was reached | Failure result, `502 Bad Gateway`, with the `HttpRequestException` |
+| The caller cancelled | Throws `OperationCanceledException` |
+| The application is misconfigured (no JSON metadata for a body or result type, a `Location` that disagrees with the request, no stream deserializer…) | Throws `RestConfigurationException` |
+
+A failure raised by the client carries its exception (`Result.Exception`), so it can be told apart from the
+same status returned by the server.
 
 ---
 
@@ -144,6 +163,11 @@ string? reason = response.ReasonPhrase;
 RestResponse nonGeneric = response.ToRestResponse();
 RestResponse<User> back = nonGeneric.ToRestResponse<User>();
 ```
+
+A conversion hands over what the response owns — its result value and, for a streaming or binary response,
+the HTTP response behind it — to the converted response. Dispose the converted response; the original no
+longer releases anything. A binary body (`application/octet-stream`, images, PDF…) is returned as a
+`Stream` that stays readable until the response is disposed.
 
 ---
 
@@ -185,7 +209,7 @@ using System.Rests;
 
 // Define a patch request
 [RestPatch("/api/users/{userId}")]
-public sealed record PatchUserRequest(Guid UserId)
+public sealed partial record PatchUserRequest(Guid UserId)
     : RestContentPatch<PatchUserRequest>, IRestRequestResult<User>, IRestPathString
 {
     protected override Collection<IPatchOperation> BuildPatchOperations() =>
@@ -219,7 +243,7 @@ Patch.Test(path, value)      // {"op": "test", "path": "...", "value": ...}
 ```csharp
 // Stream response (one object at a time via JSON streaming)
 [RestGet("/api/events/stream")]
-public sealed record StreamEventsRequest(DateTime? From = null)
+public sealed partial record StreamEventsRequest(DateTime? From = null)
     : IRestRequestStream<Event>;
 
 await foreach (var evt in response.StreamAsync())
@@ -229,7 +253,7 @@ await foreach (var evt in response.StreamAsync())
 
 // Paged stream response
 [RestGet("/api/events/paged")]
-public sealed record PagedEventsRequest(int? PageSize = null)
+public sealed partial record PagedEventsRequest(int? PageSize = null)
     : IRestRequestStreamPaged<Event>;
 
 await foreach (var page in response.StreamPagedAsync())
@@ -261,6 +285,7 @@ builder.Services.ConfigureXRestClientOptions(options =>
         Delay = TimeSpan.FromSeconds(1),
         UseExponentialBackoff = true,
         JitterFactor = 0.2
+        // RetryableMethods defaults to GET, HEAD, OPTIONS, TRACE, PUT and DELETE
     };
     options.CircuitBreaker = new RestCircuitBreakerOptions
     {
@@ -271,6 +296,10 @@ builder.Services.ConfigureXRestClientOptions(options =>
     };
 });
 ```
+
+Only idempotent methods are retried by default (`RestRetryOptions.RetryableMethods`): a POST or PATCH
+retried after a timeout or a `503` could be applied twice, since the first attempt may have reached the
+server. Add a method to `RetryableMethods` only for endpoints known to be idempotent.
 
 ---
 
@@ -294,9 +323,12 @@ builder.Services.AddXRestAttributeProvider();
 builder.Services.AddXRestRequestFactory();
 builder.Services.AddXRestResponseFactory();
 
-// Register interceptors
+// Register interceptors (request interceptors write into the message that is sent)
 builder.Services.AddXRestRequestInterceptor<MyRequestInterceptor>();
 builder.Services.AddXRestResponseInterceptor<MyResponseInterceptor>();
+
+// Send Accept-Language from CultureInfo.CurrentUICulture (not sent otherwise)
+builder.Services.AddXRestAcceptLanguage();
 ```
 
 The one-line default registration is also available when no custom client service is required:
@@ -342,19 +374,13 @@ public sealed partial class GetUser : IRestRequestResult<User>, IRestPathString
 | XRR004 | Error: several `[Rest…]` attributes on the request: keep one. |
 | XRR005 | Error: the request, or a type containing it, is not `partial`. Code fix: "Make partial". |
 
-### Cancellation and failures
-
-A cancellation of your own token propagates as `OperationCanceledException`. A timeout (`RestClientOptions.Timeout`)
-returns a failed `RestResponse` with 408; any other failure a failed `RestResponse` whose status comes from the
-exception (`IOException` 500, `HttpRequestException` its own status code).
-
 ---
 
 ## 📦 Package Contents
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Rests` | `IRestClient`, `RestClient`, `RestResponse`, `RestResponse<TResult>`, `IRestRequest`, `IRestRequestResult<T>`, `IRestRequestStream<T>`, `IRestRequestStreamPaged<T>`, `RestAttribute`, `RestPostAttribute`, `RestGetAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `IPatchOperation`, `PatchOperation`, `RestSettings`, `RestAuthorizationHandler`, `RestClientOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions` |
+| `System.Rests` | `IRestClient`, `RestClient`, `RestResponse`, `RestResponse<TResult>`, `IRestRequest`, `IRestRequestResult<T>`, `IRestRequestStream<T>`, `IRestRequestStreamPaged<T>`, `RestAttribute`, `RestPostAttribute`, `RestGetAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `IPatchOperation`, `PatchOperation`, `RestSettings`, `RestAuthorizationHandler`, `RestClientOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException`, `RestAcceptLanguageInterceptor` |
 | `System.Rests.RequestBuilders` | `RestPathStringComposer`, `RestQueryStringComposer`, `RestHeaderComposer`, `RestCookieComposer`, `RestBasicAuthComposer`, `RestStringComposer`, `RestByteArrayComposer`, `RestStreamComposer`, `RestFormUrlEncodedComposer`, `RestMultipartComposer`, `RestPatchComposer` |
 | `System.Rests.ResponseBuilders` | `RestResponseNoContentComposer`, `RestResponseContentComposer`, `RestResponseResultComposer`, `RestResponseFailureComposer`, `RestResponseStreamComposer`, `RestResponseStreamPagedComposer` |
 | `Microsoft.Extensions.DependencyInjection` | `IRestsExtensions` |

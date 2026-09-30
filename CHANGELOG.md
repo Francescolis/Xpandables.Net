@@ -135,6 +135,9 @@
 - **Added** `RestRequestGenerator`: requests are completed in generated partial declarations (`IRestAttributeBuilder` from the `[Rest…]` attribute, stream deserializers); `RestRequestPartialAnalyzer` (XRR005) and the "Make partial" code fix (Xpandables.Generators.CodeFixes, shipped in Xpandables.Generators).
 - **Removed** `AddXRestStreamDeserializers` (assembly scanning), the resolver machinery and the deserializer factory/provider layer; no reflection is left in Xpandables.Rests.
 - **Fixed** `IRestRequestStreamPaged<T>` implements `ResultType`.
+- **Fixed** (archived work ported) sends isolated from one another and from the root provider: immutable built requests, per-send values, the caller's scope for builders, composers and interceptors; no default request headers in failure results.
+- **Fixed** (archived work ported) configuration errors throw `RestConfigurationException`; transport failures are 503/502; a request without parameters is sent; interceptors write into the sent message; the message is disposed on failure; retries for idempotent methods only; `Accept-Language` opt-in (`AddXRestAcceptLanguage`); binary bodies readable; conversions transfer what a response owns.
+- **Fixed** Xpandables.Net `DefaultJsonSerializerContext.ResolveJsonTypeInfo` throws the documented `InvalidOperationException` for a type without metadata.
 - **Changed** `RestClient` rethrows the caller's cancellation; failures take the System.Net status mapping.
 - **Added** an end-to-end client test harness and a Native AOT publish check.
 - **Fixed** (final review) requests nested in generic types, attributes of other assemblies, literals, `AttributeUsage.Inherited`, several attributes (XRR004), each request its own deserializer; composers registered once.

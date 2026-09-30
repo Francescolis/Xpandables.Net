@@ -69,7 +69,19 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 
 		Type type = ((IRestRequestResult)context.Request).ResultType;
 
-		JsonTypeInfo jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(type);
+		JsonTypeInfo jsonTypeInfo;
+		try
+		{
+			jsonTypeInfo = jsonSerializerContext.ResolveJsonTypeInfo(type);
+		}
+		catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException)
+		{
+			throw new RestConfigurationException(
+				$"No JSON metadata is registered for the result type '{type}'. Add it to a source-generated " +
+				"JsonSerializerContext with [JsonSerializable(typeof(...))] and register that context.",
+				exception);
+		}
+
 		try
 		{
 			object? typedResult = JsonSerializer.Deserialize(stringContent, jsonTypeInfo);

@@ -76,6 +76,14 @@ public static class IRestsExtensions
 						: DelayBackoffType.Constant,
 					ShouldHandle = args =>
 					{
+						// Only methods the options allow — by default the idempotent ones. Retrying a POST
+						// or a PATCH after a timeout or a 503 can apply it twice.
+						if (args.Context.GetRequestMessage() is { } requestMessage
+							&& !retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase))
+						{
+							return ValueTask.FromResult(false);
+						}
+
 						if (args.Outcome.Result is not null)
 						{
 							int statusCode = (int)args.Outcome.Result.StatusCode;
@@ -251,6 +259,19 @@ public static class IRestsExtensions
 	public static IServiceCollection AddXRestRequestInterceptor<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TInterceptor>(this IServiceCollection services)
 		where TInterceptor : class, IRestRequestInterceptor
 		=> services.AddTransient<IRestRequestInterceptor, TInterceptor>();
+
+	/// <summary>
+	/// Sends the caller's UI culture as the <c>Accept-Language</c> header of every request that does not set
+	/// one (<see cref="RestAcceptLanguageInterceptor"/>). The header is not sent otherwise.
+	/// </summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance with the interceptor registered.</returns>
+	public static IServiceCollection AddXRestAcceptLanguage(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestInterceptor, RestAcceptLanguageInterceptor>());
+		return services;
+	}
 
 	/// <summary>
 	/// Adds a response interceptor to the REST client pipeline.

@@ -48,11 +48,22 @@ public sealed class DefaultJsonSerializerContext(JsonSerializerOptions serialize
 	}
 
 	/// <inheritdoc/>
+	/// <exception cref="InvalidOperationException">No metadata is registered for <paramref name="type"/>.</exception>
+	/// <remarks><see cref="JsonSerializerOptions.GetTypeInfo(Type)"/> reports a type its resolvers do not know
+	/// with <see cref="NotSupportedException"/>; it is translated into the documented
+	/// <see cref="InvalidOperationException"/>, which callers already handle.</remarks>
 	public JsonTypeInfo ResolveJsonTypeInfo(Type type)
 	{
 		ArgumentNullException.ThrowIfNull(type);
 
-		return SerializerOptions.GetTypeInfo(type)
-		?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
+		try
+		{
+			return SerializerOptions.GetTypeInfo(type)
+				?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
+		}
+		catch (NotSupportedException exception)
+		{
+			throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.", exception);
+		}
 	}
 }

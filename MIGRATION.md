@@ -273,6 +273,13 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | Two `[Rest…]` attributes on one request (error XRR004; reflection threw) | Keep one |
 | A `file`-local request (error XRR002) | Make it internal or public |
 | A failed `RestResponse` (504) after cancelling your own token | Catch `OperationCanceledException` |
+| A failed result (405 or 500) for a misconfigured request (no JSON metadata, a `Location` that disagrees with the request, an invalid path) | Fix the configuration; `RestConfigurationException` names it |
+| A 500 result for a transport failure | Expect 503 (server not reached) or 502 (exchange failed); the `HttpRequestException` is on the result |
+| Relying on the `Accept-Language` header sent by default | `services.AddXRestAcceptLanguage()` (sends `CurrentUICulture`) |
+| Retried POST or PATCH requests | Add the method to `RestRetryOptions.RetryableMethods` only for idempotent endpoints |
+| `provider.GetRestAttribute(request)` / `new RestAttributeProvider(serviceProvider)` | `provider.GetRestAttribute(request, serviceProvider)` / `new RestAttributeProvider()` |
+| `new RestClient(requestFactory, responseFactory, httpClient, attributeProvider, options, logger)` | Pass the caller's `IServiceProvider` after `attributeProvider` (the container does it) |
+| Disposing the original `RestResponse` after `ToRestResponse<T>()` | Dispose the converted response: it owns the result and the HTTP response now |
 
 ## Migrating to Xpandables.Data 10.1.0
 
