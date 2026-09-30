@@ -15,8 +15,6 @@
  *
 ********************************************************************************/
 
-using System.Reflection;
-
 namespace System.Rests;
 
 /// <summary>
@@ -44,17 +42,17 @@ public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IR
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // Looked up first in every case: the lookup also registers the request's stream deserializers, which the
+        // response composers need once the request is sent.
+        _ = RestRequests.TryGet(request.GetType(), out RestRequestMetadata? metadata);
         if (request is IRestAttributeBuilder builder)
         {
             return builder.Build(serviceProvider);
         }
 
-        return GetRestAttributeFromType(request.GetType());
-    }
-
-    private static RestAttribute GetRestAttributeFromType(Type requestType) =>
-        requestType.GetCustomAttribute<RestAttribute>(true)
+        return metadata?.Attribute?.Invoke()
             ?? throw new InvalidOperationException(
                 $"Request must be decorated with one of the {nameof(RestAttribute)} " +
                 $"or implement {nameof(IRestAttributeBuilder)}");
+    }
 }

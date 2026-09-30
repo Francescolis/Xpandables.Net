@@ -63,18 +63,16 @@ public sealed class RestStreamPagedDeserializerResolver<TResult> : IRestStreamPa
 }
 
 /// <summary>
-/// Factory for creating stream deserializers by result type.
+/// Factory for creating stream deserializers by result type, from the generated request metadata
+/// (<see cref="RestRequests"/>).
 /// </summary>
-public sealed class RestStreamDeserializerFactory(
-	IServiceProvider serviceProvider,
-	IEnumerable<IRestStreamDeserializerResolver> resolvers) : IRestStreamDeserializerFactory
+public sealed class RestStreamDeserializerFactory(IServiceProvider serviceProvider) : IRestStreamDeserializerFactory
 {
 	/// <inheritdoc/>
 	public IRestStreamDeserializer? CreateDeserializer(Type type)
 	{
 		ArgumentNullException.ThrowIfNull(type);
-		IRestStreamDeserializerResolver? resolver = resolvers.FirstOrDefault(r => r.TargetType == type);
-		return resolver?.Resolve(serviceProvider);
+		return RestRequests.CreateStreamDeserializer(type, serviceProvider);
 	}
 
 	/// <inheritdoc/>
@@ -84,18 +82,16 @@ public sealed class RestStreamDeserializerFactory(
 }
 
 /// <summary>
-/// Factory for creating paged stream deserializers by result type.
+/// Factory for creating paged stream deserializers by result type, from the generated request metadata
+/// (<see cref="RestRequests"/>).
 /// </summary>
-public sealed class RestStreamPagedDeserializerFactory(
-	IServiceProvider serviceProvider,
-	IEnumerable<IRestStreamPagedDeserializerResolver> resolvers) : IRestStreamPagedDeserializerFactory
+public sealed class RestStreamPagedDeserializerFactory(IServiceProvider serviceProvider) : IRestStreamPagedDeserializerFactory
 {
 	/// <inheritdoc/>
 	public IRestStreamPagedDeserializer? CreateDeserializer(Type type)
 	{
 		ArgumentNullException.ThrowIfNull(type);
-		IRestStreamPagedDeserializerResolver? resolver = resolvers.FirstOrDefault(r => r.TargetType == type);
-		return resolver?.Resolve(serviceProvider);
+		return RestRequests.CreatePagedDeserializer(type, serviceProvider);
 	}
 
 	/// <inheritdoc/>
