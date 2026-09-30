@@ -48,6 +48,15 @@ public readonly record struct SubscribeToAllStreamsRequest
     public readonly TimeSpan PollingInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
+    /// Gets how long an event must have been stored before it is delivered. The default is 5 seconds.
+    /// </summary>
+    /// <remarks>Global positions are assigned when an event is inserted, not when its transaction commits: a transaction
+    /// that commits after a later one's would otherwise be skipped once the subscription moved past its position. Waiting
+    /// this long lets such transactions commit first. A transaction slower than the lag can still be skipped;
+    /// <see cref="TimeSpan.Zero"/> turns the lag off.</remarks>
+    public readonly TimeSpan CommitLag { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Gets the callback function to invoke when an event is received.
     /// </summary>
     public readonly required Func<IDomainEvent, ValueTask> OnEvent { get; init; }

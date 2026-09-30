@@ -18,6 +18,10 @@ using System.Data;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
 
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace System.Events.Data;
 
 /// <summary>
@@ -43,6 +47,10 @@ public sealed class EventStore<
 	private readonly IDataRepository<TDataEventSnapshot> _snapshotRepository;
 	private readonly IEventConverter<TDataEventDomain, IDomainEvent> _domainConverter;
 	private readonly IEventConverter<TDataEventSnapshot, ISnapshotEvent> _snapshotConverter;
+	private readonly IDataUnitOfWork _unitOfWork;
+	private readonly IServiceScopeFactory? _scopeFactory;
+	private readonly ILogger _logger;
+	private readonly TimeProvider _clock;
 	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
 	/// <summary>
@@ -50,10 +58,25 @@ public sealed class EventStore<
 	/// </summary>
 	/// <param name="unitOfWork">The ADO.NET unit of work used to manage repositories and transactions.</param>
 	/// <param name="converterProvider">The provider used to obtain event converters for domain and snapshot events.</param>
-	public EventStore(IDataUnitOfWork unitOfWork, IEventConverterProvider converterProvider)
+	/// <param name="scopeFactory">The factory for the scope each subscription poll runs in; without it, subscriptions use
+	/// this store's unit of work (and end with its scope).</param>
+	/// <param name="logger">The logger for subscription failures; none when <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock for the all-streams commit lag; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
+	public EventStore(
+		IDataUnitOfWork unitOfWork,
+		IEventConverterProvider converterProvider,
+		IServiceScopeFactory? scopeFactory = null,
+		ILogger<EventStore<TDataEventDomain, TDataEventSnapshot>>? logger = null,
+		TimeProvider? timeProvider = null)
 	{
 		ArgumentNullException.ThrowIfNull(unitOfWork);
 		ArgumentNullException.ThrowIfNull(converterProvider);
+
+		_unitOfWork = unitOfWork;
+		_scopeFactory = scopeFactory;
+		_logger = (ILogger?)logger ?? NullLogger.Instance;
+		_clock = timeProvider ?? TimeProvider.System;
 
 		_domainRepository = unitOfWork.GetRepository<TDataEventDomain>();
 		_snapshotRepository = unitOfWork.GetRepository<TDataEventSnapshot>();
@@ -310,29 +333,94 @@ public sealed class EventStore<
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>The subscription polls; each poll runs in its own scope and unit of work when a scope factory is
+	/// available, so the subscription outlives the scope that created it. Failures are logged and retried.</remarks>
 	public IAsyncDisposable SubscribeToStream(
 		SubscribeToStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		// ADO.NET doesn't support change notifications natively
-		// Return a polling-based subscription
-		return new StreamSubscription<TDataEventDomain>(
-			_domainRepository,
-			request,
+		Guid streamId = request.StreamId;
+		return new PollingSubscription<TDataEventDomain>(
+			request.FromVersion - 1,
+			(last, token) => PollAsync(
+				DataQuery
+					.For<TDataEventDomain>()
+					.Where(e => e.StreamId == streamId && e.StreamVersion > last && e.Status != DeletedStatus)
+					.OrderBy(e => e.StreamVersion)
+					.Take(100)
+					.Build(),
+				token),
+			static e => e.StreamVersion,
+			request.OnEvent,
 			_domainConverter,
+			request.PollingInterval,
+			_logger,
 			cancellationToken);
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>As <see cref="SubscribeToStream"/>; an event is delivered only
+	/// <see cref="SubscribeToAllStreamsRequest.CommitLag"/> after it was stored.</remarks>
 	public IAsyncDisposable SubscribeToAllStreams(
 		SubscribeToAllStreamsRequest request,
 		CancellationToken cancellationToken = default)
 	{
-		return new AllStreamsSubscription<TDataEventDomain>(
-			_domainRepository,
-			request,
+		TimeSpan commitLag = request.CommitLag;
+		return new PollingSubscription<TDataEventDomain>(
+			request.FromPosition - 1,
+			(last, token) =>
+			{
+				DateTime cutoff = _clock.GetUtcNow().UtcDateTime - commitLag;
+				return PollAsync(
+					DataQuery
+						.For<TDataEventDomain>()
+						.Where(e => e.Sequence > last && e.Status != DeletedStatus && e.CreatedOn <= cutoff)
+						.OrderBy(e => e.Sequence)
+						.Take(100)
+						.Build(),
+					token);
+			},
+			static e => e.Sequence,
+			request.OnEvent,
 			_domainConverter,
+			request.PollingInterval,
+			_logger,
 			cancellationToken);
+	}
+
+	// Each poll runs in its own scope and unit of work when a scope factory is available: the subscription outlives the
+	// scope that created it, and does not share its connection with that scope's other commands.
+	private async Task<List<TDataEventDomain>> PollAsync(
+		DataQuery<TDataEventDomain, TDataEventDomain> query,
+		CancellationToken cancellationToken)
+	{
+		if (_scopeFactory is null)
+		{
+			return await ToListAsync(_domainRepository, query, cancellationToken).ConfigureAwait(false);
+		}
+
+		AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+		await using (scope.ConfigureAwait(false))
+		{
+			IDataRepository<TDataEventDomain> repository = scope.ServiceProvider
+				.GetRequiredService<IDataUnitOfWork>()
+				.GetRepository<TDataEventDomain>();
+			return await ToListAsync(repository, query, cancellationToken).ConfigureAwait(false);
+		}
+
+		static async Task<List<TDataEventDomain>> ToListAsync(
+			IDataRepository<TDataEventDomain> repository,
+			DataQuery<TDataEventDomain, TDataEventDomain> query,
+			CancellationToken cancellationToken)
+		{
+			var entities = new List<TDataEventDomain>();
+			await foreach (TDataEventDomain entity in repository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+			{
+				entities.Add(entity);
+			}
+
+			return entities;
+		}
 	}
 
 	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken)
@@ -349,173 +437,5 @@ public sealed class EventStore<
 			.ConfigureAwait(false);
 
 		return @event?.StreamVersion ?? -1;
-	}
-}
-
-/// <summary>
-/// Polling-based stream subscription for ADO.NET.
-/// </summary>
-#pragma warning disable CA1812 // Avoid uninstantiated internal classes
-internal sealed class StreamSubscription<
-	TEntityEventDomain>
-	: IAsyncDisposable
-	where TEntityEventDomain : class, IDataEventDomain
-#pragma warning restore CA1812
-{
-	private readonly IDataRepository<TEntityEventDomain> _domainRepository;
-	private readonly SubscribeToStreamRequest _request;
-	private readonly IEventConverter<TEntityEventDomain, IDomainEvent> _domainConverter;
-	private readonly CancellationTokenSource _cts;
-	private readonly Task _subscriptionTask;
-
-	public StreamSubscription(
-		IDataRepository<TEntityEventDomain> repository,
-		SubscribeToStreamRequest request,
-		IEventConverter<TEntityEventDomain, IDomainEvent> converter,
-		CancellationToken cancellationToken)
-	{
-		_domainRepository = repository ?? throw new ArgumentNullException(nameof(repository));
-		_request = request;
-		_domainConverter = converter ?? throw new ArgumentNullException(nameof(converter));
-		_cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		_subscriptionTask = RunSubscriptionAsync();
-	}
-
-	private async Task RunSubscriptionAsync()
-	{
-		long lastProcessedVersion = _request.FromVersion - 1;
-
-		try
-		{
-			while (!_cts.Token.IsCancellationRequested)
-			{
-				DataQuery<TEntityEventDomain, TEntityEventDomain> query = DataQuery
-					.For<TEntityEventDomain>()
-					.Where(e => e.StreamId == _request.StreamId && e.StreamVersion > lastProcessedVersion && e.Status != nameof(EventStatus.DELETED))
-					.OrderBy(e => e.StreamVersion)
-					.Take(100)
-					.Build();
-
-				var events = new List<TEntityEventDomain>();
-				await foreach (TEntityEventDomain? entity in _domainRepository.QueryAsync(query, _cts.Token).ConfigureAwait(false))
-				{
-					events.Add(entity);
-				}
-
-				foreach (TEntityEventDomain entity in events)
-				{
-					IDomainEvent domainEvent = _domainConverter.ConvertDataToEvent(entity);
-					await _request.OnEvent(domainEvent).ConfigureAwait(false);
-					lastProcessedVersion = entity.StreamVersion;
-				}
-
-				if (events.Count == 0)
-				{
-					await Task.Delay(_request.PollingInterval, _cts.Token).ConfigureAwait(false);
-				}
-			}
-		}
-		catch (OperationCanceledException)
-		{
-			// Expected when disposed
-		}
-	}
-
-	public async ValueTask DisposeAsync()
-	{
-		await _cts.CancelAsync().ConfigureAwait(false);
-		try
-		{
-			await _subscriptionTask.ConfigureAwait(false);
-		}
-		catch (OperationCanceledException)
-		{
-			// Expected
-		}
-		_cts.Dispose();
-	}
-}
-
-/// <summary>
-/// Polling-based all-streams subscription for ADO.NET.
-/// </summary>
-#pragma warning disable CA1812 // Avoid uninstantiated internal classes
-internal sealed class AllStreamsSubscription<
-	TEntityEventDomain>
-	: IAsyncDisposable
-	where TEntityEventDomain : class, IDataEventDomain
-#pragma warning restore CA1812
-{
-	private readonly IDataRepository<TEntityEventDomain> _domainRepository;
-	private readonly SubscribeToAllStreamsRequest _request;
-	private readonly IEventConverter<TEntityEventDomain, IDomainEvent> _domainConverter;
-	private readonly CancellationTokenSource _cts;
-	private readonly Task _subscriptionTask;
-
-	public AllStreamsSubscription(
-		IDataRepository<TEntityEventDomain> repository,
-		SubscribeToAllStreamsRequest request,
-		IEventConverter<TEntityEventDomain, IDomainEvent> converter,
-		CancellationToken cancellationToken)
-	{
-		_domainRepository = repository ?? throw new ArgumentNullException(nameof(repository));
-		_request = request;
-		_domainConverter = converter ?? throw new ArgumentNullException(nameof(converter));
-		_cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		_subscriptionTask = RunSubscriptionAsync();
-	}
-
-	private async Task RunSubscriptionAsync()
-	{
-		long lastProcessedSequence = _request.FromPosition - 1;
-
-		try
-		{
-			while (!_cts.Token.IsCancellationRequested)
-			{
-				DataQuery<TEntityEventDomain, TEntityEventDomain> query = DataQuery
-					.For<TEntityEventDomain>()
-					.Where(e => e.Sequence > lastProcessedSequence && e.Status != nameof(EventStatus.DELETED))
-					.OrderBy(e => e.Sequence)
-					.Take(100)
-					.Build();
-
-				var events = new List<TEntityEventDomain>();
-				await foreach (TEntityEventDomain? entity in _domainRepository.QueryAsync(query, _cts.Token).ConfigureAwait(false))
-				{
-					events.Add(entity);
-				}
-
-				foreach (TEntityEventDomain entity in events)
-				{
-					IDomainEvent domainEvent = _domainConverter.ConvertDataToEvent(entity);
-					await _request.OnEvent(domainEvent).ConfigureAwait(false);
-					lastProcessedSequence = entity.Sequence;
-				}
-
-				if (events.Count == 0)
-				{
-					await Task.Delay(_request.PollingInterval, _cts.Token).ConfigureAwait(false);
-				}
-			}
-		}
-		catch (OperationCanceledException)
-		{
-			// Expected when disposed
-		}
-	}
-
-	public async ValueTask DisposeAsync()
-	{
-		await _cts.CancelAsync().ConfigureAwait(false);
-		try
-		{
-			await _subscriptionTask.ConfigureAwait(false);
-		}
-		catch (OperationCanceledException)
-		{
-			// Expected
-		}
-		_cts.Dispose();
 	}
 }
