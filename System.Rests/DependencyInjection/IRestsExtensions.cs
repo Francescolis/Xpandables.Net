@@ -486,19 +486,22 @@ public static class IRestsExtensions
 	/// application startup as part of service registration.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the REST request composer services registered. This
 	/// enables further configuration of the service collection.</returns>
-	public static IServiceCollection AddXRestRequestComposers(this IServiceCollection services) =>
-		services
-			.AddTransient<IRestRequestComposer, RestPatchComposer>()
-			.AddTransient<IRestRequestComposer, RestQueryStringComposer>()
-			.AddTransient<IRestRequestComposer, RestCookieComposer>()
-			.AddTransient<IRestRequestComposer, RestHeaderComposer>()
-			.AddTransient<IRestRequestComposer, RestBasicAuthComposer>()
-			.AddTransient<IRestRequestComposer, RestByteArrayComposer>()
-			.AddTransient<IRestRequestComposer, RestFormUrlEncodedComposer>()
-			.AddTransient<IRestRequestComposer, RestMultipartComposer>()
-			.AddTransient<IRestRequestComposer, RestStreamComposer>()
-			.AddTransient<IRestRequestComposer, RestPathStringComposer>()
-			.AddTransient<IRestRequestComposer, RestStringComposer>();
+	public static IServiceCollection AddXRestRequestComposers(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestPatchComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestQueryStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestCookieComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestHeaderComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestBasicAuthComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestByteArrayComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestFormUrlEncodedComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestMultipartComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestStreamComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestPathStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestStringComposer>());
+		return services;
+	}
 
 	/// <summary>
 	/// Registers the default REST response composer services required for XRest in the dependency injection
@@ -521,12 +524,12 @@ public static class IRestsExtensions
 		services.TryAddSingleton<IRestStreamDeserializerProvider, RestStreamDeserializerProvider>();
 		services.TryAddSingleton<IRestStreamPagedDeserializerProvider, RestStreamPagedDeserializerProvider>();
 
-		return services
-			.AddTransient<IRestResponseComposer, RestResponseFailureComposer>()
-			.AddTransient<IRestResponseComposer, RestResponseContentComposer>()
-			.AddTransient<IRestResponseComposer, RestResponseNoContentComposer>()
-			.AddTransient<IRestResponseComposer, RestResponseResultComposer>()
-			.AddTransient<IRestResponseComposer, RestResponseStreamComposer>()
-			.AddTransient<IRestResponseComposer, RestResponseStreamPagedComposer>();
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseFailureComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseContentComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseNoContentComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseResultComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseStreamComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseStreamPagedComposer>());
+		return services;
 	}
 }

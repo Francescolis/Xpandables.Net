@@ -1037,7 +1037,12 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   `RestStream(Paged)DeserializerResolver<T>` classes. `RestStreamDeserializerFactory` and
   `RestStreamPagedDeserializerFactory` take only the service provider; `AddXRestResponseComposers` registers them.
 - `RestAttributeProvider` no longer reads attributes by reflection: a request is found through its generated metadata
-  (or `IRestAttributeBuilder`).
+  (or `IRestAttributeBuilder`). A request of an assembly compiled without the generator (F#, Visual Basic) implements
+  `IRestAttributeBuilder` or is registered with `RestRequests.Register`.
+- `RestResponseStreamComposer` and `RestResponseStreamPagedComposer` take `(IJsonSerializerContext, IServiceProvider)`
+  and find the deserializer through the request's own generated metadata; `CreateDeserializer<T>()` /
+  `TryGetDeserializer<T>()` return the default deserializer when none is registered; `AddXRestRequestComposers` and
+  `AddXRestResponseComposers` register each composer once however often they are called.
 - `RestClient` rethrows `OperationCanceledException` when the caller's token is cancelled (it returned a failed
   response, 504); a timeout stays a 408 response; other failures take the System.Net status mapping (`IOException`
   500, was 409; an `HttpRequestException` with a status code keeps it, was 500).

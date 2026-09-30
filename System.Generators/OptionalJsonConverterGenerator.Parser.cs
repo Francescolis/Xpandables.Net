@@ -93,27 +93,6 @@ public sealed partial class OptionalJsonConverterGenerator
 		};
 
 		// Generated code in the compilation's assembly must name the type and every type argument in it.
-		private static bool IsReachable(ITypeSymbol type, Compilation compilation) => type switch
-		{
-			IArrayTypeSymbol array => IsReachable(array.ElementType, compilation),
-			INamedTypeSymbol named => !IsFileLocal(named)
-				&& compilation.IsSymbolAccessibleWithin(named, compilation.Assembly)
-				&& named.TypeArguments.All(argument => IsReachable(argument, compilation)),
-			_ => true,
-		};
-
-		// Only a top-level type carries the file modifier: a type nested in a file-local type is as unreachable.
-		private static bool IsFileLocal(INamedTypeSymbol type)
-		{
-			for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-			{
-				if (current.IsFileLocal)
-				{
-					return true;
-				}
-			}
-
-			return false;
-		}
+		private static bool IsReachable(ITypeSymbol type, Compilation compilation) => Reachability.IsReachable(type, compilation);
 	}
 }

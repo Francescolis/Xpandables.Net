@@ -213,18 +213,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	/// carry the <c>file</c> modifier, so a nested type reports <see cref="INamedTypeSymbol.IsFileLocal"/> as
 	/// <see langword="false"/> for itself even though it is just as invisible outside the declaring file.
 	/// </summary>
-	private static bool IsFileLocal(INamedTypeSymbol type)
-	{
-		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-		{
-			if (current.IsFileLocal)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
+	private static bool IsFileLocal(INamedTypeSymbol type) => System.Generators.Reachability.IsFileLocal(type);
 
 	private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);

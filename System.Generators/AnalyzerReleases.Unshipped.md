@@ -33,4 +33,5 @@ XEC001 | Usage | Warning | Event consumer not accessible from generated code
 XEC002 | Usage | Warning | Open-generic event consumer matches no event
 XRR001 | Usage | Warning | REST attribute cannot be rebuilt
 XRR002 | Usage | Warning | REST request not accessible from generated code
-XRR003 | Usage | Warning | Deserializer of a generic stream request not generated
+XRR003 | Usage | Warning | Stream deserializer not generated
+XRR004 | Usage | Warning | Several REST attributes

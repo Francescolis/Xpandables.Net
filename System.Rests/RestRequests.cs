@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace System.Rests;
@@ -67,6 +68,7 @@ public static class RestRequests
 	private static readonly ConcurrentDictionary<Type, RestRequestMetadata> _requests = new();
 	private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, IRestStreamDeserializer>> _streams = new();
 	private static readonly ConcurrentDictionary<Type, Func<IServiceProvider, IRestStreamPagedDeserializer>> _paged = new();
+	private static readonly ConcurrentDictionary<Module, bool> _probedModules = new();
 
 	/// <summary>Registers the metadata of a request type. A type registered twice keeps its first metadata.</summary>
 	/// <param name="metadata">The metadata.</param>
@@ -74,11 +76,12 @@ public static class RestRequests
 	public static void Register(RestRequestMetadata metadata)
 	{
 		ArgumentNullException.ThrowIfNull(metadata);
-		if (!_requests.TryAdd(metadata.RequestType, metadata))
+		if (_requests.ContainsKey(metadata.RequestType))
 		{
 			return;
 		}
 
+		// The element-type index first: a lookup that finds the request finds its deserializers too.
 		if (metadata is { StreamResultType: { } streamType, StreamDeserializer: { } stream })
 		{
 			_ = _streams.TryAdd(streamType, stream);
@@ -88,6 +91,8 @@ public static class RestRequests
 		{
 			_ = _paged.TryAdd(pagedType, paged);
 		}
+
+		_ = _requests.TryAdd(metadata.RequestType, metadata);
 	}
 
 	/// <summary>
@@ -107,12 +112,23 @@ public static class RestRequests
 		}
 
 		// A module initializer runs before the first method of its module runs, not when one of its types is merely
-		// named (a request may be built without calling any code of its assembly): run it, then look again.
-		RuntimeHelpers.RunModuleConstructor(requestType.Module.ModuleHandle);
+		// named (a request may be built without calling any code of its assembly): run it once per module, then look
+		// again. A module is marked after its initializer returned, so no concurrent lookup misses its registrations.
+		Module module = requestType.Module;
+		if (_probedModules.ContainsKey(module))
+		{
+			return false;
+		}
+
+		RuntimeHelpers.RunModuleConstructor(module.ModuleHandle);
+		_ = _probedModules.TryAdd(module, true);
 		return Find(requestType, out metadata);
 	}
 
-	/// <summary>Creates the deserializer of the elements of a streamed response, when one is registered.</summary>
+	/// <summary>
+	/// Creates the deserializer of the elements of a streamed response, when a request of that element type is registered
+	/// (the first one registered wins); the response composers look up the request's own metadata instead.
+	/// </summary>
 	internal static IRestStreamDeserializer? CreateStreamDeserializer(Type resultType, IServiceProvider serviceProvider) =>
 		_streams.TryGetValue(resultType, out Func<IServiceProvider, IRestStreamDeserializer>? create) ? create(serviceProvider) : null;
 

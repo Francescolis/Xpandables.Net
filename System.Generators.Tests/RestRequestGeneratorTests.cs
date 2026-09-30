@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Generators.Tests;
 
 /// <summary>The request metadata generator of Xpandables.Rests (System.Rests R1).</summary>
-public sealed class RestRequestGeneratorTests
+public sealed partial class RestRequestGeneratorTests
 {
 	private const string Registrations = "RestRequests.Registrations.g.cs";
 
@@ -292,7 +292,7 @@ public sealed class RestRequestGeneratorTests
 			}
 		}
 
-		foreach (string name in new[] { "netstandard", "System.Runtime", "System.Net.Http" })
+		foreach (string name in new[] { "netstandard", "System.Runtime", "System.ComponentModel", "System.Net.Http" })
 		{
 			try
 			{

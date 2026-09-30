@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using Microsoft.Extensions.DependencyInjection;
+using System.Net;
 using System.Rests.ResponseBuilders;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -155,7 +156,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamComposer_CanCompose_WithStreamRequest_ReturnsTrue()
 	{
-		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext());
+		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
 		RestResponseContext context = CreateStreamContext();
 		Assert.True(composer.CanCompose(context));
 	}
@@ -163,7 +164,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamComposer_CanCompose_WithoutStreamRequest_ReturnsFalse()
 	{
-		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext());
+		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
 		RestResponseContext context = CreateContentContext();
 		Assert.False(composer.CanCompose(context));
 	}
@@ -171,7 +172,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamPagedComposer_CanCompose_WithPagedRequest_ReturnsTrue()
 	{
-		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext());
+		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
 		RestResponseContext context = CreatePagedContext();
 		Assert.True(composer.CanCompose(context));
 	}
@@ -179,7 +180,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamPagedComposer_CanCompose_WithoutPagedRequest_ReturnsFalse()
 	{
-		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext());
+		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
 		RestResponseContext context = CreateContentContext();
 		Assert.False(composer.CanCompose(context));
 	}

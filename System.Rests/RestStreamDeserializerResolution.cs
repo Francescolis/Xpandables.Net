@@ -50,7 +50,7 @@ public sealed class RestStreamDeserializerFactory(IServiceProvider serviceProvid
 	/// <inheritdoc/>
 	public IRestStreamDeserializer<TResult>? CreateDeserializer<TResult>()
 		where TResult : notnull =>
-		serviceProvider.GetService<IRestStreamDeserializer<TResult>>();
+		serviceProvider.GetService<IRestStreamDeserializer<TResult>>() ?? new DefaultRestStreamDeserializer<TResult>();
 }
 
 /// <summary>
@@ -69,7 +69,7 @@ public sealed class RestStreamPagedDeserializerFactory(IServiceProvider serviceP
 	/// <inheritdoc/>
 	public IRestStreamPagedDeserializer<TResult>? CreateDeserializer<TResult>()
 		where TResult : notnull =>
-		serviceProvider.GetService<IRestStreamPagedDeserializer<TResult>>();
+		serviceProvider.GetService<IRestStreamPagedDeserializer<TResult>>() ?? new DefaultRestStreamPagedDeserializer<TResult>();
 }
 
 /// <summary>

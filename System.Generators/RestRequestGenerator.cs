@@ -53,7 +53,7 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 	private static readonly DiagnosticDescriptor AttributeNotRebuilt = new(
 		"XRR001",
 		"REST attribute cannot be rebuilt",
-		"The attribute '{1}' of '{0}' is not accessible from generated code and is not registered; make it internal or public, or implement IRestAttributeBuilder",
+		"The attribute '{1}' of '{0}' cannot be rebuilt by generated code ({2}) and is not registered; make it reachable, or implement IRestAttributeBuilder",
 		"Usage",
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
@@ -68,8 +68,16 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 
 	private static readonly DiagnosticDescriptor GenericStreamRequest = new(
 		"XRR003",
-		"Deserializer of a generic stream request not generated",
-		"The deserializer of the generic stream request '{0}' is not generated; implement IRestStreamDeserializer<T> (or IRestStreamPagedDeserializer<T>) on it",
+		"Stream deserializer not generated",
+		"The deserializer of the stream request '{0}' is not generated ({1}); implement IRestStreamDeserializer<T> (or IRestStreamPagedDeserializer<T>) on it",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor SeveralAttributes = new(
+		"XRR004",
+		"Several REST attributes",
+		"'{0}' has several REST attributes ({1}), on it or inherited: none is registered; keep one, or implement IRestAttributeBuilder",
 		"Usage",
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
@@ -93,8 +101,9 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 			static (sourceContext, input) => Emit(sourceContext, input.Right, input.Left));
 	}
 
+	// Every request has a base list: it implements IRestRequest or derives from a request.
 	private static bool IsCandidate(SyntaxNode node) =>
-		node is ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax;
+		node is ClassDeclarationSyntax { BaseList: not null } or StructDeclarationSyntax { BaseList: not null } or RecordDeclarationSyntax { BaseList: not null };
 
 	private static RequestModel? Parse(GeneratorSyntaxContext context, CancellationToken cancellationToken)
 	{
@@ -119,59 +128,170 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 			return null;
 		}
 
-		// A partial type is parsed once, from its first declaration.
+		// A partial type is parsed once, from its first declaration the syntax filter passes.
 		ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
-		if (declarations.Length > 1 && declarations[0].GetSyntax(cancellationToken) != context.Node)
+		if (declarations.Length > 1
+			&& declarations.Select(declaration => declaration.GetSyntax(cancellationToken)).First(IsCandidate) != context.Node)
 		{
 			return null;
 		}
 
 		string display = type.ToDisplayString();
 		Location? location = type.Locations.FirstOrDefault();
-		if (!IsAccessible(type))
+		if (!Reachability.IsReachable(type, compilation))
 		{
-			return new RequestModel(display, null, null, null, null, DiagnosticInfo.Create(InaccessibleRequest, location, display));
+			return new RequestModel(display, null, null, null, null, new[] { DiagnosticInfo.Create(InaccessibleRequest, location, display) }.ToEquatableArray());
 		}
 
-		bool generic = type.TypeParameters.Length > 0;
-		string name = generic ? type.ConstructUnboundGenericType().ToDisplayString(NameFormat) : type.ToDisplayString(NameFormat);
-		DiagnosticInfo? diagnostic = null;
+		// Generic, or nested in a generic type: registered by its unbound definition, which the run time falls back to.
+		bool generic = type.IsGenericType;
+		string name = generic ? UnboundName(type) : type.ToDisplayString(NameFormat);
+		var diagnostics = new List<DiagnosticInfo>();
 
 		string? attribute = null;
 		INamedTypeSymbol? builderContract = compilation.GetTypeByMetadataName(BuilderMetadataName);
 		if (builderContract is null || !type.AllInterfaces.Contains(builderContract, SymbolEqualityComparer.Default))
 		{
-			if (FindAttribute(type, compilation.GetTypeByMetadataName(AttributeMetadataName)) is { } data)
+			List<AttributeData> found = FindAttributes(type, compilation.GetTypeByMetadataName(AttributeMetadataName));
+			if (found.Count > 1)
 			{
-				if (data.AttributeClass is { } attributeClass && IsAccessible(attributeClass))
+				diagnostics.Add(DiagnosticInfo.Create(SeveralAttributes, location, display, string.Join(", ", found.Select(data => data.AttributeClass?.Name))));
+			}
+			else if (found.Count == 1)
+			{
+				AttributeData data = found[0];
+				if (Unreachable(data, compilation) is { } reason)
 				{
-					attribute = Construction(data);
+					diagnostics.Add(DiagnosticInfo.Create(AttributeNotRebuilt, location, display, data.AttributeClass?.ToDisplayString() ?? "?", reason));
 				}
 				else
 				{
-					diagnostic = DiagnosticInfo.Create(AttributeNotRebuilt, location, display, data.AttributeClass?.ToDisplayString() ?? "?");
+					attribute = Construction(data);
 				}
 			}
 		}
 
-		string? stream = ResultOf(type, compilation.GetTypeByMetadataName(StreamMetadataName));
-		string? paged = ResultOf(type, compilation.GetTypeByMetadataName(PagedMetadataName));
-		if (generic && (stream is not null || paged is not null))
+		string? stream = StreamResult(type, compilation.GetTypeByMetadataName(StreamMetadataName), compilation, location, display, diagnostics);
+		string? paged = StreamResult(type, compilation.GetTypeByMetadataName(PagedMetadataName), compilation, location, display, diagnostics);
+		return new RequestModel(display, name, attribute, stream, paged, diagnostics.ToEquatableArray());
+	}
+
+	/// <summary>
+	/// The element type of the stream contract the type implements, when generated code can name it; otherwise XRR003
+	/// (an element type built on a type parameter, or unreachable) and no deserializer.
+	/// </summary>
+	private static string? StreamResult(
+		INamedTypeSymbol type, INamedTypeSymbol? contract, Compilation compilation, Location? location, string display, List<DiagnosticInfo> diagnostics)
+	{
+		if (contract is null
+			|| type.AllInterfaces.FirstOrDefault(implemented => SymbolEqualityComparer.Default.Equals(implemented.OriginalDefinition, contract))
+				is not { } implemented)
 		{
-			diagnostic ??= DiagnosticInfo.Create(GenericStreamRequest, location, display);
-			stream = null;
-			paged = null;
+			return null;
 		}
 
-		return new RequestModel(display, name, attribute, stream, paged, diagnostic);
+		ITypeSymbol result = implemented.TypeArguments[0];
+		string? reason = ContainsTypeParameter(result)
+			? "its element type depends on a type parameter"
+			: !Reachability.IsReachable(result, compilation)
+				? "its element type is not accessible from generated code"
+				: null;
+		if (reason is null)
+		{
+			return result.ToDisplayString(NameFormat);
+		}
+
+		if (!diagnostics.Any(diagnostic => diagnostic.Descriptor.Id == GenericStreamRequest.Id))
+		{
+			diagnostics.Add(DiagnosticInfo.Create(GenericStreamRequest, location, display, reason));
+		}
+
+		return null;
 	}
+
+	private static bool ContainsTypeParameter(ITypeSymbol type) =>
+		type switch
+		{
+			ITypeParameterSymbol => true,
+			IArrayTypeSymbol array => ContainsTypeParameter(array.ElementType),
+			INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter)
+				|| (named.ContainingType is { } containing && ContainsTypeParameter(containing)),
+			_ => false,
+		};
+
+	/// <summary><c>global::Ns.Outer&lt;&gt;.Inner&lt;,&gt;</c>: the unbound definition <c>typeof</c> takes.</summary>
+	private static string UnboundName(INamedTypeSymbol type)
+	{
+		string arity = type.TypeParameters.Length == 0 ? string.Empty : "<" + new string(',', type.TypeParameters.Length - 1) + ">";
+		string own = SyntaxFacts.GetKeywordKind(type.Name) != SyntaxKind.None ? "@" + type.Name + arity : type.Name + arity;
+		if (type.ContainingType is { } containing)
+		{
+			return UnboundName(containing) + "." + own;
+		}
+
+		return type.ContainingNamespace is { IsGlobalNamespace: false } ns
+			? "global::" + ns.ToDisplayString() + "." + own
+			: "global::" + own;
+	}
+
+	/// <summary>Why generated code cannot rebuild the attribute, or <see langword="null"/> when it can.</summary>
+	private static string? Unreachable(AttributeData data, Compilation compilation)
+	{
+		if (data.AttributeClass is not { } attributeClass || !Reachability.IsReachable(attributeClass, compilation))
+		{
+			return "its type is not accessible";
+		}
+
+		if (data.AttributeConstructor is not { } constructor || !Reachability.IsReachable(constructor, compilation))
+		{
+			return "its constructor is not accessible";
+		}
+
+		foreach (TypedConstant constant in data.ConstructorArguments.Concat(data.NamedArguments.Select(argument => argument.Value)))
+		{
+			if (!ConstantIsReachable(constant, compilation))
+			{
+				return "an argument names a type that is not accessible";
+			}
+		}
+
+		foreach (KeyValuePair<string, TypedConstant> argument in data.NamedArguments)
+		{
+			ISymbol? member = attributeClass.GetMembers(argument.Key).FirstOrDefault()
+				?? AllBaseTypes(attributeClass).Select(@base => @base.GetMembers(argument.Key).FirstOrDefault()).FirstOrDefault(found => found is not null);
+			if (member is IPropertySymbol { SetMethod: { } setter } ? !Reachability.IsReachable(setter, compilation)
+				: member is not null && !Reachability.IsReachable(member, compilation))
+			{
+				return $"its member '{argument.Key}' is not accessible";
+			}
+		}
+
+		return null;
+	}
+
+	private static IEnumerable<INamedTypeSymbol> AllBaseTypes(INamedTypeSymbol type)
+	{
+		for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+		{
+			yield return current;
+		}
+	}
+
+	private static bool ConstantIsReachable(TypedConstant constant, Compilation compilation) =>
+		constant.Kind switch
+		{
+			TypedConstantKind.Array => constant.IsNull || constant.Values.All(value => ConstantIsReachable(value, compilation)),
+			TypedConstantKind.Type => constant.Value is not ITypeSymbol type || Reachability.IsReachable(type, compilation),
+			TypedConstantKind.Enum => constant.Type is null || Reachability.IsReachable(constant.Type, compilation),
+			_ => true,
+		};
 
 	private static void Emit(SourceProductionContext context, string assemblyName, ImmutableArray<RequestModel> requests)
 	{
 		var registrations = new SortedDictionary<string, string>(StringComparer.Ordinal);
 		foreach (RequestModel request in requests)
 		{
-			if (request.Diagnostic is { } diagnostic)
+			foreach (DiagnosticInfo diagnostic in request.Diagnostics)
 			{
 				context.ReportDiagnostic(diagnostic.ToDiagnostic());
 			}
@@ -236,37 +356,64 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 		return text.Append("));").ToString();
 	}
 
-	/// <summary>The first attribute deriving from <c>RestAttribute</c> on the type, then on each base type.</summary>
-	private static AttributeData? FindAttribute(INamedTypeSymbol type, INamedTypeSymbol? restAttribute)
+	/// <summary>
+	/// The attributes deriving from <c>RestAttribute</c> that <c>GetCustomAttributes(inherit: true)</c> returns: those of
+	/// the type, then those of each base type whose attribute class is inherited (<c>AttributeUsage.Inherited</c>) and not
+	/// already applied lower in the hierarchy.
+	/// </summary>
+	private static List<AttributeData> FindAttributes(INamedTypeSymbol type, INamedTypeSymbol? restAttribute)
 	{
+		var found = new List<AttributeData>();
 		if (restAttribute is null)
 		{
-			return null;
+			return found;
 		}
 
 		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
 		{
 			foreach (AttributeData data in current.GetAttributes())
 			{
-				for (INamedTypeSymbol? candidate = data.AttributeClass; candidate is not null; candidate = candidate.BaseType)
+				if (data.AttributeClass is not { } attributeClass
+					|| !DerivesFrom(attributeClass, restAttribute)
+					|| (!SymbolEqualityComparer.Default.Equals(current, type) && !IsInherited(attributeClass))
+					|| found.Any(existing => SymbolEqualityComparer.Default.Equals(existing.AttributeClass, attributeClass)))
 				{
-					if (SymbolEqualityComparer.Default.Equals(candidate, restAttribute))
-					{
-						return data;
-					}
+					continue;
 				}
+
+				found.Add(data);
 			}
 		}
 
-		return null;
+		return found;
 	}
 
-	/// <summary>The element type of the stream contract <paramref name="contract"/> the type implements, if any.</summary>
-	private static string? ResultOf(INamedTypeSymbol type, INamedTypeSymbol? contract) =>
-		contract is null
-			? null
-			: type.AllInterfaces.FirstOrDefault(implemented => SymbolEqualityComparer.Default.Equals(implemented.OriginalDefinition, contract))
-				?.TypeArguments[0].ToDisplayString(NameFormat);
+	private static bool DerivesFrom(INamedTypeSymbol type, INamedTypeSymbol baseType)
+	{
+		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+		{
+			if (SymbolEqualityComparer.Default.Equals(current, baseType))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>The <c>AttributeUsage.Inherited</c> of the attribute class (or of the nearest base that declares one).</summary>
+	private static bool IsInherited(INamedTypeSymbol attributeClass)
+	{
+		for (INamedTypeSymbol? current = attributeClass; current is not null; current = current.BaseType)
+		{
+			if (current.GetAttributes().FirstOrDefault(data => data.AttributeClass?.ToDisplayString() == "System.AttributeUsageAttribute") is { } usage)
+			{
+				return usage.NamedArguments.FirstOrDefault(argument => argument.Key == "Inherited").Value.Value as bool? ?? true;
+			}
+		}
+
+		return true;
+	}
 
 	/// <summary>The attribute's constructor call and named arguments, as C#.</summary>
 	private static string Construction(AttributeData data)
@@ -276,7 +423,7 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 		if (data.NamedArguments.Length > 0)
 		{
 			_ = text.Append(" { ")
-				.Append(string.Join(", ", data.NamedArguments.Select(argument => argument.Key + " = " + Literal(argument.Value))))
+				.Append(string.Join(", ", data.NamedArguments.Select(argument => Identifiers.Member(argument.Key) + " = " + Literal(argument.Value))))
 				.Append(" }");
 		}
 
@@ -287,7 +434,7 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 	{
 		if (constant.IsNull)
 		{
-			return constant.Type is null ? "null" : "(" + constant.Type.ToDisplayString(NameFormat) + ")null";
+			return constant.Type is null ? "null" : "(" + constant.Type.ToDisplayString(NameFormat) + ")null!";
 		}
 
 		return constant.Kind switch
@@ -310,31 +457,24 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 	private static string Number(object value) =>
 		value switch
 		{
-			float single => single.ToString("R", CultureInfo.InvariantCulture) + "F",
-			double @double => @double.ToString("R", CultureInfo.InvariantCulture) + "D",
+			float single when float.IsNaN(single) => "global::System.Single.NaN",
+			float single when float.IsPositiveInfinity(single) => "global::System.Single.PositiveInfinity",
+			float single when float.IsNegativeInfinity(single) => "global::System.Single.NegativeInfinity",
+			double @double when double.IsNaN(@double) => "global::System.Double.NaN",
+			double @double when double.IsPositiveInfinity(@double) => "global::System.Double.PositiveInfinity",
+			double @double when double.IsNegativeInfinity(@double) => "global::System.Double.NegativeInfinity",
+			float single => single.ToString("G9", CultureInfo.InvariantCulture) + "F",
+			double @double => @double.ToString("G17", CultureInfo.InvariantCulture) + "D",
 			decimal @decimal => @decimal.ToString(CultureInfo.InvariantCulture) + "M",
 			IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
 			_ => value.ToString() ?? "0",
 		};
-
-	private static bool IsAccessible(INamedTypeSymbol type)
-	{
-		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-		{
-			if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal))
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
 
 	/// <param name="Display">The request's name, for diagnostics.</param>
 	/// <param name="Name">The name <c>typeof</c> takes (an unbound definition for a generic request); <see langword="null"/> when not registered.</param>
 	/// <param name="Attribute">The attribute's construction, or <see langword="null"/>.</param>
 	/// <param name="StreamResult">The element type of a streamed response.</param>
 	/// <param name="PagedResult">The element type of a paged, streamed response.</param>
-	/// <param name="Diagnostic">A diagnostic to report, if any.</param>
-	private sealed record RequestModel(string Display, string? Name, string? Attribute, string? StreamResult, string? PagedResult, DiagnosticInfo? Diagnostic);
+	/// <param name="Diagnostics">The diagnostics to report.</param>
+	private sealed record RequestModel(string Display, string? Name, string? Attribute, string? StreamResult, string? PagedResult, EquatableArray<DiagnosticInfo> Diagnostics);
 }

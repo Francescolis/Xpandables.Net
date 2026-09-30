@@ -264,7 +264,10 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | Changed | Do instead |
 |---|---|
 | `services.AddXRestStreamDeserializers(assemblies)` / `AddXRestStreamDeserializers()` | Delete the call: the generated metadata registers the deserializers |
-| A generic stream request (`Page<T> : IRestRequestStream<T>`, warning XRR003) | Implement `IRestStreamDeserializer<T>` on it, or register `IRestStreamDeserializer<T>` for the closed types |
+| A generic stream request (`Page<T> : IRestRequestStream<T>`, warning XRR003) | Implement `IRestStreamDeserializer<T>` on it (no deserializer is generated for it) |
+| `new RestResponseStreamComposer(json, provider)` (paged alike) | `new RestResponseStreamComposer(json, serviceProvider)`; or register the composers with `AddXRestResponseComposers()` |
+| A request declared in an F# or Visual Basic assembly (no generator) | Implement `IRestAttributeBuilder` on it, or register it with `RestRequests.Register(new RestRequestMetadata(...))` |
+| Two `[Rest…]` attributes on one request or its bases (warning XRR004; reflection threw) | Keep one |
 | `new RestStreamDeserializerFactory(provider, resolvers)` | `new RestStreamDeserializerFactory(provider)` (paged alike) |
 | A failed `RestResponse` (504) after cancelling your own token | Catch `OperationCanceledException` |
 | A private nested request type (warning XRR002) | Make it internal or public |

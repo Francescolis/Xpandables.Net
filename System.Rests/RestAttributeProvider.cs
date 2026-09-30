@@ -52,7 +52,9 @@ public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IR
 
         return metadata?.Attribute?.Invoke()
             ?? throw new InvalidOperationException(
-                $"Request must be decorated with one of the {nameof(RestAttribute)} " +
-                $"or implement {nameof(IRestAttributeBuilder)}");
+                $"The request '{request.GetType().Name}' has no {nameof(RestAttribute)}: decorate it with one (the " +
+                "RestRequestGenerator of Xpandables.Generators registers it at compile time; XRR001, XRR002 and XRR004 say " +
+                $"why it could not) or implement {nameof(IRestAttributeBuilder)}. A request declared in an assembly compiled " +
+                "without the generator (F#, Visual Basic) implements IRestAttributeBuilder or is registered with RestRequests.Register.");
     }
 }

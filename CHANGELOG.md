@@ -136,6 +136,7 @@
 - **Removed** `AddXRestStreamDeserializers` (assembly scanning) and the resolver machinery; no reflection is left in Xpandables.Rests.
 - **Changed** `RestClient` rethrows the caller's cancellation; failures take the System.Net status mapping.
 - **Added** an end-to-end client test harness and a Native AOT publish check.
+- **Fixed** (final review) requests nested in generic types, reachability across assemblies and `file` types, literals, `AttributeUsage.Inherited`, several attributes (XRR004), closed streams of generic requests; deserializers by the request's own metadata; composers registered once; typed lookups' default.
 
 ### Xpandables.Data — D4 (finalisation)
 

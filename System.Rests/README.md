@@ -318,13 +318,15 @@ Nothing is read by reflection. Xpandables.Rests flows the Xpandables.Generators 
 emits, for every request of your assembly, its `[Rest…]` attribute (on the type or a base type) rebuilt as code and, for
 `IRestRequestStream<T>` / `IRestRequestStreamPaged<T>`, the closed deserializer of `T`. A module initializer registers
 them in `RestRequests`; there is nothing to call. A request implementing `IRestAttributeBuilder` builds its own
-attribute; an `IRestStreamDeserializer<T>` registered in the container replaces the default deserializer of `T`.
+attribute; for a generated request, an `IRestStreamDeserializer<T>` registered in the container replaces the default
+deserializer of `T` (a generic stream request implements `IRestStreamDeserializer<T>` itself).
 
 | Diagnostic | Meaning |
 |---|---|
 | XRR001 | The request's attribute type is not accessible from generated code: make it internal or public, or implement `IRestAttributeBuilder`. |
 | XRR002 | The request type is not accessible from generated code (a private nested type): it is not registered. |
-| XRR003 | A generic stream request gets no generated deserializer: implement `IRestStreamDeserializer<T>` on it. |
+| XRR003 | A stream request whose element type depends on a type parameter, or is not accessible, gets no generated deserializer: implement `IRestStreamDeserializer<T>` on it. |
+| XRR004 | Several `[Rest…]` attributes on the request or its bases: none is registered; keep one. |
 
 ### Cancellation and failures
 
