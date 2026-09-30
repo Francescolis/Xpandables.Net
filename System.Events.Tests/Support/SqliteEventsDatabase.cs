@@ -13,9 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Events.Tests.Support;
 
 /// <summary>A SQLite database holding the event tables, and the stores registered over it.</summary>
-/// <remarks>The built-in entities declare the schema <c>Event</c>, which Xpandables.Data puts in front of the table name;
-/// SQLite reads <c>"Event"."EventDomain"</c> as a table of an attached database named <c>Event</c>, so every connection
-/// attaches one.</remarks>
+/// <remarks>The built-in entities declare the schema <c>Event</c>; the SQLite dialect writes bare table names (SQLite has
+/// no schemas), so the tables live in the main database.</remarks>
 internal sealed class SqliteEventsDatabase : IDisposable
 {
 	private readonly string _main = Path.Combine(Path.GetTempPath(), $"events-{Guid.NewGuid():N}.db");
@@ -28,13 +27,10 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		create.ExecuteNonQuery();
 	}
 
-	/// <summary>The file of the database attached as <c>Event</c>.</summary>
-	public string EventDatabase { get; } = Path.Combine(Path.GetTempPath(), $"events-{Guid.NewGuid():N}-event.db");
-
-	/// <summary>Opens a connection to the database attached as <c>Event</c> (its tables are in its <c>main</c> schema).</summary>
+	/// <summary>Opens a connection to the database holding the event tables.</summary>
 	public SqliteConnection OpenEventDatabase()
 	{
-		var connection = new SqliteConnection($"Data Source={EventDatabase};Pooling=False");
+		var connection = new SqliteConnection($"Data Source={_main};Pooling=False");
 		connection.Open();
 		return connection;
 	}
@@ -64,7 +60,7 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		var services = new ServiceCollection();
 		services.AddXData(data =>
 		{
-			_ = data.UseDataSource(new AttachingDataSource($"Data Source={_main};Pooling=False", EventDatabase), SqlDialect.SQLite);
+			_ = data.UseDataSource(SqliteFactory.Instance.CreateDataSource($"Data Source={_main};Pooling=False"), SqlDialect.SQLite);
 			configureData?.Invoke(data);
 		});
 		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(resolved));
@@ -85,24 +81,5 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	{
 		SqliteConnection.ClearAllPools();
 		File.Delete(_main);
-		File.Delete(EventDatabase);
-	}
-
-	private sealed class AttachingDataSource(string connectionString, string eventDatabase) : DbDataSource
-	{
-		public override string ConnectionString => connectionString;
-
-		protected override DbConnection CreateDbConnection() => new AttachingConnection(connectionString, eventDatabase);
-	}
-
-	private sealed class AttachingConnection(string connectionString, string eventDatabase) : SqliteConnection(connectionString)
-	{
-		public override void Open()
-		{
-			base.Open();
-			using SqliteCommand attach = CreateCommand();
-			attach.CommandText = $"ATTACH DATABASE '{eventDatabase}' AS \"Event\"";
-			attach.ExecuteNonQuery();
-		}
 	}
 }

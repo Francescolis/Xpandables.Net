@@ -172,9 +172,9 @@ SQL Server the GUID primary keys are non-clustered and every table is clustered 
 append instead of splitting pages. The scripts create only missing objects: MIGRATION has the statements for an existing
 database.
 
-On SQLite, the built-in entities' schema `Event` names an attached database: `"Event"."EventDomain"` is read from a
-database attached as `Event` (`ATTACH DATABASE 'events.db' AS "Event"` on every connection), where the SQLite script's
-tables are created.
+On SQLite, which has no schemas, the dialect writes bare table names (`"EventDomain"`), so the SQLite script's tables live
+in the main database. `new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes
+`"Event"."EventDomain"` instead, for tables kept in a database attached as `Event`.
 
 Scripts can be exported to disk:
 

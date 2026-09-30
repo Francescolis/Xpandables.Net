@@ -103,8 +103,7 @@ public partial class DataSqlBuilder
 		_tableNameCache.GetOrAdd(entityType, type =>
 		{
 			DataRecordMetadata metadata = DataRecords.Get(type);
-			string schema = string.IsNullOrEmpty(metadata.Schema) ? string.Empty : $"{QuoteIdentifier(metadata.Schema)}.";
-			return $"{schema}{QuoteIdentifier(metadata.Table)}";
+			return Definition.QualifyTable(metadata.Schema, metadata.Table);
 		});
 
 	/// <summary>Builds the table bindings of the base entity and the joined entities.</summary>

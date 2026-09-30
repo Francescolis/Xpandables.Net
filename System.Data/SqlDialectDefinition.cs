@@ -99,6 +99,13 @@ public abstract class SqlDialectDefinition
 	/// <returns>The quoted identifier.</returns>
 	public abstract string QuoteIdentifier(string identifier);
 
+	/// <summary>Writes a table's name, qualified by its schema when it has one.</summary>
+	/// <param name="schema">The table's schema (<c>[Table(Schema = …)]</c>), or <see langword="null"/>.</param>
+	/// <param name="table">The table.</param>
+	/// <returns>The quoted, qualified name.</returns>
+	public virtual string QualifyTable(string? schema, string table) =>
+		string.IsNullOrEmpty(schema) ? QuoteIdentifier(table) : $"{QuoteIdentifier(schema)}.{QuoteIdentifier(table)}";
+
 	/// <summary>
 	/// Writes the paging clause at the end of a SELECT. <paramref name="skip"/> and <paramref name="take"/> are a literal or,
 	/// in a compiled query, a parameter; <see langword="null"/> when not set. A limit already written before the columns is

@@ -112,7 +112,7 @@ public sealed class GeneratedColumnReadBackTests
 	{
 		SqlQueryResult result = new LiteDataSqlBuilder().BuildInsert(new GoldenCustomer { Id = 1, Name = "n" });
 
-		Assert.Equal("INSERT INTO \"sales\".\"Customers\" (\"Id\", \"Name\", \"City\") VALUES (@p0, @p1, @p2)", result.Sql);
+		Assert.Equal("INSERT INTO \"Customers\" (\"Id\", \"Name\", \"City\") VALUES (@p0, @p1, @p2)", result.Sql);
 		Assert.Null(result.GeneratedColumns);
 	}
 

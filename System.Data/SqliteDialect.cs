@@ -26,6 +26,17 @@ public class SqliteDialect : SqlDialectDefinition
 	/// <inheritdoc/>
 	public override SqlDialect Dialect => SqlDialect.SQLite;
 
+	/// <summary>
+	/// Gets whether a table's schema is written as the name of an attached database (<c>"sales"."Customers"</c>). By
+	/// default SQLite, which has no schemas, gets the bare table (<c>"Customers"</c>), so schema-qualified entities work
+	/// on a plain database.
+	/// </summary>
+	public bool SchemaAsAttachedDatabase { get; init; }
+
+	/// <inheritdoc/>
+	public override string QualifyTable(string? schema, string table) =>
+		SchemaAsAttachedDatabase ? base.QualifyTable(schema, table) : QuoteIdentifier(table);
+
 	/// <inheritdoc/>
 	public override string ParameterPrefix => "@";
 

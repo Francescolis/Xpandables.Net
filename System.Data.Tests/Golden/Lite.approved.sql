@@ -55,11 +55,11 @@ FROM "Orders" t0
 === join.inner
 SELECT t0."Id",
     t1."Name"
-FROM "Orders" t0 INNER JOIN "sales"."Customers" t1 ON (t0."CustomerId" = t1."Id")
+FROM "Orders" t0 INNER JOIN "Customers" t1 ON (t0."CustomerId" = t1."Id")
 === join.left.alias
 SELECT t0."Id",
     cu."City"
-FROM "Orders" t0 LEFT JOIN "sales"."Customers" cu ON (t0."CustomerId" = cu."Id")
+FROM "Orders" t0 LEFT JOIN "Customers" cu ON (t0."CustomerId" = cu."Id")
 WHERE (cu."City" IS NOT NULL)
 === join.right
 !! NotSupportedException: SQLite does not support 'Right' joins. Use INNER JOIN, LEFT JOIN, or CROSS JOIN instead.
@@ -68,14 +68,14 @@ WHERE (cu."City" IS NOT NULL)
 === join.cross
 SELECT t0."Id",
     t1."Name"
-FROM "Orders" t0 CROSS JOIN "sales"."Customers" t1
+FROM "Orders" t0 CROSS JOIN "Customers" t1
 === join.self
 SELECT t0."Id",
     parent."Name"
 FROM "Orders" t0 INNER JOIN "Orders" parent ON (t0."ParentId" = parent."Id")
 === join.two
 SELECT t0."Id"
-FROM "Orders" t0 INNER JOIN "sales"."Customers" t1 ON (t0."CustomerId" = t1."Id") INNER JOIN "Lines" t2 ON (t2."OrderId" = t0."Id")
+FROM "Orders" t0 INNER JOIN "Customers" t1 ON (t0."CustomerId" = t1."Id") INNER JOIN "Lines" t2 ON (t2."OrderId" = t0."Id")
 WHERE ((t1."City" = @p0) AND (t2."Amount" > @p1))
   p0 = 'Paris'
   p1 = 10
@@ -103,7 +103,7 @@ FROM "Orders" t0
 ORDER BY t0."Name" ASC, t0."Created" DESC
 === orderby.joined
 SELECT t0."Id"
-FROM "Orders" t0 INNER JOIN "sales"."Customers" t1 ON (t0."CustomerId" = t1."Id")
+FROM "Orders" t0 INNER JOIN "Customers" t1 ON (t0."CustomerId" = t1."Id")
 ORDER BY t1."Name" ASC
 === top
 SELECT t0."Id"

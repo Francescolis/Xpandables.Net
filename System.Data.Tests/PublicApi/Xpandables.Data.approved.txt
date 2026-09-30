@@ -1298,6 +1298,7 @@ namespace System.Data
         public virtual string EscapeLikePattern(string value) { }
         public virtual string EscapeStringLiteral(string value) { }
         protected int InClauseBatchSize(System.Data.DataSqlBuilderOptions options) { }
+        public virtual string QualifyTable(string? schema, string table) { }
         public abstract string QuoteIdentifier(string identifier);
         public virtual void WriteBitwise(System.Data.SqlWriter writer, System.Data.SqlBitwiseKind kind, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public virtual void WriteCollectionMembership(System.Data.SqlWriter writer, System.Data.SqlFragment column, System.Data.SqlValueSet values, System.Data.DataSqlBuilderOptions options) { }
@@ -1470,8 +1471,10 @@ namespace System.Data
         public override int MaxParametersPerCommand { get; }
         public override int MaxRowsPerInsert { get; }
         public override string ParameterPrefix { get; }
+        public bool SchemaAsAttachedDatabase { get; init; }
         public override bool SupportsRightAndFullJoins { get; }
         public override string EscapeLikePattern(string value) { }
+        public override string QualifyTable(string? schema, string table) { }
         public override string QuoteIdentifier(string identifier) { }
         public override void WriteConcat(System.Data.SqlWriter writer, System.Data.SqlFragment left, System.Data.SqlFragment right) { }
         public override void WriteDateAdd(System.Data.SqlWriter writer, System.Data.SqlDateInterval interval, System.Data.SqlFragment operand, System.Data.SqlFragment amount) { }

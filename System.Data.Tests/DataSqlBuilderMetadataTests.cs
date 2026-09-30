@@ -41,6 +41,6 @@ public sealed class DataSqlBuilderMetadataTests
 	{
 		DataRecords.Register(new MetaTabledMetadata());
 
-		Assert.Equal("\"s\".\"t_x\"", new LiteDataSqlBuilder().GetTableName<MetaTabled>());
+		Assert.Equal("\"s\".\"t_x\"", new PostgreDataSqlBuilder().GetTableName<MetaTabled>());
 	}
 }
