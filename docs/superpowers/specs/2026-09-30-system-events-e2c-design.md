@@ -13,7 +13,7 @@ does not change except where a leftover defect is fixed; the gains are measured.
   and MIGRATION.
 - Other libraries are never edited; their breakages and requests go to `docs/superpowers/pending-adjustments.md`.
 - Public members are not deleted for lack of in-repo usage: a member whose behavior cannot be kept is `[Obsolete]`-forwarded;
-  interface additions are default interface members.
+  interface additions are default interface members. Exception (owner, E2c-1): the store factory overloads are removed.
 - System.Events is `IsAotCompatible`; no reflection path; libraries build with 0 warnings.
 
 ## Survey (2026-09-30)
@@ -27,7 +27,7 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
 | # | Question | Decision |
 |---|---|---|
 | E2c-0 | Scope | One spec: performance, duplication, E2b follow-ups, domain minors |
-| E2c-1 | Append and outbox atomicity under factory registrations | One keyed "events" unit of work shared by the three stores and `AggregateStore`; per-store factory overloads `[Obsolete]`-forward |
+| E2c-1 | Append and outbox atomicity under factory registrations | One keyed "events" unit of work shared by the three stores and `AggregateStore`; the per-store factory overloads are removed (owner: no `[Obsolete]` forwarding) |
 | E2c-2 | Scheduler health for a poison event (E2b I5) | Run health and the breaker count first attempts only |
 | E2c-3 | Table layout | Snapshot `(OwnerId, Sequence DESC)` index, SQL Server non-clustered GUID keys with a clustered `Sequence` index, redundant indexes dropped; MIGRATION has a cheap block and an optional heavy key rebuild |
 | E2c-4 | Evidence for the performance changes | A System.Events.Benchmarks project (BenchmarkDotNet); before/after results recorded here |
@@ -42,11 +42,16 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
   `[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork`: the aggregate's transaction, its events, its
   snapshot and its outbox rows share one unit of work. A store constructed with `new` is unaffected. The E2b subscription
   poll (which resolves the store from its scope) follows automatically.
-- **Registrations.** `AddXEventStore()`, `AddXOutboxStore()`, `AddXInboxStore()` and `AddXAggregateStore*()` call
-  `AddXEventUnitOfWork()` (TryAdd). The factory overloads (`AddXEventStore(factory)` and its generic form,
-  `AddXOutboxStore(factory)` and its generic form, `AddXInboxStore(factory)` and its generic form,
-  `AddXAllEventStores(factory)`) are `[Obsolete]` and forward to `AddXEventUnitOfWork(factory)` plus the plain
-  registration; with different factories the last one wins (documented). The `ActivatorUtilities` factory paths go.
+- **Registrations.** `AddXEventStore()`, `AddXOutboxStore()`, `AddXInboxStore()`, `AddXAllEventStores()` and
+  `AddXAggregateStore*()` call `AddXEventUnitOfWork()` (TryAdd). The factory overloads are removed (owner decision,
+  overriding the no-deletion rule for these members): `AddXEventStore(factory)`,
+  `AddXEventStore<TDataEventDomain, TDataEventSnapshot>(factory)`, `AddXOutboxStore(factory)`,
+  `AddXOutboxStore<TDataEventOutbox>(factory)`, `AddXInboxStore(factory)`, `AddXInboxStore<TDataEventInbox>(factory)` and
+  `AddXAllEventStores(factory)` lose their factory parameter; the entity-typed generic forms go (their parameterless
+  signature would collide with `AddXOutboxStore<TOutboxStore>()` / `AddXInboxStore<TInboxStore>()`): custom entities
+  register `AddXEventStore<EventStore<TDomain, TSnapshot>>()`, `AddXOutboxStore<OutboxStore<TOutbox>>()`,
+  `AddXInboxStore<InboxStore<TInbox>>()`. A custom unit of work is given once, to `AddXEventUnitOfWork(factory)`. The
+  `ActivatorUtilities` factory paths go.
 - **Consumers.** `AddXEventConsumer<TEvent, TConsumer>()` without a factory registers with `TryAddEnumerable`: the same
   consumer registered twice runs once.
 - **Converters.** One internal `JsonEventConverter<TData, TEvent>` base holds the serialization, the type resolution, the
@@ -110,8 +115,8 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
 ## Section 5 — Tests, benchmarks, docs
 
 - Tests (each change RED first), System.Events.Tests over SQLite with `FakeTimeProvider` where time matters: an append and
-  its outbox write under `AddXEventUnitOfWork(factory)` commit and roll back together; the obsolete factory overloads
-  forward; a consumer registered twice runs once; converters round-trip as before; publisher snapshots see a subscribe
+  its outbox write under `AddXEventUnitOfWork(factory)` commit and roll back together; the stores and `AggregateStore`
+  resolve the same unit of work instance; a consumer registered twice runs once; converters round-trip as before; publisher snapshots see a subscribe
   and an unsubscribe made after the first publish (and polymorphic order is kept); the dynamic and composite registries
   see `Register`/`Unregister`; out-of-order history still replays in order; the scheduler health rule (poison event
   retries leave the count at zero; a failed first attempt counts); each E2b minor; each domain minor.
