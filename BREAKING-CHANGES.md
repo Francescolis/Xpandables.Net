@@ -940,6 +940,69 @@ INSERT; the triggers number rows inserted with 0), the inbox table gains `EventN
 Server and PostgreSQL scripts. An existing SQLite database keeps its tables (`CREATE TABLE IF NOT EXISTS`): add the
 default and the column by hand.
 
+### Inbox: deferred events throw instead of being acknowledged (Xpandables.Events)
+
+`InboxEventConsumerBehavior` throws the new `InboxEventDeferredException` (`EventId`, `Consumer`, `Status`, `RetryAfter`)
+for an event another receiver is processing, one that failed and waits for its retry, and one suspended; it used to
+return, so the broker acknowledged a message that was never processed. `DUPLICATE` still returns.
+`IInboxStore.ReceiveAsync` now reports `ONERROR` (was `PROCESSING`) for a failed event waiting for its retry, reclaims an
+expired `PROCESSING` lease (before, a crashed receiver left the row `PROCESSING` forever), claims a retry with one
+conditional update (two receivers no longer both get `ACCEPTED`), and suspends an event after `InboxOptions.MaxAttempts`
+attempts (default 10; receives return `SUSPENDED`, a warning is logged). `InboxReceiveResult` gains `RetryAfter`. The
+attempt counts when the event is received (`FailAsync` no longer increments `AttemptCount`); the retry delay is
+`SchedulerOptions.EventRetryBaseDelay` (20 s) doubled per attempt up to `EventRetryMaxDelay` (10 min) — it was a fixed
+20…320 s ladder.
+
+**Migration.** A broker consumer catches `InboxEventDeferredException` and does not acknowledge the message (nack and
+requeue, or let the broker redeliver it). Code comparing `ReceiveAsync` with `PROCESSING` to detect a backing-off event
+compares with `ONERROR`.
+
+### Outbox scheduler: claim, lease, parking and health (Xpandables.Events)
+
+- The outbox claims with one claim id and re-tests the eligibility in the claiming update: a row completed, failed or
+  claimed by another worker in between is no longer claimed again (it could be published twice). The attempt counts at
+  claim time (`FailAsync` no longer increments `AttemptCount`), so an event that crashes or hangs its worker reaches the
+  limit. The retry delay comes from `SchedulerOptions.EventRetryBaseDelay`/`EventRetryMaxDelay` (20 s doubling to 10
+  min; was 20…320 s).
+- New default interface members on `IOutboxStore`: `ClaimAsync` (returns `OutboxClaim`: claim id, events, attempt counts),
+  `ReleaseAsync` and `CountParkedAsync`; `CompletedOutboxEvent`/`FailedOutboxEvent` gain `ClaimId`, which restricts the
+  update to rows still holding that claim.
+- `SchedulerOptions.BatchSize` is at most 1000 (`[Range(1, 1000)]`; the claim passes one parameter per event id).
+  New options: `ClaimLease` (derived from the batch when not set: the fixed 5-minute lease let another instance reclaim a
+  batch still being published), `EventRetryBaseDelay`, `EventRetryMaxDelay`.
+- `Scheduler` publishes with `Parallel.ForEachAsync`, each event in its own DI scope (was one scope per batch), each
+  bounded by `EventProcessingTimeout` even when the consumer ignores its token. Raising `MaxConcurrentProcessors` at run
+  time no longer throws (it broke the options listeners registered after the scheduler's).
+- Health: a run fails when more than half of the *claimed* events failed (was: more than half of `BatchSize`); an empty
+  poll no longer resets the count while failed events wait for their retry; a run in which every event failed counts for
+  the circuit breaker. An event reaching `MaxSchedulerRetries` is parked: Warning log, `Scheduler.ParkedEvents`, and
+  `SchedulerHealthCheck` reports `Degraded` while parked events exist. `HostedScheduler` backs off on
+  `IScheduler.ConsecutiveFailures` (its own error count is gone) and a wake-up signal during a backoff runs the next
+  cycle at once.
+- Shutdown releases claimed events not yet attempted (pending, attempt not counted; before: failed, attempt counted); an
+  event published before the cancellation is recorded as completed (before: failed, then published again).
+- A registered `TimeProvider` drives leases, retries, timeouts, the breaker and the backoff.
+
+**Migration.** Lower a `BatchSize` above 1000. A custom `IOutboxStore` keeps compiling (the new members have defaults;
+its claims are not fenced). A consumer relying on sharing one DI scope with the other events of its batch resolves what
+it shares as a singleton.
+
+### Subscriptions and appends (Xpandables.Events)
+
+- `EventStore` subscriptions run each poll in their own DI scope and unit of work (when the store comes from DI), survive
+  a failing poll or callback (logged, retried with a backoff capped at 30 s; the position does not advance past an event
+  whose callback failed), and `DisposeAsync` no longer rethrows. Before, a subscription died silently with its creator's
+  scope or on its first error.
+- `SubscribeToAllStreams` delivers an event only `SubscribeToAllStreamsRequest.CommitLag` (default 5 s) after it was
+  stored, so an event whose transaction commits after a later one's is not skipped.
+- `AppendToStreamAsync` throws the new `EventStreamConcurrencyException : InvalidOperationException` (`StreamId`,
+  `ExpectedVersion`, `ActualVersion`) for a stale expected version and for a lost race (the database refused the insert and
+  the stream's version moved); before, a lost race surfaced as the provider's exception. Inside a transaction the insert
+  runs under a savepoint, so the transaction stays usable.
+
+**Migration.** Catch `EventStreamConcurrencyException` (or keep catching `InvalidOperationException`). Set
+`CommitLag = TimeSpan.Zero` to deliver without the lag.
+
 ### Assembly scanning and open-generic built-in registrations removed (Xpandables.Handlers)
 
 `AddXRequestHandlers(assemblies)`, `AddXPipelineBehaviors(assemblies)` and the parameterless `AddXExceptionBehavior()`,

@@ -16,13 +16,12 @@ E2 is the full review, to schedule.
 
 - **E2a (correctness and data): done** — see `docs/superpowers/specs/2026-09-29-system-events-e2a-design.md` and its
   plan; the findings of the four review passes are in `.superpowers/e2-findings/*.md` (git-ignored).
-- **E2b (delivery reliability), next:** outbox claim race and lease/fencing of Complete/Fail, health/backoff blind to
-  publish failures, silently parked events, runtime `MaxConcurrentProcessors` change, shutdown handling, per-event
-  timeout, inbox `PROCESSING` expiry and skip-as-success, atomic inbox retry claim, subscriptions (own connection, silent
-  death, out-of-order global positions), concurrency-exception translation, `TimeProvider`.
-- **E2c (performance and duplication):** one generic JSON converter, the store registration families, the publisher hot
-  path, `Parallel.ForEachAsync` in the scheduler, snapshot `(OwnerId, Sequence)` index and SQL Server clustered keys,
-  `Aggregate.Apply` cost, the remaining duplication (AppendVersioningEvent/IEventSourcingExtensions, envelope projections,
-  subscriptions).
+- **E2b (delivery reliability): done** — see `docs/superpowers/specs/2026-09-30-system-events-e2b-design.md` and
+  `docs/superpowers/plans/2026-09-30-system-events-e2b.md` (it also brought `Parallel.ForEachAsync` into the scheduler and
+  merged the two subscription loops, both listed for E2c).
+- **E2c (performance and duplication), next:** one generic JSON converter, the store registration families, the publisher
+  hot path, snapshot `(OwnerId, Sequence)` index and SQL Server clustered keys, `Aggregate.Apply` cost, the remaining
+  duplication (AppendVersioningEvent/IEventSourcingExtensions, envelope projections), the outbox `FailAsync` read per
+  failure.
 - **Minor domain findings:** `AggregateStateContext` constructor hooks and handlers under the lock, metadata numeric
   widening, `AppendVersioningEvent` accepting a foreign `StreamId`, `DeleteStream`/`Truncate` doc mismatches.

@@ -118,6 +118,28 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false }, ct);
 ```
 
+An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`, `ExpectedVersion`,
+`ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the database's unique
+`(StreamId, StreamVersion)` index refuses the loser. Reload and retry:
+
+```csharp
+try
+{
+    await aggregateStore.AppendAsync(order, ct);
+}
+catch (EventStreamConcurrencyException)
+{
+    order = await aggregateStore.ReadAsync(order.StreamId, ct);   // then apply the command again
+}
+```
+
+Subscriptions poll. Each poll runs in its own DI scope and unit of work (when the store was resolved from DI), so a
+subscription outlives the scope that created it. A failing poll or callback is logged (Warning) and retried after a
+backoff capped at 30 s; the position only advances past a delivered event, so a failing callback sees the same event
+again; only disposal ends a subscription. `SubscribeToAllStreams` delivers an event only `CommitLag` (default 5 s) after
+it was stored: global positions are assigned at insert time, so without the lag a transaction that commits after a later
+one's would be skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off.
+
 ### Snapshots
 
 An aggregate implementing `IOriginator` is snapshotted by `AggregateStore` every time an append crosses a multiple of
@@ -236,19 +258,40 @@ public sealed class OrderStateContext() : AggregateStateContext<OrderState>(new 
 ## 📨 Outbox/Inbox Pattern
 
 ```csharp
-// Outbox — reliable delivery of integration events
-IOutboxStore outbox = new OutboxStore<DataEventOutbox>(connectionFactory, converterProvider);
+// Outbox — reliable delivery of integration events (IOutboxStore is registered by AddXOutboxStore()).
+IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
 await outbox.EnqueueAsync([new OrderSubmittedIntegrationEvent(order)], ct);
-var dequeued = await outbox.DequeueAsync(maxEvents: 10, visibilityTimeout: TimeSpan.FromSeconds(30), cancellationToken: ct);
-await outbox.CompleteAsync(dequeued.Select(e => new CompletedOutboxEvent(e.EventId)), ct);
 
-// Inbox — idempotent event consumption
-IInboxStore inbox = new InboxStore<DataEventInbox>(connectionFactory, converterProvider);
-// Each consumer of an event has its own inbox row: two consumers of one event are both received.
-var status = await inbox.ReceiveAsync(integrationEvent, consumer: "OrderHandler",
-    visibilityTimeout: TimeSpan.FromSeconds(30), cancellationToken: ct);
-// Returns Received (first time) or Duplicate (already processed)
+// A worker claims a batch for a lease; the claim counts as an attempt. Completing (or failing) with the claim id only
+// touches rows still held by this claim: a worker whose lease expired cannot overwrite the new owner's row.
+OutboxClaim claim = await outbox.ClaimAsync(maxEvents: 10, lease: TimeSpan.FromMinutes(5), maxAttempts: 5, ct);
+await outbox.CompleteAsync(claim.Events.Select(e => new CompletedOutboxEvent(e.EventId) { ClaimId = claim.ClaimId }), ct);
 ```
+
+A claim takes pending events, failed events whose retry is due, and events whose previous claim's lease expired (the
+worker died or hung). It returns at most 1000 events. `FailAsync` schedules the retry after
+`SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to `EventRetryMaxDelay` (10 min); an event that
+failed `maxAttempts` times is no longer claimed (it is *parked*, see `CountParkedAsync`). `ReleaseAsync` returns claimed
+events that were never attempted, without counting the attempt.
+
+```csharp
+// Inbox — idempotent event consumption (IInboxStore is registered by AddXInboxStore()).
+IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+// Each consumer of an event has its own inbox row: two consumers of one event are both received.
+InboxReceiveResult result = await inbox.ReceiveAsync(integrationEvent, consumer: "OrderHandler",
+    visibilityTimeout: TimeSpan.FromSeconds(30), cancellationToken: ct);
+```
+
+| Status | Meaning |
+|---|---|
+| `ACCEPTED` | Process it, then `CompleteAsync` (or `FailAsync`). |
+| `DUPLICATE` | Already processed by this consumer. |
+| `PROCESSING` | Another receiver holds it; `RetryAfter` is its lease expiry. An expired lease is reclaimed. |
+| `ONERROR` | It failed and waits for its retry at `RetryAfter`. |
+| `SUSPENDED` | It failed `InboxOptions.MaxAttempts` times (default 10); a warning is logged and it is not processed again. |
+
+Of two receivers retrying the same failed event, only one gets `ACCEPTED`. Inside a transaction, the first receive
+inserts under a savepoint, so a concurrent first receive is reported `PROCESSING` and the transaction can still commit.
 
 ### Inbox Consumer Decorator
 
@@ -267,25 +310,59 @@ services.AddXInboxEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHa
 The generated `AddX{Assembly}EventConsumers()` does this for every consumer of an integration event that implements
 `IInboxConsumer`.
 
+The behavior returns for a `DUPLICATE` and throws `InboxEventDeferredException` for `PROCESSING`, `ONERROR` and
+`SUSPENDED`: the event was not processed, so the message must not be acknowledged.
+
+```csharp
+try
+{
+    await publisher.PublishAsync(message.Event, ct);
+    await message.AckAsync();
+}
+catch (InboxEventDeferredException deferred)
+{
+    // Not processed now: let the broker redeliver it (after deferred.RetryAfter when known).
+    await message.NackAsync(requeue: true);
+}
+```
+
 ---
 
 ## ⏰ Background Scheduler
 
 ```csharp
-// The HostedScheduler runs as a background service, dequeuing and processing
-// integration events with configurable concurrency and circuit breaker.
+// The HostedScheduler runs as a background service: it claims outbox events and publishes them
+// in parallel, with a circuit breaker and a backoff shared with its host loop.
 
 builder.Services.Configure<SchedulerOptions>(options =>
 {
-    options.BatchSize = 20;
-    options.MaxConcurrentProcessors = 4;
-    options.SchedulerFrequency = TimeSpan.FromSeconds(5);
-    options.CircuitBreakerFailureThreshold = 0.5;
-    options.CircuitBreakerTimeout = TimeSpan.FromSeconds(30);
+    options.BatchSize = 20;                     // at most 1000
+    options.MaxConcurrentProcessors = 4;        // read at each run
+    options.SchedulerFrequency = 5_000;         // ms
+    options.EventProcessingTimeout = 30_000;    // ms, per event
+    options.MaxSchedulerRetries = 5;            // attempts before an event is parked
+    options.CircuitBreakerFailureThreshold = 5;
+    options.CircuitBreakerTimeoutMs = 30_000;
 });
 
-// Register through AddXHostedScheduler
+// Register through AddXHostedScheduler (and AddXSchedulerHealthCheck for health reporting)
 ```
+
+- **Claim and lease.** Each run claims up to `BatchSize` events for `ClaimLease`; when it is not set, the lease is
+  `max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)`, long enough to publish the batch.
+- **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope, and each bounded
+  by `EventProcessingTimeout` even when its consumer ignores the cancellation token; a timeout is a failure.
+- **Retries and parking.** A failed event is retried after `EventRetryBaseDelay`, doubled per attempt up to
+  `EventRetryMaxDelay`. After `MaxSchedulerRetries` attempts it is parked: a warning is logged, `Scheduler.ParkedEvents`
+  counts it, and the health check reports `Degraded` while the outbox holds parked events.
+- **Health.** A run fails when more than half of its claimed events failed; `ConsecutiveFailures` then grows (health goes
+  `Degraded`, then `Unhealthy` after `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published. A poll
+  that finds nothing does not reset it while failed events wait for their retry. A run in which every event failed also
+  counts toward the circuit breaker.
+- **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event published
+  just before shutdown is still recorded as completed.
+- **Wake-up.** `IEventSchedulerTrigger.Signal()` (called after an append) wakes the loop, also during a backoff.
+- **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker and the backoff.
 
 ---
 

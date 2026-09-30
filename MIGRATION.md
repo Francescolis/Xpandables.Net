@@ -157,6 +157,12 @@ services.AddXCacheTypesGenerated();
 services.AddXMyAppEventConsumers();
 ```
 
+Delivery (E2b): a broker consumer of inbox consumers catches `InboxEventDeferredException` and does not acknowledge the
+message; `SchedulerOptions.BatchSize` is at most 1000; existing outbox and inbox rows need no change (`AttemptCount` still
+counts the attempts made; a failed inbox row without `NextAttemptOn` is due at once); `SubscribeToAllStreams` waits
+`CommitLag` (5 s) before delivering an event — set `CommitLag = TimeSpan.Zero` for the previous behavior; appends throw
+`EventStreamConcurrencyException`, an `InvalidOperationException`.
+
 ## Migrating to Xpandables.Handlers 10.1.0
 
 | Changed | Do instead |

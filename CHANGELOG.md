@@ -129,6 +129,16 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Events — E2b
+
+- **Fixed** the outbox claim re-tests eligibility and fences completion by claim id: no event published twice by two workers; the attempt counts at claim time; the lease covers the batch (`SchedulerOptions.ClaimLease`); `BatchSize` at most 1000.
+- **Fixed** the scheduler: parallel publishing with one DI scope per event, a hard per-event timeout, no exception when `MaxConcurrentProcessors` grows at run time, health measured on the claimed events, all-failed runs count for the breaker, unattempted events released at shutdown, a signal during a backoff wakes the loop.
+- **Added** parking: `SchedulerOptions.EventRetryBaseDelay`/`EventRetryMaxDelay`, a warning and `Scheduler.ParkedEvents` at `MaxSchedulerRetries`, `IOutboxStore.CountParkedAsync` and a `Degraded` health report; `IOutboxStore.ClaimAsync`/`ReleaseAsync`, `OutboxClaim`, `ClaimId` on completed/failed events.
+- **Fixed** the inbox: expired leases reclaimed, retries claimed once, the first insert under a savepoint inside a transaction, suspension after `InboxOptions.MaxAttempts`; `InboxEventConsumerBehavior` throws `InboxEventDeferredException` instead of acknowledging an unprocessed event.
+- **Fixed** subscriptions poll in their own scope, survive failures and honour `SubscribeToAllStreamsRequest.CommitLag`.
+- **Added** `EventStreamConcurrencyException` for a stale expected version or a lost append race.
+- **Added** `TimeProvider` support in the stores and the schedulers.
+
 ### Xpandables.Events — E2a
 
 - **Fixed** a failed `AggregateStore` append loses nothing: a retry resends the events and the integration events; one append path for both overloads (integration events without domain events; consumer-added integration events in the same outbox).
