@@ -90,7 +90,7 @@ CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY NONCLUSTERED,
     [OwnerId] UNIQUEIDENTIFIER NOT NULL,
     [StreamVersion] BIGINT NOT NULL DEFAULT 0,
-    [BusinessVersion] INT NOT NULL DEFAULT 1,
+    [BusinessVersion] INT NOT NULL DEFAULT 0,
     [Status] NVARCHAR(255) NOT NULL,
     [CausationId] NVARCHAR(100) NULL,
     [CorrelationId] NVARCHAR(100) NULL,

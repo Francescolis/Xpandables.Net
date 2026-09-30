@@ -640,9 +640,10 @@ public static class IEventExtensions
 	/// <param name="factory">Creates the unit of work once per scope (for instance a keyed database's); when
 	/// <see langword="null"/>, the scope's default <see cref="IDataUnitOfWork"/> is used. A factory replaces an earlier
 	/// registration; without one, an existing registration is kept.</param>
-	/// <remarks>Without a factory the keyed service is the default <see cref="IDataUnitOfWork"/> itself, so the scope
-	/// disposes that instance twice (once per registration): a custom <see cref="IDataUnitOfWork"/> must tolerate repeated
-	/// <c>Dispose</c>/<c>DisposeAsync</c> calls, as <c>DataUnitOfWork</c> does.</remarks>
+	/// <remarks>Without a factory, or with one that returns another registered unit of work, the keyed service is an
+	/// instance the scope already tracks, so the scope disposes it twice (once per registration): a custom
+	/// <see cref="IDataUnitOfWork"/> must tolerate repeated <c>Dispose</c>/<c>DisposeAsync</c> calls, as
+	/// <c>DataUnitOfWork</c> does.</remarks>
 	/// <returns>The service collection.</returns>
 	public static IServiceCollection AddXEventUnitOfWork(
 		this IServiceCollection services,

@@ -296,8 +296,9 @@ public sealed partial class AggregateStore<TAggregate>(
 		}
 
 		// A snapshot whose stream version is unknown (written by a converter that predates it) cannot say where the tail
-		// starts: the stream is replayed in full rather than applying events twice.
-		if (snapshot.StreamVersion < 0)
+		// starts, and one whose business version is unknown (written before the column existed) cannot restore it: the
+		// stream is replayed in full.
+		if (snapshot.StreamVersion < 0 || snapshot.BusinessVersion < 1)
 		{
 			return await ReadFullStreamAsync(streamId, cancellationToken)
 				.ConfigureAwait(false);

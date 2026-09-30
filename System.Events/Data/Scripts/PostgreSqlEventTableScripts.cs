@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventSnapshot}}" (
     "KeyId" UUID NOT NULL PRIMARY KEY,
     "OwnerId" UUID NOT NULL,
     "StreamVersion" BIGINT NOT NULL DEFAULT 0,
-    "BusinessVersion" INTEGER NOT NULL DEFAULT 1,
+    "BusinessVersion" INTEGER NOT NULL DEFAULT 0,
     "Status" VARCHAR(255) NOT NULL,
     "CausationId" VARCHAR(100) NULL,
     "CorrelationId" VARCHAR(100) NULL,

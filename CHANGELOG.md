@@ -132,10 +132,10 @@
 ### Xpandables.Events — E2d
 
 - **Changed** appending to a soft-deleted stream throws `EventStreamDeletedException` (a soft delete is a tombstone; a hard delete frees the id).
-- **Fixed** `BusinessVersion` is counted on append and kept in snapshots (new `BusinessVersion` column).
+- **Fixed** `BusinessVersion` is counted on append and kept in snapshots (new `BusinessVersion` column; an unknown one replays the stream in full).
 - **Fixed** `AggregateStore` post-commit steps no longer re-queue committed integration events when they fail.
-- **Changed** one DI scope per publish without an ambient scope; the dynamic registry is polymorphic and the composite registry orders most-derived first.
-- **Fixed** the scheduler breaker ignores runs where retries published, records failures on any exit, and reopens after a failed half-open probe.
+- **Changed** one DI scope per publish without an ambient scope; the composite registry orders most-derived first across both registries.
+- **Fixed** the scheduler breaker ignores runs where retries published, records failures on any exit, and settles every half-open probe (closed if anything published, open otherwise).
 - **Improved** the publisher checks duplicate subscriptions in O(1) and invalidates only the snapshots a subscription change reaches.
 - **Changed** MIGRATION's optional SQL Server key rebuild creates the clustered index first.
 

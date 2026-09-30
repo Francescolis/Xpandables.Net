@@ -201,7 +201,8 @@ DROP INDEX IF EXISTS "IX_EventOutbox_Status_NextAttemptOn";
 -- SQL Server, optional and heavy: rewrites each table (run in a maintenance window). Repeat for EventOutbox and
 -- EventSnapshot; for EventInbox (whose (KeyId, Consumer) key is already non-clustered) run only the DROP INDEX and
 -- CREATE UNIQUE CLUSTERED INDEX statements.
--- The clustered index comes before the nonclustered key, so the other indexes are rebuilt once.
+-- The clustered index comes before the nonclustered key, so that key is built once (the table's other indexes are
+-- rebuilt by each clustered change; drop and recreate them around the block to rebuild them once).
 DECLARE @pk sysname = (SELECT name FROM sys.key_constraints WHERE type = 'PK' AND parent_object_id = OBJECT_ID('[Event].[EventDomain]'));
 EXEC('ALTER TABLE [Event].[EventDomain] DROP CONSTRAINT [' + @pk + ']');
 DROP INDEX IF EXISTS [IX_EventDomain_Sequence] ON [Event].[EventDomain];
@@ -216,14 +217,15 @@ E2d: snapshots store the business version, and a soft-deleted stream is a tombst
 
 ```sql
 -- SQL Server
-ALTER TABLE [Event].[EventSnapshot] ADD [BusinessVersion] INT NOT NULL CONSTRAINT DF_EventSnapshot_BusinessVersion DEFAULT 1;
+ALTER TABLE [Event].[EventSnapshot] ADD [BusinessVersion] INT NOT NULL DEFAULT 0;
 -- PostgreSQL
-ALTER TABLE "Event"."EventSnapshot" ADD COLUMN IF NOT EXISTS "BusinessVersion" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "Event"."EventSnapshot" ADD COLUMN IF NOT EXISTS "BusinessVersion" INTEGER NOT NULL DEFAULT 0;
 -- SQLite (connected to the database attached as "Event")
-ALTER TABLE "EventSnapshot" ADD COLUMN "BusinessVersion" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "EventSnapshot" ADD COLUMN "BusinessVersion" INTEGER NOT NULL DEFAULT 0;
 ```
 
-Existing snapshots read back with business version 1; the next snapshot of an aggregate stores the real one. Code that
+Existing snapshots read back with business version 0, unknown: such a snapshot is ignored and the stream replayed in
+full, so the business version is exact; the next snapshot of the aggregate stores it. Code that
 reused the id of a soft-deleted stream (appending after its events) now gets `EventStreamDeletedException`: use a new id,
 or hard-delete the stream first. A custom `ISnapshotEvent`/`IDataEventSnapshot` implements `BusinessVersion`.
 

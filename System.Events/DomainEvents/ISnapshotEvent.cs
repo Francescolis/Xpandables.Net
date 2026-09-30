@@ -43,7 +43,8 @@ public interface ISnapshotEvent : IEvent
 	long StreamVersion => -1;
 
 	/// <summary>
-	/// Gets the owner's business version (<c>IAggregate.BusinessVersion</c>) when the snapshot was taken.
+	/// Gets the owner's business version (<c>IAggregate.BusinessVersion</c>) when the snapshot was taken; <c>0</c> when
+	/// unknown (a snapshot written before the column existed: the stream is then replayed in full).
 	/// </summary>
 	int BusinessVersion { get; }
 
@@ -73,7 +74,7 @@ public sealed record SnapshotEvent : EventBase, ISnapshotEvent
 	public long StreamVersion { get; init; } = -1;
 
 	/// <inheritdoc />
-	public int BusinessVersion { get; init; } = 1;
+	public int BusinessVersion { get; init; }
 
 	/// <inheritdoc />
 	public ISnapshotEvent WithOwnerId(Guid ownerId) => this with { OwnerId = ownerId };

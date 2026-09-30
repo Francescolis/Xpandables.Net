@@ -61,6 +61,33 @@ public sealed class AggregateBehaviorTests
 		Assert.Equal(-1, failing.StreamVersion);
 	}
 
+	[Fact] // pin: a throwing handler takes back the business version of its event and of the events it raised
+	public void ThrowingHandler_AfterANestedEvent_RestoresTheBusinessVersion()
+	{
+		var aggregate = new SignificantFailing();
+		Guid id = Guid.CreateVersion7();
+
+		Assert.Throws<InvalidOperationException>(() => aggregate.AppendEvent(new CascadeStarted { StreamId = id }));
+
+		Assert.Equal(1, aggregate.BusinessVersion);
+		Assert.Empty(aggregate.GetUncommittedEvents());
+	}
+
+	private sealed class SignificantFailing : Aggregate
+	{
+		public SignificantFailing()
+		{
+			On<CascadeStarted>(@event =>
+			{
+				AppendEvent(new CascadeFollowed { StreamId = @event.StreamId });
+				throw new InvalidOperationException("handler failed after raising an event");
+			});
+			On<CascadeFollowed>(_ => { });
+		}
+
+		protected override bool IsSignificantBusinessEvent(IDomainEvent @event) => true;
+	}
+
 	[Fact]
 	public void AppendingAnEventOfAnotherStream_Throws()
 	{

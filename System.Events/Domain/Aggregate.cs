@@ -222,7 +222,9 @@ public abstract class Aggregate : IAggregate
 	}
 
 	/// <summary>
-	/// Override to implement custom business version logic based on events.
+	/// Override to implement custom business version logic based on events. It runs for appended events (after the
+	/// event's handler, so after the events that handler raised) and for replayed ones (in stream order): the logic must
+	/// not depend on the order, as a count does.
 	/// </summary>
 	/// <param name="event">The domain event being applied.</param>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]

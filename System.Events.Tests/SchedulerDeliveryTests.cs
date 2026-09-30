@@ -289,6 +289,34 @@ public sealed class SchedulerDeliveryTests
 
 		Assert.Single(outbox.Failures);
 		Assert.Single(outbox.Released);
+
+		// The failed event waits for its retry: the next, empty, poll is no recovery.
+		await scheduler.ScheduleAsync();
+		Assert.Equal(1, scheduler.ConsecutiveFailures);
+	}
+
+	[Fact]
+	public async Task HalfOpenProbe_ThatPublished_ClosesTheBreaker_EvenIfItsFirstAttemptsFailed()
+	{
+		var clock = new FakeTimeProvider();
+		var logger = new ListLogger<Scheduler>();
+		var outbox = new FakeOutbox([1, 1, 2]);
+		int calls = 0;
+		var monitor = new ChangeableOptionsMonitor(new SchedulerOptions
+		{
+			BatchSize = 1,
+			MaxConcurrentProcessors = 1,
+			CircuitBreakerFailureThreshold = 1,
+			CircuitBreakerTimeoutMs = 5000,
+		});
+		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) <= 2), outbox, monitor, logger, clock);
+
+		await scheduler.ScheduleAsync();   // the first attempt fails: the breaker opens
+		monitor.Set(new SchedulerOptions { BatchSize = 2, MaxConcurrentProcessors = 1, CircuitBreakerFailureThreshold = 1, CircuitBreakerTimeoutMs = 5000 });
+		clock.Advance(TimeSpan.FromSeconds(6));
+		await scheduler.ScheduleAsync();   // probe: a new event fails, a retry publishes
+
+		Assert.Contains(logger.Entries, entry => entry.Message.Contains("Circuit breaker closed", StringComparison.Ordinal));
 	}
 
 	[Fact]

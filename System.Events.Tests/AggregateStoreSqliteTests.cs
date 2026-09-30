@@ -65,6 +65,35 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 	}
 
 	[Fact]
+	public async Task SnapshotWithoutABusinessVersion_FallsBackToAFullReplay()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 100);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+		counter.Increment(id);
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(counter);
+
+			// A snapshot written before the column existed: business version 0, unknown.
+			await session.Events.AppendSnapshotAsync(new SnapshotEvent
+			{
+				OwnerId = id,
+				StreamVersion = 1,
+				BusinessVersion = 0,
+				Memento = new CounterMemento(2),
+			});
+		}
+
+		await using Session reader = new(provider);
+		SnapshotCounter read = await reader.Store.ReadAsync(id);
+
+		Assert.Equal(0, read.Restores);
+		Assert.Equal(3, read.BusinessVersion);
+	}
+
+	[Fact]
 	public async Task Append_TriggerThrowingAfterCommit_LeavesTheAppendCommitted()
 	{
 		await using ServiceProvider provider = Build(new FailureSwitch(0), extra: services =>

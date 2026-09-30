@@ -211,6 +211,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				// attempted is released, instead of both waiting for the lease to expire.
 				await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
+
+				// The recorded failures wait for their retry: an empty poll before then is no recovery.
+				Interlocked.Exchange(ref _retriesDueTicks, RetriesDueTicks(claim, outcomes, options));
 				throw;
 			}
 
@@ -389,6 +392,19 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		if (options.EnableMetrics)
 		{
 			UpdateMetrics(published, failed, stopwatch.Elapsed);
+		}
+
+		// A half-open probe settles the breaker: closed when anything published, open again otherwise.
+		if (_circuitBreakerState == CircuitBreakerState.HalfOpen)
+		{
+			if (published > 0)
+			{
+				HandleCircuitBreakerSuccess();
+			}
+			else
+			{
+				RecordCircuitBreakerFailure();
+			}
 		}
 
 		// Health is judged on first attempts: a retry of an event that already failed says nothing new about the broker, and
