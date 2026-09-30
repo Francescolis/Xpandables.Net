@@ -19,9 +19,7 @@ E2 is the full review, to schedule.
 - **E2b (delivery reliability): done** — see `docs/superpowers/specs/2026-09-30-system-events-e2b-design.md` and
   `docs/superpowers/plans/2026-09-30-system-events-e2b.md` (it also brought `Parallel.ForEachAsync` into the scheduler and
   merged the two subscription loops, both listed for E2c).
-- **E2c (performance and duplication), next:** one generic JSON converter, the store registration families, the publisher
-  hot path, snapshot `(OwnerId, Sequence)` index and SQL Server clustered keys, `Aggregate.Apply` cost, the remaining
-  duplication (AppendVersioningEvent/IEventSourcingExtensions, envelope projections), the outbox `FailAsync` read per
-  failure.
-- **Minor domain findings:** `AggregateStateContext` constructor hooks and handlers under the lock, metadata numeric
-  widening, `AppendVersioningEvent` accepting a foreign `StreamId`, `DeleteStream`/`Truncate` doc mismatches.
+- **E2c (performance and duplication): done** — see `docs/superpowers/specs/2026-09-30-system-events-e2c-design.md` and
+  `docs/superpowers/plans/2026-09-30-system-events-e2c.md` (benchmark results in the spec). **The E2 review of System.Events
+  is complete.**
+- **Minor domain findings:** done in E2c.

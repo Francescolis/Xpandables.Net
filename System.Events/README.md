@@ -120,7 +120,8 @@ await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, Har
 
 An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`, `ExpectedVersion`,
 `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the database's unique
-`(StreamId, StreamVersion)` index refuses the loser. Reload and retry:
+`(StreamId, StreamVersion)` index refuses the loser (a PostgreSQL unique violation or serialization failure is recognized
+under REPEATABLE READ and SERIALIZABLE too; SQL Server SNAPSHOT isolation surfaces the provider's exception). Reload and retry:
 
 ```csharp
 try
@@ -164,6 +165,11 @@ internal sealed partial class OrdersJsonContext : JsonSerializerContext;
 | SQL Server | `SqlServerEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
 | PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
 | SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+
+The scripts index the snapshot table on `(OwnerId, Sequence DESC)` (loading an aggregate seeks its newest snapshot). On
+SQL Server the GUID primary keys are non-clustered and every table is clustered on its `Sequence` identity, so inserts
+append instead of splitting pages. The scripts create only missing objects: MIGRATION has the statements for an existing
+database.
 
 On SQLite, the built-in entities' schema `Event` names an attached database: `"Event"."EventDomain"` is read from a
 database attached as `Event` (`ATTACH DATABASE 'events.db' AS "Event"` on every connection), where the SQLite script's
@@ -358,10 +364,13 @@ builder.Services.Configure<SchedulerOptions>(options =>
 - **Retries and parking.** A failed event is retried after `EventRetryBaseDelay`, doubled per attempt up to
   `EventRetryMaxDelay`. After `MaxSchedulerRetries` attempts it is parked: a warning is logged, `Scheduler.ParkedEvents`
   counts it, and the health check reports `Degraded` while the outbox holds parked events.
-- **Health.** A run fails when more than half of its claimed events failed; `ConsecutiveFailures` then grows (health goes
-  `Degraded`, then `Unhealthy` after `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published. A poll
-  that finds nothing does not reset it while failed events wait for their retry. A run in which every event failed also
-  counts toward the circuit breaker.
+- **Health.** Runs are judged on the events claimed for their first attempt: a run fails when more than half of them
+  failed; `ConsecutiveFailures` then grows (health goes `Degraded`, then `Unhealthy` after
+  `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published. A run in which every first attempt failed
+  also counts toward the circuit breaker. Retries of an event that already failed do not fail a run: a poison event is
+  reported through parking (`Degraded`), not as an outage. A poll that finds nothing does not reset the count while failed
+  events wait for their retry. The failures of a run are recorded in one call, and an event is parked only when its
+  failure matched its row (a worker whose lease expired no longer holds it).
 - **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event published
   just before shutdown is still recorded as completed.
 - **Wake-up.** `IEventSchedulerTrigger.Signal()` (called after an append) wakes the loop, also during a backoff.
@@ -387,7 +396,18 @@ builder.Services
     .AddXDomainEventEnricher();
 ```
 
-`AddXAllEventStores()` registers the event store, inbox store, and outbox store. Those ADO.NET stores require an `IDataUnitOfWork`; configure `Xpandables.Data` first when using the default registrations:
+`AddXAllEventStores()` registers the event store, inbox store, and outbox store. The three stores and `AggregateStore`
+take one **events unit of work**, the keyed scoped `IDataUnitOfWork` named `EventStoreServiceKeys.UnitOfWork`, so that an
+aggregate's events, its snapshot and its outbox rows are written in one transaction. By default it is the scope's
+`IDataUnitOfWork`; to use another database, give it once:
+
+```csharp
+services.AddXEventUnitOfWork(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
+```
+
+A custom entity is registered through its store type: `AddXEventStore<EventStore<MyDomain, MySnapshot>>()`,
+`AddXOutboxStore<OutboxStore<MyOutbox>>()`, `AddXInboxStore<InboxStore<MyInbox>>()`. The stores require Xpandables.Data;
+configure it first when using the default registrations:
 
 ```csharp
 services.AddXDataConnectionPostgreSql(connectionString);
@@ -397,7 +417,7 @@ services.AddXDataSqlServiceAccessorFor(SqlDialect.PostgreSql);
 services.AddXDataUnitOfWork();
 ```
 
-The generated `AddX{Assembly}EventConsumers()` registers every consumer of the assembly, wrapping the inbox consumers of integration events. By hand, use `AddXEventConsumer<TEvent, TConsumer>(factory: null)`, or `AddXInboxEventConsumer<TEvent, TConsumer>()` for inbox idempotency. `services.AddXCacheTypesGenerated()` registers the event-name registry the stores read events back with.
+The generated `AddX{Assembly}EventConsumers()` registers every consumer of the assembly, wrapping the inbox consumers of integration events. By hand, use `AddXEventConsumer<TEvent, TConsumer>(factory: null)`, or `AddXInboxEventConsumer<TEvent, TConsumer>()` for inbox idempotency; registering the same consumer type twice registers it once. `services.AddXCacheTypesGenerated()` registers the event-name registry the stores read events back with.
 
 | Method | Purpose |
 |---|---|
@@ -408,6 +428,7 @@ The generated `AddX{Assembly}EventConsumers()` registers every consumer of the a
 | `AddXInboxEventConsumer<TEvent, TConsumer>` | Registers one consumer wrapped in the inbox behavior |
 | `AddXEventConverters` | Registers the four built-in event converters |
 | `AddXAllEventStores` | Registers ADO.NET event, inbox, and outbox stores |
+| `AddXEventUnitOfWork` | Sets the unit of work the stores and the aggregate store share (default: the scope's) |
 | `AddXAggregateStore<TAggregate>` | Registers an aggregate store |
 | `AddXHostedScheduler` | Starts the hosted integration-event scheduler |
 
@@ -422,8 +443,8 @@ requires unreferenced or dynamic code.
 - Events are read back through the generated `AddXCacheTypesGenerated()` (name = `[EventName]`, else the type name; two
   events sharing a name fail the build, `XCT001`).
 - The built-in entities (`DataEventDomain`, `DataEventSnapshot`, `DataEventInbox`, `DataEventOutbox`) are
-  `[DataRecord]`s. A custom entity given to `AddXEventStore<TDomain, TSnapshot>()`, `AddXOutboxStore<T>()` or
-  `AddXInboxStore<T>()` must be marked `[DataRecord]` too, or Xpandables.Data throws on first use.
+  `[DataRecord]`s. A custom entity given to `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>` or `InboxStore<T>` must be
+  marked `[DataRecord]` too, or Xpandables.Data throws on first use.
 - Aggregates register their handlers with `On<TEvent>(Action<TEvent>)`.
 
 A consumer registered for a base type or an interface (`IEventConsumer<OrderEventBase>`, `IEventConsumer<IIntegrationEvent>`)

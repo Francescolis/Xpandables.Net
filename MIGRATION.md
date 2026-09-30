@@ -163,6 +163,51 @@ counts the attempts made; a failed inbox row without `NextAttemptOn` is due at o
 `CommitLag` (5 s) before delivering an event — set `CommitLag = TimeSpan.Zero` for the previous behavior; appends throw
 `EventStreamConcurrencyException`, an `InvalidOperationException`.
 
+E2c (registrations and schema):
+
+| Before | After |
+|---|---|
+| `services.AddXEventStore(factory)` / `AddXOutboxStore(factory)` / `AddXInboxStore(factory)` / `AddXAllEventStores(factory)` | `services.AddXEventUnitOfWork(factory)` and the plain `AddXEventStore()` / `AddXOutboxStore()` / `AddXInboxStore()` / `AddXAllEventStores()` |
+| `AddXEventStore<MyDomain, MySnapshot>(factory)` (and the outbox/inbox forms) | `AddXEventStore<EventStore<MyDomain, MySnapshot>>()`, `AddXOutboxStore<OutboxStore<MyOutbox>>()`, `AddXInboxStore<InboxStore<MyInbox>>()` |
+| `new EventConsumerRegistry(provider)` | `new StaticEventConsumerRegistry(provider)` |
+| `AddXEventSubscriber(ServiceLifetime.X)` | `AddXEventSubscriber()` |
+
+Existing databases: the index block is cheap (run it on each database); the SQL Server key rebuild is optional and heavy.
+
+```sql
+-- SQL Server
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventSnapshot_OwnerId_Sequence' AND object_id = OBJECT_ID('[Event].[EventSnapshot]'))
+    CREATE INDEX [IX_EventSnapshot_OwnerId_Sequence] ON [Event].[EventSnapshot] ([OwnerId], [Sequence] DESC);
+DROP INDEX IF EXISTS [IX_EventDomain_StreamId] ON [Event].[EventDomain];
+DROP INDEX IF EXISTS [IX_EventInbox_Status_NextAttemptOn] ON [Event].[EventInbox];
+DROP INDEX IF EXISTS [IX_EventOutbox_Status_NextAttemptOn] ON [Event].[EventOutbox];
+
+-- PostgreSQL
+CREATE INDEX IF NOT EXISTS "IX_EventSnapshot_OwnerId_Sequence" ON "Event"."EventSnapshot" ("OwnerId", "Sequence" DESC);
+DROP INDEX IF EXISTS "Event"."IX_EventDomain_StreamId";
+DROP INDEX IF EXISTS "Event"."IX_EventInbox_Status_NextAttemptOn";
+DROP INDEX IF EXISTS "Event"."IX_EventOutbox_Status_NextAttemptOn";
+
+-- SQLite (connected to the database attached as "Event")
+CREATE INDEX IF NOT EXISTS "IX_EventSnapshot_OwnerId_Sequence" ON "EventSnapshot" ("OwnerId", "Sequence" DESC);
+DROP INDEX IF EXISTS "IX_EventDomain_StreamId";
+DROP INDEX IF EXISTS "IX_EventInbox_Status_NextAttemptOn";
+DROP INDEX IF EXISTS "IX_EventOutbox_Status_NextAttemptOn";
+```
+
+```sql
+-- SQL Server, optional and heavy: rewrites each table (run in a maintenance window). Repeat for EventOutbox and
+-- EventSnapshot; for EventInbox (whose (KeyId, Consumer) key is already non-clustered) run only the last two statements.
+DECLARE @pk sysname = (SELECT name FROM sys.key_constraints WHERE type = 'PK' AND parent_object_id = OBJECT_ID('[Event].[EventDomain]'));
+EXEC('ALTER TABLE [Event].[EventDomain] DROP CONSTRAINT [' + @pk + ']');
+ALTER TABLE [Event].[EventDomain] ADD CONSTRAINT [PK_EventDomain] PRIMARY KEY NONCLUSTERED ([KeyId]);
+DROP INDEX IF EXISTS [IX_EventDomain_Sequence] ON [Event].[EventDomain];
+CREATE UNIQUE CLUSTERED INDEX [IX_EventDomain_Sequence] ON [Event].[EventDomain] ([Sequence]);
+```
+
+Isolation: on PostgreSQL a lost append race is an `EventStreamConcurrencyException` under READ COMMITTED, REPEATABLE READ
+and SERIALIZABLE; on SQL Server under SNAPSHOT isolation the provider's exception surfaces.
+
 ## Migrating to Xpandables.Handlers 10.1.0
 
 | Changed | Do instead |

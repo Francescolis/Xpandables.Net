@@ -129,6 +129,18 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Events — E2c
+
+- **Fixed** an append and its outbox rows are always in the aggregate's transaction: the stores and `AggregateStore` share the keyed events unit of work (`AddXEventUnitOfWork`, `EventStoreServiceKeys.UnitOfWork`).
+- **Removed** the store factory registration overloads and the obsolete `EventConsumerRegistry`, `AddXEventSubscriber(ServiceLifetime)` and `IEventSourcingExtensions.DequeueUncommittedEvents`; System.Events has no `[Obsolete]` member.
+- **Changed** a consumer registered twice runs once.
+- **Improved** publishing dispatches from per-type snapshots (about 7× faster, a third of the allocations); replay sorts only an out-of-order history (about 2× faster); the converters share one JSON helper; the dynamic registry is polymorphic and cached.
+- **Changed** scheduler health and the breaker count first attempts only; failures are recorded in one call and parked only when matched; `ClaimLease` must be positive; `CountParkedAsync` counts released rows over the limit.
+- **Fixed** the E2b minors: inbox suspension that matched no row, savepoint rollback failures, PostgreSQL lost races under REPEATABLE READ.
+- **Changed** `AggregateStateContext` construction and hook order; `AppendVersioningEvent` rejects another stream's event; a shared empty metadata dictionary.
+- **Changed** scripts: snapshot index, SQL Server non-clustered GUID keys with clustered `Sequence`, redundant indexes dropped.
+- **Added** System.Events.Benchmarks.
+
 ### Xpandables.Events — E2b
 
 - **Fixed** the outbox claim re-tests eligibility and fences completion by claim id: no event published twice by two workers; the attempt counts at claim time; the lease covers the batch (`SchedulerOptions.ClaimLease`); `BatchSize` at most 1000.

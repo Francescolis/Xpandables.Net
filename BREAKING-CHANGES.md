@@ -886,13 +886,13 @@ column (MIGRATION); delete existing snapshot rows (their memento was never writt
 - `CompositeEventPublisher` does not pass domain events to its `EventBusPublisher` members (before, every aggregate save
   failed once `AddXEventBus` and `AddXCompositeEventPublisher` were combined).
 - `AddXEventSubscriber()` shares the publisher's `EventPublisherSubscriber` singleton; `AddXEventSubscriber(ServiceLifetime)`
-  is `[Obsolete]` (the lifetime is ignored).
+  is removed (E2c).
 - `PublishAsync(IEnumerable<IEvent>)` publishes one event after another, in order (before: concurrently).
 - Without an ambient request scope, DI consumers are resolved in a new scope per dispatch (before: from the root
   provider).
 - DI consumers are dispatched polymorphically: consumers of the event's type, then of its base types, then of its
   interfaces, one after another. `EventRegistryMode.Default` registers `StaticEventConsumerRegistry`;
-  `EventConsumerRegistry` is `[Obsolete]`. `IEventConsumerRegistry.GetWrappers(Type)` is a new default interface member.
+  `EventConsumerRegistry` is removed (E2c). `IEventConsumerRegistry.GetWrappers(Type)` is a new default interface member.
 - A subscriber that throws synchronously no longer stops the other subscribers and consumers.
 
 **Migration.** A consumer of a base type or an interface now also receives derived events.
@@ -1004,6 +1004,44 @@ it shares as a singleton.
 
 **Migration.** Catch `EventStreamConcurrencyException` (or keep catching `InvalidOperationException`). Set
 `CommitLag = TimeSpan.Zero` to deliver without the lag.
+
+### One events unit of work; factory registrations and obsolete members removed (Xpandables.Events)
+
+- `EventStore`, `OutboxStore`, `InboxStore` and `AggregateStore` take the keyed events unit of work
+  (`[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork`), registered by the new
+  `AddXEventUnitOfWork(factory?)` (by default the scope's `IDataUnitOfWork`). Before, `AggregateStore` began its
+  transaction on the default unit of work while a store built from a factory wrote through another one: the events and
+  the outbox rows were not in the aggregate's transaction.
+- Removed: `AddXEventStore(Func<IServiceProvider, IDataUnitOfWork>?)`,
+  `AddXEventStore<TDataEventDomain, TDataEventSnapshot>(factory)`, `AddXOutboxStore<TDataEventOutbox>(factory)`,
+  `AddXInboxStore<TDataEventInbox>(factory)`; `AddXOutboxStore`, `AddXInboxStore` and `AddXAllEventStores` lose their
+  factory parameter. Removed obsolete members: `EventConsumerRegistry`, `AddXEventSubscriber(ServiceLifetime)`; and the
+  `IEventSourcingExtensions.DequeueUncommittedEvents` extension, which the `IEventSourcing` member always shadowed.
+- `AddXEventConsumer<TEvent, TConsumer>(factory: null)` and `AddXInboxEventConsumer` register with `TryAddEnumerable`:
+  the same consumer registered twice runs once.
+
+**Migration.** `AddXEventStore(factory)` / `AddXAllEventStores(factory)` → `AddXEventUnitOfWork(factory)` plus the plain
+registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>>()` (outbox, inbox alike);
+`EventConsumerRegistry` → `StaticEventConsumerRegistry`; `AddXEventSubscriber(lifetime)` → `AddXEventSubscriber()`.
+
+### Scheduler health on first attempts; aggregate and state context (Xpandables.Events)
+
+- Scheduler health and the circuit breaker count only first attempts (was: every claimed event): a poison event's
+  retries no longer read as an outage; it is reported through parking. A run's failures are recorded in one call; an
+  event counts as parked only when its failure matched its row. `CountParkedAsync` also counts pending rows at or over
+  the limit. `SchedulerOptions.ClaimLease` must be positive (zero or negative throws `ArgumentOutOfRangeException`).
+- `Aggregate.AppendVersioningEvent` throws `ArgumentException` for an event of another stream; `LoadFromHistory` no longer
+  sorts the caller's array. `AggregateStateContext` sets its initial state without calling `CanTransitionTo`, the hooks or
+  the events (a rejecting `CanTransitionTo` no longer breaks construction), and runs the hooks and events outside its
+  lock. Events without metadata share `ReadOnlyDictionary<string, object?>.Empty`.
+- The inbox reports `PROCESSING` when its suspending update matched no row; a failed savepoint rollback surfaces as an
+  `AggregateException` holding the insert failure and the rollback failure; a PostgreSQL `23505`/`40001` on append is an
+  `EventStreamConcurrencyException`.
+- Scripts: the snapshot `(OwnerId, Sequence DESC)` index; `IX_EventDomain_StreamId` and `IX_*_Status_NextAttemptOn`
+  dropped; on SQL Server non-clustered GUID keys and a unique clustered `Sequence` index on every table.
+
+**Migration.** A custom `CanTransitionTo` relying on seeing the initial state: set it up in the constructor instead. See
+MIGRATION for the index and key statements.
 
 ### Assembly scanning and open-generic built-in registrations removed (Xpandables.Handlers)
 
