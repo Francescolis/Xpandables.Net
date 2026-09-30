@@ -1,0 +1,193 @@
+﻿using System.Events.Data;
+using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
+
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+
+namespace System.Events.Tests;
+
+/// <summary>The inbox never acknowledges an event it did not process: leases expire, retries are claimed once, poison
+/// events are suspended, and the consumer behavior throws for an event it must not process now.</summary>
+public sealed class InboxProtocolTests : IDisposable
+{
+	private static readonly TimeSpan Lease = TimeSpan.FromMinutes(1);
+	private readonly SqliteEventsDatabase _database = new();
+	private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero));
+	private readonly CommandHook _hook = new();
+	private readonly ListLogger<InboxStore<DataEventInbox>> _logger = new();
+	private readonly ServiceProvider _provider;
+
+	public InboxProtocolTests() => _provider = _database.CreateProvider(
+		configure: services => services
+			.AddSingleton<TimeProvider>(_clock)
+			.AddSingleton(_hook)
+			.AddSingleton<ILogger<InboxStore<DataEventInbox>>>(_logger)
+			.Configure<InboxOptions>(options => options.MaxAttempts = 3),
+		configureData: data => data.AddInterceptor<HookInterceptor>());
+
+	public void Dispose()
+	{
+		_provider.Dispose();
+		_database.Dispose();
+	}
+
+	[Fact]
+	public async Task Receive_ExpiredProcessingLease_IsReclaimed()
+	{
+		SqliteShipped shipped = New();
+		Assert.Equal(EventStatus.ACCEPTED, (await ReceiveAsync(shipped)).Status);
+		_clock.Advance(Lease + TimeSpan.FromSeconds(1));
+
+		Assert.Equal(EventStatus.ACCEPTED, (await ReceiveAsync(shipped)).Status);
+	}
+
+	[Fact]
+	public async Task Receive_LiveProcessingLease_ReportsProcessingWithItsExpiry()
+	{
+		SqliteShipped shipped = New();
+		await ReceiveAsync(shipped);
+
+		InboxReceiveResult second = await ReceiveAsync(shipped);
+
+		Assert.Equal(EventStatus.PROCESSING, second.Status);
+		Assert.Equal(_clock.GetUtcNow().UtcDateTime.Add(Lease), second.RetryAfter);
+	}
+
+	[Fact]
+	public async Task Receive_FailedRowBackingOff_ReportsOnErrorWithTheRetryTime()
+	{
+		SqliteShipped shipped = New();
+		await ReceiveAsync(shipped);
+		await FailAsync(shipped);
+
+		InboxReceiveResult result = await ReceiveAsync(shipped);
+
+		Assert.Equal(EventStatus.ONERROR, result.Status);
+		Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddSeconds(20), result.RetryAfter);
+	}
+
+	[Fact]
+	public async Task Receive_TwoRetriesOfAFailedRow_OnlyOneRuns()
+	{
+		SqliteShipped shipped = New();
+		await ReceiveAsync(shipped);
+		await FailAsync(shipped);
+		_clock.Advance(TimeSpan.FromMinutes(1));
+		InboxReceiveResult competitor = default;
+		_hook.Once(context => CommandHook.IsUpdateOf(context, "EventInbox"),
+			async () => competitor = await ReceiveAsync(shipped));
+
+		InboxReceiveResult mine = await ReceiveAsync(shipped);
+
+		Assert.Equal(EventStatus.ACCEPTED, competitor.Status);
+		Assert.Equal(EventStatus.PROCESSING, mine.Status);
+	}
+
+	[Fact] // guard: rows written by 10.0; passes before and after the change
+	public async Task Receive_FailedRowWithoutNextAttempt_IsClaimed()
+	{
+		SqliteShipped shipped = New();
+		await ReceiveAsync(shipped);
+		await FailAsync(shipped);
+		await using (SqliteConnection connection = _database.OpenEventDatabase())
+		await using (SqliteCommand legacy = connection.CreateCommand())
+		{
+			legacy.CommandText = "UPDATE \"EventInbox\" SET \"NextAttemptOn\" = NULL, \"AttemptCount\" = 0";
+			await legacy.ExecuteNonQueryAsync();
+		}
+
+		Assert.Equal(EventStatus.ACCEPTED, (await ReceiveAsync(shipped)).Status);
+	}
+
+	[Fact]
+	public async Task Receive_AfterMaxAttempts_IsSuspended()
+	{
+		SqliteShipped shipped = New();
+		for (int attempt = 0; attempt < 3; attempt++)
+		{
+			Assert.Equal(EventStatus.ACCEPTED, (await ReceiveAsync(shipped)).Status);
+			await FailAsync(shipped);
+			_clock.Advance(TimeSpan.FromHours(1));
+		}
+
+		Assert.Equal(EventStatus.SUSPENDED, (await ReceiveAsync(shipped)).Status);
+		Assert.Contains(_logger.Entries, entry => entry.Level == LogLevel.Warning);
+	}
+
+	[Theory]
+	[InlineData(EventStatus.PROCESSING)]
+	[InlineData(EventStatus.ONERROR)]
+	[InlineData(EventStatus.SUSPENDED)]
+	public async Task Behavior_DeferredStatus_ThrowsWithoutRunningTheConsumer(EventStatus status)
+	{
+		var consumer = new CountingConsumer();
+		var retryAfter = new DateTime(2026, 9, 30, 12, 1, 0, DateTimeKind.Utc);
+		var behavior = new InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>(
+			consumer,
+			new FixedInbox(status, retryAfter),
+			NullLogger<InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>>.Instance);
+		SqliteShipped shipped = New();
+
+		InboxEventDeferredException deferred = await Assert.ThrowsAsync<InboxEventDeferredException>(() => behavior.ConsumeAsync(shipped));
+
+		Assert.Equal((shipped.EventId, "counting", status), (deferred.EventId, deferred.Consumer, deferred.Status));
+		Assert.Equal(retryAfter, deferred.RetryAfter);
+		Assert.Equal(0, consumer.Calls);
+	}
+
+	[Fact]
+	public async Task Behavior_Duplicate_ReturnsWithoutRunningTheConsumer()
+	{
+		var consumer = new CountingConsumer();
+		var behavior = new InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>(
+			consumer,
+			new FixedInbox(EventStatus.DUPLICATE, retryAfter: null),
+			NullLogger<InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>>.Instance);
+
+		await behavior.ConsumeAsync(New());
+
+		Assert.Equal(0, consumer.Calls);
+	}
+
+	private static SqliteShipped New() => new() { Reference = "I-1" };
+
+	private async Task<InboxReceiveResult> ReceiveAsync(SqliteShipped shipped)
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		return await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(shipped, "billing", Lease);
+	}
+
+	private async Task FailAsync(SqliteShipped shipped)
+	{
+		await using AsyncServiceScope scope = _provider.CreateAsyncScope();
+		await scope.ServiceProvider.GetRequiredService<IInboxStore>()
+			.FailAsync(CancellationToken.None, new FailedInboxEvent(shipped.EventId, "billing", "x"));
+	}
+
+	internal sealed class CountingConsumer : IEventConsumer<SqliteShipped>, IInboxConsumer
+	{
+		public int Calls { get; private set; }
+
+		public string Consumer => "counting";
+
+		public Task ConsumeAsync(SqliteShipped @event, CancellationToken cancellationToken = default)
+		{
+			Calls++;
+			return Task.CompletedTask;
+		}
+	}
+
+	private sealed class FixedInbox(EventStatus status, DateTime? retryAfter) : IInboxStore
+	{
+		public Task<InboxReceiveResult> ReceiveAsync(IIntegrationEvent @event, string consumer, TimeSpan? visibilityTimeout = default, CancellationToken cancellationToken = default) =>
+			Task.FromResult(new InboxReceiveResult(@event.EventId, status) { RetryAfter = retryAfter });
+
+		public Task CompleteAsync(CancellationToken cancellationToken, params CompletedInboxEvent[] events) => Task.CompletedTask;
+
+		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures) => Task.CompletedTask;
+	}
+}

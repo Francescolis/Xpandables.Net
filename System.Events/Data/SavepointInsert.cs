@@ -1,0 +1,70 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Data;
+using System.Data.Common;
+
+namespace System.Events.Data;
+
+/// <summary>
+/// Inserts rows whose unique key another writer may have taken, so that the caller can read the winner.
+/// </summary>
+internal static class SavepointInsert
+{
+	/// <summary>
+	/// Inserts the entities and returns the provider exception instead of throwing it. Inside an active transaction the
+	/// insert runs under a savepoint, so a constraint violation rolls back only the insert: the caller can still read
+	/// (PostgreSQL refuses every statement of a transaction after an error) and the outer transaction can still commit.
+	/// </summary>
+	public static async Task<DbException?> TryInsertAsync<TEntity>(
+		IDataUnitOfWork unitOfWork,
+		IDataRepository<TEntity> repository,
+		IReadOnlyList<TEntity> entities,
+		CancellationToken cancellationToken)
+		where TEntity : class
+	{
+		if (!unitOfWork.HasActiveTransaction)
+		{
+			try
+			{
+				await repository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
+				return null;
+			}
+			catch (DbException exception)
+			{
+				return exception;
+			}
+		}
+
+		IDataTransaction savepoint = await unitOfWork.ConnectionScope
+			.BeginSavepointAsync(cancellationToken: cancellationToken)
+			.ConfigureAwait(false);
+		await using (savepoint.ConfigureAwait(false))
+		{
+			try
+			{
+				await repository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
+				await savepoint.CommitAsync(cancellationToken).ConfigureAwait(false);
+				return null;
+			}
+			catch (DbException exception)
+			{
+				await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+				return exception;
+			}
+		}
+	}
+}

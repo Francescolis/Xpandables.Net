@@ -37,7 +37,14 @@ public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
 /// </summary>
 /// <param name="EventId">The unique identifier of the event associated with this status.</param>
 /// <param name="Status">The current processing status of the event.</param>
-public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Status);
+public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Status)
+{
+	/// <summary>
+	/// Gets when the event can be received again: the lease expiry for <see cref="EventStatus.PROCESSING"/>, the retry
+	/// time for <see cref="EventStatus.ONERROR"/>; <see langword="null"/> otherwise or when unknown.
+	/// </summary>
+	public DateTime? RetryAfter { get; init; }
+}
 
 /// <summary>
 /// Represents a contract for storing and retrieving inbox messages.
@@ -52,8 +59,12 @@ public interface IInboxStore
 	/// <param name="cancellationToken">Cancellation token.</param>
 	/// <param name="consumer">Logical consumer/handler name (part of the idempotency key).</param>
 	/// <param name="event">The integration event to record.</param>
-	/// <param name="visibilityTimeout">Optional lease duration used when reclaiming failed events via dequeue.</param>
-	/// <returns>An <see cref="InboxReceiveResult"/> indicating whether processing should proceed.</returns>
+	/// <param name="visibilityTimeout">How long the receiver owns the event before another receiver may reclaim it
+	/// (5 minutes when <see langword="null"/>).</param>
+	/// <returns>An <see cref="InboxReceiveResult"/>: <see cref="EventStatus.ACCEPTED"/> (process it),
+	/// <see cref="EventStatus.DUPLICATE"/> (already processed), <see cref="EventStatus.PROCESSING"/> (another receiver
+	/// holds it), <see cref="EventStatus.ONERROR"/> (failed, waiting for its retry) or <see cref="EventStatus.SUSPENDED"/>
+	/// (failed <see cref="InboxOptions.MaxAttempts"/> times).</returns>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	Task<InboxReceiveResult> ReceiveAsync(
 		IIntegrationEvent @event,

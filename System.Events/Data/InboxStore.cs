@@ -17,6 +17,12 @@
 using System.Data;
 using System.Data.Common;
 using System.Events.IntegrationEvents;
+using System.Linq.Expressions;
+using System.Runtime.ExceptionServices;
+
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace System.Events.Data;
 
@@ -30,25 +36,50 @@ namespace System.Events.Data;
 /// providing idempotent event processing with exactly-once semantics.
 /// </para>
 /// </remarks>
-public sealed class InboxStore<
+public sealed partial class InboxStore<
 	TDataEventInbox> : IInboxStore
 	where TDataEventInbox : class, IDataEventInbox
 {
+	private static readonly TimeSpan DefaultLease = TimeSpan.FromMinutes(5);
+
+	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IDataRepository<TDataEventInbox> _inboxRepository;
 	private readonly IEventConverter<TDataEventInbox, IIntegrationEvent> _converter;
+	private readonly IOptionsMonitor<InboxOptions>? _inboxOptions;
+	private readonly IOptionsMonitor<SchedulerOptions>? _schedulerOptions;
+	private readonly TimeProvider _clock;
+	private readonly ILogger _logger;
 
 	/// <summary>
 	/// Initializes a new instance of the InboxStore class.
 	/// </summary>
 	/// <param name="unitOfWork">The ADO.NET unit of work.</param>
 	/// <param name="converterFactory">The event converter factory.</param>
-	public InboxStore(IDataUnitOfWork unitOfWork, IEventConverterProvider converterFactory)
+	/// <param name="inboxOptions">The inbox options (the attempt limit); the defaults when <see langword="null"/>.</param>
+	/// <param name="schedulerOptions">The options supplying the retry delays
+	/// (<see cref="SchedulerOptions.EventRetryBaseDelay"/>, <see cref="SchedulerOptions.EventRetryMaxDelay"/>); the defaults
+	/// when <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock for leases and retry times; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
+	/// <param name="logger">The logger reporting suspended events; none when <see langword="null"/>.</param>
+	public InboxStore(
+		IDataUnitOfWork unitOfWork,
+		IEventConverterProvider converterFactory,
+		IOptionsMonitor<InboxOptions>? inboxOptions = null,
+		IOptionsMonitor<SchedulerOptions>? schedulerOptions = null,
+		TimeProvider? timeProvider = null,
+		ILogger<InboxStore<TDataEventInbox>>? logger = null)
 	{
 		ArgumentNullException.ThrowIfNull(unitOfWork);
 		ArgumentNullException.ThrowIfNull(converterFactory);
 
+		_unitOfWork = unitOfWork;
 		_inboxRepository = unitOfWork.GetRepository<TDataEventInbox>();
 		_converter = converterFactory.GetInboxEventConverter<TDataEventInbox>();
+		_inboxOptions = inboxOptions;
+		_schedulerOptions = schedulerOptions;
+		_clock = timeProvider ?? TimeProvider.System;
+		_logger = (ILogger?)logger ?? NullLogger.Instance;
 	}
 
 	/// <inheritdoc />
@@ -61,82 +92,79 @@ public sealed class InboxStore<
 		ArgumentNullException.ThrowIfNull(@event);
 		ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
 
-		// Check for existing entry
+		DateTime now = UtcNow;
+		TimeSpan lease = visibilityTimeout ?? DefaultLease;
+		Guid eventId = @event.EventId;
+
 		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
 			.For<TDataEventInbox>()
-			.Where(e => e.KeyId == @event.EventId && e.Consumer == consumer)
+			.Where(e => e.KeyId == eventId && e.Consumer == consumer)
 			.Build();
 
 		TDataEventInbox? existing = await _inboxRepository
 			.QueryFirstOrDefaultAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 
-		if (existing is not null)
+		if (existing is null)
 		{
-			if (existing.Status == nameof(EventStatus.PROCESSED))
-			{
-				return new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE);
-			}
-
-			if (existing.Status == nameof(EventStatus.PROCESSING))
-			{
-				return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
-			}
-
-			if (existing.Status == nameof(EventStatus.ONERROR))
-			{
-				// Still within the backoff window — treat as in-progress
-				if (existing.NextAttemptOn is not null && existing.NextAttemptOn > DateTime.UtcNow)
-				{
-					return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
-				}
-
-				// Lease expired or NextAttemptOn is null — allow retry by updating existing record
-				DataUpdater<TDataEventInbox> updater = DataUpdater
-					.For<TDataEventInbox>()
-					.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
-					.SetProperty(e => e.ErrorMessage, (string?)null)
-					.SetProperty(e => e.ClaimId, Guid.NewGuid())
-					.SetProperty(e => e.NextAttemptOn, DateTime.UtcNow.Add(visibilityTimeout ?? TimeSpan.FromMinutes(5)))
-					.SetProperty(e => e.UpdatedOn, DateTime.UtcNow);
-
-				await _inboxRepository
-					.UpdateAsync(query, updater, cancellationToken)
-					.ConfigureAwait(false);
-
-				return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
-			}
-
-			// Unrecognized status — treat as duplicate to prevent insert failure
-			return new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE);
+			return await InsertAsync(@event, consumer, now, lease, query, cancellationToken).ConfigureAwait(false);
 		}
 
-		// No existing entry — insert new inbox record
-		TDataEventInbox entity = _converter.ConvertEventToData(@event);
-		entity.SetStatus(nameof(EventStatus.PROCESSING));
-		entity.Consumer = consumer;
-		entity.ClaimId = Guid.NewGuid();
-		entity.NextAttemptOn = DateTime.UtcNow.Add(visibilityTimeout ?? TimeSpan.FromMinutes(5));
-
-		try
+		switch (existing.Status)
 		{
-			await _inboxRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
-		}
-		catch (DbException)
-		{
-			// Another receiver of the same event and consumer inserted first (a unique-key violation): it is processing it.
-			TDataEventInbox? winner = await _inboxRepository
-				.QueryFirstOrDefaultAsync(query, cancellationToken)
-				.ConfigureAwait(false);
-			if (winner is null)
-			{
-				throw;
-			}
-
-			return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
+			case nameof(EventStatus.PROCESSED):
+				return new InboxReceiveResult(eventId, EventStatus.DUPLICATE);
+			case nameof(EventStatus.SUSPENDED):
+				return new InboxReceiveResult(eventId, EventStatus.SUSPENDED);
+			case nameof(EventStatus.PROCESSING) when existing.NextAttemptOn is null || existing.NextAttemptOn > now:
+				return new InboxReceiveResult(eventId, EventStatus.PROCESSING) { RetryAfter = existing.NextAttemptOn };
+			case nameof(EventStatus.ONERROR) when existing.NextAttemptOn > now:
+				return new InboxReceiveResult(eventId, EventStatus.ONERROR) { RetryAfter = existing.NextAttemptOn };
+			case nameof(EventStatus.PROCESSING):
+			case nameof(EventStatus.ONERROR):
+				break;
+			default:
+				// Unrecognized status: treated as processed rather than run again.
+				return new InboxReceiveResult(eventId, EventStatus.DUPLICATE);
 		}
 
-		return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
+		// Due: a failed event whose retry time has come, or one whose receiver's lease expired (it died or hung).
+		DataQuery<TDataEventInbox, TDataEventInbox> dueQuery = DataQuery
+			.For<TDataEventInbox>()
+			.Where(e => e.KeyId == eventId && e.Consumer == consumer)
+			.Where(Due(now))
+			.Build();
+
+		int maxAttempts = MaxAttempts;
+		if (existing.AttemptCount >= maxAttempts)
+		{
+			// The receiver of the last attempt did not report back: the event is suspended like one that failed.
+			DataUpdater<TDataEventInbox> suspend = DataUpdater
+				.For<TDataEventInbox>()
+				.SetProperty(e => e.Status, nameof(EventStatus.SUSPENDED))
+				.SetProperty(e => e.ClaimId, (Guid?)null)
+				.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
+				.SetProperty(e => e.UpdatedOn, now);
+			await _inboxRepository.UpdateAsync(dueQuery, suspend, cancellationToken).ConfigureAwait(false);
+			LogSuspended(_logger, eventId, consumer, existing.AttemptCount);
+			return new InboxReceiveResult(eventId, EventStatus.SUSPENDED);
+		}
+
+		// One conditional update: of two receivers retrying the same row, only the one whose update matched runs it.
+		DataUpdater<TDataEventInbox> claim = DataUpdater
+			.For<TDataEventInbox>()
+			.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
+			.SetProperty(e => e.ErrorMessage, (string?)null)
+			.SetProperty(e => e.ClaimId, Guid.NewGuid())
+			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
+			.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
+			.SetProperty(e => e.UpdatedOn, now);
+
+		int claimed = await _inboxRepository
+			.UpdateAsync(dueQuery, claim, cancellationToken)
+			.ConfigureAwait(false);
+
+		return new InboxReceiveResult(eventId, claimed == 1 ? EventStatus.ACCEPTED : EventStatus.PROCESSING);
 	}
 
 	/// <inheritdoc />
@@ -147,7 +175,7 @@ public sealed class InboxStore<
 		ArgumentNullException.ThrowIfNull(events);
 		ArgumentOutOfRangeException.ThrowIfEqual(events.Length, 0);
 
-		DateTime now = DateTime.UtcNow;
+		DateTime now = UtcNow;
 
 		foreach (CompletedInboxEvent evt in events)
 		{
@@ -171,6 +199,10 @@ public sealed class InboxStore<
 	}
 
 	/// <inheritdoc />
+	/// <remarks>The attempt was counted when the event was received. Past <see cref="InboxOptions.MaxAttempts"/> the event
+	/// is suspended (a warning is logged); otherwise its retry is scheduled after
+	/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>, doubled per attempt up to
+	/// <see cref="SchedulerOptions.EventRetryMaxDelay"/>.</remarks>
 	public async Task FailAsync(
 		CancellationToken cancellationToken,
 		params FailedInboxEvent[] failures)
@@ -178,44 +210,95 @@ public sealed class InboxStore<
 		ArgumentNullException.ThrowIfNull(failures);
 		ArgumentOutOfRangeException.ThrowIfEqual(failures.Length, 0);
 
-		DateTime now = DateTime.UtcNow;
+		DateTime now = UtcNow;
+		int maxAttempts = MaxAttempts;
+		SchedulerOptions retry = _schedulerOptions?.CurrentValue ?? new SchedulerOptions();
 
 		foreach (FailedInboxEvent failure in failures)
 		{
-			// Get current attempt count
-			DataQuery<TDataEventInbox, int> getSpec = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
-				.Select(e => e.AttemptCount);
-
-			int currentAttempt = await _inboxRepository
-				.QueryFirstOrDefaultAsync(getSpec, cancellationToken)
-				.ConfigureAwait(false);
-
-			int nextAttempt = currentAttempt + 1;
-			int backoffSeconds = nextAttempt < 1 ? 10 :
-								 nextAttempt < 2 ? 20 :
-								 nextAttempt < 3 ? 40 :
-								 nextAttempt < 4 ? 80 :
-								 nextAttempt < 5 ? 160 : 320;
-
 			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
 				.For<TDataEventInbox>()
 				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
 				.Build();
 
+			DataQuery<TDataEventInbox, int> attemptsQuery = DataQuery
+				.For<TDataEventInbox>()
+				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
+				.Select(e => e.AttemptCount);
+
+			int attempts = await _inboxRepository
+				.QueryFirstOrDefaultAsync(attemptsQuery, cancellationToken)
+				.ConfigureAwait(false);
+
+			bool suspended = attempts >= maxAttempts;
 			DataUpdater<TDataEventInbox> updater = DataUpdater
 				.For<TDataEventInbox>()
-				.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
+				.SetProperty(e => e.Status, suspended ? nameof(EventStatus.SUSPENDED) : nameof(EventStatus.ONERROR))
 				.SetProperty(e => e.ErrorMessage, failure.Error)
-				.SetProperty(e => e.AttemptCount, nextAttempt)
-				.SetProperty(e => e.NextAttemptOn, now.AddSeconds(backoffSeconds))
+				.SetProperty(e => e.NextAttemptOn, suspended
+					? (DateTime?)null
+					: now.Add(SchedulerBackoff.GetRetryDelay(Math.Max(attempts, 1), retry.EventRetryBaseDelay, retry.EventRetryMaxDelay)))
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
 
 			await _inboxRepository
 				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
+
+			if (suspended)
+			{
+				LogSuspended(_logger, failure.EventId, failure.Consumer, attempts);
+			}
 		}
 	}
+
+	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
+
+	private int MaxAttempts => Math.Max(1, _inboxOptions?.CurrentValue.MaxAttempts ?? new InboxOptions().MaxAttempts);
+
+	// Due for a new attempt: failed with its retry time reached (or unknown, as rows written by 10.0), or processing
+	// with an expired lease.
+	private static Expression<Func<TDataEventInbox, bool>> Due(DateTime now) =>
+		e => (e.Status == nameof(EventStatus.ONERROR) && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
+			|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now);
+
+	private async Task<InboxReceiveResult> InsertAsync(
+		IIntegrationEvent @event,
+		string consumer,
+		DateTime now,
+		TimeSpan lease,
+		DataQuery<TDataEventInbox, TDataEventInbox> query,
+		CancellationToken cancellationToken)
+	{
+		TDataEventInbox entity = _converter.ConvertEventToData(@event);
+		entity.SetStatus(nameof(EventStatus.PROCESSING));
+		entity.Consumer = consumer;
+		entity.ClaimId = Guid.NewGuid();
+		entity.NextAttemptOn = now.Add(lease);
+		entity.AttemptCount = 1;
+
+		DbException? failure = await SavepointInsert
+			.TryInsertAsync(_unitOfWork, _inboxRepository, [entity], cancellationToken)
+			.ConfigureAwait(false);
+
+		if (failure is null)
+		{
+			return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
+		}
+
+		// Another receiver of the same event and consumer inserted first (a unique-key violation): it is processing it.
+		TDataEventInbox? winner = await _inboxRepository
+			.QueryFirstOrDefaultAsync(query, cancellationToken)
+			.ConfigureAwait(false);
+
+		if (winner is null)
+		{
+			ExceptionDispatchInfo.Throw(failure);
+		}
+
+		return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = winner.NextAttemptOn };
+	}
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "Inbox event {EventId} for consumer {Consumer} is suspended after {Attempts} attempts; it will not be processed again")]
+	private static partial void LogSuspended(ILogger logger, Guid eventId, string consumer, int attempts);
 }

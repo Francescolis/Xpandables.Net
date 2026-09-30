@@ -23,6 +23,9 @@ namespace System.Events.IntegrationEvents;
 /// </summary>
 /// <typeparam name="TEvent">Integration event type.</typeparam>
 /// <typeparam name="TEventConsumer">Consumer type that implements both <see cref="IEventConsumer{TEvent}"/> and <see cref="IInboxConsumer"/>.</typeparam>
+/// <remarks>An event already processed by the consumer returns without running it. An event another receiver is
+/// processing, one that failed and waits for its retry, and one suspended after <see cref="InboxOptions.MaxAttempts"/>
+/// throw <see cref="InboxEventDeferredException"/>: the message must not be acknowledged.</remarks>
 public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 	TEventConsumer inner,
 	IInboxStore inbox,
@@ -53,11 +56,18 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 			visibilityTimeout: null,
 			cancellationToken).ConfigureAwait(false);
 
-		if (receiveResult.Status is EventStatus.DUPLICATE or
-			EventStatus.PROCESSING)
+		if (receiveResult.Status is EventStatus.DUPLICATE)
 		{
 			LogInboxSkipped(_logger, @event.EventId, consumer, receiveResult.Status);
 			return;
+		}
+
+		// Not processed now: returning would acknowledge the message and lose it. The exception lets the broker (or the
+		// caller) deliver it again later.
+		if (receiveResult.Status is not EventStatus.ACCEPTED)
+		{
+			LogInboxDeferred(_logger, @event.EventId, consumer, receiveResult.Status);
+			throw new InboxEventDeferredException(@event.EventId, consumer, receiveResult.Status, receiveResult.RetryAfter);
 		}
 
 		try
@@ -91,6 +101,9 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 
 	[LoggerMessage(Level = LogLevel.Debug, Message = "Inbox skipped handling for event {EventId} (consumer {Consumer}) with status {Status}")]
 	private static partial void LogInboxSkipped(ILogger logger, Guid eventId, string consumer, EventStatus status);
+
+	[LoggerMessage(Level = LogLevel.Debug, Message = "Inbox deferred event {EventId} (consumer {Consumer}) with status {Status}")]
+	private static partial void LogInboxDeferred(ILogger logger, Guid eventId, string consumer, EventStatus status);
 
 	[LoggerMessage(Level = LogLevel.Error, Message = "Failed to mark inbox event {EventId} as failed for consumer {Consumer}")]
 	private static partial void LogInboxFailError(ILogger logger, Exception exception, Guid eventId, string consumer);
