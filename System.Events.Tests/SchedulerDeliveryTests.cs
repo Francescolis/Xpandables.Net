@@ -258,6 +258,57 @@ public sealed class SchedulerDeliveryTests
 	}
 
 	[Fact]
+	public async Task FailedFirstAttempt_WithRetriesPublished_DoesNotCountForTheBreaker()
+	{
+		// One new event fails while two retries publish: the broker is up.
+		var outbox = new FakeOutbox([1, 2, 2]);
+		int calls = 0;
+		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) == 1), outbox,
+			o => { o.MaxConcurrentProcessors = 1; o.CircuitBreakerFailureThreshold = 1; o.BatchSize = 3; });
+
+		await scheduler.ScheduleAsync();
+		await scheduler.ScheduleAsync();   // the breaker stayed closed: claims again
+
+		Assert.Equal(2, outbox.ClaimCallCount);
+	}
+
+	[Fact]
+	public async Task ExceptionOutsideAnEvent_StillRecordsItsFailures_AndReleasesTheRest()
+	{
+		// No IEventPublisher registered: resolving it throws before the event's own try.
+		var outbox = new FakeOutbox(eventCount: 2);
+		ServiceCollection services = new();
+		services.AddSingleton<IOutboxStore>(outbox);
+		ServiceProvider provider = services.BuildServiceProvider();
+		using var scheduler = new Scheduler(
+			provider.GetRequiredService<IServiceScopeFactory>(),
+			new ChangeableOptionsMonitor(new SchedulerOptions { MaxConcurrentProcessors = 1 }),
+			NullLogger<Scheduler>.Instance);
+
+		await Assert.ThrowsAnyAsync<InvalidOperationException>(() => scheduler.ScheduleAsync());
+
+		Assert.Single(outbox.Failures);
+		Assert.Single(outbox.Released);
+	}
+
+	[Fact]
+	public async Task HalfOpenProbe_OfRetriesThatAllFail_ReopensTheBreaker()
+	{
+		var clock = new FakeTimeProvider();
+		var outbox = new FakeOutbox([1, 2, 2]);
+		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox,
+			new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 1, CircuitBreakerFailureThreshold = 1, CircuitBreakerTimeoutMs = 5000 }),
+			clock: clock);
+
+		await scheduler.ScheduleAsync();   // first attempt fails: the breaker opens
+		clock.Advance(TimeSpan.FromSeconds(6));
+		await scheduler.ScheduleAsync();   // half-open probe: a retry that fails
+		await scheduler.ScheduleAsync();   // reopened: returns before claiming
+
+		Assert.Equal(2, outbox.ClaimCallCount);
+	}
+
+	[Fact]
 	public void ClaimLease_MustBePositive() =>
 		Assert.Throws<ArgumentOutOfRangeException>(() => new SchedulerOptions { ClaimLease = TimeSpan.Zero });
 
@@ -390,8 +441,17 @@ public sealed class SchedulerDeliveryTests
 		public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) =>
 			Task.CompletedTask;
 
-		public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) =>
-			Task.CompletedTask;
+		public List<Guid> Released { get; } = [];
+
+		public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default)
+		{
+			lock (Released)
+			{
+				Released.AddRange(eventIds);
+			}
+
+			return Task.CompletedTask;
+		}
 
 		public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
 			Task.FromResult(0L);

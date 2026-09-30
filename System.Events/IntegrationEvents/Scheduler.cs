@@ -199,14 +199,16 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					{
 						// Marked before publishing: an event cancelled in flight has been attempted and is not released.
 						outcomes[index] = Outcome.Failed;
-						errors[index] = "Operation was cancelled during processing";
+						errors[index] = "Event processing did not complete";
 						(outcomes[index], errors[index]) = await ProcessEventAsync(claim, claim.Events[index], options, token)
 							.ConfigureAwait(false);
 					})
 					.ConfigureAwait(false);
 			}
-			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			catch
 			{
+				// Cancelled, or failed outside an event's own handling: what failed is recorded and what was never
+				// attempted is released, instead of both waiting for the lease to expire.
 				await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
 				throw;
@@ -409,8 +411,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		{
 			_ = Interlocked.Increment(ref _consecutiveFailures);
 
-			// No first attempt got through (a broker outage caught per event): the breaker counts it like a throwing run.
-			if (failedFirstAttempts == firstAttempts)
+			// Nothing got through (a broker outage caught per event): the breaker counts it like a throwing run. A run in
+			// which retries published says the broker is up, even if every new event failed.
+			if (failedFirstAttempts == firstAttempts && published == 0)
 			{
 				RecordCircuitBreakerFailure();
 			}
@@ -419,11 +422,16 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			return;
 		}
 
-		// A run of failed retries only neither fails nor clears the count.
+		// A run of failed retries only neither fails nor clears the count; as a half-open probe that published nothing, it
+		// reopens the breaker.
 		if (published > 0)
 		{
 			ResetBackoffDelay();
 			HandleCircuitBreakerSuccess();
+		}
+		else if (_circuitBreakerState == CircuitBreakerState.HalfOpen)
+		{
+			RecordCircuitBreakerFailure();
 		}
 
 		if (failed == 0)
