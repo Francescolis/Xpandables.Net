@@ -9,8 +9,9 @@ and `.superpowers/sdd/2026-09-29-system-data-d3c-values-and-generated-columns/pr
 
 Every item below was closed by the System.Data D4 finalisation (spec
 `docs/superpowers/specs/2026-09-30-system-data-d4-finalisation-design.md`), with the SQLite schema pending row and the
-reflection left in `SqlParameterBinder`. Only the Oracle runtime verification remains, by the 2026-09-29 decision
-(no Oracle container).
+reflection left in `SqlParameterBinder`. The Oracle runtime is verified too: the owner asked for an Oracle container
+(Testcontainers, `gvenzl/oracle-free:23-slim-faststart`) and the dialect suite passes on it without `BindByName`
+(positional binding, `RETURNING … INTO`, `NUMBER(1)` → `bool`, `RAW(16)` → `Guid`, identity batches).
 
 ## Decisions already taken (2026-09-29 brainstorming)
 

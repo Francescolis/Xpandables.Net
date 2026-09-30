@@ -201,9 +201,9 @@ public sealed class SqlDialectDefinitionTests
 	}
 
 	[Fact]
-	public void OracleInsertBatch_IsInsertAll() =>
+	public void OracleInsertBatch_IsInsertSelectUnionAll() =>
 		Assert.Equal(
-			"INSERT ALL INTO t (c) VALUES (a) INTO t (c) VALUES (b) SELECT 1 FROM DUAL",
+			"INSERT INTO t (c) SELECT a FROM DUAL UNION ALL SELECT b FROM DUAL",
 			Write("Oracle", (d, w, f) => d.WriteInsertBatch(w, "t", "(c)", ["(a)", "(b)"])));
 
 	[Fact]

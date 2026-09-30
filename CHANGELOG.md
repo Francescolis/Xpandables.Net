@@ -139,6 +139,7 @@
 - **Fixed** a pagination request during an opening page waits for its total.
 - **Fixed** value objects: operators on either side, Oracle `''` in sets, sets by primitive, cross-assembly registration, XDR006 location, probe order.
 - **Added** container coverage (paged total, `EXISTS`, joins, compiled null slot, table-valued parameters) and an AOT publish check.
+- **Fixed** Oracle, verified on an Oracle Free container: `Guid` bound as `RAW(16)` bytes; batch inserts with identity columns (`INSERT … SELECT … UNION ALL`).
 - **Fixed** (final review) appends inside a `TransactionScope`; paged total per enumeration; Oracle raw SQL binding documented; a reader failing on close fails its command; `DateOnly`/`TimeOnly` sets; SQLite table sources; custom dialect savepoint limits; telemetry options kept after any registration; Oracle repeated paging slots.
 
 ### Xpandables.Data and Xpandables.Events — post-commit hook

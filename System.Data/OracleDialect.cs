@@ -297,13 +297,16 @@ public class OracleDialect : SqlDialectDefinition
 	{
 		ArgumentNullException.ThrowIfNull(writer);
 		ArgumentNullException.ThrowIfNull(rows);
-		writer.Write("INSERT ALL");
-		foreach (string row in rows)
+		// INSERT ALL evaluates an identity column once for the whole statement, so every row would get the same key:
+		// INSERT ... SELECT ... UNION ALL generates one per row. A row is "(values)": its parentheses are dropped.
+		writer.Write("INSERT INTO ").Write(table).Write(' ').Write(columns);
+		for (int i = 0; i < rows.Count; i++)
 		{
-			writer.Write(" INTO ").Write(table).Write(' ').Write(columns).Write(" VALUES ").Write(row);
+			string row = rows[i];
+			writer.Write(i == 0 ? " SELECT " : " UNION ALL SELECT ")
+				.Write(row.Length > 1 && row[0] == '(' && row[^1] == ')' ? row[1..^1] : row)
+				.Write(" FROM DUAL");
 		}
-
-		writer.Write(" SELECT 1 FROM DUAL");
 	}
 
 	/// <inheritdoc/>

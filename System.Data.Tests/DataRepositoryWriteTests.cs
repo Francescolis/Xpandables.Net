@@ -164,7 +164,7 @@ public sealed class DataRepositoryWriteTests
 	}
 
 	[Fact]
-	public void Oracle_IdentityIsAnOutputParameter_AndBatchUsesInsertAll()
+	public void Oracle_IdentityIsAnOutputParameter_AndBatchUsesInsertSelect()
 	{
 		var oracle = new OracleDataSqlBuilder();
 
@@ -174,8 +174,9 @@ public sealed class DataRepositoryWriteTests
 		Assert.Equal(
 			[typeof(int), typeof(byte[]), typeof(string)],
 			identity.Parameters.Where(parameter => parameter.Direction == ParameterDirection.Output).Select(parameter => parameter.Type));
-		Assert.StartsWith("INSERT ALL", batch.Sql, StringComparison.Ordinal);
-		Assert.EndsWith("SELECT 1 FROM DUAL", batch.Sql, StringComparison.Ordinal);
+		Assert.StartsWith("INSERT INTO", batch.Sql, StringComparison.Ordinal);
+		Assert.Contains(" FROM DUAL UNION ALL SELECT ", batch.Sql, StringComparison.Ordinal);   // INSERT ALL gives every row one identity value
+		Assert.EndsWith(" FROM DUAL", batch.Sql, StringComparison.Ordinal);
 	}
 
 	[Fact]

@@ -1038,6 +1038,9 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   parameters, so such statements carry more parameters. `BindByName` is no longer set on the command, so ODP.NET binds
   by position: raw SQL (`QueryRawAsync`, `ExecuteAsync`, `DataQuerySource.Raw`) must list its parameters in placeholder
   order and use each placeholder once, unless the application sets `OracleConfiguration.BindByName = true`.
+- Oracle: a `Guid` is bound as `RAW(16)` bytes (`Guid.ToByteArray()`, `DbType.Binary`), which ODP.NET accepts and the
+  reader turns back (it was bound as a `Guid` value ODP.NET rejects); a batch insert is `INSERT INTO … SELECT … FROM DUAL
+  UNION ALL …` (`INSERT ALL` gave every row the same identity value).
 - SQLite writes bare table names (no schema), `DataQuerySource.Table(name, schema)` included;
   `SqliteDialect.SchemaAsAttachedDatabase` restores `"schema"."table"`. A custom definition from
   `DataBuilder.UseSqlDialect` reaches the connection scope too (`DataConnectionScope(connection, definition)`,

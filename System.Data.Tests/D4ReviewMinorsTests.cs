@@ -107,6 +107,18 @@ public sealed class D4ReviewMinorsTests
 		Assert.Contains(nameof(DataSqlBuilderOptions.ConfigureTableValuedParameter), threshold.Message, StringComparison.Ordinal);
 	}
 
+	[Fact] // Oracle container: ODP.NET has no Guid; RAW(16) holds Guid.ToByteArray(), which the reader turns back
+	public void Oracle_Guid_BindsAsItsBytes()
+	{
+		Guid token = Guid.Parse("8c4d7f6e-1f2a-4b3c-9d8e-7f6a5b4c3d2e");
+		using var command = new FakeDbCommand();
+
+		new SqlQueryResult("SELECT 1", [new SqlParameter { Name = "p0", Value = token }]).ApplyParameters(command, SqlDialect.Oracle);
+
+		Assert.Equal(token.ToByteArray(), Assert.IsType<byte[]>(command.Parameters[0].Value));
+		Assert.Equal(DbType.Binary, command.Parameters[0].DbType);
+	}
+
 	[Fact] // M-g: an explicit table source follows the dialect's schema rule
 	public void TableSource_OnSqlite_IsBare()
 	{

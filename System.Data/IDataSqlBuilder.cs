@@ -356,7 +356,7 @@ internal static class SqlParameterTypeMapperFactory
 		KeyValuePair.Create(typeof(string), DbType.String),
 		KeyValuePair.Create(typeof(char), DbType.StringFixedLength),
 		KeyValuePair.Create(typeof(byte[]), DbType.Binary),
-		KeyValuePair.Create(typeof(Guid), DbType.String),
+		KeyValuePair.Create(typeof(Guid), DbType.Binary),
 		KeyValuePair.Create(typeof(DateTime), DbType.DateTime),
 		KeyValuePair.Create(typeof(DateTimeOffset), DbType.DateTimeOffset),
 		KeyValuePair.Create(typeof(TimeSpan), DbType.Decimal),

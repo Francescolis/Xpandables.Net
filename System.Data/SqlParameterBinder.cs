@@ -76,7 +76,11 @@ internal static class SqlParameterBinder
 				continue;
 			}
 
-			dbParam.Value = UnwrapValue(param.Value) ?? DBNull.Value;
+			object value = UnwrapValue(param.Value) ?? DBNull.Value;
+
+			// ODP.NET has no Guid (its Value setter rejects one): RAW(16) holds Guid.ToByteArray(), which the reader turns
+			// back into the Guid.
+			dbParam.Value = dialect == SqlDialect.Oracle && value is Guid guid ? guid.ToByteArray() : value;
 
 			// Determine DbType
 			if (param.Type is not null)

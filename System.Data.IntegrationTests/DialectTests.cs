@@ -19,6 +19,7 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		{
 			SqlDialect.SqlServer => ($"AS UPPER({q("Name")}) PERSISTED", "rowversion"),
 			SqlDialect.MySql => ($"varchar(200) GENERATED ALWAYS AS (upper({q("Name")})) STORED", "varbinary(8) NULL"),
+			SqlDialect.Oracle => ($"VARCHAR2(200) GENERATED ALWAYS AS (UPPER({q("Name")})) VIRTUAL", "RAW(8) NULL"),
 			_ => ($"text GENERATED ALWAYS AS (upper({q("Name")})) STORED", "bytea NULL"),
 		};
 		await Db.RecreateAsync("Generated", $"CREATE TABLE {q("Generated")} ({q("Id")} {Db.Ddl.Identity}, {q("Name")} {Db.Ddl.Text} NOT NULL, {q("Upper")} {upper}, {q("Stamp")} {stamp}, {q("Version")} {Db.Ddl.Int} NOT NULL)");
@@ -177,7 +178,8 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 
 	[Fact]
 	public async Task TrimCharacter_RemovesTheCharacter() =>
-		Assert.Equal(new[] { 2 }, await IdsAsync(await MeasuresAsync(), m => m.Nick!.Trim('x') == "" && m.Nick.TrimStart('x') == "" && m.Nick.TrimEnd('x') == ""));
+		// Oracle stores '' as NULL (owner ruling, D3b): row 1's null Nick trims to NULL, which is ''.
+		Assert.Equal(Db.Dialect == SqlDialect.Oracle ? new[] { 1, 2 } : new[] { 2 }, await IdsAsync(await MeasuresAsync(), m => m.Nick!.Trim('x') == "" && m.Nick.TrimStart('x') == "" && m.Nick.TrimEnd('x') == ""));
 
 	[Fact]
 	public async Task RoundAwayFromZero_RoundsTheMidpointUp() =>
@@ -437,6 +439,8 @@ public sealed class Reviewed
 public sealed class PostgreSqlTests(PostgreSqlFixture db) : DialectTests<PostgreSqlFixture>(db);
 
 public sealed class MySqlTests(MySqlFixture db) : DialectTests<MySqlFixture>(db);
+
+public sealed class OracleTests(OracleFixture db) : DialectTests<OracleFixture>(db);
 
 public sealed class SqlServerTests(SqlServerFixture db) : DialectTests<SqlServerFixture>(db);
 
