@@ -36,8 +36,8 @@ namespace System.Events.Integration;
 /// <item>Parallel event processing with configurable concurrency</item>
 /// <item>Circuit breaker pattern for fault tolerance</item>
 /// <item>Exponential backoff retry strategy with secure random jitter</item>
-/// <item>Batched event processing for improved throughput</item>
-/// <item>Per-event outbox state updates to prevent stuck PROCESSING events</item>
+/// <item>One claim per run, fenced by its claim id, with a lease covering the whole batch</item>
+/// <item>One DI scope and a hard timeout per event; events that reach the retry limit are parked</item>
 /// <item>High-performance logging with <see cref="LoggerMessageAttribute"/> source generators</item>
 /// <item>Memory-efficient processing with proper resource management</item>
 /// </list>
@@ -47,8 +47,8 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	private readonly ILogger<Scheduler> _logger;
 	private readonly IDisposable? _optionsMonitor;
 	private readonly IServiceScopeFactory _serviceScopeFactory;
-	private readonly SemaphoreSlim _concurrencyLimiter;
 	private readonly SchedulerMetrics _metrics;
+	private readonly TimeProvider _clock;
 
 	private volatile SchedulerOptions _options;
 
@@ -56,6 +56,10 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	private int _circuitBreakerStateValue = (int)CircuitBreakerState.Closed;
 	private int _circuitBreakerFailureCount;
 	private int _consecutiveFailures;
+	private long _parkedEvents;
+
+	// 1 while events that failed in the last run wait for their retry: an empty poll is then no sign of recovery.
+	private int _retriesPending;
 
 	// Ticks rather than a captured closure: the previous 'volatile Func<DateTime>' allocated a
 	// delegate per failure to carry a single timestamp.
@@ -71,33 +75,32 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	/// Initializes a new instance of the Scheduler class with the specified service scope factory, options monitor, and
 	/// logger.
 	/// </summary>
-	/// <remarks>The scheduler subscribes to changes in the provided options monitor and updates its
-	/// configuration dynamically when options change. This allows runtime adjustment of concurrency and other
-	/// scheduling parameters without restarting the application.</remarks>
+	/// <remarks>The scheduler subscribes to changes in the provided options monitor and reads them at the start of each
+	/// run, so concurrency and the other settings change without restarting the application.</remarks>
 	/// <param name="serviceScopeFactory">The factory used to create service scopes for dependency injection within scheduled tasks. Cannot be null.</param>
 	/// <param name="options">The options monitor that provides configuration settings for the scheduler and notifies of changes at runtime.
 	/// Cannot be null.</param>
 	/// <param name="logger">The logger used to record scheduler events and diagnostic information. Cannot be null.</param>
+	/// <param name="timeProvider">The clock for the per-event timeout and the circuit breaker; <see cref="TimeProvider.System"/>
+	/// when <see langword="null"/>.</param>
 	/// <exception cref="ArgumentNullException">Thrown if serviceScopeFactory, options, or logger is null.</exception>
 	public Scheduler(
 		IServiceScopeFactory serviceScopeFactory,
 		IOptionsMonitor<SchedulerOptions> options,
-		ILogger<Scheduler> logger)
+		ILogger<Scheduler> logger,
+		TimeProvider? timeProvider = null)
 	{
 		_serviceScopeFactory = serviceScopeFactory ?? throw new ArgumentNullException(nameof(serviceScopeFactory));
 		_logger = logger ?? throw new ArgumentNullException(nameof(logger));
 		_options = options?.CurrentValue ?? throw new ArgumentNullException(nameof(options));
-
-		_concurrencyLimiter = new SemaphoreSlim(_options.MaxConcurrentProcessors, _options.MaxConcurrentProcessors);
+		_clock = timeProvider ?? TimeProvider.System;
 		_metrics = new SchedulerMetrics();
 
+		// Nothing is resized here: each run reads MaxConcurrentProcessors, so a change can never fail the listener
+		// chain (which would keep the listeners registered after this one from seeing it).
 		_optionsMonitor = options.OnChange(newOptions =>
 		{
-			int oldMaxConcurrency = _options.MaxConcurrentProcessors;
 			_options = newOptions;
-
-			AdjustConcurrencyLimiter(oldMaxConcurrency, newOptions.MaxConcurrentProcessors);
-
 			LogOptionsUpdated(_logger, newOptions.MaxConcurrentProcessors, newOptions.BatchSize,
 					newOptions.CircuitBreakerFailureThreshold);
 		});
@@ -105,6 +108,15 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		LogSchedulerInitialized(_logger, _options.MaxConcurrentProcessors, _options.BatchSize,
 			(int)_options.SchedulerFrequency);
 	}
+
+	/// <inheritdoc />
+	public int ConsecutiveFailures => Volatile.Read(ref _consecutiveFailures);
+
+	/// <summary>
+	/// Gets the number of events this scheduler parked: they failed <see cref="SchedulerOptions.MaxSchedulerRetries"/>
+	/// times and are no longer retried.
+	/// </summary>
+	public long ParkedEvents => Interlocked.Read(ref _parkedEvents);
 
 	/// <inheritdoc />
 	public async Task ScheduleAsync(CancellationToken cancellationToken = default)
@@ -142,55 +154,61 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		try
 		{
-			AsyncServiceScope serviceScope = _serviceScopeFactory.CreateAsyncScope();
-			await using (serviceScope.ConfigureAwait(false))
+			// The claim has its own scope, disposed before publishing: its connection is not held for the whole run.
+			OutboxClaim claim;
+			AsyncServiceScope claimScope = _serviceScopeFactory.CreateAsyncScope();
+			await using (claimScope.ConfigureAwait(false))
 			{
-				IOutboxStore outbox = serviceScope.ServiceProvider.GetRequiredService<IOutboxStore>();
-
-				IReadOnlyList<IIntegrationEvent> claimed = await outbox
-					.DequeueAsync(
-						options.BatchSize,
-						visibilityTimeout: null,
-						maxAttempts: (int)options.MaxSchedulerRetries,
-						cancellationToken: cancellationToken)
+				claim = await claimScope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.ClaimAsync(
+						Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize),
+						GetClaimLease(options),
+						(int)options.MaxSchedulerRetries,
+						cancellationToken)
 					.ConfigureAwait(false);
-
-				if (claimed.Count == 0)
-				{
-					LogNoEventsToSchedule(_logger);
-					ResetBackoffDelay();
-					HandleCircuitBreakerSuccess();
-					return;
-				}
-
-				List<List<IIntegrationEvent>> eventBatches = CreateBatches(claimed, options.MaxConcurrentProcessors);
-				LogProcessingBatches(_logger, claimed.Count, eventBatches.Count);
-
-				IEnumerable<Task<BatchResult>> processingTasks = eventBatches
-					.Select(batch => ProcessEventBatchAsync(batch, cancellationToken));
-
-				BatchResult[] batchResults = await Task.WhenAll(processingTasks).ConfigureAwait(false);
-
-				int processedCount = batchResults.Sum(static r => r.ProcessedCount);
-				int errorCount = batchResults.Sum(static r => r.ErrorCount);
-
-				if (options.EnableMetrics)
-				{
-					UpdateMetrics(processedCount, errorCount, stopwatch.Elapsed);
-				}
-
-				if (errorCount == 0)
-				{
-					ResetBackoffDelay();
-					HandleCircuitBreakerSuccess();
-					LogSuccessfulProcessing(_logger, processedCount, stopwatch.ElapsedMilliseconds);
-				}
-				else
-				{
-					LogProcessingWithErrors(_logger, processedCount, errorCount, stopwatch.ElapsedMilliseconds);
-					HandlePartialFailure(errorCount);
-				}
 			}
+
+			if (claim.Events.Count == 0)
+			{
+				LogNoEventsToSchedule(_logger);
+
+				// Failed events waiting for their retry are not a recovery: the count stays until a run publishes.
+				if (Volatile.Read(ref _retriesPending) == 0)
+				{
+					ResetBackoffDelay();
+					HandleCircuitBreakerSuccess();
+				}
+
+				return;
+			}
+
+			var outcomes = new Outcome[claim.Events.Count];
+			try
+			{
+				await Parallel.ForEachAsync(
+					Enumerable.Range(0, claim.Events.Count),
+					new ParallelOptions
+					{
+						MaxDegreeOfParallelism = Math.Max(1, options.MaxConcurrentProcessors),
+						CancellationToken = cancellationToken
+					},
+					async (index, token) =>
+					{
+						// Marked before publishing: an event cancelled in flight has been attempted and is not released.
+						outcomes[index] = Outcome.Failed;
+						outcomes[index] = await ProcessEventAsync(claim, claim.Events[index], options, token)
+							.ConfigureAwait(false);
+					})
+					.ConfigureAwait(false);
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
+				throw;
+			}
+
+			RecordRun(outcomes, options, stopwatch);
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
@@ -199,152 +217,174 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		}
 	}
 
-	private static List<List<IIntegrationEvent>> CreateBatches(IReadOnlyList<IIntegrationEvent> events, int maxConcurrency)
+	/// <summary>
+	/// The lease of a claim: <see cref="SchedulerOptions.ClaimLease"/>, else long enough for the whole batch to be
+	/// published one timeout per event per processor, and at least five minutes.
+	/// </summary>
+	internal static TimeSpan GetClaimLease(SchedulerOptions options)
 	{
-		// Split across the configured concurrency, not Environment.ProcessorCount: the number of
-		// batches determines the fan-out, so ignoring MaxConcurrentProcessors here made the setting
-		// half-inert even once the limiter was enforced.
-		int batchSize = Math.Max(1, events.Count / Math.Max(1, maxConcurrency));
-		var batches = new List<List<IIntegrationEvent>>(
-			(events.Count + batchSize - 1) / batchSize);
-
-		for (int i = 0; i < events.Count; i += batchSize)
+		if (options.ClaimLease is { } lease)
 		{
-			int count = Math.Min(batchSize, events.Count - i);
-			var batch = new List<IIntegrationEvent>(count);
-			for (int j = i; j < i + count; j++)
-			{
-				batch.Add(events[j]);
-			}
-			batches.Add(batch);
+			return lease;
 		}
 
-		return batches;
+		int batch = Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize);
+		long rounds = (long)Math.Ceiling(batch / (double)Math.Max(1, options.MaxConcurrentProcessors));
+		long ticks = rounds * TimeSpan.FromMilliseconds(options.EventProcessingTimeout).Ticks;
+		return TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, ticks));
 	}
 
-	/// <summary>
-	/// Processes a batch of events, publishing each one and immediately updating the outbox
-	/// so that no event remains stuck in PROCESSING status on crash or cancellation.
-	/// </summary>
-	private async Task<BatchResult> ProcessEventBatchAsync(
-		List<IIntegrationEvent> events,
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failing event is recorded in the outbox and must not stop the others.")]
+	private async Task<Outcome> ProcessEventAsync(
+		OutboxClaim claim,
+		IIntegrationEvent @event,
+		SchedulerOptions options,
 		CancellationToken cancellationToken)
 	{
-		int processedCount = 0;
-		int errorCount = 0;
+		// One scope per event: consumers (and the connection they use) are resolved from it and disposed with it, and a
+		// transaction one consumer leaves open cannot capture another event's outbox update.
+		AsyncServiceScope eventScope = _serviceScopeFactory.CreateAsyncScope();
+		await using (eventScope.ConfigureAwait(false))
+		{
+			using IDisposable ambientScope = RequestScopeAccessor.BeginScope(eventScope.ServiceProvider);
+			IEventPublisher eventPublisher = eventScope.ServiceProvider.GetRequiredService<IEventPublisher>();
+			IOutboxStore outbox = eventScope.ServiceProvider.GetRequiredService<IOutboxStore>();
+			TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
+			string error;
 
-		// MaxConcurrentProcessors is enforced here. The limiter was constructed, resized on options
-		// change, and disposed — but never waited on, so batches fanned out without any bound and the
-		// setting read as a safety limit that did not exist.
-		await _concurrencyLimiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+			try
+			{
+				using var timeoutSource = new CancellationTokenSource(timeout, _clock);
+				using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+
+				// WaitAsync bounds a consumer that ignores its token as well.
+				await eventPublisher
+					.PublishAsync(@event, linked.Token)
+					.WaitAsync(timeout, _clock, cancellationToken)
+					.ConfigureAwait(false);
+
+				// Not cancellable: the event is published, and recording it as a failure would publish it again.
+				await outbox
+					.CompleteAsync([new CompletedOutboxEvent(@event.EventId) { ClaimId = claim.ClaimId }], CancellationToken.None)
+					.ConfigureAwait(false);
+
+				return Outcome.Published;
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+				await MarkEventAsErrorSafeAsync(outbox, @event, claim.ClaimId, "Operation was cancelled during processing")
+					.ConfigureAwait(false);
+				LogEventCancelled(_logger, @event.EventId);
+				throw;
+			}
+			catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
+			{
+				error = "Event processing timeout exceeded";
+				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
+			}
+			catch (Exception exception)
+			{
+				error = exception.ToString();
+				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
+			}
+
+			await MarkEventAsErrorSafeAsync(outbox, @event, claim.ClaimId, error).ConfigureAwait(false);
+
+			if (claim.AttemptCounts.TryGetValue(@event.EventId, out int attempts)
+				&& attempts >= options.MaxSchedulerRetries)
+			{
+				_ = Interlocked.Increment(ref _parkedEvents);
+				LogEventParked(_logger, @event.EventId, @event.GetType().Name, attempts);
+				return Outcome.Parked;
+			}
+
+			return Outcome.Failed;
+		}
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Shutdown must not fail on a release: unreleased events are reclaimed when their lease expires.")]
+	private async Task ReleaseUnattemptedAsync(OutboxClaim claim, Outcome[] outcomes)
+	{
+		Guid[] unattempted = [.. claim.Events
+			.Where((_, index) => outcomes[index] == Outcome.NotAttempted)
+			.Select(static @event => @event.EventId)];
+		if (unattempted.Length == 0)
+		{
+			return;
+		}
 
 		try
 		{
-			return await ProcessEventBatchCoreAsync(events, cancellationToken).ConfigureAwait(false);
-		}
-		finally
-		{
-			_ = _concurrencyLimiter.Release();
-		}
-
-		async Task<BatchResult> ProcessEventBatchCoreAsync(
-			List<IIntegrationEvent> events,
-			CancellationToken cancellationToken)
-		{
-		AsyncServiceScope batchScope = _serviceScopeFactory.CreateAsyncScope();
-		await using (batchScope.ConfigureAwait(false))
-		{
-			// Publish the events with the batch scope as the ambient provider. Event consumers — and
-			// any per-resolution IDataRepository they depend on — are resolved through
-			// EventConsumerRegistry / EventConsumerWrapper, which use RequestScopeAccessor.Current and
-			// fall back to the ROOT provider when it is null. On this background thread it is null, so
-			// without this line every consumer (and its connection scope) would be resolved from root
-			// and only disposed at application shutdown — the same connection leak the request path
-			// suffered, one per processed event. Binding the ambient scope here means those services
-			// resolve from batchScope and are disposed when it ends below.
-			using IDisposable ambientScope = RequestScopeAccessor.BeginScope(batchScope.ServiceProvider);
-
-			IEventPublisher eventPublisher = batchScope.ServiceProvider.GetRequiredService<IEventPublisher>();
-			IOutboxStore outbox = batchScope.ServiceProvider.GetRequiredService<IOutboxStore>();
-
-			for (int eventIndex = 0; eventIndex < events.Count; eventIndex++)
+			AsyncServiceScope releaseScope = _serviceScopeFactory.CreateAsyncScope();
+			await using (releaseScope.ConfigureAwait(false))
 			{
-				IIntegrationEvent @event = events[eventIndex];
-
-				if (cancellationToken.IsCancellationRequested)
-				{
-					for (int remaining = eventIndex; remaining < events.Count; remaining++)
-					{
-						await MarkEventAsErrorSafeAsync(outbox, events[remaining], "Operation was cancelled").ConfigureAwait(false);
-						errorCount++;
-					}
-					cancellationToken.ThrowIfCancellationRequested();
-				}
-
-				try
-				{
-					using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-					timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(_options.EventProcessingTimeout));
-
-					await eventPublisher.PublishAsync(@event, timeoutCts.Token).ConfigureAwait(false);
-					await outbox.CompleteAsync([new(@event.EventId)], cancellationToken).ConfigureAwait(false);
-					processedCount++;
-				}
-				catch (OperationCanceledException oce) when (!cancellationToken.IsCancellationRequested)
-				{
-					// Per-event timeout: mark current event as failed and continue to the next
-					errorCount++;
-					await MarkEventAsErrorSafeAsync(outbox, @event, "Event processing timeout exceeded").ConfigureAwait(false);
-					LogEventProcessingFailed(_logger, oce, @event.EventId, @event.GetType().Name);
-				}
-				catch (OperationCanceledException)
-				{
-					// External cancellation: mark current and all remaining events, then propagate
-					errorCount++;
-					await MarkEventAsErrorSafeAsync(outbox, @event, "Operation was cancelled during processing").ConfigureAwait(false);
-					for (int remaining = eventIndex + 1; remaining < events.Count; remaining++)
-					{
-						await MarkEventAsErrorSafeAsync(outbox, events[remaining], "Operation was cancelled").ConfigureAwait(false);
-						errorCount++;
-					}
-					LogEventCancelled(_logger, @event.EventId);
-					throw;
-				}
-#pragma warning disable CA1031
-				catch (Exception exception)
-#pragma warning restore CA1031
-				{
-					errorCount++;
-					string errorMessage = exception is TimeoutException
-						? "Event processing timeout exceeded"
-						: exception.ToString();
-
-					await MarkEventAsErrorSafeAsync(outbox, @event, errorMessage).ConfigureAwait(false);
-					LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
-				}
+				await releaseScope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.ReleaseAsync(claim.ClaimId, unattempted, CancellationToken.None)
+					.ConfigureAwait(false);
 			}
 		}
-
-		return new BatchResult(processedCount, errorCount);
+		catch (Exception exception)
+		{
+			LogReleaseFailed(_logger, exception, unattempted.Length);
 		}
 	}
 
-	/// <summary>
-	/// Best-effort attempt to mark an event as failed in the outbox.
-	/// Swallows exceptions to avoid masking the original error.
-	/// </summary>
+	private void RecordRun(Outcome[] outcomes, SchedulerOptions options, Stopwatch stopwatch)
+	{
+		int total = outcomes.Length;
+		int published = outcomes.Count(static outcome => outcome == Outcome.Published);
+		int failed = total - published;
+
+		Volatile.Write(ref _retriesPending, outcomes.Contains(Outcome.Failed) ? 1 : 0);
+
+		if (options.EnableMetrics)
+		{
+			UpdateMetrics(published, failed, stopwatch.Elapsed);
+		}
+
+		// Measured against what was claimed, not BatchSize: 10 failures out of 10 claimed is a failed run.
+		if (failed * 2 > total)
+		{
+			_ = Interlocked.Increment(ref _consecutiveFailures);
+
+			// Nothing got through (a broker outage caught per event): the breaker counts it like a throwing run.
+			if (failed == total)
+			{
+				RecordCircuitBreakerFailure();
+			}
+
+			LogProcessingWithErrors(_logger, published, failed, stopwatch.ElapsedMilliseconds);
+			return;
+		}
+
+		ResetBackoffDelay();
+		HandleCircuitBreakerSuccess();
+
+		if (failed == 0)
+		{
+			LogSuccessfulProcessing(_logger, published, stopwatch.ElapsedMilliseconds);
+		}
+		else
+		{
+			LogProcessingWithErrors(_logger, published, failed, stopwatch.ElapsedMilliseconds);
+		}
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed status update is logged; the lease expiry recovers the event.")]
 	private async Task MarkEventAsErrorSafeAsync(
 		IOutboxStore outbox,
 		IIntegrationEvent @event,
+		Guid claimId,
 		string errorMessage)
 	{
 		try
 		{
-			await outbox.FailAsync([new(@event.EventId, errorMessage)], CancellationToken.None).ConfigureAwait(false);
+			await outbox
+				.FailAsync([new FailedOutboxEvent(@event.EventId, errorMessage) { ClaimId = claimId }], CancellationToken.None)
+				.ConfigureAwait(false);
 		}
-#pragma warning disable CA1031
 		catch (Exception exception)
-#pragma warning restore CA1031
 		{
 			LogOutboxUpdateFailed(_logger, exception, @event.EventId);
 		}
@@ -357,33 +397,26 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		_metrics.IncrementError();
 
 		LogSchedulerExecutionFailed(_logger, exception, failures);
-
-		if (_circuitBreakerState != CircuitBreakerState.Open)
-		{
-			int failureCount = Interlocked.Increment(ref _circuitBreakerFailureCount);
-
-			if (failureCount >= _options.CircuitBreakerFailureThreshold)
-			{
-				Volatile.Write(ref _circuitBreakerLastFailureTicks, DateTime.UtcNow.Ticks);
-				_circuitBreakerState = CircuitBreakerState.Open;
-
-				LogCircuitBreakerOpened(_logger, failureCount);
-			}
-		}
+		RecordCircuitBreakerFailure();
 
 		// The delay itself is not computed here. The scheduler cannot apply one — it returns to its
 		// host, which owns the loop — so computing a value here only ever produced a log line. The
 		// host reads ConsecutiveFailures and paces itself through SchedulerBackoff.
 	}
 
-	private void HandlePartialFailure(int errorCount)
+	private void RecordCircuitBreakerFailure()
 	{
-		if (errorCount > _options.BatchSize * 0.5)
+		if (_circuitBreakerState == CircuitBreakerState.Open)
 		{
-			// Raising the failure count is what makes a partial failure slow the loop down. It
-			// previously incremented a counter that fed a discarded calculation, so a run where most
-			// of the batch failed — but nothing threw — paced exactly like a clean one.
-			_ = Interlocked.Increment(ref _consecutiveFailures);
+			return;
+		}
+
+		int failureCount = Interlocked.Increment(ref _circuitBreakerFailureCount);
+		if (failureCount >= _options.CircuitBreakerFailureThreshold)
+		{
+			Volatile.Write(ref _circuitBreakerLastFailureTicks, _clock.GetUtcNow().UtcTicks);
+			_circuitBreakerState = CircuitBreakerState.Open;
+			LogCircuitBreakerOpened(_logger, failureCount);
 		}
 	}
 
@@ -407,48 +440,12 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private bool ShouldAttemptCircuitBreakerReset() =>
-		DateTime.UtcNow - new DateTime(Volatile.Read(ref _circuitBreakerLastFailureTicks), DateTimeKind.Utc)
+		_clock.GetUtcNow().UtcDateTime - new DateTime(Volatile.Read(ref _circuitBreakerLastFailureTicks), DateTimeKind.Utc)
 			>= _options.CircuitBreakerTimeout;
-
-	/// <inheritdoc />
-	public int ConsecutiveFailures => Volatile.Read(ref _consecutiveFailures);
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private void ResetBackoffDelay() =>
 		Interlocked.Exchange(ref _consecutiveFailures, 0);
-
-	private void AdjustConcurrencyLimiter(int oldMaxConcurrency, int newMaxConcurrency)
-	{
-		if (oldMaxConcurrency == newMaxConcurrency)
-		{
-			return;
-		}
-
-		int difference = newMaxConcurrency - oldMaxConcurrency;
-
-		if (difference > 0)
-		{
-			_ = _concurrencyLimiter.Release(difference);
-			return;
-		}
-
-		// Reclaiming permits is best-effort and must never block. The previous implementation fired an
-		// unobserved Task.Run whose WaitAsync had no token and no timeout, so a shrink issued while the
-		// scheduler was saturated left a background task waiting indefinitely — and any exception in it
-		// went unobserved.
-		int toReclaim = -difference;
-
-		for (int i = 0; i < toReclaim; i++)
-		{
-			if (!_concurrencyLimiter.Wait(0))
-			{
-				// The remaining permits are in use. They are not re-issued on release beyond the new
-				// ceiling only if we reclaim them, so log the shortfall rather than block.
-				LogConcurrencyReduced(_logger, newMaxConcurrency, toReclaim - i);
-				return;
-			}
-		}
-	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	private void UpdateMetrics(int processedCount, int errorCount, TimeSpan elapsed) =>
@@ -458,10 +455,17 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	public void Dispose()
 	{
 		_optionsMonitor?.Dispose();
-		_concurrencyLimiter?.Dispose();
 
 		LogSchedulerDisposed(_logger, _metrics.TotalProcessedEvents, _metrics.TotalErrors,
 				_metrics.AverageProcessingTime.TotalMilliseconds);
+	}
+
+	private enum Outcome
+	{
+		NotAttempted,
+		Published,
+		Failed,
+		Parked
 	}
 
 	private enum CircuitBreakerState
@@ -471,7 +475,6 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		HalfOpen
 	}
 
-	private readonly record struct BatchResult(int ProcessedCount, int ErrorCount);
 
 	private sealed class SchedulerMetrics
 	{

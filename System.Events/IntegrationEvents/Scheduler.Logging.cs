@@ -57,12 +57,6 @@ public sealed partial class Scheduler
     private static partial void LogNoEventsToSchedule(ILogger logger);
 
     [LoggerMessage(
-        EventId = 1008,
-        Level = LogLevel.Debug,
-        Message = "Processing {EventCount} events in {BatchCount} batches")]
-    private static partial void LogProcessingBatches(ILogger logger, int eventCount, int batchCount);
-
-    [LoggerMessage(
         EventId = 1009,
         Level = LogLevel.Debug,
         Message = "Successfully processed {ProcessedCount} events in {ElapsedMs}ms")]
@@ -105,12 +99,6 @@ public sealed partial class Scheduler
     private static partial void LogBackoffApplied(ILogger logger, double backoffDelay, int consecutiveFailures);
 
     [LoggerMessage(
-        EventId = 1017,
-        Level = LogLevel.Information,
-        Message = "Concurrency reduced to {MaxConcurrentProcessors}; {OutstandingPermits} permit(s) remain in use and were not reclaimed")]
-    private static partial void LogConcurrencyReduced(ILogger logger, int maxConcurrentProcessors, int outstandingPermits);
-
-    [LoggerMessage(
         EventId = 1018,
         Level = LogLevel.Error,
         Message = "Failed to process event {EventId} of type {EventType}")]
@@ -133,4 +121,16 @@ public sealed partial class Scheduler
         Level = LogLevel.Information,
         Message = "Scheduler disposed. Final metrics - Total processed: {TotalProcessed}, Total errors: {TotalErrors}, Average processing time: {AvgTime}ms")]
     private static partial void LogSchedulerDisposed(ILogger logger, long totalProcessed, long totalErrors, double avgTime);
+
+    [LoggerMessage(
+        EventId = 1023,
+        Level = LogLevel.Warning,
+        Message = "Integration event {EventId} ({EventType}) is parked after {Attempts} failed attempts; it will not be retried")]
+    private static partial void LogEventParked(ILogger logger, Guid eventId, string eventType, int attempts);
+
+    [LoggerMessage(
+        EventId = 1024,
+        Level = LogLevel.Error,
+        Message = "Failed to release {Count} unattempted events at shutdown; they are reclaimed when their lease expires")]
+    private static partial void LogReleaseFailed(ILogger logger, Exception exception, int count);
 }
