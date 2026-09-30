@@ -135,7 +135,10 @@ public sealed class EventStore<
 			// A lost race: another writer appended since the version was read, and the unique (StreamId, StreamVersion)
 			// index refused this batch. Any other failure is rethrown as it is.
 			long actual = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
-			if (actual != current)
+
+			// Under PostgreSQL REPEATABLE READ or SERIALIZABLE the re-read sees the transaction's snapshot, not the winner:
+			// the unique violation (23505) or the serialization failure (40001) itself says the version moved.
+			if (actual != current || failure.SqlState is "23505" or "40001")
 			{
 				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure);
 			}

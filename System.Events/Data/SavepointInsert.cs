@@ -62,7 +62,21 @@ internal static class SavepointInsert
 			}
 			catch (DbException exception)
 			{
-				await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+				try
+				{
+					await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+				}
+#pragma warning disable CA1031 // Not swallowed: both failures are thrown together.
+				catch (Exception rollbackFailure)
+#pragma warning restore CA1031
+				{
+					// The insert failure is the cause; the rollback failure alone would hide it.
+					throw new AggregateException(
+						"The insert failed and its savepoint could not be rolled back.",
+						exception,
+						rollbackFailure);
+				}
+
 				return exception;
 			}
 		}

@@ -164,6 +164,34 @@ public sealed class InboxProtocolTests : IDisposable
 		Assert.Contains(_logger.Entries, entry => entry.Level == LogLevel.Warning);
 	}
 
+	[Fact]
+	public async Task Suspension_ThatMatchedNoRow_ReportsProcessingAndLogsNothing()
+	{
+		SqliteShipped shipped = New();
+		InboxReceiveResult last = default;
+		for (int attempt = 0; attempt < 3; attempt++)
+		{
+			last = await ReceiveAsync(shipped);   // the third receive holds attempt 3 (= MaxAttempts)
+			if (attempt < 2)
+			{
+				await FailAsync(shipped);
+				_clock.Advance(TimeSpan.FromHours(1));
+			}
+		}
+
+		_clock.Advance(Lease + TimeSpan.FromSeconds(1));   // its lease expires: the next receive would suspend it...
+		_hook.Once(context => CommandHook.IsUpdateOf(context, "EventInbox"), async () =>
+		{
+			await using AsyncServiceScope late = _provider.CreateAsyncScope();   // ...but the holder completes first
+			await late.ServiceProvider.GetRequiredService<IInboxStore>()
+				.CompleteAsync(CancellationToken.None, new CompletedInboxEvent(shipped.EventId, "billing") { ClaimId = last.ClaimId });
+		});
+		int warnings = _logger.Entries.Count(entry => entry.Level == LogLevel.Warning);
+
+		Assert.Equal(EventStatus.PROCESSING, (await ReceiveAsync(shipped)).Status);
+		Assert.Equal(warnings, _logger.Entries.Count(entry => entry.Level == LogLevel.Warning));
+	}
+
 	[Theory]
 	[InlineData(EventStatus.PROCESSING)]
 	[InlineData(EventStatus.ONERROR)]

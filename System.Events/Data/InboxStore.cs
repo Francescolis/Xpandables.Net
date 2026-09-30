@@ -144,7 +144,12 @@ public sealed partial class InboxStore<
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
 				.SetProperty(e => e.UpdatedOn, now);
-			await _inboxRepository.UpdateAsync(dueQuery, suspend, cancellationToken).ConfigureAwait(false);
+			if (await _inboxRepository.UpdateAsync(dueQuery, suspend, cancellationToken).ConfigureAwait(false) == 0)
+			{
+				// The row changed since it was read (its holder completed or failed it): nothing was suspended.
+				return new InboxReceiveResult(eventId, EventStatus.PROCESSING);
+			}
+
 			LogSuspended(_logger, eventId, consumer, existing.AttemptCount);
 			return new InboxReceiveResult(eventId, EventStatus.SUSPENDED);
 		}
