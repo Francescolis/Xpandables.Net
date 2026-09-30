@@ -208,6 +208,11 @@ public partial class RestClient(
 					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
 			};
 		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			// The caller cancelled: that is theirs to handle, not a failed response.
+			throw;
+		}
 		catch (Exception exception)
 			when (exception is not ArgumentNullException)
 		{
