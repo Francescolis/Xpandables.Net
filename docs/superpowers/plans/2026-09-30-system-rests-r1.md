@@ -377,3 +377,34 @@ a fixed sequence → the response enumerates it) and `NoReflectionTests` over `S
 ### Task 8: Final review
 
 - [ ] One read-only Opus reviewer over `git diff bb74a62b..HEAD` with spec, this Review Focus and the ledger rulings; every finding fixed test-first (minors included); ledger; memory; finishing menu.
+
+---
+
+## Amendment tasks (spec amendment A–C, owner 2026-09-30)
+
+### Task 9: Port the archived Rests fixes
+
+- Bring `61996b58` then `d85b246c` (tag `archive/10.1.0-wip`) onto the branch with `git cherry-pick -n`, resolving
+  conflicts toward the current code (R1's cancellation, registry-free design of Task 10 wins where they overlap);
+  their tests (`RestClientCorrectnessTests` and the adjusted ones) are the RED/GREEN evidence: run them first against
+  the current code (copied from the archive commit) to record which fail, then apply the implementation.
+- Green: Generators, Rests; ledger each behaviour ported. Commit per archived commit.
+
+### Task 10: Partial implementation instead of the registry
+
+- Generator: per request needing generation, emit `partial` declarations (containing types too) implementing
+  `IRestAttributeBuilder` (unless implemented by hand) and adding `IRestStreamDeserializer<T>` /
+  `IRestStreamPagedDeserializer<T>` (unless implemented by hand); XRR001, XRR002 (file-local), XRR004 kept; XRR003 removed.
+- Analyzer XRR005 (Error): a request needing generation that is not partial (or nested in a non-partial type); code fix
+  "Make partial". Generator emits nothing for it.
+- Runtime: remove `RestRequests`, `RestRequestMetadata`, the factory/provider interfaces and classes and their
+  registrations; `RestAttributeProvider` = `IRestAttributeBuilder` or a clear error (XRR005, partial); composers use
+  the request's own deserializer only.
+- Tests: generator tests rewritten for partial output (attribute, inherited, cross-assembly base, builder by hand,
+  streams incl. generic, nested, file-local, literals, several attributes, caching); analyzer + code fix tests; runtime
+  tests updated (registry tests removed, test requests made partial).
+- Green + AOT probe (requests partial) + docs (README, BREAKING, MIGRATION, CHANGELOG, R2 backlog).
+
+### Task 11: Final review of the amended branch
+
+- One read-only Opus review over the whole branch; every finding fixed test-first; merge menu.

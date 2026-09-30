@@ -104,3 +104,10 @@ test-first, with their tests: a request without parameters is sent; configuratio
 composer fails; sends are isolated from one another and from the root provider. `23d170e9` (reflection fallback
 switches) is not ported: it contradicts the no-reflection rule.
 
+### C. Owner confirmations
+
+- The stream deserializer lookup layer is removed (confirmed): `IRestStreamDeserializerFactory`,
+  `IRestStreamPagedDeserializerFactory`, `IRestStreamDeserializerProvider`, `IRestStreamPagedDeserializerProvider` and
+  their four classes, with their registrations.
+- XRR005 comes with a code fix ("Make partial": adds `partial` to the request and its containing types); the generators
+  package references Microsoft.CodeAnalysis.CSharp.Workspaces privately (not a dependency of consumers).
