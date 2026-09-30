@@ -420,6 +420,72 @@ public sealed class DataRecordGeneratorTests
 	}
 
 	[Fact]
+	public void ValueDeclaredByAReferencedAssembly_IsRegisteredByTheConsumer()
+	{
+		CSharpCompilation library = CSharpCompilation.Create(
+			"Lib",
+			[CSharpSyntaxTree.ParseText(Usings + """
+				[assembly: DataValue(typeof(Lib.Plain))]
+
+				namespace Lib;
+
+				[DataValue]
+				public readonly record struct LibId(long Value);
+
+				public readonly record struct Plain(short Value);
+				""")],
+			References(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		CSharpCompilation app = Compile(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Item
+			{
+				public Lib.LibId Id { get; set; }
+
+				public Lib.Plain Rank { get; set; }
+
+				public Lib.Plain? Other { get; set; }
+			}
+			""").AddReferences(Image(library));
+
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new DataRecordGenerator())
+			.RunGeneratorsAndUpdateCompilation(app, out Compilation output, out _);
+		string registrations = driver.GetRunResult().Results[0].GeneratedSources
+			.Single(s => s.HintName == "DataRecords.Registrations.g.cs").SourceText.ToString();
+
+		Assert.Empty(output.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+		Assert.Single(registrations.Split("DataValues.Register<global::Lib.Plain, short>(").Skip(1));
+		Assert.DoesNotContain("Register<global::Lib.LibId", registrations, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TwoPropertiesOneColumn_Xdr006_IsReportedAtTheSecondProperty()
+	{
+		string source = Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Twice
+			{
+				public int Id { get; set; }
+
+				[Column("code")]
+				public string A { get; set; } = "";
+
+				[Column("Code")]
+				public string B { get; set; } = "";
+			}
+			""";
+		GeneratorRun run = Run(source);
+
+		Diagnostic error = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XDR006");
+		int line = Array.FindIndex(source.Split('\n'), text => text.Contains("public string B", StringComparison.Ordinal));
+		Assert.Equal(line, error.Location.GetLineSpan().StartLinePosition.Line);
+	}
+
+	[Fact]
 	public void SetValue_EmitsGeneratedColumnsOnly()
 	{
 		GeneratorRun run = Run(Usings + """

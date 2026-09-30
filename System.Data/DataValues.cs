@@ -107,9 +107,12 @@ public static class DataValues
 
 		// A module initializer runs before the first method of its module runs, not when one of its types is merely named:
 		// run it once per type, then look again.
-		if (_probed.TryAdd(type, true))
+		// Marked once the module constructor returned: a concurrent lookup still runs it (the runtime runs it once and
+		// waits for it), so no caller answers "not registered" while the registrations are being made.
+		if (!_probed.ContainsKey(type))
 		{
 			RuntimeHelpers.RunModuleConstructor(type.Module.ModuleHandle);
+			_ = _probed.TryAdd(type, true);
 			return _converters.TryGetValue(type, out converter);
 		}
 

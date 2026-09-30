@@ -127,10 +127,14 @@ public partial class DataSqlBuilder
 		bool equality = binary.NodeType is ExpressionType.Equal or ExpressionType.NotEqual;
 
 		// A data value's own operators (<, >, …) may mean anything: the comparison is written on its value property.
-		if (!equality && binary.Method is not null && DataValues.ValuePropertyOf(binary.Left.Type) is string valueProperty)
+		if (!equality && binary.Method is not null
+			&& (DataValues.ValuePropertyOf(binary.Left.Type) is not null ? binary.Left.Type
+				: DataValues.ValuePropertyOf(binary.Right.Type) is not null ? binary.Right.Type
+				: null) is { } valueType)
 		{
+			string valueProperty = DataValues.ValuePropertyOf(valueType)!;
 			throw new NotSupportedException(
-				$"'{binary}' uses an operator of the data value '{(Nullable.GetUnderlyingType(binary.Left.Type) ?? binary.Left.Type).Name}', " +
+				$"'{binary}' uses an operator of the data value '{(Nullable.GetUnderlyingType(valueType) ?? valueType).Name}', " +
 				$"which is not translated: compare its value property (x.{valueProperty} > y.{valueProperty}).");
 		}
 

@@ -522,6 +522,9 @@ public partial class DataSqlBuilder
 	/// and <see cref="SqlFunctions.InArray{T}"/>. SQL never finds NULL in an <c>IN</c> list (NULL = NULL is unknown), while a
 	/// C# collection holding null contains a null item: the null is tested with <c>IS NULL</c>, like a null constant.
 	/// </summary>
+	private static object? Primitive(object? value) =>
+		value is not null && DataValues.TryUnwrap(value, out object? primitive) ? primitive : value;
+
 	private void WriteSetMembership(
 		SqlWriter w,
 		Expression itemExpr,
@@ -541,11 +544,12 @@ public partial class DataSqlBuilder
 		IReadOnlyList<object?> values = ExtractCollectionValues(collectionExpr);
 
 		// Where '' is NULL, an empty string in the set is found the way a null is: with IS NULL.
+		// A data value holding '' is tested on its primitive.
 		bool emptyIsNull = Definition.EmptyStringIsNull;
-		bool hasNull = values.Any(value => value is null || (emptyIsNull && value is string { Length: 0 }));
+		bool hasNull = values.Any(value => value is null || (emptyIsNull && Primitive(value) is string { Length: 0 }));
 		if (hasNull)
 		{
-			values = [.. values.Where(value => value is not null && !(emptyIsNull && value is string { Length: 0 }))];
+			values = [.. values.Where(value => value is not null && !(emptyIsNull && Primitive(value) is string { Length: 0 }))];
 		}
 
 		if (values.Count == 0)
@@ -557,6 +561,12 @@ public partial class DataSqlBuilder
 		}
 
 		Type elementType = Nullable.GetUnderlyingType(unwrappedItem.Type) ?? unwrappedItem.Type;
+		if (DataValues.TryGetPrimitiveType(elementType, out Type? primitiveType))
+		{
+			// The column holds the primitive: a table type or an array is resolved by it.
+			elementType = primitiveType;
+		}
+
 		var set = new SqlValueSet(values, elementType, tableTypeName, requireProviderBinding, (name, value) => CreateSqlParameter(name, value, targetColumn));
 		if (!hasNull)
 		{

@@ -71,6 +71,23 @@ public sealed partial class DataRecordGenerator
 			sb.AppendLine("        [global::System.Runtime.CompilerServices.ModuleInitializer]");
 			sb.AppendLine("        internal static void Register()");
 			sb.AppendLine("        {");
+
+			// Data values declared by a referenced assembly for a type of another: registered here, where they are used.
+			var values = new HashSet<string>(StringComparer.Ordinal);
+			foreach (RecordModel record in records)
+			{
+				foreach (ColumnModel column in record.Columns)
+				{
+					if (column.Value is { RegisterHere: true } value && values.Add(value.ValueTypeName))
+					{
+						sb.Append("            global::System.Data.DataValues.Register<").Append(value.ValueTypeName).Append(", ").Append(value.PrimitiveTypeName)
+							.Append(">(static value => value.").Append(Identifiers.Member(value.ValueProperty))
+							.Append(", static primitive => ").Append(string.Format(CultureInfo.InvariantCulture, value.WrapFormat, "primitive"))
+							.Append(", ").Append(Literal(value.ValueProperty)).AppendLine(");");
+					}
+				}
+			}
+
 			foreach (RecordModel record in records)
 			{
 				sb.Append("            global::System.Data.DataRecords.Register(new global::System.Data.Generated.").Append(record.SafeName).AppendLine("DataRecordMetadata());");

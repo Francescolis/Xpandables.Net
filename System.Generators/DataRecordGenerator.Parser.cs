@@ -134,8 +134,10 @@ public sealed partial class DataRecordGenerator
 			}
 
 			HashSet<string>? declaredValues = null;
+			HashSet<string>? ownValues = null;
 			HashSet<string> DeclaredValues() => declaredValues ??= DataValueShape.DeclaredByAssemblies(compilation);
-			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics, DeclaredValues);
+			HashSet<string> OwnValues() => ownValues ??= DataValueShape.DeclaredBy(compilation.Assembly);
+			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics, DeclaredValues, OwnValues);
 
 			var constructors = new List<ConstructorModel>();
 			bool hasParameterless = type.IsValueType;
@@ -165,7 +167,7 @@ public sealed partial class DataRecordGenerator
 							parameter.Name,
 							parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 							columns.FindIndex(column => string.Equals(column.PropertyName, parameter.Name, StringComparison.OrdinalIgnoreCase)),
-							ValueColumn(parameter.Type, DeclaredValues)))
+							ValueColumn(parameter.Type, DeclaredValues, OwnValues)))
 						.ToEquatableArray(),
 					isUnsafe));
 			}
@@ -201,7 +203,8 @@ public sealed partial class DataRecordGenerator
 			string displayName,
 			Location? location,
 			List<DiagnosticInfo> diagnostics,
-			Func<HashSet<string>> declaredValues)
+			Func<HashSet<string>> declaredValues,
+			Func<HashSet<string>> ownValues)
 		{
 			// Public instance properties with a public getter, most-derived first, as reflection lists them; a property
 			// that overrides or hides a base one is taken once.
@@ -227,12 +230,13 @@ public sealed partial class DataRecordGenerator
 			bool anyKey = properties.Any(static property => HasAttribute(property, KeyAttribute));
 			var columns = new List<ColumnModel>(properties.Count);
 
+			var byColumn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 			foreach (IPropertySymbol property in properties)
 			{
 				Location? propertyLocation = property.Locations.FirstOrDefault() ?? location;
 				ITypeSymbol propertyType = property.Type;
 
-				ValueColumnModel? value = ColumnTypes.IsScalar(propertyType) ? null : ValueColumn(propertyType, declaredValues);
+				ValueColumnModel? value = ColumnTypes.IsScalar(propertyType) ? null : ValueColumn(propertyType, declaredValues, ownValues);
 				if (value is null && !ColumnTypes.IsScalar(propertyType))
 				{
 					diagnostics.Add(DiagnosticInfo.Create(_unsupportedColumn, propertyLocation, displayName, property.Name, propertyType.ToDisplayString()));
@@ -269,9 +273,19 @@ public sealed partial class DataRecordGenerator
 					diagnostics.Add(DiagnosticInfo.Create(_unsettableGenerated, propertyLocation, displayName, property.Name));
 				}
 
+				string columnName = FirstString(column) ?? property.Name;
+				if (byColumn.TryGetValue(columnName, out string? firstProperty))
+				{
+					diagnostics.Add(DiagnosticInfo.Create(_sharedColumn, propertyLocation, displayName, firstProperty, property.Name, columnName));
+				}
+				else
+				{
+					byColumn.Add(columnName, property.Name);
+				}
+
 				columns.Add(new ColumnModel(
 					PropertyName: property.Name,
-					ColumnName: FirstString(column) ?? property.Name,
+					ColumnName: columnName,
 					TypeName: propertyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					SqlTypeName: NamedString(column, "TypeName"),
 					IsNullable: IsNullable(property),
@@ -282,19 +296,6 @@ public sealed partial class DataRecordGenerator
 					Setter: setter,
 					DeclaringType: property.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 					Value: value));
-			}
-
-			var byColumn = new Dictionary<string, ColumnModel>(StringComparer.OrdinalIgnoreCase);
-			foreach (ColumnModel column in columns)
-			{
-				if (byColumn.TryGetValue(column.ColumnName, out ColumnModel? first))
-				{
-					diagnostics.Add(DiagnosticInfo.Create(_sharedColumn, location, displayName, first.PropertyName, column.PropertyName, column.ColumnName));
-				}
-				else
-				{
-					byColumn.Add(column.ColumnName, column);
-				}
 			}
 
 			return columns;
@@ -357,7 +358,9 @@ public sealed partial class DataRecordGenerator
 		/// Reads the data value <paramref name="type"/> holds (<c>[DataValue]</c> on the type, or on an assembly of the
 		/// compilation), or <see langword="null"/> when it is not a data value with a column-typed primitive.
 		/// </summary>
-		private static ValueColumnModel? ValueColumn(ITypeSymbol type, Func<HashSet<string>> declaredValues)
+		/// <remarks>A value declared only by a referenced assembly's <c>[assembly: DataValue]</c> is registered by this
+		/// assembly too: the runtime probes the value type's own module, which may not be the declaring one.</remarks>
+		private static ValueColumnModel? ValueColumn(ITypeSymbol type, Func<HashSet<string>> declaredValues, Func<HashSet<string>> ownValues)
 		{
 			bool nullableStruct = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 			if ((nullableStruct ? ((INamedTypeSymbol)type).TypeArguments[0] : type) is not INamedTypeSymbol candidate
@@ -390,7 +393,8 @@ public sealed partial class DataRecordGenerator
 				shape.WrapFormat,
 				shape.ValueProperty,
 				!candidate.IsValueType,
-				nullableStruct);
+				nullableStruct,
+				RegisterHere: !DataValueShape.IsDeclaredOn(candidate) && !ownValues().Contains(name));
 		}
 
 		private static bool HasRequiredMembers(INamedTypeSymbol type)

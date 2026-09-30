@@ -97,17 +97,30 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols.Prepend(compilation.Assembly))
 		{
-			foreach (AttributeData attribute in assembly.GetAttributes())
-			{
-				if (attribute.AttributeClass?.ToDisplayString() == AttributeMetadataName
-					&& attribute.ConstructorArguments.Length == 1
-					&& attribute.ConstructorArguments[0].Value is INamedTypeSymbol declared)
-				{
-					_ = names.Add(declared.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-				}
-			}
+			AddDeclaredBy(assembly, names);
 		}
 
 		return names;
+	}
+
+	/// <summary>The types <paramref name="assembly"/> declares data values with <c>[assembly: DataValue(typeof(T))]</c>.</summary>
+	public static HashSet<string> DeclaredBy(IAssemblySymbol assembly)
+	{
+		var names = new HashSet<string>(StringComparer.Ordinal);
+		AddDeclaredBy(assembly, names);
+		return names;
+	}
+
+	private static void AddDeclaredBy(IAssemblySymbol assembly, HashSet<string> names)
+	{
+		foreach (AttributeData attribute in assembly.GetAttributes())
+		{
+			if (attribute.AttributeClass?.ToDisplayString() == AttributeMetadataName
+				&& attribute.ConstructorArguments.Length == 1
+				&& attribute.ConstructorArguments[0].Value is INamedTypeSymbol declared)
+			{
+				_ = names.Add(declared.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+			}
+		}
 	}
 }

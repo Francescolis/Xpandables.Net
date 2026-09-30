@@ -89,6 +89,7 @@ public sealed partial class DataRecordGenerator
 	/// <param name="ValueProperty">The property holding the primitive.</param>
 	/// <param name="IsReference">Whether the data value is a class.</param>
 	/// <param name="IsNullableStruct">Whether the property is a <c>Nullable&lt;T&gt;</c> of the data value.</param>
+	/// <param name="RegisterHere">Whether this assembly registers the value: only a referenced assembly declares it, with <c>[assembly: DataValue]</c>.</param>
 	private sealed record ValueColumnModel(
 		string ValueTypeName,
 		string PrimitiveTypeName,
@@ -96,7 +97,8 @@ public sealed partial class DataRecordGenerator
 		string WrapFormat,
 		string ValueProperty,
 		bool IsReference,
-		bool IsNullableStruct);
+		bool IsNullableStruct,
+		bool RegisterHere = false);
 
 	/// <summary>A public constructor that takes parameters.</summary>
 	/// <param name="Parameters">The parameters, in order.</param>
