@@ -23,3 +23,6 @@ E2 is the full review, to schedule.
   `docs/superpowers/plans/2026-09-30-system-events-e2c.md` (benchmark results in the spec). **The E2 review of System.Events
   is complete.**
 - **Minor domain findings:** done in E2c.
+- **E2d (the remaining minors of E2a and E2c): done** — tombstones, business version in snapshots, one scope per publish,
+  the scheduler breaker rules, the publisher's invalidation, MIGRATION order; the System.Events rows of
+  `docs/superpowers/pending-adjustments.md` are closed except the post-commit hook that waits for System.Data.

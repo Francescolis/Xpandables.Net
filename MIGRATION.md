@@ -199,16 +199,33 @@ DROP INDEX IF EXISTS "IX_EventOutbox_Status_NextAttemptOn";
 
 ```sql
 -- SQL Server, optional and heavy: rewrites each table (run in a maintenance window). Repeat for EventOutbox and
--- EventSnapshot; for EventInbox (whose (KeyId, Consumer) key is already non-clustered) run only the last two statements.
+-- EventSnapshot; for EventInbox (whose (KeyId, Consumer) key is already non-clustered) run only the DROP INDEX and
+-- CREATE UNIQUE CLUSTERED INDEX statements.
+-- The clustered index comes before the nonclustered key, so the other indexes are rebuilt once.
 DECLARE @pk sysname = (SELECT name FROM sys.key_constraints WHERE type = 'PK' AND parent_object_id = OBJECT_ID('[Event].[EventDomain]'));
 EXEC('ALTER TABLE [Event].[EventDomain] DROP CONSTRAINT [' + @pk + ']');
-ALTER TABLE [Event].[EventDomain] ADD CONSTRAINT [PK_EventDomain] PRIMARY KEY NONCLUSTERED ([KeyId]);
 DROP INDEX IF EXISTS [IX_EventDomain_Sequence] ON [Event].[EventDomain];
 CREATE UNIQUE CLUSTERED INDEX [IX_EventDomain_Sequence] ON [Event].[EventDomain] ([Sequence]);
+ALTER TABLE [Event].[EventDomain] ADD CONSTRAINT [PK_EventDomain] PRIMARY KEY NONCLUSTERED ([KeyId]);
 ```
 
 Isolation: on PostgreSQL a lost append race is an `EventStreamConcurrencyException` under READ COMMITTED, REPEATABLE READ
 and SERIALIZABLE; on SQL Server under SNAPSHOT isolation the provider's exception surfaces.
+
+E2d: snapshots store the business version, and a soft-deleted stream is a tombstone.
+
+```sql
+-- SQL Server
+ALTER TABLE [Event].[EventSnapshot] ADD [BusinessVersion] INT NOT NULL CONSTRAINT DF_EventSnapshot_BusinessVersion DEFAULT 1;
+-- PostgreSQL
+ALTER TABLE "Event"."EventSnapshot" ADD COLUMN IF NOT EXISTS "BusinessVersion" INTEGER NOT NULL DEFAULT 1;
+-- SQLite (connected to the database attached as "Event")
+ALTER TABLE "EventSnapshot" ADD COLUMN "BusinessVersion" INTEGER NOT NULL DEFAULT 1;
+```
+
+Existing snapshots read back with business version 1; the next snapshot of an aggregate stores the real one. Code that
+reused the id of a soft-deleted stream (appending after its events) now gets `EventStreamDeletedException`: use a new id,
+or hard-delete the stream first. A custom `ISnapshotEvent`/`IDataEventSnapshot` implements `BusinessVersion`.
 
 ## Migrating to Xpandables.Handlers 10.1.0
 

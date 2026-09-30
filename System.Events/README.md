@@ -113,8 +113,8 @@ await using IAsyncDisposable subscription = store.SubscribeToStream(new Subscrib
     OnEvent = @event => { ProcessEvent(@event); return ValueTask.CompletedTask; },
 }, ct);
 
-// Delete: a soft delete hides the stream from reads (appends continue its numbering);
-// a hard delete removes its events and its snapshots.
+// Delete: a soft delete hides the stream and keeps its id taken (a tombstone: appending to it throws
+// EventStreamDeletedException); a hard delete removes its events and its snapshots, and frees the id.
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false }, ct);
 ```
 
@@ -145,7 +145,8 @@ one's would be skipped. A transaction slower than the lag can still be skipped; 
 
 An aggregate implementing `IOriginator` is snapshotted by `AggregateStore` every time an append crosses a multiple of
 `SnapshotOptions.SnapshotFrequency` events (default 50; `0` or less disables snapshots). The snapshot stores the
-memento **by its own type**, under its `[CacheType]` name (else its type name), with the stream version it was taken at;
+memento **by its own type**, under its `[CacheType]` name (else its type name), with the stream version and the business
+version it was taken at;
 reading restores the memento, then the store sets the aggregate's identity and version and replays the events after it.
 The memento type must therefore be registered with the type resolver (mark it `[CacheType]`: the generated
 `AddXCacheTypesGenerated()` registers it) and be known to the JSON serializer context.
@@ -404,6 +405,10 @@ aggregate's events, its snapshot and its outbox rows are written in one transact
 ```csharp
 services.AddXEventUnitOfWork(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
 ```
+
+Without a factory the events unit of work is the default `IDataUnitOfWork` itself, which the scope then disposes twice: a
+custom `IDataUnitOfWork` must tolerate repeated disposal. Without an ambient request scope, the consumers of one publish
+are resolved in one scope, shared by the consumers of the event's type, base types and interfaces.
 
 A custom entity is registered through its store type: `AddXEventStore<EventStore<MyDomain, MySnapshot>>()`,
 `AddXOutboxStore<OutboxStore<MyOutbox>>()`, `AddXInboxStore<InboxStore<MyInbox>>()`. The stores require Xpandables.Data;

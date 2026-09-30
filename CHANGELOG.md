@@ -129,6 +129,16 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Events — E2d
+
+- **Changed** appending to a soft-deleted stream throws `EventStreamDeletedException` (a soft delete is a tombstone; a hard delete frees the id).
+- **Fixed** `BusinessVersion` is counted on append and kept in snapshots (new `BusinessVersion` column).
+- **Fixed** `AggregateStore` post-commit steps no longer re-queue committed integration events when they fail.
+- **Changed** one DI scope per publish without an ambient scope; the dynamic registry is polymorphic and the composite registry orders most-derived first.
+- **Fixed** the scheduler breaker ignores runs where retries published, records failures on any exit, and reopens after a failed half-open probe.
+- **Improved** the publisher checks duplicate subscriptions in O(1) and invalidates only the snapshots a subscription change reaches.
+- **Changed** MIGRATION's optional SQL Server key rebuild creates the clustered index first.
+
 ### Xpandables.Events — E2c
 
 - **Fixed** an append and its outbox rows are always in the aggregate's transaction: the stores and `AggregateStore` share the keyed events unit of work (`AddXEventUnitOfWork`, `EventStoreServiceKeys.UnitOfWork`).

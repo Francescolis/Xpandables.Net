@@ -1028,6 +1028,25 @@ scope with the other events of its batch resolves what it shares as a singleton.
 registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>>()` (outbox, inbox alike);
 `EventConsumerRegistry` → `StaticEventConsumerRegistry`; `AddXEventSubscriber(lifetime)` → `AddXEventSubscriber()`.
 
+### Tombstones, business version in snapshots, one scope per publish (Xpandables.Events)
+
+- Appending to a soft-deleted stream throws the new `EventStreamDeletedException` (`StreamId`); it used to continue the
+  numbering after the hidden events (and a new aggregate reusing the id failed with a concurrency conflict). A hard delete
+  frees the id.
+- `Aggregate.BusinessVersion` is counted on append too (it only advanced during replay); snapshots store it
+  (`ISnapshotEvent.BusinessVersion`, `IDataEventSnapshot.BusinessVersion`, a `BusinessVersion` column) and the store
+  restores it.
+- Without an ambient scope, `EventPublisherSubscriber` resolves all the consumers of one publish in one scope (new optional
+  `IServiceScopeFactory` constructor parameter); each wrapper used to create its own.
+- `DynamicEventConsumerRegistry.GetWrappers` is polymorphic (consumers of a base type or an interface receive derived
+  events), and `CompositeEventConsumerRegistry` orders the merged consumers most-derived first across both registries.
+- `AggregateStore` marks events committed and signals the scheduler after its transaction's `try`: a failure there no
+  longer re-queues the committed integration events.
+- Scheduler: the breaker counts a run only when nothing published; a failure outside an event's own handling records the
+  run's failures and releases the unattempted events; a half-open probe that published nothing reopens the breaker.
+
+**Migration.** See MIGRATION (the `BusinessVersion` column; tombstones).
+
 ### Scheduler health on first attempts; aggregate and state context (Xpandables.Events)
 
 - Scheduler health and the circuit breaker count only first attempts (was: every claimed event): a poison event's
