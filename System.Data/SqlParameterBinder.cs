@@ -301,7 +301,7 @@ internal static class SqlParameterBinder
 	/// The element types <see cref="IsAdoNetCompatible"/> admits, as <c>typeof</c> literals: the trimmer sees each column
 	/// type a table-valued parameter can have, with nothing suppressed.
 	/// </summary>
-	[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
+	[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
 	private static Type ColumnType(Type elementType) =>
 		elementType == typeof(int) ? typeof(int)
 		: elementType == typeof(long) ? typeof(long)
