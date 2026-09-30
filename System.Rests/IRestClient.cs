@@ -34,21 +34,23 @@ public interface IRestClient
 
 	/// <summary>
 	/// Sends a REST request asynchronously and returns the response.
-	/// <para>The request must implement one or more of the following interfaces :
-	/// <see cref="IRestBasicAuthentication"/>, <see cref="IRestByteArray"/>, <see cref="IRestCookie"/>, <see cref="IRestFormUrlEncoded"/>,
-	/// <see cref="IRestHeader"/>, <see cref="IRestMultipart"/>, <see cref="IRestPatch"/>, <see cref="IRestPathString"/>, <see cref="IRestQueryString"/>,
-	/// <see cref="IRestString"/>.
-	/// </para>
+	/// <para>The request carries its values through the part interfaces (<see cref="IRestBasicAuthentication"/>,
+	/// <see cref="IRestByteArray"/>, <see cref="IRestCookie"/>, <see cref="IRestFormUrlEncoded"/>, <see cref="IRestHeader"/>,
+	/// <see cref="IRestMultipart"/>, <see cref="IRestPatch"/>, <see cref="IRestPathString"/>, <see cref="IRestQueryString"/>,
+	/// <see cref="IRestStream"/>, <see cref="IRestString"/>), or none for a request without parameters or body.</para>
 	/// </summary>
 	/// <typeparam name="TRestRequest">This type parameter represents the type of the request to be sent.</typeparam>
 	/// <param name="request">The request to be sent.</param>
 	/// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
 	/// <returns>A task representing the asynchronous operation, with a response as the result.</returns>
 	/// <remarks>
-	/// Make use of <see langword="using" /> keyword when calling this method.
-	/// The request must be decorated with one of the <see cref="RestAttribute" /> derived classes or implement the
-	/// <see cref="IRestAttributeBuilder" /> interface.
+	/// Dispose the response (<see langword="using" />). The request implements <see cref="IRestAttributeBuilder"/>: declared
+	/// <see langword="partial"/> with one of the <see cref="RestAttribute" /> derived attributes, the RestRequestGenerator
+	/// implements it (XRR005 reports a request that is not partial); or it implements the interface itself.
 	/// </remarks>
+	/// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+	/// <exception cref="RestConfigurationException">The request or the application is misconfigured (no JSON metadata, a
+	/// location that disagrees with the request, no composer for its values, no <see cref="IRestAttributeBuilder"/>).</exception>
 	Task<RestResponse> SendAsync<TRestRequest>(TRestRequest request, CancellationToken cancellationToken = default)
-		where TRestRequest : class, IRestRequest;
+		where TRestRequest : IRestRequest;
 }

@@ -43,22 +43,22 @@ public sealed partial record GetUsersRequest(int? Page = null, int? PageSize = n
     : IRestRequestResult<User[]>, IRestQueryString;
 
 // GET with path parameters
-[RestGet("/api/users/{userId}")]
+[RestGet("/api/users/{userId}", Location = RestSettings.Location.Path)]
 public sealed partial record GetUserRequest(Guid UserId)
     : IRestRequestResult<User>, IRestPathString;
 
 // DELETE
-[RestDelete("/api/users/{userId}")]
+[RestDelete("/api/users/{userId}", Location = RestSettings.Location.Path)]
 public sealed partial record DeleteUserRequest(Guid UserId)
     : IRestRequest, IRestPathString;
 
 // PATCH with JSON Patch (RFC 6902)
-[RestPatch("/api/users/{userId}")]
+[RestPatch("/api/users/{userId}", Location = RestSettings.Location.Path | RestSettings.Location.Body)]
 public sealed partial record PatchUserRequest(Guid UserId)
     : IRestRequestResult<User>, IRestPathString, IRestPatch;
 
 // Authentication
-[RestGet("/api/admin/users")]
+[RestGet("/api/admin/users", Location = RestSettings.Location.BasicAuth)]
 public sealed partial record GetAdminUsersRequest()
     : IRestRequestResult<User[]>, IRestBasicAuthentication;
 ```
@@ -208,7 +208,7 @@ Response composers handle deserialization:
 using System.Rests;
 
 // Define a patch request
-[RestPatch("/api/users/{userId}")]
+[RestPatch("/api/users/{userId}", Location = RestSettings.Location.Path | RestSettings.Location.Body)]
 public sealed partial record PatchUserRequest(Guid UserId)
     : RestContentPatch<PatchUserRequest>, IRestRequestResult<User>, IRestPathString
 {
@@ -351,13 +351,15 @@ completes each request of your assembly in a generated `partial` declaration:
 
 - a request declaring a `[Rest…]` attribute implements `IRestAttributeBuilder`: `Build` returns the attribute rebuilt as
   code. Requests deriving from it inherit that builder; one declaring its own attribute re-implements it (the most
-  derived attribute wins). A request that implements `Build` itself keeps it.
+  derived attribute wins, also over a `Build` its base implements). A request that implements `Build` itself, or
+  overrides its base's, keeps it.
 - an `IRestRequestStream<T>` / `IRestRequestStreamPaged<T>` implements `IRestStreamDeserializer<T>` /
   `IRestStreamPagedDeserializer<T>`, whose default members read the elements with the `JsonTypeInfo<T>` of your
   `IJsonSerializerContext` (generic requests included). To read them differently, implement the interface on the request.
 
-Declare those requests `partial`, and the types containing them: the analyzer reports XRR005 as you type, and the
-"Make partial" code fix adds the modifier.
+Declare those requests `partial`, and the types containing them: the analyzer reports XRR005 as you type (in generated
+code too), and the "Make partial" code fix adds the modifier. A build with `RunAnalyzers=false` skips that check while the
+generator still runs: a request left non-partial then fails when it is sent (`RestConfigurationException`).
 
 ```csharp
 [RestGet("/users/{id}", Location = RestSettings.Location.Path)]
@@ -371,6 +373,7 @@ public sealed partial class GetUser : IRestRequestResult<User>, IRestPathString
 |---|---|
 | XRR001 | Error: the attribute cannot be rebuilt by generated code (its type, constructor, a member or an argument type is not accessible from the request): make it accessible, or implement `IRestAttributeBuilder`. |
 | XRR002 | Error: the request is `file`-local, and a generated partial declaration cannot complete it: make it internal or public. |
+| XRR003 | Error: the element type of a stream request is not accessible from the request (an internal type of another assembly): implement `IRestStreamDeserializer<T>` on the request, or make the type accessible. |
 | XRR004 | Error: several `[Rest…]` attributes on the request: keep one. |
 | XRR005 | Error: the request, or a type containing it, is not `partial`. Code fix: "Make partial". |
 

@@ -488,6 +488,33 @@ internal static class Program
 
 		string patchBody = await patchContext.Message.Content!.ReadAsStringAsync().ConfigureAwait(false);
 		Require(patchBody.Contains("\"op\":\"replace\"", StringComparison.Ordinal), "rest patch body");
+
+		// Requests completed by the RestRequestGenerator (partial, [RestGet]) sent through RestClient over a stub handler:
+		// the attribute and the stream deserializer come from generated code, nothing is read by reflection.
+		ServiceCollection services = new();
+		services.AddSingleton<IJsonSerializerContext>(new ProbeSerializerContext());
+		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory()
+			.AddXRestRequestComposers().AddXRestResponseComposers();
+		services.AddXRestClient<RestClient>((_, http) => http.BaseAddress = new Uri("http://probe/"))
+			.ConfigurePrimaryHttpMessageHandler(() => new ProbeRestHandler());
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IRestClient client = scope.ServiceProvider.GetRequiredService<IRestClient>();
+
+		using RestResponse item = await client.SendAsync(new ProbeGetItemRequest()).ConfigureAwait(false);
+		Require(item.Result.GetObjectValue() is ProbeItem { Name: "first" }, "rest generated request");
+
+		using RestResponse stream = await client.SendAsync(new ProbeStreamItemsRequest()).ConfigureAwait(false);
+		int count = 0;
+		if (stream.Result.GetObjectValue() is IAsyncEnumerable<ProbeItem?> items)
+		{
+			await foreach (ProbeItem? _ in items.ConfigureAwait(false))
+			{
+				count++;
+			}
+		}
+
+		Require(count == 2, "rest generated stream request");
 	}
 
 	private static void Require(bool condition, string what)
@@ -596,6 +623,26 @@ internal sealed class ProbeStringRequest : IRestString
 internal sealed class ProbePatchRequest : IRestPatch
 {
 	public System.Collections.ObjectModel.Collection<IPatchOperation> PatchOperations { get; } = [];
+}
+
+[RestGet("/item")]
+internal sealed partial class ProbeGetItemRequest : IRestRequestResult<ProbeItem>;
+
+[RestGet("/items")]
+internal sealed partial class ProbeStreamItemsRequest : IRestRequestStream<ProbeItem>;
+
+internal sealed class ProbeRestHandler : HttpMessageHandler
+{
+	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+		Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+		{
+			Content = new StringContent(
+				request.RequestUri!.AbsolutePath.EndsWith("/items", StringComparison.Ordinal)
+					? """[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]"""
+					: """{"Id":1,"Name":"first"}""",
+				System.Text.Encoding.UTF8,
+				"application/json"),
+		});
 }
 
 internal sealed class ProbeSerializerContext : IJsonSerializerContext

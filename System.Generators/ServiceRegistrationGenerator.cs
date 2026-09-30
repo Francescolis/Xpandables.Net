@@ -125,7 +125,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			// A file-local type — or a type nested inside one, which is invisible outside the declaring file too
 			// but does not itself report IsFileLocal — is invisible outside its declaring file (CS0234 from the
 			// generated file). A ref struct cannot be cast to an interface (CS0030). Both are unusable, silently.
-			|| IsFileLocal(type)
+			|| System.Generators.Reachability.IsFileLocal(type)
 			|| type.IsRefLikeType
 			|| HasTypeParameters(type)
 			|| !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
@@ -213,7 +213,6 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	/// carry the <c>file</c> modifier, so a nested type reports <see cref="INamedTypeSymbol.IsFileLocal"/> as
 	/// <see langword="false"/> for itself even though it is just as invisible outside the declaring file.
 	/// </summary>
-	private static bool IsFileLocal(INamedTypeSymbol type) => System.Generators.Reachability.IsFileLocal(type);
 
 	private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);

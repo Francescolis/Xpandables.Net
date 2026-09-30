@@ -60,7 +60,7 @@ public sealed partial class RestReviewFindingsTests
 				},
 			})));
 
-		RestResponse response = await client.SendAsync(new RowsRequest(), cancel.Token);
+		using RestResponse response = await client.SendAsync(new RowsRequest(), cancel.Token);
 		var rows = Assert.IsAssignableFrom<IAsyncEnumerable<Row?>>(response.Result.GetObjectValue());
 
 		await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>

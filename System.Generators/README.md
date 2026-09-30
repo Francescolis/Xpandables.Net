@@ -35,7 +35,9 @@ are generated as described in the Xpandables.Net README.
 
 **Xpandables.Rests** depends on this package: declare requests `partial` and they are completed at compile time. The
 diagnostics are the errors `XRR001` (an attribute generated code cannot rebuild), `XRR002` (a `file`-local request),
-`XRR004` (several `[Rest…]` attributes) and `XRR005` (a request that is not `partial`). See the Xpandables.Rests README.
+`XRR003` (a stream element type generated code cannot name), `XRR004` (several `[Rest…]` attributes) and `XRR005` (a
+request that is not `partial`, reported by an analyzer: `RunAnalyzers=false` skips it while the generator still runs).
+See the Xpandables.Rests README.
 
 **Xpandables.Handlers** depends on this package: every assembly that declares handlers or behaviors gets
 `AddX{Assembly}Handlers(HandlerBehaviors)` without referencing it (below).

@@ -280,6 +280,9 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | `provider.GetRestAttribute(request)` / `new RestAttributeProvider(serviceProvider)` | `provider.GetRestAttribute(request, serviceProvider)` / `new RestAttributeProvider()` |
 | `new RestClient(requestFactory, responseFactory, httpClient, attributeProvider, options, logger)` | Pass the caller's `IServiceProvider` after `attributeProvider` (the container does it) |
 | Disposing the original `RestResponse` after `ToRestResponse<T>()` | Dispose the converted response: it owns the result and the HTTP response now |
+| `new RestRequestFactory(composers, logger, interceptors)` / `new RestResponseFactory(composers, interceptors, logger)` | `new RestRequestFactory(logger)` / `new RestResponseFactory(logger)`; register composers and interceptors in the container, and set `Services` on a context you build yourself |
+| `RestRequest.Empty` / `RestResponse.Empty` | Create a new instance |
+| A request with a body or parameters sent without `AddXRestRequestComposers()` (sent empty) | Call `AddXRestRequestComposers()` (`RestConfigurationException` otherwise) |
 
 ## Migrating to Xpandables.Data 10.1.0
 

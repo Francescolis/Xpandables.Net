@@ -68,7 +68,7 @@ public partial class RestClient(
 	/// <inheritdoc />
 	public async Task<RestResponse> SendAsync<TRestRequest>(TRestRequest request,
 		CancellationToken cancellationToken = default)
-		where TRestRequest : class, IRestRequest
+		where TRestRequest : IRestRequest
 	{
 		ArgumentNullException.ThrowIfNull(request);
 

@@ -91,21 +91,11 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 	/// serialized in a trimmed or AOT application — previously they silently took the reflection fallback and
 	/// only failed once published.
 	/// </remarks>
-	private JsonTypeInfo ResolveBodyTypeInfo(Type contentType)
-	{
-		try
-		{
-			return jsonSerializerContext.ResolveJsonTypeInfo(contentType);
-		}
-		catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException)
-		{
-			throw new RestConfigurationException(
-				$"No JSON metadata is registered for the request body type '{contentType}'. " +
-				"Add it to a source-generated JsonSerializerContext with [JsonSerializable(typeof(...))] and " +
-				"register that context. If the body is an anonymous type, replace it with a named type — " +
-				"anonymous types cannot be source-generated and are not supported when trimming or publishing " +
-				"ahead of time.",
-				exception);
-		}
-	}
+	private JsonTypeInfo ResolveBodyTypeInfo(Type contentType) =>
+		RestJsonMetadata.Resolve(
+			jsonSerializerContext,
+			contentType,
+			"request body type",
+			"If the body is an anonymous type, replace it with a named type — anonymous types cannot be source-generated " +
+			"and are not supported when trimming or publishing ahead of time.");
 }

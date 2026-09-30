@@ -140,17 +140,6 @@ public abstract class Response : Disposable
 public sealed class RestResponse : Response
 {
 	/// <summary>
-	/// Represents a static, read-only instance of an empty HTTP response with a status code of NoContent (204).
-	/// </summary>
-	/// <remarks>Use this instance as a default response when no content is available to return. The response
-	/// has an empty collection of headers and uses HTTP version 1.1.</remarks>
-	public static readonly RestResponse Empty = new()
-	{
-		Result = Result.NoContent(),
-		Version = new Version(1, 1)
-	};
-
-	/// <summary>
 	/// Gets the outcome of the REST operation — the status code, headers and any error detail.
 	/// </summary>
 	public required Result Result { get; init; }

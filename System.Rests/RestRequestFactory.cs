@@ -24,48 +24,27 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace System.Rests;
 
 /// <summary>
-/// Provides a builder for constructing REST requests using a configurable set of composers and interceptors.
+/// Builds the HTTP request message of a REST request: request interceptors, then the request composers, both resolved for
+/// each request from the caller's services (<see cref="RestRequestContext.Services"/>, the scope that resolved the
+/// <see cref="RestClient"/>). Nothing request-dependent is held by the factory, which is registered as a singleton.
 /// </summary>
-/// <remarks>The RestRequestBuilder enables flexible and extensible construction of HTTP requests by applying a
-/// pipeline of composers and interceptors. This design allows for customization of request creation, including
-/// pre-processing, validation, and logging. A request that no composer handles (no parameters, no body) is sent as is.
-/// Interceptors can short-circuit the request building process by marking the context as aborted.</remarks>
-/// <param name="composers">An enumerable collection of request composers that define how to construct the REST request based on the provided
-/// context. Cannot be null.</param>
-/// <param name="logger">An optional logger used to record informational messages and errors during the request building process. If not
-/// specified, a no-op logger is used.</param>
-/// <param name="requestInterceptors">An optional enumerable collection of request interceptors that can inspect or modify the request context before the
-/// request is built. Interceptors are executed in order of their specified priority.</param>
-public sealed partial class RestRequestFactory(
-	IEnumerable<IRestRequestComposer> composers,
-	ILogger<RestRequestFactory>? logger = null,
-	IEnumerable<IRestRequestInterceptor>? requestInterceptors = null) : IRestRequestFactory
+/// <remarks>Interceptors can short-circuit the build by marking the context as aborted. A request with no part to
+/// compose (no parameters, no body) needs no composer.</remarks>
+/// <param name="logger">An optional logger; a no-op logger when not specified.</param>
+public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logger = null) : IRestRequestFactory
 {
-	private readonly IRestRequestInterceptor[] _requestInterceptors = [.. (requestInterceptors ?? []).OrderBy(i => i.Order)];
 	private readonly ILogger<RestRequestFactory> _logger = logger ?? NullLogger<RestRequestFactory>.Instance;
-	private readonly IServiceProvider? _services;
-
-	/// <summary>
-	/// Initializes the factory registered by <c>AddXRestRequestFactory()</c>: composers and interceptors
-	/// are resolved for each request, from the caller's services, or from <paramref name="services"/>
-	/// when the request context carries none.
-	/// </summary>
-	/// <remarks>Nothing request-dependent is captured: this factory is a singleton, and a transient or
-	/// scoped interceptor held in it would be shared by every caller.</remarks>
-	internal RestRequestFactory(IServiceProvider services, ILogger<RestRequestFactory>? logger)
-		: this([], logger, requestInterceptors: null) =>
-		_services = services;
 
 	/// <inheritdoc />
 	/// <remarks>
-	/// <para>The message is created first, so request interceptors write into the message that is sent — they
-	/// used to run before it existed, and every header they set was discarded. Composers then fill it.</para>
-	/// <para>A request that needs no composer (no parameters, no body) is sent as is. If an interceptor or a
-	/// composer fails, the message and any content already attached to it are disposed.</para>
+	/// <para>The message of the context is configured first (method, URI, Accept), so request interceptors write into the
+	/// message that is sent. Composers then fill it. If an interceptor or a composer fails, the message and any content
+	/// already attached to it are disposed.</para>
 	/// </remarks>
+	/// <exception cref="ArgumentException">The context carries no <see cref="RestRequestContext.Services"/>.</exception>
 	/// <exception cref="RestConfigurationException">The request's <see cref="RestAttribute.Location"/> or
-	/// <see cref="RestAttribute.BodyFormat"/> disagrees with the interfaces it implements, or its path is not a
-	/// valid URI.</exception>
+	/// <see cref="RestAttribute.BodyFormat"/> disagrees with the interfaces it implements, its path is not a valid URI, or
+	/// it has parts to send that no registered composer handles.</exception>
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
 		Justification = "The message is returned to the caller inside the RestRequest, which disposes it; it is disposed here on every failure path.")]
 	public async ValueTask<RestRequest> CreateRequestAsync(
@@ -73,31 +52,35 @@ public sealed partial class RestRequestFactory(
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);
+		IServiceProvider services = context.Services
+			?? throw new ArgumentException(
+				$"The context carries no {nameof(RestRequestContext.Services)}: composers and interceptors are resolved from the " +
+				"caller's services, which RestClient sets.", nameof(context));
 
 		RestLocationValidation.Validate(context.Request, context.Attribute);
 
-		HttpRequestMessage placeholder = context.Message;
-		context.Message = InitializeHttpRequestMessage(context.Attribute);
-
-		if (!ReferenceEquals(placeholder, context.Message))
-		{
-			placeholder?.Dispose();
-		}
-
 		try
 		{
-			await ExecuteRequestInterceptorsAsync(context, cancellationToken).ConfigureAwait(false);
+			Configure(context.Message, context.Attribute);
+
+			await ExecuteRequestInterceptorsAsync(context, services, cancellationToken).ConfigureAwait(false);
 			if (context.IsAborted)
 			{
 				// Owned by the returned request, which the caller disposes; never a shared instance.
 				return new RestRequest { HttpRequestMessage = context.Message };
 			}
 
-			// From the caller's services when available: composers may be registered as scoped or
-			// transient, and capturing them in this singleton would share one instance between callers.
-			IServiceProvider? services = context.Services ?? _services;
-			IEnumerable<IRestRequestComposer> available = services?.GetServices<IRestRequestComposer>() ?? composers;
-			IRestRequestComposer[] requestComposers = [.. available.Where(c => c.CanCompose(context)).OrderBy(c => c.Order)];
+			// Resolved from the caller's services: a composer registered as scoped or transient is never shared.
+			IRestRequestComposer[] requestComposers = [.. services.GetServices<IRestRequestComposer>()
+				.Where(c => c.CanCompose(context))
+				.OrderBy(c => c.Order)];
+
+			if (requestComposers.Length == 0 && HasParts(context.Request))
+			{
+				throw new RestConfigurationException(
+					$"No request composer handles the request '{context.Request.GetType().Name}', which has values to send: " +
+					"register the composers with AddXRestRequestComposers().");
+			}
 
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -117,7 +100,12 @@ public sealed partial class RestRequestFactory(
 		}
 	}
 
-	private static HttpRequestMessage InitializeHttpRequestMessage(RestAttribute attribute)
+	/// <summary>Whether the request carries a part a composer writes into the message.</summary>
+	private static bool HasParts(IRestRequest request) =>
+		request is IRestPathString or IRestQueryString or IRestHeader or IRestCookie or IRestBasicAuthentication
+			or IRestString or IRestByteArray or IRestFormUrlEncoded or IRestMultipart or IRestStream or IRestPatch;
+
+	private static void Configure(HttpRequestMessage message, RestAttribute attribute)
 	{
 		ArgumentNullException.ThrowIfNull(attribute);
 
@@ -128,17 +116,12 @@ public sealed partial class RestRequestFactory(
 			throw new RestConfigurationException($"The REST path '{path}' is not a valid URI.");
 		}
 
-		HttpRequestMessage message = new()
-		{
-			Method = ResolveHttpMethod(attribute.Method),
-			RequestUri = requestUri
-		};
+		message.Method = ResolveHttpMethod(attribute.Method);
+		message.RequestUri = requestUri;
 
 		// No Accept-Language by default: the culture of the calling thread is rarely what a request should
 		// negotiate. AddXRestAcceptLanguage() opts in, with the UI culture.
 		message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(attribute.Accept));
-
-		return message;
 	}
 
 	private static HttpRequestMessage FinalizeHttpRequestMessage(RestRequestContext context)
@@ -179,13 +162,12 @@ public sealed partial class RestRequestFactory(
 
 	private async ValueTask ExecuteRequestInterceptorsAsync(
 		 RestRequestContext context,
+		 IServiceProvider services,
 		 CancellationToken cancellationToken)
 	{
 		// Interceptors are registered as transient and may hold per-caller state: resolved for this
 		// request from the caller's services, never captured once in this singleton.
-		IRestRequestInterceptor[] interceptors = (context.Services ?? _services) is { } services
-			? [.. services.GetServices<IRestRequestInterceptor>().OrderBy(i => i.Order)]
-			: _requestInterceptors;
+		IRestRequestInterceptor[] interceptors = [.. services.GetServices<IRestRequestInterceptor>().OrderBy(i => i.Order)];
 
 		foreach (IRestRequestInterceptor interceptor in interceptors)
 		{

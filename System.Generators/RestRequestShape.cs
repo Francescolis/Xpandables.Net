@@ -101,7 +101,7 @@ internal sealed class RestRequestShape
 	/// <summary>The closed deserializer interfaces to add.</summary>
 	public IReadOnlyList<INamedTypeSymbol> Deserializers { get; }
 
-	/// <summary>XRR001 and XRR004 reports.</summary>
+	/// <summary>XRR001, XRR003 and XRR004 reports.</summary>
 	public IReadOnlyList<DiagnosticInfo> Problems { get; }
 
 	/// <summary>Whether a partial declaration is to be generated.</summary>
@@ -119,6 +119,14 @@ internal sealed class RestRequestShape
 		"XRR002",
 		"REST request is file-local",
 		"'{0}' is file-local: a generated partial declaration cannot complete it; declare it internal or public",
+		"Usage",
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor StreamElementUnreachable = new(
+		"XRR003",
+		"Stream element type not accessible",
+		"The element type '{1}' of the stream request '{0}' is not accessible from generated code: implement {2} on the request, or make the type accessible",
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
@@ -159,8 +167,8 @@ internal sealed class RestRequestShape
 		}
 
 		var deserializers = new List<INamedTypeSymbol>();
-		AddDeserializer(type, compilation, contracts.Stream, contracts.StreamDeserializer, deserializers);
-		AddDeserializer(type, compilation, contracts.Paged, contracts.PagedDeserializer, deserializers);
+		AddDeserializer(type, compilation, contracts.Stream, contracts.StreamDeserializer, deserializers, problems);
+		AddDeserializer(type, compilation, contracts.Paged, contracts.PagedDeserializer, deserializers, problems);
 		return new RestRequestShape(attribute, deserializers, problems);
 	}
 
@@ -201,19 +209,17 @@ internal sealed class RestRequestShape
 
 	private static AttributeData? AttributeOf(INamedTypeSymbol type, Compilation compilation, RestContracts contracts, List<DiagnosticInfo> problems)
 	{
-		INamedTypeSymbol? implementer = type.AllInterfaces.Contains(contracts.Builder, SymbolEqualityComparer.Default)
-			? type.FindImplementationForInterfaceMember(contracts.Build)?.ContainingType
-			: null;
+		INamedTypeSymbol? builder = BuilderOwner(type, contracts);
 
-		// Built by hand on the request itself: its Build keeps priority over any attribute.
-		if (SymbolEqualityComparer.Default.Equals(implementer, type) && !IsGenerated(type, contracts))
+		// Built by hand on the request itself (Build, or an override of a base's virtual Build): it keeps priority.
+		if (SymbolEqualityComparer.Default.Equals(builder, type))
 		{
 			return null;
 		}
 
 		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
 		{
-			if (!SymbolEqualityComparer.Default.Equals(current, type) && SymbolEqualityComparer.Default.Equals(current, implementer))
+			if (!SymbolEqualityComparer.Default.Equals(current, type) && SymbolEqualityComparer.Default.Equals(current, builder))
 			{
 				return null; // inherits the builder of a base
 			}
@@ -248,15 +254,51 @@ internal sealed class RestRequestShape
 		return null;
 	}
 
-	private static bool IsGenerated(INamedTypeSymbol type, RestContracts contracts) =>
-		type.FindImplementationForInterfaceMember(contracts.Build) is { } build
-		&& build.GetAttributes().Any(data =>
-			data.AttributeClass?.ToDisplayString() == "System.CodeDom.Compiler.GeneratedCodeAttribute"
-			&& data.ConstructorArguments.Length > 0
-			&& data.ConstructorArguments[0].Value as string == GeneratorName);
+	/// <summary>
+	/// The type whose <c>Build</c> the request runs: the one implementing <c>IRestAttributeBuilder.Build</c>, or the most
+	/// derived type overriding that method; <see langword="null"/> when the request does not implement the interface (the
+	/// compilation never holds the generator's own output).
+	/// </summary>
+	private static INamedTypeSymbol? BuilderOwner(INamedTypeSymbol type, RestContracts contracts)
+	{
+		if (!type.AllInterfaces.Contains(contracts.Builder, SymbolEqualityComparer.Default)
+			|| type.FindImplementationForInterfaceMember(contracts.Build) is not IMethodSymbol implementation)
+		{
+			return null;
+		}
+
+		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+		{
+			if (SymbolEqualityComparer.Default.Equals(current, implementation.ContainingType)
+				|| current.GetMembers(implementation.Name).OfType<IMethodSymbol>().Any(method => Overrides(method, implementation)))
+			{
+				return current;
+			}
+		}
+
+		return implementation.ContainingType;
+	}
+
+	private static bool Overrides(IMethodSymbol method, IMethodSymbol implementation)
+	{
+		for (IMethodSymbol? overridden = method.OverriddenMethod; overridden is not null; overridden = overridden.OverriddenMethod)
+		{
+			if (SymbolEqualityComparer.Default.Equals(overridden, implementation))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 	private static void AddDeserializer(
-		INamedTypeSymbol type, Compilation compilation, INamedTypeSymbol contract, INamedTypeSymbol deserializer, List<INamedTypeSymbol> deserializers)
+		INamedTypeSymbol type,
+		Compilation compilation,
+		INamedTypeSymbol contract,
+		INamedTypeSymbol deserializer,
+		List<INamedTypeSymbol> deserializers,
+		List<DiagnosticInfo> problems)
 	{
 		if (type.AllInterfaces.FirstOrDefault(implemented => SymbolEqualityComparer.Default.Equals(implemented.OriginalDefinition, contract))
 			is not { } stream)
@@ -275,6 +317,18 @@ internal sealed class RestRequestShape
 			&& SymbolEqualityComparer.Default.Equals(baseType.ContainingAssembly, compilation.Assembly)
 			&& baseType.AllInterfaces.Contains(stream, SymbolEqualityComparer.Default))
 		{
+			return;
+		}
+
+		ITypeSymbol element = stream.TypeArguments[0];
+		if (!Reachability.IsReachable(element, compilation, type))
+		{
+			problems.Add(DiagnosticInfo.Create(
+				StreamElementUnreachable,
+				type.Locations.FirstOrDefault(),
+				type.ToDisplayString(),
+				element.ToDisplayString(),
+				closed.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
 			return;
 		}
 
@@ -311,7 +365,7 @@ internal sealed class RestRequestShape
 	/// <summary>Why code generated inside <paramref name="type"/> cannot rebuild the attribute, or <see langword="null"/>.</summary>
 	private static string? Unreachable(AttributeData data, INamedTypeSymbol type, Compilation compilation)
 	{
-		if (data.AttributeClass is not { } attributeClass || !Nameable(attributeClass, type, compilation))
+		if (data.AttributeClass is not { } attributeClass || !Reachability.IsReachable(attributeClass, compilation, type))
 		{
 			return "its type is not accessible";
 		}
@@ -347,23 +401,12 @@ internal sealed class RestRequestShape
 		return null;
 	}
 
-	/// <summary>Whether code generated inside <paramref name="within"/>, in a file of its own, can name <paramref name="type"/>.</summary>
-	private static bool Nameable(ITypeSymbol type, INamedTypeSymbol within, Compilation compilation) =>
-		type switch
-		{
-			IArrayTypeSymbol array => Nameable(array.ElementType, within, compilation),
-			INamedTypeSymbol named => !Reachability.IsFileLocal(named)
-				&& compilation.IsSymbolAccessibleWithin(named, within)
-				&& named.TypeArguments.All(argument => Nameable(argument, within, compilation)),
-			_ => true,
-		};
-
 	private static bool ConstantIsNameable(TypedConstant constant, INamedTypeSymbol within, Compilation compilation) =>
 		constant.Kind switch
 		{
 			TypedConstantKind.Array => constant.IsNull || constant.Values.All(value => ConstantIsNameable(value, within, compilation)),
-			TypedConstantKind.Type => constant.Value is not ITypeSymbol type || Nameable(type, within, compilation),
-			TypedConstantKind.Enum => constant.Type is null || Nameable(constant.Type, within, compilation),
+			TypedConstantKind.Type => constant.Value is not ITypeSymbol type || Reachability.IsReachable(type, compilation, within),
+			TypedConstantKind.Enum => constant.Type is null || Reachability.IsReachable(constant.Type, compilation, within),
 			_ => true,
 		};
 }

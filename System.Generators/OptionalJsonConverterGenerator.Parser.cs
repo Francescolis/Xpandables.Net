@@ -72,7 +72,7 @@ public sealed partial class OptionalJsonConverterGenerator
 			}
 
 			Compilation compilation = context.SemanticModel.Compilation;
-			if (!IsReachable(value, compilation))
+			if (!System.Generators.Reachability.IsReachable(value, compilation))
 			{
 				return new OptionalTypeModel(
 					string.Empty,
@@ -93,6 +93,5 @@ public sealed partial class OptionalJsonConverterGenerator
 		};
 
 		// Generated code in the compilation's assembly must name the type and every type argument in it.
-		private static bool IsReachable(ITypeSymbol type, Compilation compilation) => Reachability.IsReachable(type, compilation);
 	}
 }

@@ -19,9 +19,10 @@ namespace System.Rests;
 /// <summary>
 /// Defines a builder for creating <see cref="RestAttribute"/> at runtime.
 /// </summary>
-/// <remarks>The RestRequestGenerator of Xpandables.Generators implements it, in a generated partial declaration of the
-/// request, from the request's <see cref="RestAttribute"/>. Implement it yourself to build the attribute at run time: a
-/// hand-written <see cref="Build(IServiceProvider)"/> is never replaced.</remarks>
+/// <remarks>The RestRequestGenerator of Xpandables.Generators implements it, in a generated partial declaration, on the
+/// request that declares a <see cref="RestAttribute"/>; the requests deriving from it inherit it. Implement it yourself to
+/// build the attribute at run time: a <see cref="Build(IServiceProvider)"/> written on a request (or an override of its
+/// base's) is never replaced, but an attribute declared on a derived request wins over a Build its base implements.</remarks>
 public interface IRestAttributeBuilder : IRestRequest
 {
     /// <summary>

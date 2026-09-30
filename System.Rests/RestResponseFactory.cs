@@ -16,6 +16,7 @@
 ********************************************************************************/
 
 using System.Net;
+using System.Results;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -24,36 +25,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace System.Rests;
 
 /// <summary>
-/// Provides functionality to build REST responses using a collection of response composers and optional response
-/// interceptors.
+/// Builds the REST response of an HTTP response: the first response composer that can compose it, then the response
+/// interceptors, both resolved for each response from the caller's services (<see cref="RestResponseContext.Services"/>,
+/// the scope that resolved the <see cref="RestClient"/>). Nothing request-dependent is held by the factory, which is
+/// registered as a singleton.
 /// </summary>
-/// <remarks>If the response context is aborted, an empty response is returned. If no suitable composer is found
-/// for the context, an InvalidOperationException is thrown. Response interceptors are executed in the order provided,
-/// and the process may be short-circuited if the context is aborted during interception.</remarks>
-/// <param name="composers">An enumerable collection of response composers used to generate responses based on the provided context. Cannot be
-/// null.</param>
-/// <param name="responseInterceptors">An optional enumerable collection of response interceptors that can modify or short-circuit the response before it
-/// is returned.</param>
-/// <param name="logger">An optional logger instance used to record informational messages and errors during the response building process.</param>
-public sealed partial class RestResponseFactory(
-	IEnumerable<IRestResponseComposer> composers,
-	IEnumerable<IRestResponseInterceptor>? responseInterceptors = null,
-	ILogger<RestResponseFactory>? logger = null) : IRestResponseFactory
+/// <remarks>An aborted context gives an empty 204 response (a new instance each time). Interceptors can short-circuit the
+/// process by marking the context as aborted.</remarks>
+/// <param name="logger">An optional logger used to record the short-circuits.</param>
+public sealed partial class RestResponseFactory(ILogger<RestResponseFactory>? logger = null) : IRestResponseFactory
 {
 	private readonly ILogger<RestResponseFactory> _logger = logger ?? NullLogger<RestResponseFactory>.Instance;
-	private readonly IRestResponseInterceptor[] _responseInterceptors = [.. (responseInterceptors ?? []).OrderBy(i => i.Order)];
-	private readonly IServiceProvider? _services;
-
-	/// <summary>
-	/// Initializes the factory registered by <c>AddXRestResponseFactory()</c>: composers and interceptors
-	/// are resolved for each response, from the caller's services, or from <paramref name="services"/>
-	/// when the response context carries none.
-	/// </summary>
-	/// <remarks>Nothing request-dependent is captured: this factory is a singleton, and a transient or
-	/// scoped interceptor held in it would be shared by every caller.</remarks>
-	internal RestResponseFactory(IServiceProvider services, ILogger<RestResponseFactory>? logger)
-		: this([], responseInterceptors: null, logger) =>
-		_services = services;
 
 	/// <inheritdoc />
 	public async ValueTask<RestResponse> CreateResponseAsync(
@@ -61,17 +43,19 @@ public sealed partial class RestResponseFactory(
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);
+		IServiceProvider services = context.Services
+			?? throw new ArgumentException(
+				$"The context carries no {nameof(RestResponseContext.Services)}: composers and interceptors are resolved from the " +
+				"caller's services, which RestClient sets.", nameof(context));
 
 		if (context.IsAborted)
 		{
-			return RestResponse.Empty;
+			return new RestResponse { Result = Result.NoContent(), Version = new Version(1, 1) };
 		}
 
-		// From the caller's services when available, for the same reason as the interceptors below.
-		IServiceProvider? services = context.Services ?? _services;
-		IEnumerable<IRestResponseComposer> available = services?.GetServices<IRestResponseComposer>() ?? composers;
+		// Resolved from the caller's services: a composer registered as scoped or transient is never shared.
 		IRestResponseComposer composer =
-			available.FirstOrDefault(c => c.CanCompose(context))
+			services.GetServices<IRestResponseComposer>().FirstOrDefault(c => c.CanCompose(context))
 			?? throw new RestConfigurationException(
 				$"{nameof(CreateResponseAsync)}: No composer found for the provided context.");
 
@@ -81,7 +65,7 @@ public sealed partial class RestResponseFactory(
 				.ComposeAsync(context, cancellationToken)
 				.ConfigureAwait(false);
 
-			return await ExecuteResponseInterceptorsAsync(context, response, cancellationToken)
+			return await ExecuteResponseInterceptorsAsync(context, services, response, cancellationToken)
 				.ConfigureAwait(false);
 		}
 		catch (Exception exception)
@@ -97,15 +81,14 @@ public sealed partial class RestResponseFactory(
 
 	private async ValueTask<RestResponse> ExecuteResponseInterceptorsAsync(
 		RestResponseContext context,
+		IServiceProvider services,
 		RestResponse response,
 		CancellationToken cancellationToken)
 	{
 		RestResponse currentResponse = response;
 		// Interceptors are registered as transient and may hold per-caller state: resolved for this
 		// response from the caller's services, never captured once in this singleton.
-		IRestResponseInterceptor[] interceptors = (context.Services ?? _services) is { } services
-			? [.. services.GetServices<IRestResponseInterceptor>().OrderBy(i => i.Order)]
-			: _responseInterceptors;
+		IRestResponseInterceptor[] interceptors = [.. services.GetServices<IRestResponseInterceptor>().OrderBy(i => i.Order)];
 
 		foreach (IRestResponseInterceptor interceptor in interceptors)
 		{

@@ -21,7 +21,6 @@ using System.Rests.RequestBuilders;
 using System.Rests.ResponseBuilders;
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Http.Resilience;
 
 using Polly;
@@ -189,11 +188,11 @@ public static class IRestsExtensions
 		=> services.AddXRestAttributeProvider<RestAttributeProvider>();
 
 	/// <summary>
-	/// Adds the default implementation of the RestRequestBuilder service to the dependency injection container.
+	/// Adds an implementation of the IRestRequestFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>Registers RestRequestBuilder with a scoped lifetime. Call this method during
-	/// application startup to enable REST request building functionality via dependency injection.</remarks>
+	/// <remarks>Registers <typeparamref name="TRestRequestBuilder"/> as a singleton: it must not hold anything
+	/// request-dependent, and resolves composers and interceptors from <see cref="RestRequestContext.Services"/>.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestRequestBuilder service registered. This enables further
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestRequestFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestRequestBuilder>(this IServiceCollection services)
@@ -201,25 +200,22 @@ public static class IRestsExtensions
 		=> services.AddSingleton<IRestRequestFactory, TRestRequestBuilder>();
 
 	/// <summary>
-	/// Adds the default implementation of the IRestRequestBuilder service to the dependency injection container.
+	/// Adds the default implementation of the IRestRequestFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>Registers <see cref="RestRequestFactory"/> as a singleton constructed without capturing
-	/// composers or interceptors: it resolves them for each request from the caller's services, so a
-	/// scoped or transient interceptor is never shared between callers.</remarks>
+	/// <remarks>Registers <see cref="RestRequestFactory"/> as a singleton: it resolves composers and interceptors for
+	/// each request from the caller's services, so a scoped or transient interceptor is never shared between callers.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestRequestFactory service registered. This enables further
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestRequestFactory(this IServiceCollection services) =>
-		services.AddSingleton<IRestRequestFactory>(static provider =>
-			new RestRequestFactory(provider, provider.GetService<ILogger<RestRequestFactory>>()));
+		services.AddXRestRequestFactory<RestRequestFactory>();
 
 	/// <summary>
 	/// Adds the default implementation of the RestResponseFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>This method registers RestResponseFactory as a scoped service for the
-	/// IRestResponseFactory interface. Call this method during application startup to enable response building
-	/// functionality for REST APIs.</remarks>
+	/// <remarks>Registers <typeparamref name="TRestResponseFactory"/> as a singleton: it must not hold anything
+	/// request-dependent, and resolves composers and interceptors from <see cref="RestResponseContext.Services"/>.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
 	public static IServiceCollection AddXRestResponseFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestResponseFactory>(this IServiceCollection services)
 		where TRestResponseFactory : class, IRestResponseFactory
@@ -229,13 +225,11 @@ public static class IRestsExtensions
 	/// Adds the default implementation of the IRestResponseFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>Registers <see cref="RestResponseFactory"/> as a singleton constructed without capturing
-	/// composers or interceptors: it resolves them for each response from the caller's services, so a
-	/// scoped or transient interceptor is never shared between callers.</remarks>
+	/// <remarks>Registers <see cref="RestResponseFactory"/> as a singleton: it resolves composers and interceptors for
+	/// each response from the caller's services, so a scoped or transient interceptor is never shared between callers.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
 	public static IServiceCollection AddXRestResponseFactory(this IServiceCollection services) =>
-		services.AddSingleton<IRestResponseFactory>(static provider =>
-			new RestResponseFactory(provider, provider.GetService<ILogger<RestResponseFactory>>()));
+		services.AddXRestResponseFactory<RestResponseFactory>();
 
 	/// <summary>
 	/// Configures REST client options including timeout, retry, circuit breaker, and logging settings.
@@ -514,17 +508,17 @@ public static class IRestsExtensions
 	public static IServiceCollection AddXRestRequestComposers(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestPatchComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestQueryStringComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestCookieComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestHeaderComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestBasicAuthComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestByteArrayComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestFormUrlEncodedComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestMultipartComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestStreamComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestPathStringComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestRequestComposer, RestStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestQueryStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestCookieComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestBasicAuthComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestByteArrayComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestFormUrlEncodedComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestMultipartComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStreamComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStringComposer>());
 		return services;
 	}
 
@@ -542,12 +536,12 @@ public static class IRestsExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseFailureComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseContentComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseNoContentComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseResultComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseStreamComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseStreamPagedComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseFailureComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseContentComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseNoContentComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseResultComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseStreamComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestResponseComposer, RestResponseStreamPagedComposer>());
 		return services;
 	}
 }

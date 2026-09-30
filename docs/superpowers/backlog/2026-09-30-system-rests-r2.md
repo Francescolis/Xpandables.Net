@@ -7,6 +7,9 @@ review passes over correctness, performance and duplication, then their fixes (e
 ## Known candidates (found during R1)
 
 - `RestClient` answers an interceptor abort with 408 (Request Timeout), which is not a timeout.
+- `AddXRestClient` registers the request and response factories with `AddSingleton` rather than `TryAdd`: a factory
+  registered first is shadowed.
+- `RestRequestDefinition.Resolve` allocates three read-only dictionary views per send.
 
 ## Passes
 

@@ -40,11 +40,10 @@ public class RestResponseContext
 	public required bool IsAborted { get; init; }
 
 	/// <summary>
-	/// Gets the services of the caller — the scope that resolved the client — or <see langword="null"/>
-	/// when the client was constructed without them.
+	/// Gets the services of the caller: the scope that resolved the client, which <see cref="RestClient"/> sets.
 	/// </summary>
-	/// <remarks>Composers, interceptors and deserializers are resolved from these services for each
-	/// response, so that a component registered as scoped or transient sees the caller's scope rather
-	/// than the root and is never shared between callers.</remarks>
+	/// <remarks><see cref="RestResponseFactory"/> resolves composers and interceptors from these services for each
+	/// response (and requires them), so that a component registered as scoped or transient sees the caller's scope rather
+	/// than the root and is never shared between callers. A composer called directly needs none.</remarks>
 	public IServiceProvider? Services { get; init; }
 }

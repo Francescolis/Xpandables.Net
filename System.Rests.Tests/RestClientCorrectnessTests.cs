@@ -22,7 +22,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task MissingJsonMetadataForTheBody_ThrowsAConfigurationException()
 	{
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
+			new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
 			withoutJsonMetadata: true);
 
 		await Assert.ThrowsAsync<RestConfigurationException>(() => SendAsync(provider, new CreateItemRequest("a")));
@@ -32,7 +32,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task MissingJsonMetadataForTheResult_ThrowsAConfigurationException()
 	{
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler(_ => Json("""{"name":"a"}""")),
+			new RestClientBehaviourTests.StubHandler(_ => Json("""{"name":"a"}""")),
 			withoutJsonMetadata: true);
 
 		await Assert.ThrowsAsync<RestConfigurationException>(() => SendAsync(provider, new GetItemRequest()));
@@ -49,7 +49,7 @@ public sealed partial class RestClientCorrectnessTests
 	[Fact]
 	public async Task CallerCancellation_IsRethrown()
 	{
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler(async ct =>
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(async ct =>
 		{
 			await Task.Delay(Timeout.Infinite, ct);
 			return new HttpResponseMessage(HttpStatusCode.OK);
@@ -63,7 +63,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task ClientTimeout_IsStillAFailureResult()
 	{
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler(async ct =>
+			new RestClientBehaviourTests.StubHandler(async ct =>
 			{
 				await Task.Delay(Timeout.Infinite, ct);
 				return new HttpResponseMessage(HttpStatusCode.OK);
@@ -85,7 +85,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task NetworkFailure_IsMappedFromTheRequestError(HttpRequestError error, HttpStatusCode expected)
 	{
 		HttpRequestException failure = new(error, "network failure");
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler((Func<CancellationToken, HttpResponseMessage>)(_ => throw failure)));
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler((Func<CancellationToken, HttpResponseMessage>)(_ => throw failure)));
 
 		using RestResponse response = await SendAsync(provider, new PingRequest());
 
@@ -97,7 +97,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task BinaryResponse_IsReadableAfterTheSend()
 	{
 		byte[] payload = [1, 2, 3, 4, 5];
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler(_ =>
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ =>
 		{
 			ByteArrayContent content = new(payload);
 			content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
@@ -121,7 +121,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task Retries_ApplyToIdempotentMethodsOnly(string method, int expectedAttempts)
 	{
 		int attempts = 0;
-		RespondingHandler handler = new(_ =>
+		RestClientBehaviourTests.StubHandler handler = new(_ =>
 		{
 			Interlocked.Increment(ref attempts);
 			return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
@@ -148,7 +148,7 @@ public sealed partial class RestClientCorrectnessTests
 	{
 		TrackingContent content = new("""[{"name":"a"},{"name":"b"}]""");
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
+			new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
 
 		RestResponse response = await SendAsync(provider, new StreamItemsRequest());
 		RestResponse<IAsyncEnumerable<Item>> typed = response.ToRestResponse<IAsyncEnumerable<Item>>();
@@ -171,7 +171,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task AcceptLanguage_IsNotSentByDefault()
 	{
 		HttpRequestMessage? sent = null;
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler((request, _) =>
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler((request, _) =>
 		{
 			sent = request;
 			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
@@ -197,7 +197,7 @@ public sealed partial class RestClientCorrectnessTests
 	{
 		HttpRequestMessage? sent = null;
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler((request, _) =>
+			new RestClientBehaviourTests.StubHandler((request, _) =>
 			{
 				sent = request;
 				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
@@ -223,7 +223,7 @@ public sealed partial class RestClientCorrectnessTests
 	{
 		HttpRequestMessage? sent = null;
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler((request, _) =>
+			new RestClientBehaviourTests.StubHandler((request, _) =>
 			{
 				sent = request;
 				return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
@@ -239,7 +239,7 @@ public sealed partial class RestClientCorrectnessTests
 	public async Task RequestWithoutParameters_IsSent()
 	{
 		int calls = 0;
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler(_ =>
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ =>
 		{
 			Interlocked.Increment(ref calls);
 			return new HttpResponseMessage(HttpStatusCode.OK);
@@ -254,7 +254,7 @@ public sealed partial class RestClientCorrectnessTests
 	[Fact]
 	public async Task PathInterfaceWithoutThePathLocation_ThrowsAConfigurationException()
 	{
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
 
 		RestConfigurationException exception = await Assert.ThrowsAsync<RestConfigurationException>(
 			() => SendAsync(provider, new PathWithoutLocationRequest("1")));
@@ -265,7 +265,7 @@ public sealed partial class RestClientCorrectnessTests
 	[Fact]
 	public async Task HeaderLocationWithoutTheHeaderInterface_ThrowsAConfigurationException()
 	{
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
 
 		await Assert.ThrowsAsync<RestConfigurationException>(() => SendAsync(provider, new HeaderLocationWithoutInterfaceRequest()));
 	}
@@ -273,7 +273,7 @@ public sealed partial class RestClientCorrectnessTests
 	[Fact]
 	public async Task BodyInterfaceNotMatchingTheBodyFormat_ThrowsAConfigurationException()
 	{
-		await using ServiceProvider provider = BuildProvider(new RespondingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
 
 		await Assert.ThrowsAsync<RestConfigurationException>(() => SendAsync(provider, new BytesWithStringFormatRequest()));
 	}
@@ -283,7 +283,7 @@ public sealed partial class RestClientCorrectnessTests
 	{
 		TrackingStream body = new([1, 2, 3]);
 		await using ServiceProvider provider = BuildProvider(
-			new RespondingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
+			new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
 			configureServices: services => services.AddSingleton<IRestRequestComposer, FailingAfterBodyComposer>());
 
 		using RestResponse response = await SendAsync(provider, new UploadRequest(body));
@@ -395,23 +395,6 @@ public sealed partial class RestClientCorrectnessTests
 			context.Message.Headers.TryAddWithoutValidation("X-Marked", "1");
 			return ValueTask.CompletedTask;
 		}
-	}
-
-	private sealed class RespondingHandler : HttpMessageHandler
-	{
-		private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _respond;
-
-		public RespondingHandler(Func<CancellationToken, HttpResponseMessage> respond) =>
-			_respond = (_, ct) => Task.FromResult(respond(ct));
-
-		public RespondingHandler(Func<CancellationToken, Task<HttpResponseMessage>> respond) =>
-			_respond = (_, ct) => respond(ct);
-
-		public RespondingHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) =>
-			_respond = respond;
-
-		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-			_respond(request, cancellationToken);
 	}
 
 	private sealed class TrackingContent(string json) : StringContent(json, Encoding.UTF8, "application/json")

@@ -21,7 +21,8 @@ using System.Text.Json.Serialization.Metadata;
 namespace System.Rests;
 
 /// <summary>
-/// Defines a non-generic bridge contract for stream deserializers resolved by result type.
+/// The non-generic contract the stream response composer calls on a stream request, which implements
+/// <see cref="IRestStreamDeserializer{TResult}"/> (added by the RestRequestGenerator, or written by hand).
 /// </summary>
 public interface IRestStreamDeserializer
 {

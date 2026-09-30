@@ -1037,8 +1037,10 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - `RestAttributeProvider` reads no attribute: a request implements `IRestAttributeBuilder` (generated or by hand) or is
   refused. A request of an assembly compiled without the generator (F#, Visual Basic) implements it by hand.
 - The attribute of a request is the most derived one: an attribute declared on a request wins over a `Build` written on
-  its base. Several `[Rest…]` attributes on one request (reflection threw `AmbiguousMatchException`) are error XRR004; a
-  `file`-local request is error XRR002; an attribute generated code cannot rebuild is error XRR001.
+  its base (a `Build` written on the request, or an override of its base's, keeps priority). Several `[Rest…]`
+  attributes on one request (reflection threw `AmbiguousMatchException`) are error XRR004; a `file`-local request is
+  error XRR002; an attribute generated code cannot rebuild is error XRR001; a stream element type generated code cannot
+  name is error XRR003.
 - An `IRestStreamDeserializer<T>` registered in the container no longer replaces a request's deserializer: the request
   implements the interface itself.
 - Removed: both `AddXRestStreamDeserializers` overloads (assembly scanning, `MakeGenericType`), the
@@ -1075,7 +1077,19 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   `HttpClient.DefaultRequestHeaders` (typically `Authorization`).
 - `IRestAttributeProvider.GetRestAttribute(request, serviceProvider)` replaces `GetRestAttribute(request)`;
   `RestAttributeProvider` has no constructor parameter. `RestRequestContext` and `RestResponseContext` have
-  `Services`.
+  `Services`, which `RestClient` sets and the factories require (`ArgumentException` without them).
+- `RestRequestFactory` and `RestResponseFactory` take only an optional logger: they resolve composers and interceptors
+  from the context's `Services` for each call (composers and interceptors passed to their constructors used to be
+  ignored once a client set the services). `AddXRestRequestFactory<T>()` / `AddXRestResponseFactory<T>()` register a
+  singleton. The request factory configures the context's `Message` in place (method, URI, Accept) instead of replacing
+  it.
+- A request with values to send (a part interface) that no registered composer handles throws
+  `RestConfigurationException` naming `AddXRestRequestComposers()`; "No composer found" for a response throws it too.
+- The built-in composers are registered as singletons (stateless).
+- `RestRequest.Empty` and `RestResponse.Empty` are removed: shared disposable instances; an aborted response is a new
+  `RestResponse` each time. Converting a disposed `RestResponse` throws `ObjectDisposedException`.
+- `IRestClient.SendAsync<TRestRequest>` no longer requires a class: a struct request can be sent.
+- A stream or paged request built with `RestRequestBuilder` is its own deserializer.
 - Xpandables.Net: `DefaultJsonSerializerContext.ResolveJsonTypeInfo` throws the documented `InvalidOperationException`
   for a type without metadata (the `NotSupportedException` of `GetTypeInfo` escaped).
 

@@ -160,7 +160,7 @@
   </ItemGroup>
 
   <Target Name="_PackAnalyzer" Returns="@(TfmSpecificPackageFile)">
-    <MSBuild Projects="..\System.Generators.CodeFixes\System.Generators.CodeFixes.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+    <MSBuild Projects="..\System.Generators.CodeFixes\System.Generators.CodeFixes.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration);Platform=$(Platform)">
       <Output TaskParameter="TargetOutputs" ItemName="_CodeFixAssembly" />
     </MSBuild>
     <ItemGroup>

@@ -33,5 +33,6 @@ XEC001 | Usage | Warning | Event consumer not accessible from generated code
 XEC002 | Usage | Warning | Open-generic event consumer matches no event
 XRR001 | Usage | Error | REST attribute cannot be rebuilt
 XRR002 | Usage | Error | REST request is file-local
+XRR003 | Usage | Error | Stream element type not accessible
 XRR004 | Usage | Error | Several REST attributes
 XRR005 | Usage | Error | REST request must be partial

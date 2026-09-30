@@ -42,7 +42,9 @@ public sealed class RestRequestPartialAnalyzer : DiagnosticAnalyzer
 			throw new ArgumentNullException(nameof(context));
 		}
 
-		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+		// Requests written by a client code generator are completed too, so they are checked too; the generator's own
+		// partial declarations are partial.
+		context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
 		context.EnableConcurrentExecution();
 		context.RegisterCompilationStartAction(static start =>
 		{

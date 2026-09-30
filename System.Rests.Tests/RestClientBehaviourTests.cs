@@ -9,47 +9,19 @@ namespace System.Rests.Tests;
 /// <summary>RestClient end to end against a stub handler (System.Rests R1).</summary>
 public sealed class RestClientBehaviourTests
 {
-	[Fact] // Review Focus 5
-	public async Task CallerCancellation_Rethrows()
-	{
-		using var cancel = new CancellationTokenSource();
-		IRestClient client = Client(new StubHandler(async (_, token) =>
-		{
-			await cancel.CancelAsync();
-			token.ThrowIfCancellationRequested();
-			return new HttpResponseMessage(HttpStatusCode.OK);
-		}));
-
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SendAsync(new PingRequest(), cancel.Token));
-	}
-
-	[Fact]
-	public async Task Timeout_IsA408Response()
-	{
-		IRestClient client = Client(new StubHandler(async (_, token) =>
-		{
-			await Task.Delay(Timeout.Infinite, token);
-			return new HttpResponseMessage(HttpStatusCode.OK);
-		}), timeout: TimeSpan.FromMilliseconds(50));
-
-		RestResponse response = await client.SendAsync(new PingRequest());
-
-		Assert.True(response.Result.StatusCode == HttpStatusCode.RequestTimeout, response.Result.Exception?.ToString());
-	}
-
 	[Fact]
 	public async Task IOException_IsA500Response()
 	{
 		IRestClient client = Client(new StubHandler((_, _) => throw new IOException("broken pipe")));
 
-		RestResponse response = await client.SendAsync(new PingRequest());
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
 
 		Assert.True(response.Result.StatusCode == HttpStatusCode.InternalServerError, response.Result.Exception?.ToString());
 		Assert.IsType<IOException>(response.Result.Exception);
 	}
 
 	[Fact] // Review Focus 4
-	public async Task StreamRequest_ComposesThroughTheGeneratedFactory()
+	public async Task StreamRequest_ComposesThroughItsGeneratedDeserializer()
 	{
 		IRestClient client = Client(RowsHandler());
 
@@ -82,11 +54,16 @@ public sealed class RestClientBehaviourTests
 			AsyncEnumerable.ToAsyncEnumerable<Row?>([new Row(42)]);
 	}
 
-	internal static IRestClient Client(HttpMessageHandler handler, TimeSpan? timeout = null, Action<IServiceCollection>? configure = null)
+	internal static IRestClient Client(
+		HttpMessageHandler handler, TimeSpan? timeout = null, Action<IServiceCollection>? configure = null, bool composers = true)
 	{
 		var services = new ServiceCollection();
-		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory()
-			.AddXRestRequestComposers().AddXRestResponseComposers();
+		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory().AddXRestResponseComposers();
+		if (composers)
+		{
+			services.AddXRestRequestComposers();
+		}
+
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
 		if (timeout is { } value)
@@ -102,14 +79,24 @@ public sealed class RestClientBehaviourTests
 
 	internal sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
 	{
+		public StubHandler(Func<CancellationToken, HttpResponseMessage> respond)
+			: this((_, token) => Task.FromResult(respond(token)))
+		{
+		}
+
+		public StubHandler(Func<CancellationToken, Task<HttpResponseMessage>> respond)
+			: this((_, token) => respond(token))
+		{
+		}
+
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
 			send(request, cancellationToken);
 	}
 }
 
-/// <summary>A GET with a path parameter: a request with no composable part is refused (recorded for R2).</summary>
+/// <summary>A GET with a path parameter.</summary>
 [RestGet("/ping/{id}", Location = RestSettings.Location.Path)]
-public sealed partial class PingRequest : IRestPathString
+public sealed partial class PingByIdRequest : IRestPathString
 {
 	public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["id"] = "1" };
 }

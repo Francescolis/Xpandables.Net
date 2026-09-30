@@ -39,22 +39,17 @@ internal static class Reachability
 	}
 
 	/// <summary>
-	/// Whether generated code in <paramref name="compilation"/>'s assembly can name <paramref name="type"/> and every type
-	/// argument in it (an internal type of another assembly, a private or file-local type are not).
+	/// Whether code generated into <paramref name="compilation"/> — at namespace level, or inside <paramref name="within"/>
+	/// when given — can name <paramref name="type"/> and every type argument in it (an internal type of another assembly, a
+	/// private type of another type or a file-local type cannot be named).
 	/// </summary>
-	public static bool IsReachable(ITypeSymbol type, Compilation compilation) =>
+	public static bool IsReachable(ITypeSymbol type, Compilation compilation, ISymbol? within = null) =>
 		type switch
 		{
-			IArrayTypeSymbol array => IsReachable(array.ElementType, compilation),
+			IArrayTypeSymbol array => IsReachable(array.ElementType, compilation, within),
 			INamedTypeSymbol named => !IsFileLocal(named)
-				&& compilation.IsSymbolAccessibleWithin(named, compilation.Assembly)
-				&& named.TypeArguments.All(argument => IsReachable(argument, compilation)),
-			ITypeParameterSymbol => true,
+				&& compilation.IsSymbolAccessibleWithin(named, within ?? compilation.Assembly)
+				&& named.TypeArguments.All(argument => IsReachable(argument, compilation, within)),
 			_ => true,
 		};
-
-	/// <summary>Whether generated code in <paramref name="compilation"/>'s assembly can call <paramref name="symbol"/>.</summary>
-	public static bool IsReachable(ISymbol symbol, Compilation compilation) =>
-		compilation.IsSymbolAccessibleWithin(symbol, compilation.Assembly)
-		&& (symbol.ContainingType is null || IsReachable(symbol.ContainingType, compilation));
 }

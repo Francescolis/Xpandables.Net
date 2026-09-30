@@ -197,7 +197,7 @@ internal sealed class RestRequestResultDefinition<TResult> : RestRequestDefiniti
 		new RestRequestResultDefinition<TResult>(state, resolved);
 }
 
-internal sealed class RestRequestStreamDefinition<TResult> : RestRequestDefinition, IRestRequestStream<TResult>
+internal sealed class RestRequestStreamDefinition<TResult> : RestRequestDefinition, IRestRequestStream<TResult>, IRestStreamDeserializer<TResult>
 	where TResult : notnull
 {
 	internal RestRequestStreamDefinition(RestBuilderState state) : base(state) { }
@@ -208,7 +208,7 @@ internal sealed class RestRequestStreamDefinition<TResult> : RestRequestDefiniti
 		new RestRequestStreamDefinition<TResult>(state, resolved);
 }
 
-internal sealed class RestRequestStreamPagedDefinition<TResult> : RestRequestDefinition, IRestRequestStreamPaged<TResult>
+internal sealed class RestRequestStreamPagedDefinition<TResult> : RestRequestDefinition, IRestRequestStreamPaged<TResult>, IRestStreamPagedDeserializer<TResult>
 	where TResult : notnull
 {
 	internal RestRequestStreamPagedDefinition(RestBuilderState state) : base(state) { }
@@ -217,6 +217,4 @@ internal sealed class RestRequestStreamPagedDefinition<TResult> : RestRequestDef
 
 	private protected override RestRequestDefinition CreateResolved(RestBuilderState state, ResolvedValues resolved) =>
 		new RestRequestStreamPagedDefinition<TResult>(state, resolved);
-
-	Type IRestRequestStreamPaged.ResultType => typeof(TResult);
 }
