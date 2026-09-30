@@ -127,6 +127,20 @@ public sealed class EventStoreBehaviorTests : IDisposable
 			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), new SqliteShipped { Reference = "x" }] }));
 	}
 
+	[Fact]
+	public async Task Append_WithAStaleExpectedVersion_ThrowsTheConcurrencyException()
+	{
+		await using Store store = Open();
+		Guid id = Guid.CreateVersion7();
+		await store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id), Deposit(id)], ExpectedVersion = -1 });
+
+		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
+			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
+
+		Assert.Equal((id, 0L, 1L), (conflict.StreamId, conflict.ExpectedVersion, conflict.ActualVersion));
+		Assert.IsAssignableFrom<InvalidOperationException>(conflict);
+	}
+
 	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
 
 	private static async Task<List<EnvelopeResult>> ReadStreamAsync(IEventStore store, Guid id, long fromVersion)

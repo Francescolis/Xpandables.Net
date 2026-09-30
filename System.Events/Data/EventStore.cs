@@ -17,6 +17,7 @@
 using System.Data;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -106,11 +107,9 @@ public sealed class EventStore<
 			return AppendResult.Create(unchanged + 1, unchanged);
 		}
 
-		if (request.ExpectedVersion.HasValue && current != request.ExpectedVersion)
+		if (request.ExpectedVersion is { } expectedVersion && current != expectedVersion)
 		{
-			throw new InvalidOperationException(
-				$"Concurrency violation for aggregate {request.StreamId}. " +
-				$"Expected version {request.ExpectedVersion} but found {current}.");
+			throw new EventStreamConcurrencyException(request.StreamId, expectedVersion, current);
 		}
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);
@@ -130,7 +129,19 @@ public sealed class EventStore<
 			entities.Add(entity);
 		}
 
-		await _domainRepository.InsertAsync(entities, cancellationToken).ConfigureAwait(false);
+		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _domainRepository, entities, cancellationToken).ConfigureAwait(false)
+			is { } failure)
+		{
+			// A lost race: another writer appended since the version was read, and the unique (StreamId, StreamVersion)
+			// index refused this batch. Any other failure is rethrown as it is.
+			long actual = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+			if (actual != current)
+			{
+				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure);
+			}
+
+			ExceptionDispatchInfo.Throw(failure);
+		}
 
 		Guid[] guids = [.. entities.ConvertAll(e => e.KeyId)];
 		return AppendResult.Create(guids, first, next);
