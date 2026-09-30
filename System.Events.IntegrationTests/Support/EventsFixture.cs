@@ -59,10 +59,17 @@ public abstract class EventsFixture : IAsyncLifetime
 	}
 
 	/// <summary>The stores and converters over this database; <paramref name="connectionString"/> overrides the default.</summary>
-	public ServiceProvider CreateProvider(string? connectionString = null)
+	public ServiceProvider CreateProvider(
+		string? connectionString = null,
+		Action<IServiceCollection>? configure = null,
+		Action<DataBuilder>? configureData = null)
 	{
 		var services = new ServiceCollection();
-		services.AddXData(data => data.UseDataSource(CreateDataSource(connectionString ?? ConnectionString), Dialect));
+		services.AddXData(data =>
+		{
+			_ = data.UseDataSource(CreateDataSource(connectionString ?? ConnectionString), Dialect);
+			configureData?.Invoke(data);
+		});
 		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(new Dictionary<string, Type>
 		{
 			[nameof(IntegrationDeposited)] = typeof(IntegrationDeposited),
@@ -78,6 +85,7 @@ public abstract class EventsFixture : IAsyncLifetime
 		services.AddXEventStore();
 		services.AddXOutboxStore();
 		services.AddXInboxStore();
+		configure?.Invoke(services);
 		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
 }

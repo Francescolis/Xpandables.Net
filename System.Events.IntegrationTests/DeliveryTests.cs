@@ -1,0 +1,152 @@
+﻿using System.Data;
+using System.Events.DomainEvents;
+using System.Events.IntegrationEvents;
+using System.Events.IntegrationTests.Support;
+
+using Microsoft.Extensions.DependencyInjection;
+
+namespace System.Events.IntegrationTests;
+
+/// <summary>Delivery under concurrency against real databases: disjoint outbox claims, and races inside a transaction.</summary>
+public abstract class DeliveryTests(EventsFixture fixture)
+{
+	protected EventsFixture Fixture { get; } = fixture;
+
+	[Fact]
+	public async Task TwoWorkers_ClaimDisjointEvents_EachDeliveredOnce()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		string batch = Guid.NewGuid().ToString("N");
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync(
+				[.. Enumerable.Range(0, 200).Select(i => (IIntegrationEvent)new IntegrationShipped { Reference = $"{batch}-{i}" })]);
+		}
+
+		async Task<List<Guid>> WorkAsync()
+		{
+			var delivered = new List<Guid>();
+			while (true)
+			{
+				await using AsyncServiceScope scope = provider.CreateAsyncScope();
+				IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+				OutboxClaim claim = await outbox.ClaimAsync(7, TimeSpan.FromMinutes(5));
+				if (claim.Events.Count == 0)
+				{
+					return delivered;
+				}
+
+				delivered.AddRange(claim.Events
+					.Where(@event => ((IntegrationShipped)@event).Reference.StartsWith(batch, StringComparison.Ordinal))
+					.Select(@event => @event.EventId));
+				await outbox.CompleteAsync([.. claim.Events.Select(@event => new CompletedOutboxEvent(@event.EventId) { ClaimId = claim.ClaimId })]);
+			}
+		}
+
+		List<Guid>[] workers = await Task.WhenAll(Task.Run(WorkAsync), Task.Run(WorkAsync));
+
+		Assert.Empty(workers[0].Intersect(workers[1]));
+		Assert.Equal(200, workers[0].Count + workers[1].Count);
+	}
+
+	[Fact]
+	public async Task ConcurrentAppenders_OneWins_OneGetsTheConcurrencyException()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		Guid id = Guid.CreateVersion7();
+
+		async Task<Exception?> AppendAsync()
+		{
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			try
+			{
+				await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+					new AppendRequest { StreamId = id, Events = [Deposit(id, 1m)], ExpectedVersion = -1 });
+				return null;
+			}
+			catch (InvalidOperationException exception)
+			{
+				return exception;
+			}
+		}
+
+		Exception?[] outcomes = await Task.WhenAll(Task.Run(AppendAsync), Task.Run(AppendAsync));
+
+		Assert.Single(outcomes, outcome => outcome is null);
+		Assert.IsType<EventStreamConcurrencyException>(Assert.Single(outcomes, outcome => outcome is not null));
+	}
+
+	[Fact]
+	public async Task InboxInsertRace_InsideAnOuterTransaction_ReportsProcessing_AndTheTransactionCommits()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		var received = new IntegrationShipped { Reference = "race" };
+		var outgoing = new IntegrationShipped { Reference = "after-inbox-race" };
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventInbox"), async () =>
+		{
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+		});
+
+		InboxReceiveResult result;
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+			await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync();
+			result = await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+			await scope.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([outgoing]);
+			await transaction.CommitAsync();
+		}
+
+		Assert.Equal(EventStatus.PROCESSING, result.Status);
+		Assert.True(await IsQueuedAsync(provider, outgoing.EventId));
+	}
+
+	[Fact]
+	public async Task LostRace_InsideATransaction_LeavesTheTransactionUsable()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		Guid id = Guid.CreateVersion7();
+		var outgoing = new IntegrationShipped { Reference = "after-lost-race" };
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventDomain"), async () =>
+		{
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+				new AppendRequest { StreamId = id, Events = [Deposit(id, 1m)], ExpectedVersion = -1 });
+		});
+
+		await using (AsyncServiceScope scope = provider.CreateAsyncScope())
+		{
+			IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+			await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync();
+			EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
+				scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+					new AppendRequest { StreamId = id, Events = [Deposit(id, 2m)], ExpectedVersion = -1 }));
+			Assert.Equal((-1L, 0L), (conflict.ExpectedVersion, conflict.ActualVersion));
+			await scope.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([outgoing]);
+			await transaction.CommitAsync();
+		}
+
+		Assert.True(await IsQueuedAsync(provider, outgoing.EventId));
+	}
+
+	// Leaves the event claimed (5-minute lease): no other test of the class waits for it.
+	private static async Task<bool> IsQueuedAsync(ServiceProvider provider, Guid eventId)
+	{
+		await using AsyncServiceScope check = provider.CreateAsyncScope();
+		OutboxClaim claim = await check.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(1000, TimeSpan.FromMinutes(5));
+		return claim.Events.Any(@event => @event.EventId == eventId);
+	}
+
+	private static IntegrationDeposited Deposit(Guid id, decimal amount) => new() { StreamId = id, Amount = amount };
+}
+
+public sealed class SqlServerDeliveryTests(SqlServerEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<SqlServerEventsFixture>;
+
+public sealed class PostgreSqlDeliveryTests(PostgreSqlEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<PostgreSqlEventsFixture>;
