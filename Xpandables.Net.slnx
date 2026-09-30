@@ -24,6 +24,9 @@
   <Project Path="System.Data.Benchmarks/System.Data.Benchmarks.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.Events.Benchmarks/System.Events.Benchmarks.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Data.Tests/System.Data.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>

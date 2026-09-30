@@ -147,3 +147,17 @@ capable model.
 
 - A new storage provider, a DB-side clock, or cross-version (10.0/10.1) rolling-deploy compatibility.
 - Changing metadata round-trip types (documented only).
+
+## Results
+
+BenchmarkDotNet v0.15.8, short job, `mcr.microsoft.com/dotnet/sdk:10.0` container (Linux Ubuntu 24.04.5, 12th Gen Intel
+Core i7-12650H, .NET SDK 10.0.401). Publish: `Subscribers` handlers of the event type plus as many of `IEvent`, and one DI
+consumer.
+
+| Benchmark | Before mean | Before allocated | After mean | After allocated |
+|---|---|---|---|---|
+| Publish (1) | 1.721 μs | 960 B | — | — |
+| Publish (5) | 1.986 μs | 1264 B | — | — |
+| Publish (20) | 3.081 μs | 2320 B | — | — |
+| Replay (1000 events) | 20.92 μs | 480 B | — | — |
+| Converter round trip | 1.668 μs | 1.18 KB | — | — |
