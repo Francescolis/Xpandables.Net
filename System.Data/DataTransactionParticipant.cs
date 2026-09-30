@@ -59,13 +59,20 @@ internal sealed class DataTransactionParticipant(DataTransaction outer) : IDataT
 	public void Rollback()
 	{
 		ThrowIfCompleted();
+		if (outer.IsCompleted)
+		{
+			throw new InvalidOperationException(
+				$"The outer transaction has already been {(outer.IsCommitted ? "committed" : "rolled back")}: the inner transaction cannot roll back.");
+		}
+
 		_isRolledBack = true;
 		outer.MarkRollbackOnly();
 	}
 
 	public void Dispose()
 	{
-		if (!IsCompleted)
+		// Once the outer transaction completed, it decided for this one.
+		if (!IsCompleted && !outer.IsCompleted)
 		{
 			_isRolledBack = true;
 			outer.MarkRollbackOnly();

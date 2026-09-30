@@ -39,6 +39,9 @@ public class MySqlDialect : SqlDialectDefinition
 	public override int MaxInClauseValues => 10000;
 
 	/// <inheritdoc/>
+	public override int MaxSavepointNameLength => 64;
+
+	/// <inheritdoc/>
 	public override int MaxParametersPerCommand => 65535;
 
 	/// <inheritdoc/>

@@ -68,6 +68,19 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 		return (int)command.ExecuteScalar();
 	}
 
+	[Fact] // D4: backlog M1 and M4
+	public async Task Ambient_HasAnActiveTransaction_AndRefusesASavepoint()
+	{
+		using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+		await using var connection = new SqlConnection(db.FullConnectionString);
+		await using var scope = new DataConnectionScope(connection, SqlDialect.SqlServer);
+		await using IDataTransaction transaction = await scope.BeginTransactionAsync();
+
+		Assert.True(scope.HasActiveTransaction);
+		NotSupportedException error = await Assert.ThrowsAsync<NotSupportedException>(() => scope.BeginSavepointAsync());
+		Assert.Contains("local transaction", error.Message, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task TransactionScope_AfterTheConnectionOpened_EnlistsIt()
 	{

@@ -94,6 +94,19 @@ public abstract class SqlDialectDefinition
 	/// </summary>
 	public virtual bool BindsParametersByPosition => false;
 
+	/// <summary>Gets the longest savepoint name the database accepts.</summary>
+	public virtual int MaxSavepointNameLength => int.MaxValue;
+
+	/// <summary>Gets the shared definition of <paramref name="dialect"/>.</summary>
+	internal static SqlDialectDefinition Of(SqlDialect dialect) => dialect switch
+	{
+		SqlDialect.SqlServer => SqlServer,
+		SqlDialect.PostgreSql => PostgreSql,
+		SqlDialect.MySql => MySql,
+		SqlDialect.Oracle => Oracle,
+		_ => Sqlite,
+	};
+
 	/// <summary>Quotes an identifier, escaping any quote character inside it so that the name cannot end early.</summary>
 	/// <param name="identifier">The unquoted identifier.</param>
 	/// <returns>The quoted identifier.</returns>

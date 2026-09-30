@@ -109,7 +109,7 @@ public sealed class DataSavepointTests
 		using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
 		await using IDataTransaction transaction = await scope.BeginTransactionAsync();
 
-		Assert.False(scope.HasActiveTransaction);
+		Assert.True(scope.HasActiveTransaction);                                  // D4 (M4): the ambient transaction counts
 		Assert.Throws<InvalidOperationException>(() => transaction.DbTransaction);
 		await transaction.CommitAsync();
 	}

@@ -146,7 +146,12 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public IDataTransaction? CurrentTransaction => _currentTransaction;
 
 	/// <inheritdoc />
-	public bool HasActiveTransaction => _currentTransaction is { IsCompleted: false };
+	/// <remarks>An ambient <see cref="Transactions.Transaction"/> the connection is enlisted in counts while it is active.</remarks>
+	public bool HasActiveTransaction =>
+		_currentTransaction is { IsCompleted: false }
+		|| (_enlistedIn is { } ambient
+			&& ambient.Equals(Transactions.Transaction.Current)
+			&& ambient.TransactionInformation.Status == Transactions.TransactionStatus.Active);
 
 	/// <inheritdoc />
 	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "The participant is returned: the caller owns it.")]
@@ -202,6 +207,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public async Task<IDataTransaction> BeginSavepointAsync(string? name = null, CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
+		if (Transactions.Transaction.Current is not null)
+		{
+			throw new NotSupportedException(
+				"A savepoint needs a local transaction: the connection is enlisted in an ambient System.Transactions transaction.");
+		}
 		if (_currentTransaction is not { IsCompleted: false } outer)
 		{
 			return await BeginTransactionAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -216,6 +226,11 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public IDataTransaction BeginSavepoint(string? name = null)
 	{
 		ThrowIfDisposed();
+		if (Transactions.Transaction.Current is not null)
+		{
+			throw new NotSupportedException(
+				"A savepoint needs a local transaction: the connection is enlisted in an ambient System.Transactions transaction.");
+		}
 		if (_currentTransaction is not { IsCompleted: false } outer)
 		{
 			return BeginTransaction();
@@ -239,9 +254,15 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			return $"xp_sp_{Interlocked.Increment(ref _savepointCount)}";
 		}
 
-		return name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
+		if (!(name.Length > 0 && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')))
+		{
+			throw new ArgumentException("A savepoint name contains only letters, digits and underscores, and does not start with a digit.", nameof(name));
+		}
+
+		int limit = SqlDialectDefinition.Of(Dialect).MaxSavepointNameLength;
+		return name.Length <= limit
 			? name
-			: throw new ArgumentException("A savepoint name contains only letters, digits and underscores, and does not start with a digit.", nameof(name));
+			: throw new ArgumentException($"A savepoint name has at most {limit} characters on {Dialect}.", nameof(name));
 	}
 
 	/// <inheritdoc />

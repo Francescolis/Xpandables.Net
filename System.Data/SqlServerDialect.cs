@@ -42,6 +42,9 @@ public class SqlServerDialect : SqlDialectDefinition
 	public override int MaxInClauseValues => 2000;
 
 	/// <inheritdoc/>
+	public override int MaxSavepointNameLength => 32;
+
+	/// <inheritdoc/>
 	public override string QuoteIdentifier(string identifier)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(identifier);

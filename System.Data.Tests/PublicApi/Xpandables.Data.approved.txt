@@ -1131,6 +1131,7 @@ namespace System.Data
         public override int MaxInClauseValues { get; }
         public override int MaxParametersPerCommand { get; }
         public override int MaxRowsPerInsert { get; }
+        public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override bool SelectsInsertedRowByKey { get; }
         public override string EscapeLikePattern(string value) { }
@@ -1170,6 +1171,7 @@ namespace System.Data
         public override int MaxInClauseValues { get; }
         public override int MaxParametersPerCommand { get; }
         public override int MaxRowsPerInsert { get; }
+        public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override string EscapeLikePattern(string value) { }
         public override string QuoteIdentifier(string identifier) { }
@@ -1211,6 +1213,7 @@ namespace System.Data
         public override int MaxInClauseValues { get; }
         public override int MaxParametersPerCommand { get; }
         public override int MaxRowsPerInsert { get; }
+        public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override string TrueLiteral { get; }
         public override string EscapeLikePattern(string value) { }
@@ -1286,6 +1289,7 @@ namespace System.Data
         public virtual int MaxInClauseValues { get; }
         public virtual int MaxParametersPerCommand { get; }
         public virtual int MaxRowsPerInsert { get; }
+        public virtual int MaxSavepointNameLength { get; }
         public abstract string ParameterPrefix { get; }
         public virtual bool SelectsInsertedRowByKey { get; }
         public virtual bool SupportsRightAndFullJoins { get; }
@@ -1419,6 +1423,7 @@ namespace System.Data
         public override bool LimitBeforeColumns { get; }
         public override string LimitKeyword { get; }
         public override int MaxInClauseValues { get; }
+        public override int MaxSavepointNameLength { get; }
         public override string ParameterPrefix { get; }
         public override string EscapeLikePattern(string value) { }
         public override string QuoteIdentifier(string identifier) { }

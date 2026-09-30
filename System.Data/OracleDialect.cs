@@ -40,6 +40,9 @@ public class OracleDialect : SqlDialectDefinition
 	public override int MaxInClauseValues => 1000;
 
 	/// <inheritdoc/>
+	public override int MaxSavepointNameLength => 128;
+
+	/// <inheritdoc/>
 	public override int MaxParametersPerCommand => 1000;
 
 	/// <inheritdoc/>

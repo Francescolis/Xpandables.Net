@@ -127,7 +127,16 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		ThrowIfCompleted();
 		if (IsRollbackOnly)
 		{
-			await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+			try
+			{
+				await RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				// The refusal is the reason; the failed rollback is its consequence.
+				throw new InvalidOperationException(RolledBackByInner().Message, exception);
+			}
+
 			throw RolledBackByInner();
 		}
 
@@ -143,7 +152,16 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		ThrowIfCompleted();
 		if (IsRollbackOnly)
 		{
-			Rollback();
+			try
+			{
+				Rollback();
+			}
+			catch (Exception exception)
+			{
+				// The refusal is the reason; the failed rollback is its consequence.
+				throw new InvalidOperationException(RolledBackByInner().Message, exception);
+			}
+
 			throw RolledBackByInner();
 		}
 
