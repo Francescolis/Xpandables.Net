@@ -7,10 +7,11 @@ public sealed class RestAttributeProviderTests
     [Fact]
     public void GetRestAttribute_WithDecoratedRequest_ReturnsAttribute()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
+        var serviceProvider = new TestServiceProvider();
         var request = new DecoratedRequest();
 
-        RestAttribute attribute = provider.GetRestAttribute(request);
+        RestAttribute attribute = provider.GetRestAttribute(request, serviceProvider);
 
         Assert.NotNull(attribute);
         Assert.Equal("/api/test", attribute.Path);
@@ -20,10 +21,11 @@ public sealed class RestAttributeProviderTests
     [Fact]
     public void GetRestAttribute_WithBuilderRequest_ReturnsBuiltAttribute()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
+        var serviceProvider = new TestServiceProvider();
         var request = new BuilderRequest();
 
-        RestAttribute attribute = provider.GetRestAttribute(request);
+        RestAttribute attribute = provider.GetRestAttribute(request, serviceProvider);
 
         Assert.NotNull(attribute);
         Assert.Equal("/built/path", attribute.Path);
@@ -34,10 +36,10 @@ public sealed class RestAttributeProviderTests
     public void GetRestAttribute_WithBuilderRequest_UsesServiceProvider()
     {
         var serviceProvider = new TestServiceProvider();
-        var provider = new RestAttributeProvider(serviceProvider);
+        var provider = new RestAttributeProvider();
         var request = new BuilderRequest();
 
-        provider.GetRestAttribute(request);
+        provider.GetRestAttribute(request, serviceProvider);
 
         Assert.True(serviceProvider.WasCalled);
     }
@@ -45,11 +47,12 @@ public sealed class RestAttributeProviderTests
     [Fact]
     public void GetRestAttribute_WithNonDecoratedNonBuilderRequest_Throws()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
+        var serviceProvider = new TestServiceProvider();
         var request = new UndecoratedRequest();
 
 		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => provider.GetRestAttribute(request));
+            () => provider.GetRestAttribute(request, serviceProvider));
 
         Assert.Contains(nameof(RestAttribute), exception.Message);
         Assert.Contains(nameof(IRestAttributeBuilder), exception.Message);
@@ -58,19 +61,20 @@ public sealed class RestAttributeProviderTests
     [Fact]
     public void GetRestAttribute_NullRequest_Throws()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
 
         Assert.Throws<ArgumentNullException>(
-            () => provider.GetRestAttribute(null!));
+            () => provider.GetRestAttribute(null!, new TestServiceProvider()));
     }
 
     [Fact]
     public void GetRestAttribute_WithInheritedAttribute_ReturnsAttribute()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
+        var serviceProvider = new TestServiceProvider();
         var request = new InheritedDecoratedRequest();
 
-        RestAttribute attribute = provider.GetRestAttribute(request);
+        RestAttribute attribute = provider.GetRestAttribute(request, serviceProvider);
 
         Assert.NotNull(attribute);
         Assert.Equal("/api/test", attribute.Path);
@@ -79,10 +83,11 @@ public sealed class RestAttributeProviderTests
     [Fact]
     public void GetRestAttribute_WithGetDecoratedRequest_ReturnsGetAttribute()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
+        var serviceProvider = new TestServiceProvider();
         var request = new GetDecoratedRequest();
 
-        RestAttribute attribute = provider.GetRestAttribute(request);
+        RestAttribute attribute = provider.GetRestAttribute(request, serviceProvider);
 
         Assert.NotNull(attribute);
         Assert.Equal(RestSettings.Method.GET, attribute.Method);
@@ -92,10 +97,11 @@ public sealed class RestAttributeProviderTests
     [Fact]
     public void GetRestAttribute_WithPostDecoratedRequest_ReturnsPostAttribute()
     {
-        var provider = new RestAttributeProvider(new TestServiceProvider());
+        var provider = new RestAttributeProvider();
+        var serviceProvider = new TestServiceProvider();
         var request = new PostDecoratedRequest();
 
-        RestAttribute attribute = provider.GetRestAttribute(request);
+        RestAttribute attribute = provider.GetRestAttribute(request, serviceProvider);
 
         Assert.NotNull(attribute);
         Assert.Equal(RestSettings.Method.POST, attribute.Method);

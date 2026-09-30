@@ -35,6 +35,10 @@ namespace System.Rests;
 /// <param name="responseBuilder">The builder responsible for constructing HTTP responses from the received response context.</param>
 /// <param name="httpClient">The HttpClient instance used to send HTTP requests and receive responses.</param>
 /// <param name="attributeProvider">The provider that supplies REST attributes for the request, influencing how the request is constructed.</param>
+/// <param name="serviceProvider">The services of the caller: the scope that resolved the client (the container passes it).
+/// Attribute builders, the path, authentication and headers factories of a built request, composers, interceptors and
+/// deserializers resolve from it, so that what they read (the current user's token, a tenant) is the caller's, never the
+/// root's nor another caller's.</param>
 /// <param name="options">Optional settings for configuring the RestClient's behavior, such as request timeouts.</param>
 /// <param name="logger">An optional logger for logging information, warnings, and errors during request processing.</param>
 public partial class RestClient(
@@ -42,11 +46,13 @@ public partial class RestClient(
 	IRestResponseFactory responseBuilder,
 	HttpClient httpClient,
 	IRestAttributeProvider attributeProvider,
+	IServiceProvider serviceProvider,
 	IOptions<RestClientOptions>? options = null,
 	ILogger<RestClient>? logger = null) : IRestClient
 {
 	private readonly IRestAttributeProvider _attributeProvider = attributeProvider;
 	private readonly RestClientOptions _options = options?.Value ?? new RestClientOptions();
+	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
 	// RestClientOptions.EnableLogging was never read, so the client logged regardless of it. Resolving
 	// to the null logger when disabled makes the setting real without threading a check through every
@@ -66,6 +72,12 @@ public partial class RestClient(
 	{
 		ArgumentNullException.ThrowIfNull(request);
 
+		// A request from RestRequestBuilder is shared and immutable; the values its factories compute
+		// belong to this send only, so it is replaced by its per-send snapshot.
+		IRestRequest sendRequest = request is RequestBuilders.RestRequestDefinition definition
+			? definition.Resolve(_serviceProvider)
+			: request;
+
 		// Create a linked cancellation token with timeout.
 		// Not a 'using': a streaming response transfers this source to the caller, because its token
 		// is handed to a lazy enumerable that is consumed long after this method returns. Disposing it
@@ -77,14 +89,15 @@ public partial class RestClient(
 			timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeoutCts.CancelAfter(_options.Timeout);
 
-			RestAttribute attribute = _attributeProvider.GetRestAttribute(request);
+			RestAttribute attribute = _attributeProvider.GetRestAttribute(sendRequest, _serviceProvider);
 
 			RestRequestContext requestContext = new()
 			{
 				Attribute = attribute,
 				Message = new(),
-				Request = request,
-				IsAborted = false
+				Request = sendRequest,
+				IsAborted = false,
+				Services = _serviceProvider
 			};
 
 			using RestRequest restRequest = await requestBuilder
@@ -98,8 +111,7 @@ public partial class RestClient(
 				{
 					Version = httpClient.DefaultRequestVersion,
 					Result = Result.Failure(HttpStatusCode.RequestTimeout)
-						.WithException(new OperationCanceledException("Request was aborted by a request interceptor."))
-						.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
+						.WithException(new OperationCanceledException("Request was aborted by a request interceptor.")),
 				};
 			}
 
@@ -119,7 +131,7 @@ public partial class RestClient(
 				}
 			}
 
-			bool isStreaming = request is IRestRequestStream or IRestRequestStreamPaged;
+			bool isStreaming = sendRequest is IRestRequestStream or IRestRequestStreamPaged;
 
 			// Do not use 'using' here: streaming requests (IRestRequestStream,
 			// IRestRequestStreamPaged) return lazy enumerables that read from the
@@ -143,8 +155,9 @@ public partial class RestClient(
 				RestResponseContext responseContext = new()
 				{
 					Message = response,
-					Request = request,
-					IsAborted = requestContext.IsAborted
+					Request = sendRequest,
+					IsAborted = requestContext.IsAborted,
+					Services = _serviceProvider
 				};
 
 				RestResponse restResponse = await responseBuilder
@@ -204,8 +217,7 @@ public partial class RestClient(
 			{
 				Version = httpClient.DefaultRequestVersion,
 				Result = Result.Failure(HttpStatusCode.RequestTimeout)
-					.WithException(new TimeoutException($"Request timed out after {_options.Timeout}."))
-					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection()),
+					.WithException(new TimeoutException($"Request timed out after {_options.Timeout}.")),
 			};
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -221,9 +233,11 @@ public partial class RestClient(
 			return new RestResponse
 			{
 				Version = httpClient.DefaultRequestVersion,
+				// No request headers here: HttpClient.DefaultRequestHeaders typically holds the
+				// Authorization header, and a Result's headers can be written to an HTTP response
+				// (ResultHeaderWriter) - the caller's credentials would reach whoever reads it.
 				Result = Result.Failure(exception.GetHttpStatusCode())
 					.WithException(exception)
-					.WithHeaders(httpClient.DefaultRequestHeaders.ToElementCollection())
 			};
 		}
 		finally

@@ -17,6 +17,7 @@
 
 using System.Net;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -41,6 +42,18 @@ public sealed partial class RestResponseFactory(
 {
 	private readonly ILogger<RestResponseFactory> _logger = logger ?? NullLogger<RestResponseFactory>.Instance;
 	private readonly IRestResponseInterceptor[] _responseInterceptors = [.. (responseInterceptors ?? []).OrderBy(i => i.Order)];
+	private readonly IServiceProvider? _services;
+
+	/// <summary>
+	/// Initializes the factory registered by <c>AddXRestResponseFactory()</c>: composers and interceptors
+	/// are resolved for each response, from the caller's services, or from <paramref name="services"/>
+	/// when the response context carries none.
+	/// </summary>
+	/// <remarks>Nothing request-dependent is captured: this factory is a singleton, and a transient or
+	/// scoped interceptor held in it would be shared by every caller.</remarks>
+	internal RestResponseFactory(IServiceProvider services, ILogger<RestResponseFactory>? logger)
+		: this([], responseInterceptors: null, logger) =>
+		_services = services;
 
 	/// <inheritdoc />
 	public async ValueTask<RestResponse> CreateResponseAsync(
@@ -54,8 +67,11 @@ public sealed partial class RestResponseFactory(
 			return RestResponse.Empty;
 		}
 
+		// From the caller's services when available, for the same reason as the interceptors below.
+		IServiceProvider? services = context.Services ?? _services;
+		IEnumerable<IRestResponseComposer> available = services?.GetServices<IRestResponseComposer>() ?? composers;
 		IRestResponseComposer composer =
-			composers.FirstOrDefault(c => c.CanCompose(context))
+			available.FirstOrDefault(c => c.CanCompose(context))
 			?? throw new InvalidOperationException(
 				$"{nameof(CreateResponseAsync)}: No composer found for the provided context.");
 
@@ -84,7 +100,13 @@ public sealed partial class RestResponseFactory(
 		CancellationToken cancellationToken)
 	{
 		RestResponse currentResponse = response;
-		foreach (IRestResponseInterceptor interceptor in _responseInterceptors)
+		// Interceptors are registered as transient and may hold per-caller state: resolved for this
+		// response from the caller's services, never captured once in this singleton.
+		IRestResponseInterceptor[] interceptors = (context.Services ?? _services) is { } services
+			? [.. services.GetServices<IRestResponseInterceptor>().OrderBy(i => i.Order)]
+			: _responseInterceptors;
+
+		foreach (IRestResponseInterceptor interceptor in interceptors)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 

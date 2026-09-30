@@ -38,4 +38,13 @@ public class RestResponseContext
 	/// request. This can be useful for handling cleanup or alternative logic when an operation is
 	/// interrupted.</remarks>
 	public required bool IsAborted { get; init; }
+
+	/// <summary>
+	/// Gets the services of the caller — the scope that resolved the client — or <see langword="null"/>
+	/// when the client was constructed without them.
+	/// </summary>
+	/// <remarks>Composers, interceptors and deserializers are resolved from these services for each
+	/// response, so that a component registered as scoped or transient sees the caller's scope rather
+	/// than the root and is never shared between callers.</remarks>
+	public IServiceProvider? Services { get; init; }
 }

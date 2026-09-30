@@ -46,4 +46,13 @@ public sealed class RestRequestContext
 	/// property can be used to check the current state of the operation and may affect subsequent processing or state
 	/// management.</remarks>
 	public required bool IsAborted { get; set; }
+
+	/// <summary>
+	/// Gets the services of the caller — the scope that resolved the client — or <see langword="null"/>
+	/// when the client was constructed without them.
+	/// </summary>
+	/// <remarks>Composers and interceptors are resolved from these services for each request, so that a
+	/// component registered as scoped or transient sees the caller's scope rather than the root and is
+	/// never shared between callers.</remarks>
+	public IServiceProvider? Services { get; init; }
 }

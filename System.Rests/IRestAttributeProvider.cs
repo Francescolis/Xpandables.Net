@@ -17,18 +17,21 @@
 namespace System.Rests;
 
 /// <summary>
-/// Provides a method to retrieve a RestAttribute based on a given IRestRequest. 
+/// Provides a method to retrieve a RestAttribute based on a given IRestRequest.
 /// This allows for the customization of REST attributes.
 /// </summary>
 public interface IRestAttributeProvider
 {
     /// <summary>
-    /// Retrieves the RestAttribute associated with a specific REST request.
+    /// Retrieves the RestAttribute associated with a specific REST request, built against the services of the caller.
     /// </summary>
-    /// <param name="request">The input represents a REST request for which the attribute is being retrieved.</param>
+    /// <param name="request">The REST request for which the attribute is being retrieved.</param>
+    /// <param name="serviceProvider">The services of the caller — the scope that resolved the client — passed to
+    /// <see cref="IRestAttributeBuilder.Build(IServiceProvider)"/>, so that a builder reading the current user or tenant
+    /// sees the caller's scope rather than the root.</param>
     /// <returns>Returns the corresponding RestAttribute for the provided request.</returns>
-    /// <exception cref="ArgumentNullException">Thrown when the request is null.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the request is not decorated with RestAttribute or 
-    /// does not implement IRestAttributeBuilder.</exception>
-    RestAttribute GetRestAttribute(IRestRequest request);
+    /// <exception cref="ArgumentNullException">Thrown when the request or the service provider is null.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the request does not implement IRestAttributeBuilder
+    /// (generated from its RestAttribute, or written by hand).</exception>
+    RestAttribute GetRestAttribute(IRestRequest request, IServiceProvider serviceProvider);
 }

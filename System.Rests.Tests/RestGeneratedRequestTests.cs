@@ -8,13 +8,14 @@ namespace System.Rests.Tests;
 /// </summary>
 public sealed partial class RestGeneratedRequestTests
 {
-	private static readonly RestAttributeProvider Provider = new(new ServiceCollection().BuildServiceProvider());
+	private static readonly RestAttributeProvider Provider = new();
+	private static readonly IServiceProvider Services = new ServiceCollection().BuildServiceProvider();
 
 	[Fact]
 	public void AttributedRequest_BuildsItsAttributeEachTime()
 	{
-		RestAttribute first = Provider.GetRestAttribute(new ItemRequest());
-		RestAttribute second = Provider.GetRestAttribute(new ItemRequest());
+		RestAttribute first = Provider.GetRestAttribute(new ItemRequest(), Services);
+		RestAttribute second = Provider.GetRestAttribute(new ItemRequest(), Services);
 
 		Assert.IsType<RestGetAttribute>(first);
 		Assert.Equal("/items/{id}", first.Path);
@@ -24,12 +25,12 @@ public sealed partial class RestGeneratedRequestTests
 
 	[Fact] // Review Focus 2
 	public void GenericRequest_BuildsTheAttributeOfItsDeclaration() =>
-		Assert.Equal("/page", Provider.GetRestAttribute(new PageRequest<int>()).Path);
+		Assert.Equal("/page", Provider.GetRestAttribute(new PageRequest<int>(), Services).Path);
 
 	[Fact]
 	public void RequestWithoutAttributeOrBuilder_MessageNamesPartialAndXrr005()
 	{
-		InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Provider.GetRestAttribute(new UndecoratedRequest()));
+		InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => Provider.GetRestAttribute(new UndecoratedRequest(), Services));
 
 		Assert.Contains("UndecoratedRequest", error.Message, StringComparison.Ordinal);
 		Assert.Contains("partial", error.Message, StringComparison.Ordinal);

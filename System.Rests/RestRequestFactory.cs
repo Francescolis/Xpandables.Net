@@ -18,6 +18,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.Http.Headers;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,6 +44,18 @@ public sealed partial class RestRequestFactory(
 {
 	private readonly IRestRequestInterceptor[] _requestInterceptors = [.. (requestInterceptors ?? []).OrderBy(i => i.Order)];
 	private readonly ILogger<RestRequestFactory> _logger = logger ?? NullLogger<RestRequestFactory>.Instance;
+	private readonly IServiceProvider? _services;
+
+	/// <summary>
+	/// Initializes the factory registered by <c>AddXRestRequestFactory()</c>: composers and interceptors
+	/// are resolved for each request, from the caller's services, or from <paramref name="services"/>
+	/// when the request context carries none.
+	/// </summary>
+	/// <remarks>Nothing request-dependent is captured: this factory is a singleton, and a transient or
+	/// scoped interceptor held in it would be shared by every caller.</remarks>
+	internal RestRequestFactory(IServiceProvider services, ILogger<RestRequestFactory>? logger)
+		: this([], logger, requestInterceptors: null) =>
+		_services = services;
 
 	/// <inheritdoc />
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
@@ -58,7 +71,11 @@ public sealed partial class RestRequestFactory(
 			return RestRequest.Empty;
 		}
 
-		IRestRequestComposer[] requestComposers = [.. composers.Where(c => c.CanCompose(context)).OrderBy(c => c.Order)];
+		// From the caller's services when available: composers may be registered as scoped or
+		// transient, and capturing them in this singleton would share one instance between callers.
+		IServiceProvider? services = context.Services ?? _services;
+		IEnumerable<IRestRequestComposer> available = services?.GetServices<IRestRequestComposer>() ?? composers;
+		IRestRequestComposer[] requestComposers = [.. available.Where(c => c.CanCompose(context)).OrderBy(c => c.Order)];
 
 		if (requestComposers.Length == 0)
 		{
@@ -149,7 +166,13 @@ public sealed partial class RestRequestFactory(
 		 RestRequestContext context,
 		 CancellationToken cancellationToken)
 	{
-		foreach (IRestRequestInterceptor interceptor in _requestInterceptors)
+		// Interceptors are registered as transient and may hold per-caller state: resolved for this
+		// request from the caller's services, never captured once in this singleton.
+		IRestRequestInterceptor[] interceptors = (context.Services ?? _services) is { } services
+			? [.. services.GetServices<IRestRequestInterceptor>().OrderBy(i => i.Order)]
+			: _requestInterceptors;
+
+		foreach (IRestRequestInterceptor interceptor in interceptors)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 

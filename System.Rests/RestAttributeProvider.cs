@@ -14,33 +14,20 @@
  * limitations under the License.
  *
 ********************************************************************************/
-
 namespace System.Rests;
 
 /// <summary>
-/// Provides a mechanism for retrieving the associated RestAttribute for a given REST request, using either attribute
-/// decoration or a custom builder implementation.
+/// Retrieves the <see cref="RestAttribute"/> of a request through its <see cref="IRestAttributeBuilder"/>: the one the
+/// RestRequestGenerator implements from the request's attribute, or one written by hand. Nothing is read by reflection.
 /// </summary>
-/// <remarks>This class supports both requests decorated with RestAttribute and requests that implement
-/// IRestAttributeBuilder for dynamic attribute construction. It is typically used to centralize attribute resolution
-/// logic in REST client frameworks.</remarks>
-/// <param name="serviceProvider">The service provider used to resolve dependencies when building RestAttribute instances.</param>
-public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IRestAttributeProvider
+/// <remarks>Stateless: the services a builder resolves from are the caller's, passed with each call.</remarks>
+public sealed class RestAttributeProvider : IRestAttributeProvider
 {
-    /// <summary>
-    /// Retrieves the associated RestAttribute for the specified REST request.
-    /// </summary>
-    /// <remarks>If the request implements IRestAttributeBuilder, the RestAttribute is obtained by invoking
-    /// its Build method. Otherwise, the method attempts to retrieve a RestAttribute applied to the request's type. This
-    /// method requires that every request either implements IRestAttributeBuilder or is decorated with a
-    /// RestAttribute.</remarks>
-    /// <param name="request">The REST request for which to obtain the associated RestAttribute. Cannot be null.</param>
-    /// <returns>The RestAttribute associated with the request, either by building it using IRestAttributeBuilder or by
-    /// retrieving it from the request's type. Never returns null.</returns>
-    /// <exception cref="InvalidOperationException">Thrown if the request is not decorated with a RestAttribute and does not implement IRestAttributeBuilder.</exception>
-    public RestAttribute GetRestAttribute(IRestRequest request)
+    /// <inheritdoc/>
+    public RestAttribute GetRestAttribute(IRestRequest request, IServiceProvider serviceProvider)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(serviceProvider);
 
         return request is IRestAttributeBuilder builder
             ? builder.Build(serviceProvider)
