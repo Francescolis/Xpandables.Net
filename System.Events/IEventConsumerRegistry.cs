@@ -98,8 +98,12 @@ public sealed class StaticEventConsumerRegistry(IServiceProvider serviceProvider
 	/// the event type's interfaces by reflection.
 	/// </summary>
 	internal static IEventConsumerWrapper[] ResolveWrappers(IReadOnlyDictionary<Type, IEventConsumerWrapper> wrappers, Type eventType) =>
-		[.. wrappers.Values
-			.Where(wrapper => wrapper.EventType.IsAssignableFrom(eventType))
+		InDispatchOrder(wrappers.Values.Where(wrapper => wrapper.EventType.IsAssignableFrom(eventType)), eventType);
+
+	// The consumers of the event's own type first, then of its base types (most derived first), then of its interfaces;
+	// stable, so wrappers of one rank keep their order.
+	internal static IEventConsumerWrapper[] InDispatchOrder(IEnumerable<IEventConsumerWrapper> wrappers, Type eventType) =>
+		[.. wrappers
 			.OrderBy(wrapper => wrapper.EventType == eventType ? 0 : wrapper.EventType.IsInterface ? 2 : 1)
 			.ThenByDescending(wrapper => Depth(wrapper.EventType))];
 
@@ -225,7 +229,9 @@ public sealed class CompositeEventConsumerRegistry(
 		IReadOnlyList<IEventConsumerWrapper> dynamic = dynamicRegistry.GetWrappers(eventType);
 		IEventConsumerWrapper[] wrappers = dynamic.Count == 0
 			? [.. staticRegistry.GetWrappers(eventType)]
-			: [.. dynamic, .. staticRegistry.GetWrappers(eventType).Where(wrapper => !dynamic.Any(d => d.EventType == wrapper.EventType))];
+			: StaticEventConsumerRegistry.InDispatchOrder(
+				[.. dynamic, .. staticRegistry.GetWrappers(eventType).Where(wrapper => !dynamic.Any(d => d.EventType == wrapper.EventType))],
+				eventType);
 		_merged[eventType] = new Merged(version, wrappers);
 		return wrappers;
 	}

@@ -189,6 +189,21 @@ public sealed class EventConsumerRegistryTests
         }
     }
 
+    [Fact]
+    public void Composite_OrdersMostDerivedFirst_AcrossBothRegistries()
+    {
+        ServiceProvider provider = new ServiceCollection()
+            .AddSingleton<IEventConsumerWrapper>(new TestWrapper<RegistryDerivedEvent>())
+            .BuildServiceProvider();
+        var dynamicRegistry = new DynamicEventConsumerRegistry();
+        dynamicRegistry.Register<RegistryBaseEvent>([]);
+        var sut = new CompositeEventConsumerRegistry(new StaticEventConsumerRegistry(provider), dynamicRegistry);
+
+        Type[] order = [.. sut.GetWrappers(typeof(RegistryDerivedEvent)).Select(wrapper => wrapper.EventType)];
+
+        Assert.Equal([typeof(RegistryDerivedEvent), typeof(RegistryBaseEvent)], order);
+    }
+
     private record RegistryBaseEvent : EventBase;
     private sealed record RegistryDerivedEvent : RegistryBaseEvent;
     private sealed record TestEvent : EventBase;
