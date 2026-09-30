@@ -25,6 +25,8 @@ namespace System.Data;
 /// </summary>
 internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataTransaction
 {
+	// The owner's callbacks registered after the savepoint was set belong to work its rollback undoes.
+	private readonly int _callbackMark = owner.CallbackMark;
 	private bool _isCommitted;
 	private bool _isRolledBack;
 
@@ -57,6 +59,7 @@ internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataT
 		ThrowIfCompleted();
 		await owner.DbTransaction.RollbackAsync(name, cancellationToken).ConfigureAwait(false);
 		_isRolledBack = true;
+		owner.DropCallbacksFrom(_callbackMark);
 	}
 
 	public void Rollback()
@@ -64,10 +67,11 @@ internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataT
 		ThrowIfCompleted();
 		owner.DbTransaction.Rollback(name);
 		_isRolledBack = true;
+		owner.DropCallbacksFrom(_callbackMark);
 	}
 
-	// The savepoint's work commits with its transaction unless the savepoint is rolled back first (released or left
-	// open, it commits): the callback waits for the owner's commit and is skipped if that happened.
+	// The savepoint's work commits with its transaction (released or left open) unless a rollback to this savepoint, or
+	// to an enclosing one, undoes it first: that rollback drops the callback from the owner.
 	public void OnCommitted(Action callback)
 	{
 		ArgumentNullException.ThrowIfNull(callback);
@@ -76,13 +80,7 @@ internal sealed class DataSavepoint(DataTransaction owner, string name) : IDataT
 			throw new InvalidOperationException($"The savepoint '{name}' has been rolled back: its work will not be committed.");
 		}
 
-		owner.OnCommitted(() =>
-		{
-			if (!_isRolledBack)
-			{
-				callback();
-			}
-		});
+		owner.OnCommitted(callback);
 	}
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",

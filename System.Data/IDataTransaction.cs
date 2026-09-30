@@ -119,8 +119,11 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// or, for a transaction joined to another, a savepoint or an ambient <see cref="Transactions.Transaction"/>, after
     /// the outermost commit. It never runs when that work is rolled back.
     /// </summary>
-    /// <remarks>Registered on a committed transaction, the callback runs at once. Callbacks run in registration order;
-    /// one that throws neither fails the commit nor stops the others (its failure is traced).</remarks>
+    /// <remarks>Registered once the outermost transaction has committed, the callback runs at once; a joined or ambient
+    /// handle that reports <see cref="IsCommitted"/> still waits for the outermost commit. Callbacks run synchronously on
+    /// the committing thread, in registration order (an ambient transaction may report its outcome on another thread); one
+    /// that throws neither fails the commit nor stops the others (its failure is traced). A rollback to a savepoint drops
+    /// the callbacks registered after that savepoint was set.</remarks>
     /// <param name="callback">The action to run after the commit.</param>
     /// <exception cref="ArgumentNullException"><paramref name="callback"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">The transaction has been rolled back.</exception>

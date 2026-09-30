@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 
 namespace System.Events.Tests;
 
-/// <summary>AggregateStore's transaction: an uncancellable rollback, and no scheduler signal inside an outer transaction.</summary>
+/// <summary>AggregateStore's transaction: an uncancellable rollback, and the scheduler signal after the outermost commit.</summary>
 public sealed class AggregateStoreTransactionTests
 {
 	[Fact]

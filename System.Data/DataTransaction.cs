@@ -87,6 +87,18 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 		}
 	}
 
+	/// <summary>Gets how many callbacks are registered: a savepoint set now undoes those registered after it.</summary>
+	internal int CallbackMark => _committedCallbacks?.Count ?? 0;
+
+	/// <summary>Drops the callbacks registered after <paramref name="mark"/>: their work was rolled back to a savepoint.</summary>
+	internal void DropCallbacksFrom(int mark)
+	{
+		if (_committedCallbacks is { } callbacks && callbacks.Count > mark)
+		{
+			callbacks.RemoveRange(mark, callbacks.Count - mark);
+		}
+	}
+
 	/// <summary>Runs a callback of a committed transaction: its failure is traced, never thrown to the committer.</summary>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
 		Justification = "The transaction is committed: a failing callback must not report the commit as failed.")]

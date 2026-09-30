@@ -159,6 +159,28 @@ public sealed class DataTransactionCommittedTests
 	}
 
 	[Fact]
+	public async Task EnclosingSavepointRollback_DropsTheCallbacksOfTheWorkItUndid()
+	{
+		await using SqliteDb db = await CreateAsync();
+		int kept = 0;
+		int undone = 0;
+
+		await using IDataTransaction outer = await db.Scope.BeginTransactionAsync();
+		outer.OnCommitted(() => kept++);                                 // before the savepoint: not undone by it
+		IDataTransaction a = await db.Scope.BeginSavepointAsync("a");
+		IDataTransaction b = await db.Scope.BeginSavepointAsync("b");
+		b.OnCommitted(() => undone++);
+		await b.CommitAsync();                                           // released into a
+		outer.OnCommitted(() => undone++);                               // registered after a was set
+		await a.RollbackAsync();                                         // undoes b's work too
+
+		await outer.CommitAsync();
+
+		Assert.Equal(1, kept);
+		Assert.Equal(0, undone);
+	}
+
+	[Fact]
 	public async Task Savepoint_LeftOpen_CommitsWithTheOuter_AndItsCallbackRuns()
 	{
 		await using SqliteDb db = await CreateAsync();
