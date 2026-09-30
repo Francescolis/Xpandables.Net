@@ -240,6 +240,10 @@ public class DataRepository<TData>(
 		bool readerOpen = false;
 		long total = -1;
 
+		// Settled when the open page's first row gives the total, or when its reader closes (an empty or failed page):
+		// a pagination request made while the page opens waits for it rather than answering "unknown".
+		TaskCompletionSource totalSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 		async Task EnsureTotalAsync(CancellationToken token)
 		{
 			if (Interlocked.Read(ref total) < 0)
@@ -268,6 +272,7 @@ public class DataRepository<TData>(
 					await EnsureTotalAsync(token).ConfigureAwait(false);
 				}
 
+				totalSettled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 				readerOpen = true;
 			}
 			finally
@@ -285,6 +290,7 @@ public class DataRepository<TData>(
 						if (totalInRow && Interlocked.Read(ref total) < 0)
 						{
 							_ = Interlocked.Exchange(ref total, Convert.ToInt64(reader.GetValue(reader.FieldCount - 1), CultureInfo.InvariantCulture));
+							_ = totalSettled.TrySetResult();
 						}
 
 						return _sqlMapper.MapToResult(query, reader, selectResult.ProjectionLayout);
@@ -301,6 +307,7 @@ public class DataRepository<TData>(
 				try
 				{
 					readerOpen = false;
+					_ = totalSettled.TrySetResult();
 				}
 				finally
 				{
@@ -327,23 +334,46 @@ public class DataRepository<TData>(
 			ReadPagedAsync(cancellationToken),
 			async ct =>
 			{
+				Task? settled = null;
 				await commandGate.WaitAsync(ct).ConfigureAwait(false);
 				try
 				{
-					// Before enumeration nothing streams: count. While the page streams, its first row has the total;
-					// before that row the total is unknown, which Pagination models.
+					// Before enumeration nothing streams: count. While the page streams, its first row has the total.
 					if (!readerOpen)
 					{
 						await EnsureTotalAsync(ct).ConfigureAwait(false);
 					}
-
-					long known = Interlocked.Read(ref total);
-					return Pagination.FromSkipTake(query.Skip, query.Take, known < 0 ? null : known);
+					else if (totalInRow && Interlocked.Read(ref total) < 0)
+					{
+						settled = totalSettled.Task;
+					}
 				}
 				finally
 				{
 					_ = commandGate.Release();
 				}
+
+				if (settled is not null)
+				{
+					// Outside the gate: the page's own loop reads its first row without it.
+					await settled.WaitAsync(ct).ConfigureAwait(false);
+					if (Interlocked.Read(ref total) < 0)
+					{
+						// The page closed without a row (empty or failed): count.
+						await commandGate.WaitAsync(ct).ConfigureAwait(false);
+						try
+						{
+							await EnsureTotalAsync(ct).ConfigureAwait(false);
+						}
+						finally
+						{
+							_ = commandGate.Release();
+						}
+					}
+				}
+
+				long known = Interlocked.Read(ref total);
+				return Pagination.FromSkipTake(query.Skip, query.Take, known < 0 ? null : known);
 			});
 	}
 
