@@ -96,7 +96,6 @@ CREATE TABLE IF NOT EXISTS "{{schema}}"."{{eventSnapshot}}" (
     "Sequence" BIGSERIAL NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamId" ON "{{schema}}"."{{eventDomain}}" ("StreamId");
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamId_StreamVersion_Unique" ON "{{schema}}"."{{eventDomain}}" ("StreamId", "StreamVersion");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{schema}}"."{{eventDomain}}" ("StreamName");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{schema}}"."{{eventDomain}}" ("Sequence");
@@ -104,14 +103,14 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{schema}}"."{{even
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{schema}}"."{{eventInbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{schema}}"."{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{schema}}"."{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
-CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Status_NextAttemptOn" ON "{{schema}}"."{{eventInbox}}" ("Status", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Sequence" ON "{{schema}}"."{{eventInbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{schema}}"."{{eventOutbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{schema}}"."{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{schema}}"."{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
-CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Status_NextAttemptOn" ON "{{schema}}"."{{eventOutbox}}" ("Status", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{schema}}"."{{eventOutbox}}" ("Sequence");
+
+CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{schema}}"."{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
 """;
 
 	/// <inheritdoc />

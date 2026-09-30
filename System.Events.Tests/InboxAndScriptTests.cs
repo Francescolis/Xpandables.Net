@@ -1,6 +1,7 @@
 ﻿using System.Events.Data.Scripts;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
+using System.Text.RegularExpressions;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,4 +103,35 @@ public sealed class InboxAndScriptTests : IDisposable
 	[Fact]
 	public void SqliteScript_KeysTheInboxPerConsumer() =>
 		Assert.Contains("PRIMARY KEY (\"KeyId\", \"Consumer\")", new SqliteEventTableScripts().GetCreateAllTablesScript(), StringComparison.Ordinal);
+
+	[Theory]
+	[InlineData("SqlServer")]
+	[InlineData("PostgreSql")]
+	[InlineData("Sqlite")]
+	public void Scripts_IndexTheSnapshotsAndDropTheRedundantIndexes(string dialect)
+	{
+		string script = dialect switch
+		{
+			"SqlServer" => new SqlServerEventTableScripts().GetCreateAllTablesScript(),
+			"PostgreSql" => new PostgreSqlEventTableScripts().GetCreateAllTablesScript(),
+			_ => new SqliteEventTableScripts().GetCreateAllTablesScript(),
+		};
+		string normalized = script.Replace("\"", "]", StringComparison.Ordinal);
+
+		Assert.Contains("IX_EventSnapshot_OwnerId_Sequence", script, StringComparison.Ordinal);
+		Assert.DoesNotContain("IX_EventDomain_StreamId]", normalized, StringComparison.Ordinal);
+		Assert.DoesNotContain("_Status_NextAttemptOn", script, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void SqlServerScript_ClustersOnSequence()
+	{
+		string script = new SqlServerEventTableScripts().GetCreateAllTablesScript();
+
+		Assert.Equal(3, Regex.Count(script, @"\[KeyId\] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY NONCLUSTERED"));
+		foreach (string table in new[] { "EventDomain", "EventInbox", "EventOutbox", "EventSnapshot" })
+		{
+			Assert.Contains($"CREATE UNIQUE CLUSTERED INDEX [IX_{table}_Sequence] ON [Event].[{table}] ([Sequence])", script, StringComparison.Ordinal);
+		}
+	}
 }

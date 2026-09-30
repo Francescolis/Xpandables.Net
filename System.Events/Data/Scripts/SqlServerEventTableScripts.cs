@@ -33,7 +33,7 @@ IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{{schema}}')
 
 IF OBJECT_ID('[{{schema}}].[{{eventDomain}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventDomain}}] (
-    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY NONCLUSTERED,
     [StreamId] UNIQUEIDENTIFIER NOT NULL,
     [StreamVersion] BIGINT NOT NULL,
     [StreamName] NVARCHAR(500) NOT NULL,
@@ -69,7 +69,7 @@ CREATE TABLE [{{schema}}].[{{eventInbox}}] (
 
 IF OBJECT_ID('[{{schema}}].[{{eventOutbox}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
-    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY NONCLUSTERED,
     [ErrorMessage] NVARCHAR(MAX) NULL,
     [AttemptCount] INT NOT NULL CONSTRAINT DF_{{eventOutbox}}_AttemptCount DEFAULT 0,
     [NextAttemptOn] DATETIME2 NULL,
@@ -87,7 +87,7 @@ CREATE TABLE [{{schema}}].[{{eventOutbox}}] (
 
 IF OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]', 'U') IS NULL
 CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
-    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY NONCLUSTERED,
     [OwnerId] UNIQUEIDENTIFIER NOT NULL,
     [StreamVersion] BIGINT NOT NULL DEFAULT 0,
     [Status] NVARCHAR(255) NOT NULL,
@@ -101,14 +101,12 @@ CREATE TABLE [{{schema}}].[{{eventSnapshot}}] (
     [Sequence] BIGINT IDENTITY(1,1) NOT NULL
 );
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_StreamId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
-    CREATE INDEX [IX_{{eventDomain}}_StreamId] ON [{{schema}}].[{{eventDomain}}] ([StreamId]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_StreamId_StreamVersion_Unique' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     CREATE UNIQUE INDEX [IX_{{eventDomain}}_StreamId_StreamVersion_Unique] ON [{{schema}}].[{{eventDomain}}] ([StreamId], [StreamVersion]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_StreamName' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
     CREATE INDEX [IX_{{eventDomain}}_StreamName] ON [{{schema}}].[{{eventDomain}}] ([StreamName]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventDomain}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventDomain}}]'))
-    CREATE INDEX [IX_{{eventDomain}}_Sequence] ON [{{schema}}].[{{eventDomain}}] ([Sequence]);
+    CREATE UNIQUE CLUSTERED INDEX [IX_{{eventDomain}}_Sequence] ON [{{schema}}].[{{eventDomain}}] ([Sequence]);
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_ClaimId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_ClaimId] ON [{{schema}}].[{{eventInbox}}] ([ClaimId]);
@@ -116,10 +114,8 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Process
     CREATE INDEX [IX_{{eventInbox}}_Processing] ON [{{schema}}].[{{eventInbox}}] ([Status], [NextAttemptOn], [Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Retry' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
     CREATE INDEX [IX_{{eventInbox}}_Retry] ON [{{schema}}].[{{eventInbox}}] ([Status], [AttemptCount], [NextAttemptOn]);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Status_NextAttemptOn' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
-    CREATE INDEX [IX_{{eventInbox}}_Status_NextAttemptOn] ON [{{schema}}].[{{eventInbox}}] ([Status], [NextAttemptOn]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventInbox}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventInbox}}]'))
-    CREATE INDEX [IX_{{eventInbox}}_Sequence] ON [{{schema}}].[{{eventInbox}}] ([Sequence]);
+    CREATE UNIQUE CLUSTERED INDEX [IX_{{eventInbox}}_Sequence] ON [{{schema}}].[{{eventInbox}}] ([Sequence]);
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_ClaimId' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE INDEX [IX_{{eventOutbox}}_ClaimId] ON [{{schema}}].[{{eventOutbox}}] ([ClaimId]);
@@ -127,10 +123,13 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Proces
     CREATE INDEX [IX_{{eventOutbox}}_Processing] ON [{{schema}}].[{{eventOutbox}}] ([Status], [NextAttemptOn], [Sequence]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Retry' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
     CREATE INDEX [IX_{{eventOutbox}}_Retry] ON [{{schema}}].[{{eventOutbox}}] ([Status], [AttemptCount], [NextAttemptOn]);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Status_NextAttemptOn' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
-    CREATE INDEX [IX_{{eventOutbox}}_Status_NextAttemptOn] ON [{{schema}}].[{{eventOutbox}}] ([Status], [NextAttemptOn]);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventOutbox}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventOutbox}}]'))
-    CREATE INDEX [IX_{{eventOutbox}}_Sequence] ON [{{schema}}].[{{eventOutbox}}] ([Sequence]);
+    CREATE UNIQUE CLUSTERED INDEX [IX_{{eventOutbox}}_Sequence] ON [{{schema}}].[{{eventOutbox}}] ([Sequence]);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
+    CREATE UNIQUE CLUSTERED INDEX [IX_{{eventSnapshot}}_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([Sequence]);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_{{eventSnapshot}}_OwnerId_Sequence' AND object_id = OBJECT_ID('[{{schema}}].[{{eventSnapshot}}]'))
+    CREATE INDEX [IX_{{eventSnapshot}}_OwnerId_Sequence] ON [{{schema}}].[{{eventSnapshot}}] ([OwnerId], [Sequence] DESC);
 """;
 
 	/// <inheritdoc />

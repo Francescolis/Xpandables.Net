@@ -1,0 +1,94 @@
+﻿using System.Data;
+using System.Data.Common;
+using System.Events.DomainEvents;
+using System.Events.IntegrationTests.Support;
+
+using Microsoft.Extensions.DependencyInjection;
+
+namespace System.Events.IntegrationTests;
+
+/// <summary>The E2c schema: the cheap migration block on an existing database, and SQL Server's keys.</summary>
+public abstract class SchemaTests(EventsFixture fixture)
+{
+	protected EventsFixture Fixture { get; } = fixture;
+
+	[Fact]
+	public async Task CheapMigrationBlock_LeavesTheStoresWorking()
+	{
+		// Recreate the redundant index of the earlier scripts, run the cheap block, then use the stores.
+		await ExecuteAsync(Fixture, LegacyIndexes(Fixture.DatabaseDialect));
+		await ExecuteAsync(Fixture, CheapMigration(Fixture.DatabaseDialect));
+
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid id = Guid.CreateVersion7();
+		await store.AppendToStreamAsync(
+			new AppendRequest { StreamId = id, Events = [new IntegrationDeposited { StreamId = id, Amount = 1m }], ExpectedVersion = -1 });
+
+		Assert.Equal(0, await store.GetStreamVersionAsync(id));
+	}
+
+	/// <summary>The MIGRATION document's cheap block (default schema and table names).</summary>
+	internal static string CheapMigration(SqlDialect dialect) => dialect == SqlDialect.SqlServer
+		? """
+		  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventSnapshot_OwnerId_Sequence' AND object_id = OBJECT_ID('[Event].[EventSnapshot]'))
+		      CREATE INDEX [IX_EventSnapshot_OwnerId_Sequence] ON [Event].[EventSnapshot] ([OwnerId], [Sequence] DESC);
+		  DROP INDEX IF EXISTS [IX_EventDomain_StreamId] ON [Event].[EventDomain];
+		  DROP INDEX IF EXISTS [IX_EventInbox_Status_NextAttemptOn] ON [Event].[EventInbox];
+		  DROP INDEX IF EXISTS [IX_EventOutbox_Status_NextAttemptOn] ON [Event].[EventOutbox];
+		  """
+		: """
+		  CREATE INDEX IF NOT EXISTS "IX_EventSnapshot_OwnerId_Sequence" ON "Event"."EventSnapshot" ("OwnerId", "Sequence" DESC);
+		  DROP INDEX IF EXISTS "Event"."IX_EventDomain_StreamId";
+		  DROP INDEX IF EXISTS "Event"."IX_EventInbox_Status_NextAttemptOn";
+		  DROP INDEX IF EXISTS "Event"."IX_EventOutbox_Status_NextAttemptOn";
+		  """;
+
+	private static string LegacyIndexes(SqlDialect dialect) => dialect == SqlDialect.SqlServer
+		? "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_EventDomain_StreamId') CREATE INDEX [IX_EventDomain_StreamId] ON [Event].[EventDomain] ([StreamId]);"
+		: "CREATE INDEX IF NOT EXISTS \"IX_EventDomain_StreamId\" ON \"Event\".\"EventDomain\" (\"StreamId\");";
+
+	protected static async Task ExecuteAsync(EventsFixture fixture, string sql)
+	{
+		await using DbDataSource dataSource = fixture.OpenDataSource();
+		await using DbConnection connection = await dataSource.OpenConnectionAsync();
+		await using DbCommand command = connection.CreateCommand();
+		command.CommandText = sql;
+		await command.ExecuteNonQueryAsync();
+	}
+}
+
+public sealed class SqlServerSchemaTests(SqlServerEventsFixture fixture) : SchemaTests(fixture), IClassFixture<SqlServerEventsFixture>
+{
+	[Fact]
+	public async Task Keys_AreNonClustered_AndSequenceIsClustered()
+	{
+		var indexes = new List<(string Table, string Name, string Type, bool Unique, bool PrimaryKey)>();
+		await using DbDataSource dataSource = Fixture.OpenDataSource();
+		await using DbConnection connection = await dataSource.OpenConnectionAsync();
+		await using DbCommand query = connection.CreateCommand();
+		query.CommandText = "SELECT OBJECT_NAME(object_id), name, type_desc, is_unique, is_primary_key FROM sys.indexes " +
+			"WHERE OBJECT_SCHEMA_NAME(object_id) = 'Event' AND name IS NOT NULL";
+		await using (DbDataReader reader = await query.ExecuteReaderAsync())
+		{
+			while (await reader.ReadAsync())
+			{
+				indexes.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3), reader.GetBoolean(4)));
+			}
+		}
+
+		foreach (string table in new[] { "EventDomain", "EventOutbox", "EventSnapshot" })
+		{
+			Assert.Equal("NONCLUSTERED", indexes.Single(index => index.Table == table && index.PrimaryKey).Type);
+		}
+
+		foreach (string table in new[] { "EventDomain", "EventInbox", "EventOutbox", "EventSnapshot" })
+		{
+			var (_, _, type, unique, _) = indexes.Single(index => index.Table == table && index.Name == $"IX_{table}_Sequence");
+			Assert.Equal(("CLUSTERED", true), (type, unique));
+		}
+	}
+}
+
+public sealed class PostgreSqlSchemaTests(PostgreSqlEventsFixture fixture) : SchemaTests(fixture), IClassFixture<PostgreSqlEventsFixture>;

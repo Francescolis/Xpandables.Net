@@ -149,4 +149,30 @@ public abstract class DeliveryTests(EventsFixture fixture)
 
 public sealed class SqlServerDeliveryTests(SqlServerEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<SqlServerEventsFixture>;
 
-public sealed class PostgreSqlDeliveryTests(PostgreSqlEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<PostgreSqlEventsFixture>;
+public sealed class PostgreSqlDeliveryTests(PostgreSqlEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<PostgreSqlEventsFixture>
+{
+	[Fact]
+	public async Task LostRace_UnderRepeatableRead_ThrowsTheConcurrencyException()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		Guid id = Guid.CreateVersion7();
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventDomain"), async () =>
+		{
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+				new AppendRequest { StreamId = id, Events = [new IntegrationDeposited { StreamId = id, Amount = 1m }], ExpectedVersion = -1 });
+		});
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+		await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(IsolationLevel.RepeatableRead);
+
+		// Our re-read sees the transaction's snapshot (no change): the 23505 itself says the version moved.
+		await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
+			scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+				new AppendRequest { StreamId = id, Events = [new IntegrationDeposited { StreamId = id, Amount = 2m }], ExpectedVersion = -1 }));
+	}
+}

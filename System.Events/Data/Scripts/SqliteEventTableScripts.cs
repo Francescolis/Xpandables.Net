@@ -131,7 +131,6 @@ BEGIN
     WHERE "KeyId" = NEW."KeyId";
 END;
 
-CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamId" ON "{{eventDomain}}" ("StreamId");
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamId_StreamVersion_Unique" ON "{{eventDomain}}" ("StreamId", "StreamVersion");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_StreamName" ON "{{eventDomain}}" ("StreamName");
 CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{eventDomain}}" ("Sequence");
@@ -139,14 +138,14 @@ CREATE INDEX IF NOT EXISTS "IX_{{eventDomain}}_Sequence" ON "{{eventDomain}}" ("
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_ClaimId" ON "{{eventInbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Processing" ON "{{eventInbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Retry" ON "{{eventInbox}}" ("Status", "AttemptCount", "NextAttemptOn");
-CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Status_NextAttemptOn" ON "{{eventInbox}}" ("Status", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventInbox}}_Sequence" ON "{{eventInbox}}" ("Sequence");
 
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_ClaimId" ON "{{eventOutbox}}" ("ClaimId");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Processing" ON "{{eventOutbox}}" ("Status", "NextAttemptOn", "Sequence");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Retry" ON "{{eventOutbox}}" ("Status", "AttemptCount", "NextAttemptOn");
-CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Status_NextAttemptOn" ON "{{eventOutbox}}" ("Status", "NextAttemptOn");
 CREATE INDEX IF NOT EXISTS "IX_{{eventOutbox}}_Sequence" ON "{{eventOutbox}}" ("Sequence");
+
+CREATE INDEX IF NOT EXISTS "IX_{{eventSnapshot}}_OwnerId_Sequence" ON "{{eventSnapshot}}" ("OwnerId", "Sequence" DESC);
 """;
 
 	/// <inheritdoc />

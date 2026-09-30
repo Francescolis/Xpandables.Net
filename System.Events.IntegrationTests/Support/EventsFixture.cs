@@ -27,6 +27,12 @@ public abstract class EventsFixture : IAsyncLifetime
 	/// <summary>The connection string of the started database.</summary>
 	public string ConnectionString { get; private set; } = "";
 
+	/// <summary>The dialect of the database.</summary>
+	public SqlDialect DatabaseDialect => Dialect;
+
+	/// <summary>A data source over the container's database.</summary>
+	public DbDataSource OpenDataSource() => CreateDataSource(ConnectionString);
+
 	protected abstract SqlDialect Dialect { get; }
 
 	protected abstract IEventTableScriptProvider Scripts { get; }
