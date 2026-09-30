@@ -99,7 +99,7 @@ public sealed class EventConsumerWrapper<TEvent>(IServiceProvider rootProvider) 
 /// </summary>
 /// <typeparam name="TEvent">The type of event to be consumed. Must implement <see cref="IEvent"/> and be a reference type.</typeparam>
 /// <param name="handlers">The collection of event consumers that will be invoked to process events of type <typeparamref name="TEvent"/>.</param>
-internal sealed class DirectEventConsumerWrapper<TEvent>(IEnumerable<IEventConsumer<TEvent>> handlers) : IEventConsumerWrapper
+internal sealed class DirectEventConsumerWrapper<TEvent>(IEnumerable<IEventConsumer<TEvent>> handlers) : IDirectEventConsumerWrapper
 	where TEvent : class, IEvent
 {
 	/// <inheritdoc />
@@ -121,3 +121,6 @@ internal sealed class DirectEventConsumerWrapper<TEvent>(IEnumerable<IEventConsu
 		}
 	}
 }
+
+// A wrapper that holds its consumers: it resolves nothing from a service scope.
+internal interface IDirectEventConsumerWrapper : IEventConsumerWrapper;

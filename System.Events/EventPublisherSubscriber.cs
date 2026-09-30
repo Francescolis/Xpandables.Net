@@ -160,8 +160,9 @@ public sealed class EventPublisherSubscriber(
 	private async Task ConsumeInOrderAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)
 	{
 		// Without an ambient scope, the wrappers of one publish share one scope: a consumer of a base type and a consumer
-		// of the derived type see the same scoped services (each wrapper would otherwise create its own).
-		if (wrappers.Count > 1 && RequestScopeAccessor.Current is null && scopeFactory is not null)
+		// of the derived type see the same scoped services (each wrapper would otherwise create its own). Only wrappers
+		// that may resolve from a scope count: the dynamic registry's hold their consumers.
+		if (scopeFactory is not null && RequestScopeAccessor.Current is null && ScopedWrappers(wrappers) > 1)
 		{
 			AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 			await using (scope.ConfigureAwait(false))
@@ -176,6 +177,20 @@ public sealed class EventPublisherSubscriber(
 		}
 
 		await ConsumeEachAsync(wrappers, @event, cancellationToken).ConfigureAwait(false);
+	}
+
+	private static int ScopedWrappers(IReadOnlyList<IEventConsumerWrapper> wrappers)
+	{
+		int count = 0;
+		foreach (IEventConsumerWrapper wrapper in wrappers)
+		{
+			if (wrapper is not IDirectEventConsumerWrapper)
+			{
+				count++;
+			}
+		}
+
+		return count;
 	}
 
 	private static async Task ConsumeEachAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)

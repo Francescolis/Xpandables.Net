@@ -25,6 +25,44 @@ public sealed class DispatchScopeTests
 		Assert.Single(log.Probes.Distinct());
 	}
 
+	[Fact]
+	public async Task DynamicConsumersOnly_OpenNoScope()
+	{
+		var registry = new DynamicEventConsumerRegistry();
+		var consumed = new ConcurrentQueue<IEvent>();
+		registry.Register<BaseEvent>([new Recording<BaseEvent>(consumed)]);
+		registry.Register<DerivedEvent>([new Recording<DerivedEvent>(consumed)]);
+		await using ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
+		var scopes = new CountingScopeFactory(provider.GetRequiredService<IServiceScopeFactory>());
+		using var publisher = new EventPublisherSubscriber(registry, scopes);
+
+		await publisher.PublishAsync(new DerivedEvent());
+
+		Assert.Equal(2, consumed.Count);
+		Assert.Equal(0, scopes.Created);
+	}
+
+	private sealed class Recording<TEvent>(ConcurrentQueue<IEvent> consumed) : IEventConsumer<TEvent>
+		where TEvent : class, IEvent
+	{
+		public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default)
+		{
+			consumed.Enqueue(@event);
+			return Task.CompletedTask;
+		}
+	}
+
+	private sealed class CountingScopeFactory(IServiceScopeFactory inner) : IServiceScopeFactory
+	{
+		public int Created { get; private set; }
+
+		public IServiceScope CreateScope()
+		{
+			Created++;
+			return inner.CreateScope();
+		}
+	}
+
 	public sealed class ScopeLog
 	{
 		public ConcurrentQueue<ScopeProbe> Probes { get; } = new();

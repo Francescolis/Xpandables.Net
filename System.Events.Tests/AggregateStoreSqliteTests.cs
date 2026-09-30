@@ -94,10 +94,14 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 	}
 
 	[Fact]
-	public async Task Append_TriggerThrowingAfterCommit_LeavesTheAppendCommitted()
+	public async Task Append_TriggerThrowingAfterCommit_SucceedsAndLogsTheSignalFailure()
 	{
+		var logger = new ListLogger<AggregateStore<SnapshotCounter>>();
 		await using ServiceProvider provider = Build(new FailureSwitch(0), extra: services =>
-			services.AddSingleton<IEventSchedulerTrigger, ThrowingTrigger>());
+		{
+			services.AddSingleton<IEventSchedulerTrigger, ThrowingTrigger>();
+			services.AddSingleton<Microsoft.Extensions.Logging.ILogger<AggregateStore<SnapshotCounter>>>(logger);
+		});
 		Guid id = Guid.CreateVersion7();
 		var counter = new SnapshotCounter();
 		counter.Increment(id);
@@ -105,7 +109,10 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		await using (Session session = new(provider))
 		{
 			session.Pending.Add(new InboxProbeEvent());
-			await Assert.ThrowsAsync<InvalidOperationException>(() => session.Store.AppendAsync(counter));
+
+			// The signal only wakes the scheduler early: its next poll delivers the event anyway.
+			await session.Store.AppendAsync(counter);
+			Assert.Contains(logger.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
 
 			// The integration event was written with the append: it is not queued again for the next one.
 			Assert.Empty(session.Pending.Snapshot());

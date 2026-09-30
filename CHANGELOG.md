@@ -133,8 +133,8 @@
 
 - **Changed** appending to a soft-deleted stream throws `EventStreamDeletedException` (a soft delete is a tombstone; a hard delete frees the id).
 - **Fixed** `BusinessVersion` is counted on append and kept in snapshots (new `BusinessVersion` column; an unknown one replays the stream in full).
-- **Fixed** `AggregateStore` post-commit steps no longer re-queue committed integration events when they fail.
-- **Changed** one DI scope per publish without an ambient scope; the composite registry orders most-derived first across both registries.
+- **Fixed** `AggregateStore` post-commit steps no longer re-queue committed integration events when they fail; a failing scheduler signal is logged and the append succeeds.
+- **Changed** one DI scope per publish without an ambient scope (none when the consumers come from the dynamic registry); the composite registry orders most-derived first across both registries.
 - **Fixed** the scheduler breaker ignores runs where retries published, records failures on any exit, and settles every half-open probe (closed if anything published, open otherwise).
 - **Improved** the publisher checks duplicate subscriptions in O(1) and invalidates only the snapshots a subscription change reaches.
 - **Changed** MIGRATION's optional SQL Server key rebuild creates the clustered index first.

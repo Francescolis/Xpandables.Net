@@ -21,6 +21,8 @@ using System.Events.IntegrationEvents;
 using System.States;
 using System.Text.RegularExpressions;
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -47,7 +49,8 @@ public sealed partial class AggregateStore<TAggregate>(
 	[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 	IPendingIntegrationEvents pendingIntegrationEvents,
 	IEventSchedulerTrigger schedulerTrigger,
-	IServiceProvider? serviceProvider = null) : IAggregateStore<TAggregate>
+	IServiceProvider? serviceProvider = null,
+	ILogger<AggregateStore<TAggregate>>? logger = null) : IAggregateStore<TAggregate>
 	where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
 {
 	private readonly IEventStore _eventStore = eventStore;
@@ -59,6 +62,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	private readonly IPendingIntegrationEvents _pendingIntegrationEvents = pendingIntegrationEvents;
 	private readonly IEventSchedulerTrigger _schedulerTrigger = schedulerTrigger;
 	private readonly IServiceProvider? _serviceProvider = serviceProvider;
+	private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
 	/// <inheritdoc />
 	public async Task<TAggregate> ReadAsync(
@@ -194,17 +198,35 @@ public sealed partial class AggregateStore<TAggregate>(
 			}
 		}
 
-		// Committed: nothing below may roll back or re-queue. A failure here (a custom aggregate or trigger) surfaces as it
-		// is, with the append already stored.
+		// Committed: nothing below may roll back or re-queue. A custom aggregate's failure here surfaces as it is, with the
+		// append already stored.
 		aggregate.MarkEventsAsCommitted();
 
 		if (outgoing.Length > 0)
 		{
-			_schedulerTrigger.Signal();
+			SignalScheduler();
 		}
 
 		return result;
 	}
+
+	// The signal only wakes the scheduler early, its next poll delivers the events anyway: a failing custom trigger is
+	// logged, never reported as a failure of the stored append.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "The append is committed; the scheduler polls without the signal.")]
+	private void SignalScheduler()
+	{
+		try
+		{
+			_schedulerTrigger.Signal();
+		}
+		catch (Exception exception)
+		{
+			LogSignalFailed(_logger, exception);
+		}
+	}
+
+	[LoggerMessage(Level = LogLevel.Warning, Message = "The scheduler signal failed after a committed append; its next poll delivers the integration events")]
+	private static partial void LogSignalFailed(ILogger logger, Exception exception);
 
 	/// <summary>
 	/// Appends a snapshot when the append crosses a multiple of <see cref="SnapshotOptions.SnapshotFrequency"/> events

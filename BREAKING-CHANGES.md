@@ -1037,11 +1037,13 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   (`ISnapshotEvent.BusinessVersion`, `IDataEventSnapshot.BusinessVersion`, a `BusinessVersion` column; `0`, unknown, makes
   the store replay the stream in full) and the store restores it.
 - Without an ambient scope, `EventPublisherSubscriber` resolves all the consumers of one publish in one scope (new optional
-  `IServiceScopeFactory` constructor parameter); each wrapper used to create its own.
+  `IServiceScopeFactory` constructor parameter); each wrapper used to create its own. No scope is created when fewer than
+  two of the wrappers resolve from DI (the dynamic registry's hold their consumers).
 - `CompositeEventConsumerRegistry` orders the merged consumers most-derived first across both registries (the dynamic
   registry is polymorphic since E2c: consumers of a base type or an interface receive derived events).
 - `AggregateStore` marks events committed and signals the scheduler after its transaction's `try`: a failure there no
-  longer re-queues the committed integration events.
+  longer re-queues the committed integration events. A failing scheduler signal is logged as a warning (new optional
+  `ILogger` constructor parameter) and the append succeeds: the scheduler's next poll delivers the events.
 - Scheduler: the breaker counts a run only when nothing published; a failure outside an event's own handling records the
   run's failures and releases the unattempted events (and the next empty poll is no recovery); a half-open probe closes
   the breaker when anything published and reopens it otherwise.
