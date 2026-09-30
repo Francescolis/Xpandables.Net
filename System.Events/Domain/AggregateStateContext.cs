@@ -39,7 +39,14 @@ public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<T
 	/// <see cref="AggregateStateContext{TState}"/> class.
 	/// </summary>
 	/// <param name="initialState">The initial state of the aggregate.</param>
-	protected AggregateStateContext(TState initialState) => TransitionToState(initialState);
+	/// <remarks>The initial state is not a transition: no hook runs and no event is raised (a derived class is not
+	/// constructed yet); the state only enters its context.</remarks>
+	protected AggregateStateContext(TState initialState)
+	{
+		ArgumentNullException.ThrowIfNull(initialState);
+		_currentState = initialState;
+		initialState.EnterStateContext(this);
+	}
 
 	/// <inheritdoc/>
 	public TState CurrentState
@@ -64,33 +71,36 @@ public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<T
 	{
 		ArgumentNullException.ThrowIfNull(state);
 
+		TState previousState;
 		lock (_stateLock)
 		{
-			TState? previousState = _currentState;
-			var transitionArgs = new StateTransitionEventArgs
-			{
-				PreviousState = previousState,
-				NewState = state,
-				TransitionTime = DateTimeOffset.UtcNow
-			};
-
+			previousState = _currentState;
 			if (!CanTransitionTo(state))
 			{
 				throw new InvalidOperationException(
-					$"Invalid state transition from {previousState?.GetType().Name ?? "null"} to {state.GetType().Name}");
+					$"Invalid state transition from {previousState.GetType().Name} to {state.GetType().Name}");
 			}
 
-			OnStateTransitioning(previousState, state);
-			StateTransitioning?.Invoke(this, transitionArgs);
-
-			previousState?.ExitStateContext(this);
-
 			_currentState = state;
-			state.EnterStateContext(this);
-
-			OnStateTransitioned(previousState, state);
-			StateTransitioned?.Invoke(this, transitionArgs);
 		}
+
+		// The hooks and handlers run outside the lock: code they call (another thread reading CurrentState, a handler
+		// raising an event on the aggregate) does not wait on it.
+		var transitionArgs = new StateTransitionEventArgs
+		{
+			PreviousState = previousState,
+			NewState = state,
+			TransitionTime = DateTimeOffset.UtcNow
+		};
+
+		OnStateTransitioning(previousState, state);
+		StateTransitioning?.Invoke(this, transitionArgs);
+
+		previousState.ExitStateContext(this);
+		state.EnterStateContext(this);
+
+		OnStateTransitioned(previousState, state);
+		StateTransitioned?.Invoke(this, transitionArgs);
 	}
 
 	/// <summary>

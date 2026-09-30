@@ -92,8 +92,17 @@ public abstract class Aggregate : IAggregate
 			return;
 		}
 
+		// The store reads a stream in order: sort only a history that is not, and never the caller's array.
 		Span<IDomainEvent> span = eventsArray.AsSpan();
-		span.Sort(static (a, b) => a.StreamVersion.CompareTo(b.StreamVersion));
+		for (int index = 1; index < span.Length; index++)
+		{
+			if (span[index - 1].StreamVersion > span[index].StreamVersion)
+			{
+				span = ((IDomainEvent[])eventsArray.Clone()).AsSpan();
+				span.Sort(static (a, b) => a.StreamVersion.CompareTo(b.StreamVersion));
+				break;
+			}
+		}
 
 		bool replaying = _replaying;
 		_replaying = true;
@@ -154,6 +163,14 @@ public abstract class Aggregate : IAggregate
 		if (_replaying)
 		{
 			return;
+		}
+
+		// An event of another stream would be stored under this one.
+		if (StreamId != Guid.Empty && @event.StreamId != Guid.Empty && @event.StreamId != StreamId)
+		{
+			throw new ArgumentException(
+				$"The event belongs to stream {@event.StreamId}, not to {StreamId}.",
+				nameof(@event));
 		}
 
 		long nextStreamVersion = StreamVersion + 1;

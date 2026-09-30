@@ -60,6 +60,33 @@ public sealed class AggregateBehaviorTests
 		Assert.Empty(failing.GetUncommittedEvents());
 		Assert.Equal(-1, failing.StreamVersion);
 	}
+
+	[Fact]
+	public void AppendingAnEventOfAnotherStream_Throws()
+	{
+		var shop = new Cascade();
+		shop.Start(Guid.CreateVersion7());
+
+		Assert.Throws<ArgumentException>(() => shop.AppendEvent(new CascadeFollowed { StreamId = Guid.CreateVersion7() }));
+	}
+
+	[Fact]
+	public void OutOfOrderHistory_ReplaysInVersionOrder_WithoutSortingTheCallersArray()
+	{
+		var original = new Cascade();
+		original.Start(Guid.CreateVersion7());
+		IDomainEvent[] reversed = [.. original.GetUncommittedEvents().Reverse()];
+
+		var replayed = new Cascade();
+		replayed.LoadFromHistory(reversed);
+
+		Assert.Equal(1, replayed.StreamVersion);
+		Assert.Equal(1L, reversed[0].StreamVersion);
+	}
+
+	[Fact]
+	public void EventsWithoutMetadata_ShareOneEmptyDictionary() =>
+		Assert.Same(new CascadeStarted { StreamId = Guid.Empty }.Metadata, new CascadeFollowed { StreamId = Guid.Empty }.Metadata);
 }
 
 public sealed record CascadeStarted : DomainEvent;

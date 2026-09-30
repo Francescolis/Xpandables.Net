@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -113,7 +114,7 @@ public abstract record DomainEvent : EventBase, IDomainEvent
     /// <inheritdoc />
     [JsonConverter(typeof(DomainEventMetaDataJsonStringConverter))]
     public IReadOnlyDictionary<string, object?> Metadata { get; init; } =
-        new Dictionary<string, object?>();
+        ReadOnlyDictionary<string, object?>.Empty;
 
     /// <inheritdoc />
     public virtual IDomainEvent WithStreamVersion(long streamVersion) =>

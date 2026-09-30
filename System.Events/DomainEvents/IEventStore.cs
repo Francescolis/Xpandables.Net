@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -78,16 +78,18 @@ public interface IEventStore
 	/// <summary>
 	/// Asynchronously deletes a stream as specified by the request parameters.
 	/// </summary>
+	/// <remarks>A soft delete hides the stream and its snapshots from reads (a later append continues its numbering); a
+	/// hard delete removes its events and its snapshots.</remarks>
 	/// <param name="request">The request containing the details of the stream to delete. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the delete operation.</param>
 	/// <returns>A task that represents the asynchronous delete operation.</returns>
 	Task DeleteStreamAsync(DeleteStreamRequest request, CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Asynchronously truncates a stream at the specified position, removing all events after that point.
+	/// Asynchronously truncates a stream, removing the events before <c>TruncateBeforeVersion</c>.
 	/// </summary>
-	/// <remarks>Truncating a stream is an irreversible operation that permanently removes all events after
-	/// the specified position. Use caution when calling this method, as truncated events cannot be recovered.</remarks>
+	/// <remarks>Truncating a stream is an irreversible operation that permanently removes the events before the specified
+	/// version (typically once a snapshot covers them). Truncated events cannot be recovered.</remarks>
 	/// <param name="request">The request containing the stream identifier and the position at which to truncate. Cannot be null.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. The default value is None.</param>
 	/// <returns>A task that represents the asynchronous truncate operation.</returns>
