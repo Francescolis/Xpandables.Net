@@ -17,6 +17,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 
+using Microsoft.Extensions.DependencyInjection;
+
 namespace System.Events;
 
 /// <summary>
@@ -24,8 +26,12 @@ namespace System.Events;
 /// Manages subscriptions for various event types and facilitates publishing events
 /// to the subscribed handlers.
 /// </summary>
+/// <param name="handlerRegistry">The registry of the DI consumers.</param>
+/// <param name="scopeFactory">Without an ambient request scope, the consumers of one publish are resolved in one scope
+/// created from it; without it, each consumer wrapper creates its own.</param>
 public sealed class EventPublisherSubscriber(
-	IEventConsumerRegistry handlerRegistry) : IDisposable, IEventPublisher, IEventSubscriber
+	IEventConsumerRegistry handlerRegistry,
+	IServiceScopeFactory? scopeFactory = null) : IDisposable, IEventPublisher, IEventSubscriber
 {
 	// Subscriptions change rarely and publishing is the hot path: the subscriptions are edited under a lock, and each
 	// publish reads the invokers cached for its runtime event type, rebuilt only after a subscription changed.
@@ -153,7 +159,28 @@ public sealed class EventPublisherSubscriber(
 		_snapshots.Clear();
 	}
 
-	private static async Task ConsumeInOrderAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)
+	private async Task ConsumeInOrderAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)
+	{
+		// Without an ambient scope, the wrappers of one publish share one scope: a consumer of a base type and a consumer
+		// of the derived type see the same scoped services (each wrapper would otherwise create its own).
+		if (wrappers.Count > 1 && RequestScopeAccessor.Current is null && scopeFactory is not null)
+		{
+			AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+			await using (scope.ConfigureAwait(false))
+			{
+				using (RequestScopeAccessor.BeginScope(scope.ServiceProvider))
+				{
+					await ConsumeEachAsync(wrappers, @event, cancellationToken).ConfigureAwait(false);
+				}
+			}
+
+			return;
+		}
+
+		await ConsumeEachAsync(wrappers, @event, cancellationToken).ConfigureAwait(false);
+	}
+
+	private static async Task ConsumeEachAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)
 	{
 		foreach (IEventConsumerWrapper wrapper in wrappers)
 		{
