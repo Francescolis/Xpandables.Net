@@ -136,6 +136,12 @@ public class SqlServerDialect : SqlDialectDefinition
 			return;
 		}
 
+		Action<Common.DbParameter, string> configure = options.ConfigureTableValuedParameter
+			?? throw new NotSupportedException(
+				$"The set bound to the table type '{resolved}' needs DataSqlBuilderOptions.{nameof(DataSqlBuilderOptions.ConfigureTableValuedParameter)}: " +
+				"Xpandables.Data does not reference the provider, so the application sets the parameter's TypeName and " +
+				"SqlDbType.Structured there. Set DataSqlBuilderOptions.UseCollectionParameters to false for chunked IN lists instead.");
+
 		// SELECT * rather than a named column: the inner column name belongs to the user-defined table type, and
 		// table-valued parameter columns bind by ordinal anyway.
 		writer.Write('(').Write(column).Write(" IN (SELECT * FROM ")
@@ -144,6 +150,7 @@ public class SqlServerDialect : SqlDialectDefinition
 				Name = name,
 				Kind = SqlParameterKind.TableValued,
 				TypeName = resolved,
+				ConfigureTableValued = configure,
 				ElementType = values.ElementType,
 				Values = values.Values,
 			})

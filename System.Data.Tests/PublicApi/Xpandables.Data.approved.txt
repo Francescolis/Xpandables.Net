@@ -753,6 +753,7 @@ namespace System.Data
     {
         public DataSqlBuilderOptions() { }
         public int CollectionParameterThreshold { get; set; }
+        public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValuedParameter { get; set; }
         public int? InClauseBatchSize { get; set; }
         public System.Data.NullSemantics NullSemantics { get; set; }
         public System.Collections.Generic.IDictionary<System.Type, string> TableTypeNames { get; }
@@ -1372,6 +1373,7 @@ namespace System.Data
         public SqlParameter() { }
         public int ArgumentIndex { get; init; }
         public System.Func<System.Collections.Generic.IReadOnlyList<object?>, object?>? ArgumentTransform { get; init; }
+        public System.Action<System.Data.Common.DbParameter, string>? ConfigureTableValued { get; init; }
         public System.Data.ParameterDirection Direction { get; init; }
         public System.Type? ElementType { get; init; }
         public bool IsArgument { get; }

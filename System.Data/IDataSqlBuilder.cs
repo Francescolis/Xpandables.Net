@@ -184,6 +184,13 @@ public readonly record struct SqlParameter
 	/// the provider-specific shape.
 	/// </remarks>
 	public IReadOnlyList<object?>? Values { get; init; }
+
+	/// <summary>
+	/// Gets how the application configures a table-valued parameter on the provider's parameter, given the table type
+	/// name (<see cref="TypeName"/>): Xpandables.Data does not reference the provider. Set from
+	/// <see cref="DataSqlBuilderOptions.ConfigureTableValuedParameter"/>.
+	/// </summary>
+	public Action<DbParameter, string>? ConfigureTableValued { get; init; }
 }
 
 /// <summary>

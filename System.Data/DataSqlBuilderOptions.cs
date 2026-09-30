@@ -114,6 +114,16 @@ public sealed class DataSqlBuilderOptions
 	public IDictionary<Type, string> TableTypeNames { get; } = new Dictionary<Type, string>();
 
 	/// <summary>
+	/// Gets or sets how a SQL Server table-valued parameter is configured on the provider's parameter. Xpandables.Data
+	/// does not reference the provider, so the application, which does, sets the table type name and the structured
+	/// type: <c>(parameter, typeName) =&gt; { var p = (SqlParameter)parameter; p.TypeName = typeName; p.SqlDbType = SqlDbType.Structured; }</c>.
+	/// </summary>
+	/// <remarks>Without it, a set that resolves to a table type (<see cref="TableTypeNames"/>,
+	/// <see cref="SqlFunctions.InTable{T}"/>) throws <see cref="NotSupportedException"/> when the SQL is built; set
+	/// <see cref="UseCollectionParameters"/> to <see langword="false"/> for chunked <c>IN</c> lists instead.</remarks>
+	public Action<System.Data.Common.DbParameter, string>? ConfigureTableValuedParameter { get; set; }
+
+	/// <summary>
 	/// Gets or sets an upper bound on the number of values placed in a single <c>IN</c> list.
 	/// </summary>
 	/// <remarks>

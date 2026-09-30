@@ -209,7 +209,7 @@ public sealed class SqlDialectDefinitionTests
 	[Fact]
 	public void CollectionMembership_PerDialect()
 	{
-		var tableTypes = new DataSqlBuilderOptions { CollectionParameterThreshold = 3 };
+		var tableTypes = new DataSqlBuilderOptions { CollectionParameterThreshold = 3, ConfigureTableValuedParameter = static (_, _) => { } };
 		tableTypes.TableTypeNames[typeof(int)] = "dbo.IntList";
 		var arrays = new DataSqlBuilderOptions { CollectionParameterThreshold = 3 };
 

@@ -5,15 +5,45 @@ using System.Diagnostics.CodeAnalysis;
 namespace System.Data.Tests;
 
 /// <summary>
-/// Covers the binder's handling of set-valued parameters, including the reflection that reaches a
-/// provider's <c>SqlDbType</c>/<c>TypeName</c> properties without referencing the provider.
+/// Covers the binder's handling of set-valued parameters; a table-valued parameter is configured on the provider's
+/// parameter by the application's <see cref="SqlParameter.ConfigureTableValued"/>.
 /// </summary>
 public sealed class SqlParameterBinderCollectionTests
 {
+	/// <summary>What an application does for SqlClient, on the fake structured parameter.</summary>
+	private static void StructuredBinder(DbParameter parameter, string typeName)
+	{
+		var structured = (StructuredFakeParameter)parameter;
+		structured.TypeName = typeName;
+		structured.SqlDbType = SqlDbType.Structured;
+	}
+
 	private static DbParameter BindSingle(DbCommand command, SqlParameter parameter, SqlDialect dialect)
 	{
 		new SqlQueryResult("SELECT 1", [parameter]).ApplyParameters(command, dialect);
 		return command.Parameters[0];
+	}
+
+	[Fact]
+	public void TableValued_CallsItsBinder_WithTheTypeName_AfterTheValue()
+	{
+		using var command = new FakeDbCommand();
+		string? seen = null;
+		object? valueWhenCalled = null;
+		var parameter = new SqlParameter
+		{
+			Name = "p0",
+			Kind = SqlParameterKind.TableValued,
+			TypeName = "dbo.IntList",
+			ElementType = typeof(int),
+			Values = [1, 2],
+			ConfigureTableValued = (dbParameter, typeName) => (seen, valueWhenCalled) = (typeName, dbParameter.Value),
+		};
+
+		_ = BindSingle(command, parameter, SqlDialect.SqlServer);
+
+		Assert.Equal("dbo.IntList", seen);
+		Assert.IsType<DataTable>(valueWhenCalled);
 	}
 
 	[Fact]
@@ -26,7 +56,8 @@ public sealed class SqlParameterBinderCollectionTests
 			Kind = SqlParameterKind.TableValued,
 			TypeName = "dbo.IntList",
 			ElementType = typeof(int),
-			Values = [1, 2, 3]
+			Values = [1, 2, 3],
+			ConfigureTableValued = StructuredBinder,
 		};
 
 		var bound = (StructuredFakeParameter)BindSingle(command, parameter, SqlDialect.SqlServer);
@@ -45,7 +76,8 @@ public sealed class SqlParameterBinderCollectionTests
 			Kind = SqlParameterKind.TableValued,
 			TypeName = "dbo.IntList",
 			ElementType = typeof(int),
-			Values = [1, 2, 3]
+			Values = [1, 2, 3],
+			ConfigureTableValued = StructuredBinder,
 		};
 
 		DbParameter bound = BindSingle(command, parameter, SqlDialect.SqlServer);
@@ -67,7 +99,8 @@ public sealed class SqlParameterBinderCollectionTests
 			Kind = SqlParameterKind.TableValued,
 			TypeName = "dbo.IntList",
 			ElementType = typeof(TestPermissions),
-			Values = [TestPermissions.Read, TestPermissions.Write]
+			Values = [TestPermissions.Read, TestPermissions.Write],
+			ConfigureTableValued = StructuredBinder,
 		};
 
 		DbParameter bound = BindSingle(command, parameter, SqlDialect.SqlServer);
@@ -88,7 +121,8 @@ public sealed class SqlParameterBinderCollectionTests
 			Kind = SqlParameterKind.TableValued,
 			TypeName = "dbo.IntList",
 			ElementType = typeof(int),
-			Values = [1, null, 3]
+			Values = [1, null, 3],
+			ConfigureTableValued = StructuredBinder,
 		};
 
 		DbParameter bound = BindSingle(command, parameter, SqlDialect.SqlServer);
@@ -107,7 +141,8 @@ public sealed class SqlParameterBinderCollectionTests
 			Kind = SqlParameterKind.TableValued,
 			TypeName = "dbo.IntList",
 			ElementType = typeof(int),
-			Values = [1, 2]
+			Values = [1, 2],
+			ConfigureTableValued = StructuredBinder,
 		};
 
 		var bound = (StructuredFakeParameter)BindSingle(command, parameter, SqlDialect.SqlServer);
@@ -117,7 +152,7 @@ public sealed class SqlParameterBinderCollectionTests
 	}
 
 	[Fact]
-	public void TableValued_Should_Throw_When_Provider_Has_No_Structured_Support()
+	public void TableValued_Should_Throw_Without_Its_Binder()
 	{
 		using var command = new FakeDbCommand();
 		var parameter = new SqlParameter
@@ -132,7 +167,7 @@ public sealed class SqlParameterBinderCollectionTests
 		NotSupportedException exception = Assert.Throws<NotSupportedException>(
 			() => BindSingle(command, parameter, SqlDialect.SqlServer));
 
-		Assert.Contains("SqlDbType", exception.Message, StringComparison.Ordinal);
+		Assert.Contains(nameof(DataSqlBuilderOptions.ConfigureTableValuedParameter), exception.Message, StringComparison.Ordinal);
 	}
 
 	[Fact]

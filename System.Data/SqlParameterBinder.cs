@@ -146,70 +146,23 @@ internal static class SqlParameterBinder
 		}
 	}
 
-	private sealed record StructuredAccessor(MethodInvoker SetSqlDbType, MethodInvoker SetTypeName);
-
-	// Keyed on the concrete parameter type rather than the dialect: the same dialect can be served by
-	// Microsoft.Data.SqlClient, System.Data.SqlClient or ODBC. Negative results are cached too, so a
-	// non-conforming provider does not re-run the lookup on every command.
-	private static readonly ConcurrentDictionary<Type, StructuredAccessor?> _structuredAccessorCache = new();
-	private static readonly object _structuredBoxed = SqlDbType.Structured;
-
 	/// <summary>
-	/// Binds a table-valued parameter by setting the provider's <c>SqlDbType</c> and <c>TypeName</c>.
+	/// Binds a table-valued parameter: its value is a single-column <see cref="DataTable"/>, and the application's
+	/// <see cref="SqlParameter.ConfigureTableValued"/> sets the provider's table type name and structured type.
 	/// </summary>
-	/// <remarks>
-	/// <see cref="SqlDbType"/> itself lives in <c>System.Data.Common</c>, so only the properties need
-	/// reflection: they are declared on <c>Microsoft.Data.SqlClient.SqlParameter</c>, not on
-	/// <see cref="DbParameter"/>. <see cref="MethodInvoker"/> is used rather than a compiled delegate
-	/// because this type is reachable from code that is not annotated <c>RequiresDynamicCode</c>.
-	/// </remarks>
 	private static void ApplyTableValued(DbParameter dbParam, in SqlParameter param, IReadOnlyList<object?> values)
 	{
 		string typeName = param.TypeName
 			?? throw new InvalidOperationException(
 				$"Table-valued parameter '{param.Name}' requires a TypeName naming a user-defined table type.");
-
-		StructuredAccessor? accessor = _structuredAccessorCache.GetOrAdd(
-			dbParam.GetType(), static type => ResolveStructuredAccessor(type));
-
-		if (accessor is null)
-		{
-			// Deliberately a throw rather than a silent fallback: an inline IN list at this size would
-			// breach the provider's parameter ceiling anyway, just later and with a worse message.
-			// The fallback belongs at SQL-generation time, via DataSqlBuilderOptions.
-			throw new NotSupportedException(
-				$"Table-valued parameter '{param.Name}' (type '{typeName}') requires a provider whose " +
-				$"DbParameter exposes settable 'SqlDbType' and 'TypeName' properties. " +
-				$"'{dbParam.GetType().FullName}' does not. Use Microsoft.Data.SqlClient, or set " +
-				$"DataSqlBuilderOptions.UseCollectionParameters to false to fall back to chunked IN lists.");
-		}
+		Action<DbParameter, string> configure = param.ConfigureTableValued
+			?? throw new NotSupportedException(
+				$"Table-valued parameter '{param.Name}' has no ConfigureTableValued: set " +
+				$"DataSqlBuilderOptions.{nameof(DataSqlBuilderOptions.ConfigureTableValuedParameter)}, or build it with " +
+				"SqlParameter.ConfigureTableValued.");
 
 		dbParam.Value = BuildStructuredTable(values, ResolveElementType(values, param.ElementType, param.Name));
-
-		// TypeName first: SqlClient validates it when the metatype flips to Structured.
-		_ = accessor.SetTypeName.Invoke(dbParam, typeName);
-		_ = accessor.SetSqlDbType.Invoke(dbParam, _structuredBoxed);
-	}
-
-	[UnconditionalSuppressMessage("Trimming", "IL2070:DynamicallyAccessedMembers on Type.GetProperty",
-		Justification = "Provider parameter types expose SqlDbType/TypeName as public instance properties; " +
-			"a provider that trims them degrades to the documented NotSupportedException.")]
-	private static StructuredAccessor? ResolveStructuredAccessor(Type parameterType)
-	{
-		PropertyInfo? sqlDbType = parameterType.GetProperty("SqlDbType", BindingFlags.Public | BindingFlags.Instance);
-		PropertyInfo? typeName = parameterType.GetProperty("TypeName", BindingFlags.Public | BindingFlags.Instance);
-
-		// The property types are checked strictly so that a provider carrying an unrelated SqlDbType
-		// property of its own enum type is rejected here, rather than throwing from inside Invoke.
-		if (sqlDbType?.PropertyType != typeof(SqlDbType)
-			|| typeName?.PropertyType != typeof(string)
-			|| sqlDbType.GetSetMethod() is not { } setSqlDbType
-			|| typeName.GetSetMethod() is not { } setTypeName)
-		{
-			return null;
-		}
-
-		return new StructuredAccessor(MethodInvoker.Create(setSqlDbType), MethodInvoker.Create(setTypeName));
+		configure(dbParam, typeName);
 	}
 
 	/// <summary>
@@ -219,15 +172,10 @@ internal static class SqlParameterBinder
 	/// The column name is cosmetic: table-valued parameter columns bind by ordinal, and the real name is
 	/// fixed by the user-defined table type.
 	/// </remarks>
-	[UnconditionalSuppressMessage("Trimming", "IL2067:DynamicallyAccessedMembers on DataColumn.ctor",
-		Justification = "elementType always comes from ResolveElementType, which admits a type only if " +
-			"IsAdoNetCompatible accepts it and throws NotSupportedException otherwise. That set is the " +
-			"primitives plus string, decimal, Guid, DateTime, DateTimeOffset, TimeSpan and byte[], whose " +
-			"members the trimmer keeps. The constraint is enforced in code, not assumed.")]
 	private static DataTable BuildStructuredTable(IReadOnlyList<object?> values, Type elementType)
 	{
 		var table = new DataTable { Locale = CultureInfo.InvariantCulture };
-		table.Columns.Add(new DataColumn("Value", elementType) { AllowDBNull = true });
+		table.Columns.Add(new DataColumn("Value", ColumnType(elementType)) { AllowDBNull = true });
 
 		// Reused across rows: DataRowCollection.Add copies the array, so one buffer avoids an
 		// allocation per element on a large set.
@@ -380,6 +328,35 @@ internal static class SqlParameterBinder
 
 		property?.SetValue(command, true);
 	}
+
+	/// <summary>
+	/// The element types <see cref="IsAdoNetCompatible"/> admits, as <c>typeof</c> literals: the trimmer sees each column
+	/// type a table-valued parameter can have, with nothing suppressed.
+	/// </summary>
+	[return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
+	private static Type ColumnType(Type elementType) =>
+		elementType == typeof(int) ? typeof(int)
+		: elementType == typeof(long) ? typeof(long)
+		: elementType == typeof(short) ? typeof(short)
+		: elementType == typeof(Guid) ? typeof(Guid)
+		: elementType == typeof(string) ? typeof(string)
+		: elementType == typeof(DateTime) ? typeof(DateTime)
+		: elementType == typeof(decimal) ? typeof(decimal)
+		: elementType == typeof(double) ? typeof(double)
+		: elementType == typeof(bool) ? typeof(bool)
+		: elementType == typeof(byte) ? typeof(byte)
+		: elementType == typeof(sbyte) ? typeof(sbyte)
+		: elementType == typeof(char) ? typeof(char)
+		: elementType == typeof(float) ? typeof(float)
+		: elementType == typeof(uint) ? typeof(uint)
+		: elementType == typeof(ulong) ? typeof(ulong)
+		: elementType == typeof(ushort) ? typeof(ushort)
+		: elementType == typeof(nint) ? typeof(nint)
+		: elementType == typeof(nuint) ? typeof(nuint)
+		: elementType == typeof(DateTimeOffset) ? typeof(DateTimeOffset)
+		: elementType == typeof(TimeSpan) ? typeof(TimeSpan)
+		: elementType == typeof(byte[]) ? typeof(byte[])
+		: throw new NotSupportedException($"Element type '{elementType}' cannot be a table-valued parameter column.");
 
 	private static bool IsAdoNetCompatible(Type type)
 	{

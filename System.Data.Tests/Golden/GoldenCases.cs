@@ -233,7 +233,7 @@ internal static class GoldenCases
 		Where("set.enum.text", o => Statuses.Contains(o.Stage)),
 		Where("set.and.empty", o => o.Quantity == 5 && NoIds.Contains(o.Id)),
 		Where("sql.in", o => SqlFunctions.In(o.Id, Ids)),
-		Where("sql.intable", o => SqlFunctions.InTable(o.Id, Ids, "dbo.IntList")),
+		Where("sql.intable", o => SqlFunctions.InTable(o.Id, Ids, "dbo.IntList"), new DataSqlBuilderOptions { ConfigureTableValuedParameter = static (_, _) => { } }),
 		Where("sql.inarray", o => SqlFunctions.InArray(o.Id, Ids)),
 		Where("sql.like", o => SqlFunctions.Like(o.Name, "a%")),
 		Where("sql.like.escape", o => SqlFunctions.Like(o.Name, "a!%%", "!")),
@@ -278,7 +278,7 @@ internal static class GoldenCases
 
 	private static DataSqlBuilderOptions TableTypes()
 	{
-		var options = new DataSqlBuilderOptions { CollectionParameterThreshold = 3 };
+		var options = new DataSqlBuilderOptions { CollectionParameterThreshold = 3, ConfigureTableValuedParameter = static (_, _) => { } };
 		options.TableTypeNames[typeof(int)] = "dbo.IntList";
 		return options;
 	}

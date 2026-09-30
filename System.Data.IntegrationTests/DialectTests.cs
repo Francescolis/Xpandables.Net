@@ -219,6 +219,34 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.Equal(new[] { 1 }, await IdsAsync(await MeasuresAsync(), m => string.Concat(m.Name, m.Nick) == "abc"));
 
 	[Fact]
+	public async Task TableValuedParameter_ThroughTheBinder()
+	{
+		if (Db.Dialect != SqlDialect.SqlServer)
+		{
+			return;
+		}
+
+		_ = await MeasuresAsync();
+		await Db.ExecuteAsync("IF TYPE_ID('dbo.D4IntList') IS NULL CREATE TYPE dbo.D4IntList AS TABLE (Value int NOT NULL)");
+		var options = new DataSqlBuilderOptions
+		{
+			CollectionParameterThreshold = 2,
+			ConfigureTableValuedParameter = static (parameter, typeName) =>
+			{
+				var sql = (Microsoft.Data.SqlClient.SqlParameter)parameter;
+				sql.TypeName = typeName;
+				sql.SqlDbType = SqlDbType.Structured;
+			},
+		};
+		options.TableTypeNames[typeof(int)] = "dbo.D4IntList";
+		int[] ids = [1, 2, 3];
+
+		long count = await Db.Repository<Measure>(options).CountAsync(DataQuery.For<Measure>().Where(m => ids.Contains(m.Id)).Build());
+
+		Assert.Equal(2, count);
+	}
+
+	[Fact]
 	public async Task DistinctCount_OfAnExpression_AndPagedTotal()
 	{
 		DataRepository<Measure> measures = await MeasuresAsync();

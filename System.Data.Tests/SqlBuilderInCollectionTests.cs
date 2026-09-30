@@ -91,7 +91,7 @@ public sealed class SqlBuilderInCollectionTests
 	[Fact]
 	public void SqlServer_Above_Threshold_With_Registered_Table_Type_Should_Bind_Tvp()
 	{
-		var options = new DataSqlBuilderOptions { CollectionParameterThreshold = 10 };
+		var options = new DataSqlBuilderOptions { CollectionParameterThreshold = 10, ConfigureTableValuedParameter = static (_, _) => { } };
 		options.TableTypeNames[typeof(int)] = "dbo.IntList";
 		var builder = new MsDataSqlBuilder(options);
 
@@ -148,9 +148,22 @@ public sealed class SqlBuilderInCollectionTests
 	}
 
 	[Fact]
+	public void InTable_WithoutABinder_ThrowsWhenBuilt()
+	{
+		var builder = new MsDataSqlBuilder(new DataSqlBuilderOptions());
+		int[] ids = Ids(3);
+
+		NotSupportedException error = Assert.Throws<NotSupportedException>(() => builder.BuildSelect(DataQuery.For<PredicateEntity>()
+			.Where(e => SqlFunctions.InTable(e.Id, ids, "dbo.IntList"))
+			.Build()));
+
+		Assert.Contains(nameof(DataSqlBuilderOptions.ConfigureTableValuedParameter), error.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void InTable_Should_Bind_Tvp_Regardless_Of_Threshold()
 	{
-		var builder = new MsDataSqlBuilder();
+		var builder = new MsDataSqlBuilder(new DataSqlBuilderOptions { ConfigureTableValuedParameter = static (_, _) => { } });
 		int[] ids = Ids(3);
 		DataQuery<PredicateEntity, PredicateEntity> spec = DataQuery.For<PredicateEntity>()
 			.Where(e => SqlFunctions.InTable(e.Id, ids, "dbo.IntList"))

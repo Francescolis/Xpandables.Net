@@ -85,7 +85,7 @@ public sealed class DataSqlBuilderOptionsTests
 	[Fact]
 	public void Options_Should_Reach_Builders_Created_By_The_Factory()
 	{
-		var options = new DataSqlBuilderOptions { CollectionParameterThreshold = 2 };
+		var options = new DataSqlBuilderOptions { CollectionParameterThreshold = 2, ConfigureTableValuedParameter = static (_, _) => { } };
 		options.TableTypeNames[typeof(int)] = "dbo.IntList";
 		var factory = new DataSqlBuilderFactory(options);
 
