@@ -71,3 +71,36 @@ their fixes, recorded in a backlog file at the end of R1.
 ## Out of scope (R2)
 
 Correctness, performance and duplication findings of the read-only review passes.
+
+## Amendment (2026-09-30, owner) — partial implementations; archived fixes
+
+Supersedes the registry of section 2 (`RestRequests`, `RestRequestMetadata`, the module-initializer probe).
+
+### A. The generator completes the request (partial implementation)
+
+- For each request the generator emits a `partial` declaration of the request (and of every type containing it) that:
+  - implements `IRestAttributeBuilder` — `Build(IServiceProvider)` returns the `[Rest…]` attribute rebuilt as code —
+    unless the request implements `IRestAttributeBuilder` itself (its own `Build` keeps priority: nothing is generated);
+  - adds `IRestStreamDeserializer<T>` / `IRestStreamPagedDeserializer<T>` to an `IRestRequestStream<T>` /
+    `IRestRequestStreamPaged<T>` (their default interface members do the work, generic requests included), unless the
+    request implements them itself (its own implementation is the customization point).
+- `RestAttributeProvider` and the stream composers already prefer those interfaces: the attribute is never read by
+  reflection, and no registry, probe or result-type index is needed. `RestRequests`/`RestRequestMetadata` are removed.
+- **Live validation (owner):** a `DiagnosticAnalyzer` (XRR005, Error) reports, while coding and at build, a request that
+  needs generation (it has a `[Rest…]` attribute to rebuild, or is a stream request without its own deserializer) but is
+  not declared `partial`, or is nested in a non-`partial` type; the generator emits nothing for it.
+- Diagnostics: XRR001 (the attribute cannot be rebuilt: inaccessible type, constructor, member or argument type) and
+  XRR004 (several `[Rest…]` attributes) stay; XRR002 now reports a `file`-local request (a generated partial cannot
+  extend it); XRR003 is removed (a generic stream request is completed like any other).
+- An `IRestStreamDeserializer<T>` registered in the container no longer replaces a request's deserializer: the request
+  implements the interface itself to customize it.
+
+### B. The archived Rests fixes are ported (owner)
+
+`d85b246c` and `61996b58` (tag `archive/10.1.0-wip`, never merged into master) are re-applied onto the current code,
+test-first, with their tests: a request without parameters is sent; configuration errors raise
+`RestConfigurationException`; transport failures map to 503/502; retries apply to idempotent methods only;
+`Accept-Language` is opt-in; request interceptors write into the message that is sent; the message is disposed when a
+composer fails; sends are isolated from one another and from the root provider. `23d170e9` (reflection fallback
+switches) is not ported: it contradicts the no-reflection rule.
+
