@@ -24,8 +24,9 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 /// <remarks>
 /// This implementation returns an <see cref="IAsyncPagedEnumerable{T}"/>.
-/// For AOT compatibility, register paged stream deserializers via <c>AddXRestStreamDeserializers</c>
-/// or implement <see cref="IRestStreamPagedDeserializer{TResult}"/> on request types.
+/// The deserializer of the elements comes from the request itself when it implements
+/// <see cref="IRestStreamPagedDeserializer{TResult}"/>, else from the generated request metadata
+/// (<see cref="RestRequests"/>), which prefers an <see cref="IRestStreamPagedDeserializer{TResult}"/> registered in the container.
 /// </remarks>
 public sealed class RestResponseStreamPagedComposer(
 	IJsonSerializerContext jsonSerializerContext,
@@ -80,6 +81,6 @@ public sealed class RestResponseStreamPagedComposer(
 		return deserializer
 			?? throw new InvalidOperationException(
 				$"{nameof(ComposeAsync)}: No paged stream deserializer registered for result type '{resultType.Name}'. " +
-				$"Implement {nameof(IRestStreamPagedDeserializer<>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
+				$"Implement {nameof(IRestStreamPagedDeserializer<>)} on the request type or register {nameof(IRestStreamPagedDeserializer<>)} for it in the container (a generic stream request has no generated deserializer).");
 	}
 }

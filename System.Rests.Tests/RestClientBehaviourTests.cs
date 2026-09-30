@@ -48,6 +48,40 @@ public sealed class RestClientBehaviourTests
 		Assert.IsType<IOException>(response.Result.Exception);
 	}
 
+	[Fact] // Review Focus 4
+	public async Task StreamRequest_ComposesThroughTheGeneratedFactory()
+	{
+		IRestClient client = Client(RowsHandler());
+
+		RestResponse response = await client.SendAsync(new RowsRequest());
+		var rows = Assert.IsAssignableFrom<IAsyncEnumerable<Row?>>(response.Result.GetObjectValue());
+
+		Assert.Equal([1, 2], (await rows.ToListAsync()).Select(row => row!.Id));
+	}
+
+	[Fact]
+	public async Task StreamRequest_UsesTheDeserializerRegisteredInDI()
+	{
+		IRestClient client = Client(RowsHandler(), configure: services =>
+			services.AddSingleton<IRestStreamDeserializer<Row>>(new FixedRows()));
+
+		RestResponse response = await client.SendAsync(new RowsRequest());
+		var rows = Assert.IsAssignableFrom<IAsyncEnumerable<Row?>>(response.Result.GetObjectValue());
+
+		Assert.Equal([42], (await rows.ToListAsync()).Select(row => row!.Id));
+	}
+
+	private static StubHandler RowsHandler() => new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+	{
+		Content = new StringContent("[{\"Id\":1},{\"Id\":2}]", System.Text.Encoding.UTF8, "application/json"),
+	}));
+
+	private sealed class FixedRows : IRestStreamDeserializer<Row>
+	{
+		public IAsyncEnumerable<Row?> DeserializeAsAsyncEnumerable(HttpContent content, System.Text.Json.Serialization.Metadata.JsonTypeInfo<Row> jsonTypeInfo, CancellationToken cancellationToken = default) =>
+			AsyncEnumerable.ToAsyncEnumerable<Row?>([new Row(42)]);
+	}
+
 	internal static IRestClient Client(HttpMessageHandler handler, TimeSpan? timeout = null, Action<IServiceCollection>? configure = null)
 	{
 		var services = new ServiceCollection();
@@ -78,6 +112,13 @@ public sealed class RestClientBehaviourTests
 public sealed class PingRequest : IRestPathString
 {
 	public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["id"] = "1" };
+}
+
+/// <summary>A streamed GET with a path parameter.</summary>
+[RestGet("/rows/{page}", Location = RestSettings.Location.Path)]
+public sealed class RowsRequest : IRestRequestStream<Row>, IRestPathString
+{
+	public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["page"] = "1" };
 }
 
 public sealed record Row(int Id);

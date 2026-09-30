@@ -24,8 +24,9 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 /// <remarks>
 /// This implementation returns an <see cref="IAsyncEnumerable{T}"/>.
-/// For AOT compatibility, register stream deserializers via <c>AddXRestStreamDeserializers</c>
-/// or implement <see cref="IRestStreamDeserializer{TResult}"/> on request types.
+/// The deserializer of the elements comes from the request itself when it implements
+/// <see cref="IRestStreamDeserializer{TResult}"/>, else from the generated request metadata (<see cref="RestRequests"/>),
+/// which prefers an <see cref="IRestStreamDeserializer{TResult}"/> registered in the container.
 /// </remarks>
 public sealed class RestResponseStreamComposer(
 	IJsonSerializerContext jsonSerializerContext,
@@ -80,6 +81,6 @@ public sealed class RestResponseStreamComposer(
 		return deserializer
 			?? throw new InvalidOperationException(
 				$"{nameof(ComposeAsync)}: No stream deserializer registered for result type '{resultType.Name}'. " +
-				$"Implement {nameof(IRestStreamDeserializer<>)} on the request type or register stream deserializers via AddXRestStreamDeserializers(...). ");
+				$"Implement {nameof(IRestStreamDeserializer<>)} on the request type or register {nameof(IRestStreamDeserializer<>)} for it in the container (a generic stream request has no generated deserializer).");
 	}
 }

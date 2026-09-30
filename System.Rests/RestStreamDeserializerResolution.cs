@@ -35,34 +35,6 @@ public sealed class DefaultRestStreamPagedDeserializer<TResult> : IRestStreamPag
 }
 
 /// <summary>
-/// Resolves stream deserializers for a specific result type from dependency injection.
-/// </summary>
-public sealed class RestStreamDeserializerResolver<TResult> : IRestStreamDeserializerResolver<TResult>
-	where TResult : notnull
-{
-	/// <inheritdoc/>
-	public Type TargetType => typeof(TResult);
-
-	/// <inheritdoc/>
-	public IRestStreamDeserializer? Resolve(IServiceProvider serviceProvider) =>
-		serviceProvider.GetService<IRestStreamDeserializer<TResult>>();
-}
-
-/// <summary>
-/// Resolves paged stream deserializers for a specific result type from dependency injection.
-/// </summary>
-public sealed class RestStreamPagedDeserializerResolver<TResult> : IRestStreamPagedDeserializerResolver<TResult>
-	where TResult : notnull
-{
-	/// <inheritdoc/>
-	public Type TargetType => typeof(TResult);
-
-	/// <inheritdoc/>
-	public IRestStreamPagedDeserializer? Resolve(IServiceProvider serviceProvider) =>
-		serviceProvider.GetService<IRestStreamPagedDeserializer<TResult>>();
-}
-
-/// <summary>
 /// Factory for creating stream deserializers by result type, from the generated request metadata
 /// (<see cref="RestRequests"/>).
 /// </summary>

@@ -19,46 +19,6 @@ namespace System.Rests;
 #pragma warning disable CS1591 // Missing XML comment for publicly visible type or member
 
 /// <summary>
-/// Resolves a stream deserializer for a specific result type.
-/// </summary>
-public interface IRestStreamDeserializerResolver
-{
-	Type TargetType { get; }
-
-	IRestStreamDeserializer? Resolve(IServiceProvider serviceProvider);
-}
-
-/// <summary>
-/// Resolves a typed stream deserializer for a specific result type.
-/// </summary>
-public interface IRestStreamDeserializerResolver<TResult> : IRestStreamDeserializerResolver
-	where TResult : notnull
-{
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
-	Type IRestStreamDeserializerResolver.TargetType => typeof(TResult);
-}
-
-/// <summary>
-/// Resolves a paged stream deserializer for a specific result type.
-/// </summary>
-public interface IRestStreamPagedDeserializerResolver
-{
-	Type TargetType { get; }
-
-	IRestStreamPagedDeserializer? Resolve(IServiceProvider serviceProvider);
-}
-
-/// <summary>
-/// Resolves a typed paged stream deserializer for a specific result type.
-/// </summary>
-public interface IRestStreamPagedDeserializerResolver<TResult> : IRestStreamPagedDeserializerResolver
-	where TResult : notnull
-{
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1033:Interface methods should be callable by child types", Justification = "<Pending>")]
-	Type IRestStreamPagedDeserializerResolver.TargetType => typeof(TResult);
-}
-
-/// <summary>
 /// Factory used to create stream deserializers by result type.
 /// </summary>
 public interface IRestStreamDeserializerFactory
