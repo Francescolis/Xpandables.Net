@@ -59,9 +59,10 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
 - **Obsolete members removed (E2c-5).** `EventConsumerRegistry` (use `StaticEventConsumerRegistry`, which
   `EventRegistryMode.Default` registers) and `AddXEventSubscriber(ServiceLifetime)` (use `AddXEventSubscriber()`) are
   deleted, with their tests.
-- **Converters.** One internal `JsonEventConverter<TData, TEvent>` base holds the serialization, the type resolution, the
-  exception wrapping and a per-type `JsonTypeInfo` cache. The four public converters stay public sealed classes with
-  their API; their bodies keep only the column mapping.
+- **Converters.** One internal `JsonEventPayload` helper (composition: a public class cannot derive from an internal one)
+  holds the serialization, the type resolution and the exception wrapping. The four public converters stay public sealed
+  classes with their API; their bodies keep only the column mapping. No type-info cache: `JsonSerializerOptions.GetTypeInfo`
+  already caches.
 
 ## Section 2 — Hot paths
 
@@ -74,8 +75,8 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
 - **Registries.** `DynamicEventConsumerRegistry.GetWrappers` becomes polymorphic (as the static registry) with a per-type
   cache cleared by `Register`/`Unregister`; `CompositeEventConsumerRegistry` caches its merged array per event type,
   invalidated by the dynamic registry's version.
-- **Aggregate.** `LoadFromHistory` sorts only when the history is out of order; `AggregateStore.ReadAsync` skips the
-  snapshot query when `TAggregate` is not an `IOriginator`.
+- **Aggregate.** `LoadFromHistory` sorts only when the history is out of order. (`AggregateStore.ReadAsync` already skips
+  the snapshot query when `TAggregate` is not an `IOriginator`, since E2a.)
 - **Outbox failures.** `FailAsync` reads the attempt counts of all its failures in one fenced query (was one read per
   event); updates stay per event. The scheduler fails a run's failures in one call.
 
@@ -84,9 +85,9 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
 - All three dialects: an `(OwnerId, Sequence DESC)` index on the snapshot table; `IX_{domain}_StreamId` dropped (covered by
   the unique `(StreamId, StreamVersion)` index); `IX_{inbox|outbox}_Status_NextAttemptOn` dropped (covered by
   `IX_…_Processing (Status, NextAttemptOn, Sequence)`).
-- SQL Server: the domain, outbox and snapshot tables have `PRIMARY KEY NONCLUSTERED (KeyId)` and a clustered index on
-  `Sequence` (unique on the domain table); the inbox keeps its non-clustered `(KeyId, Consumer)` key and gains the
-  clustered `Sequence` index.
+- SQL Server: the domain, outbox and snapshot tables have `PRIMARY KEY NONCLUSTERED (KeyId)`; every table's
+  `IX_{table}_Sequence` is a `UNIQUE CLUSTERED` index (`Sequence` is an identity: unique, and no uniquifier); the inbox
+  keeps its non-clustered `(KeyId, Consumer)` key.
 - The scripts still create only missing objects. MIGRATION gets, per dialect, a cheap block (create the snapshot index,
   drop the redundant ones) and, for SQL Server, an optional heavy block rebuilding the keys (it rewrites each table: a
   maintenance-window operation).
