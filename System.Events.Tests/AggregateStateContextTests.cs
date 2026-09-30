@@ -27,6 +27,17 @@ public sealed class AggregateStateContextTests
 		Assert.True(readFromAnotherThread);
 	}
 
+	[Fact]
+	public void ThrowingPreTransitionHandler_LeavesTheStateUnchanged()
+	{
+		var context = new ProbeContext();
+		context.StateTransitioning += (_, _) => throw new InvalidOperationException("vetoed");
+
+		Assert.Throws<InvalidOperationException>(() => context.TransitionToState(new Submitted()));
+
+		Assert.IsType<Draft>(context.CurrentState);
+	}
+
 	public abstract class ProbeState : State<ProbeContextBase>;
 
 	public sealed class Draft : ProbeState;

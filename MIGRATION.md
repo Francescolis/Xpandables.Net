@@ -173,6 +173,8 @@ E2c (registrations and schema):
 | `AddXEventSubscriber(ServiceLifetime.X)` | `AddXEventSubscriber()` |
 
 Existing databases: the index block is cheap (run it on each database); the SQL Server key rebuild is optional and heavy.
+Until it is run, the SQL Server create script leaves a table that already has a clustered key as it is (it adds the
+clustered `Sequence` index only where no clustered index exists).
 
 ```sql
 -- SQL Server

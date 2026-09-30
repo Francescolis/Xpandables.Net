@@ -1,5 +1,6 @@
 ﻿using System.Data;
 using System.Data.Common;
+using System.Events.Data.Scripts;
 using System.Events.DomainEvents;
 using System.Events.IntegrationTests.Support;
 
@@ -61,6 +62,34 @@ public abstract class SchemaTests(EventsFixture fixture)
 
 public sealed class SqlServerSchemaTests(SqlServerEventsFixture fixture) : SchemaTests(fixture), IClassFixture<SqlServerEventsFixture>
 {
+	[Fact]
+	public async Task CreateScript_OverE2bTables_DoesNotFail()
+	{
+		// The E2b snapshot table: a clustered GUID primary key and no Sequence index. The script must not try to add a
+		// second clustered index to it (MIGRATION's heavy block converts such tables).
+		const string schema = "E2bLegacy";
+		await ExecuteAsync(Fixture, $"IF NOT EXISTS (SELECT * FROM sys.schemas WHERE name = '{schema}') EXEC('CREATE SCHEMA [{schema}]');");
+		await ExecuteAsync(Fixture, $"""
+			IF OBJECT_ID('[{schema}].[EventSnapshot]', 'U') IS NULL
+			CREATE TABLE [{schema}].[EventSnapshot] (
+			    [KeyId] UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+			    [OwnerId] UNIQUEIDENTIFIER NOT NULL,
+			    [StreamVersion] BIGINT NOT NULL DEFAULT 0,
+			    [Status] NVARCHAR(255) NOT NULL,
+			    [CausationId] NVARCHAR(100) NULL,
+			    [CorrelationId] NVARCHAR(100) NULL,
+			    [CreatedOn] DATETIME2 NOT NULL,
+			    [UpdatedOn] DATETIME2 NULL,
+			    [DeletedOn] DATETIME2 NULL,
+			    [EventName] NVARCHAR(500) NOT NULL,
+			    [EventData] NVARCHAR(MAX) NOT NULL,
+			    [Sequence] BIGINT IDENTITY(1,1) NOT NULL
+			);
+			""");
+
+		await ExecuteAsync(Fixture, new SqlServerEventTableScripts().GetCreateAllTablesScript(schema));
+	}
+
 	[Fact]
 	public async Task Keys_AreNonClustered_AndSequenceIsClustered()
 	{

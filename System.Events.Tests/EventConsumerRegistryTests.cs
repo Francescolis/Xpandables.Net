@@ -158,6 +158,37 @@ public sealed class EventConsumerRegistryTests
         Assert.Single(sut.GetWrappers(typeof(RegistryDerivedEvent)));
     }
 
+    [Fact]
+    public async Task Dynamic_ConcurrentLookup_NeverKeepsAStaleList()
+    {
+        var sut = new DynamicEventConsumerRegistry();
+        IEventConsumerRegistry registry = sut;
+        using var stop = new CancellationTokenSource();
+        Task reader = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                _ = registry.GetWrappers(typeof(RegistryDerivedEvent));
+            }
+        });
+
+        try
+        {
+            for (int i = 0; i < 20_000; i++)
+            {
+                sut.Register<RegistryBaseEvent>([]);
+                Assert.Single(registry.GetWrappers(typeof(RegistryDerivedEvent)));
+                sut.Unregister<RegistryBaseEvent>();
+                Assert.Empty(registry.GetWrappers(typeof(RegistryDerivedEvent)));
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await reader;
+        }
+    }
+
     private record RegistryBaseEvent : EventBase;
     private sealed record RegistryDerivedEvent : RegistryBaseEvent;
     private sealed record TestEvent : EventBase;

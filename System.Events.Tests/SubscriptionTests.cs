@@ -79,6 +79,42 @@ public sealed class SubscriptionTests : IDisposable
 	}
 
 	[Fact]
+	public async Task DecoratedStore_SubscriptionPollsThroughTheEventsUnitOfWork()
+	{
+		// A decorated IEventStore and no default IDataUnitOfWork: the poll must use the events unit of work.
+		await using ServiceProvider provider = _database.CreateProvider(configure: services =>
+		{
+			ServiceDescriptor unitOfWork = services.Last(d => d.ServiceType == typeof(IDataUnitOfWork) && !d.IsKeyedService);
+			services.Remove(unitOfWork);
+			services.AddKeyedScoped<IDataUnitOfWork>("events", (sp, _) => (IDataUnitOfWork)unitOfWork.ImplementationFactory!(sp));
+			services.AddXEventUnitOfWork(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
+			services.AddScoped<IEventStore>(sp =>
+			{
+				var inner = new EventStore<DataEventDomain, DataEventSnapshot>(
+					sp.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork),
+					sp.GetRequiredService<IEventConverterProvider>(),
+					sp.GetRequiredService<IServiceScopeFactory>());
+				return Stub.Of<IEventStore>((method, arguments) => method.Invoke(inner, arguments));
+			});
+		});
+		Guid id = Guid.CreateVersion7();
+		var received = new ConcurrentQueue<IDomainEvent>();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		await using IAsyncDisposable subscription = store.SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = id,
+			FromVersion = 0,
+			PollingInterval = Poll,
+			OnEvent = @event => { received.Enqueue(@event); return ValueTask.CompletedTask; },
+		});
+
+		await store.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [new SqliteDeposited { StreamId = id, Amount = 1m }] });
+
+		await WaitUntilAsync(() => received.Count == 1);
+	}
+
+	[Fact]
 	public async Task Subscription_OnEventThrows_IsLoggedAndRetried()
 	{
 		Guid id = Guid.CreateVersion7();

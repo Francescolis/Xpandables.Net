@@ -80,12 +80,11 @@ public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<T
 				throw new InvalidOperationException(
 					$"Invalid state transition from {previousState.GetType().Name} to {state.GetType().Name}");
 			}
-
-			_currentState = state;
 		}
 
 		// The hooks and handlers run outside the lock: code they call (another thread reading CurrentState, a handler
-		// raising an event on the aggregate) does not wait on it.
+		// raising an event on the aggregate) does not wait on it. The pre-transition ones run before the state changes, so
+		// that one of them throwing vetoes the transition.
 		var transitionArgs = new StateTransitionEventArgs
 		{
 			PreviousState = previousState,
@@ -95,6 +94,17 @@ public abstract class AggregateStateContext<TState> : Aggregate, IStateContext<T
 
 		OnStateTransitioning(previousState, state);
 		StateTransitioning?.Invoke(this, transitionArgs);
+
+		lock (_stateLock)
+		{
+			if (!ReferenceEquals(_currentState, previousState))
+			{
+				throw new InvalidOperationException(
+					$"The state changed to {_currentState.GetType().Name} while transitioning from {previousState.GetType().Name} to {state.GetType().Name}.");
+			}
+
+			_currentState = state;
+		}
 
 		previousState.ExitStateContext(this);
 		state.EnterStateContext(this);

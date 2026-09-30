@@ -125,7 +125,7 @@ public sealed class StaticEventConsumerRegistry(IServiceProvider serviceProvider
 public sealed class DynamicEventConsumerRegistry : IEventConsumerRegistry
 {
 	private readonly ConcurrentDictionary<Type, IEventConsumerWrapper> _mapper = [];
-	private readonly ConcurrentDictionary<Type, IEventConsumerWrapper[]> _resolved = new();
+	private readonly ConcurrentDictionary<Type, Resolved> _resolved = new();
 	private long _version;
 
 	/// <summary>
@@ -166,17 +166,27 @@ public sealed class DynamicEventConsumerRegistry : IEventConsumerRegistry
 	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType)
 	{
 		ArgumentNullException.ThrowIfNull(eventType);
-		return _resolved.GetOrAdd(eventType, static (type, mapper) => StaticEventConsumerRegistry.ResolveWrappers(mapper, type), _mapper);
+
+		// Entries carry the version they were resolved at: one resolved while a registration changed is superseded, never
+		// kept (a lookup racing Register could otherwise store the old list after the change cleared the cache).
+		long version = Interlocked.Read(ref _version);
+		if (_resolved.TryGetValue(eventType, out Resolved? resolved) && resolved.Version == version)
+		{
+			return resolved.Wrappers;
+		}
+
+		IEventConsumerWrapper[] wrappers = StaticEventConsumerRegistry.ResolveWrappers(_mapper, eventType);
+		_resolved[eventType] = new Resolved(version, wrappers);
+		return wrappers;
 	}
 
 	/// <summary>Changes on every <see cref="Register{TEvent}"/> and <see cref="Unregister{TEvent}"/>.</summary>
 	internal long Version => Interlocked.Read(ref _version);
 
-	private void Invalidate()
-	{
-		_resolved.Clear();
-		_ = Interlocked.Increment(ref _version);
-	}
+	// Called after the mapper changed: entries resolved before are superseded by the new version.
+	private void Invalidate() => Interlocked.Increment(ref _version);
+
+	private sealed record Resolved(long Version, IEventConsumerWrapper[] Wrappers);
 
 	/// <inheritdoc/>
 	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>

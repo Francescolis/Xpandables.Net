@@ -1033,7 +1033,7 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - `Aggregate.AppendVersioningEvent` throws `ArgumentException` for an event of another stream; `LoadFromHistory` no longer
   sorts the caller's array. `AggregateStateContext` sets its initial state without calling `CanTransitionTo`, the hooks or
   the events (a rejecting `CanTransitionTo` no longer breaks construction), and runs the hooks and events outside its
-  lock. Events without metadata share `ReadOnlyDictionary<string, object?>.Empty`.
+  lock (a pre-transition hook or handler that throws still vetoes the transition: the state changes after them). Events without metadata share `ReadOnlyDictionary<string, object?>.Empty`.
 - The inbox reports `PROCESSING` when its suspending update matched no row; a failed savepoint rollback surfaces as an
   `AggregateException` holding the insert failure and the rollback failure; a PostgreSQL `23505`/`40001` on append is an
   `EventStreamConcurrencyException`.
