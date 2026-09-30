@@ -321,16 +321,10 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			AsyncServiceScope failScope = _serviceScopeFactory.CreateAsyncScope();
 			await using (failScope.ConfigureAwait(false))
 			{
-				IOutboxStore outbox = failScope.ServiceProvider.GetRequiredService<IOutboxStore>();
-				if (outbox is IOutboxFailureRecorder recorder)
-				{
-					matched = [.. await recorder.FailMatchedAsync(failures, CancellationToken.None).ConfigureAwait(false)];
-				}
-				else
-				{
-					await outbox.FailAsync(failures, CancellationToken.None).ConfigureAwait(false);
-					matched = [.. failures.Select(static failure => failure.EventId)];
-				}
+				matched = [.. await failScope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.FailAsync(failures, CancellationToken.None)
+					.ConfigureAwait(false)];
 			}
 		}
 		catch (Exception exception)

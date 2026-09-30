@@ -133,8 +133,9 @@
 
 - **Fixed** an append and its outbox rows are always in the aggregate's transaction: the stores and `AggregateStore` share the keyed events unit of work (`AddXEventUnitOfWork`, `EventStoreServiceKeys.UnitOfWork`).
 - **Removed** the store factory registration overloads and the obsolete `EventConsumerRegistry`, `AddXEventSubscriber(ServiceLifetime)` and `IEventSourcingExtensions.DequeueUncommittedEvents`; System.Events has no `[Obsolete]` member.
+- **Removed** `IOutboxStore.DequeueAsync` (use `ClaimAsync`); `ClaimAsync`, `ReleaseAsync` and `CountParkedAsync` are plain interface members and `FailAsync` returns the ids it updated.
 - **Changed** a consumer registered twice runs once.
-- **Improved** publishing dispatches from per-type snapshots (about 7× faster, a third of the allocations); replay sorts only an out-of-order history (about 2× faster); the converters share one JSON helper; the dynamic registry is polymorphic and cached.
+- **Improved** publishing dispatches from per-type snapshots (about 7× faster, a third of the allocations); replay sorts only an out-of-order history (about 2× faster); the converters derive from one `JsonEventConverter<TDataEvent, TEvent>` base; the dynamic registry is polymorphic and cached.
 - **Changed** scheduler health and the breaker count first attempts only; failures are recorded in one call and parked only when matched; `ClaimLease` must be positive; `CountParkedAsync` counts released rows over the limit.
 - **Fixed** the E2b minors: inbox suspension that matched no row, savepoint rollback failures, PostgreSQL lost races under REPEATABLE READ.
 - **Changed** `AggregateStateContext` construction and hook order; `AppendVersioningEvent` rejects another stream's event; a shared empty metadata dictionary.

@@ -112,21 +112,22 @@ public sealed class SchedulerHealthCheckTests
     }
 
     [Fact]
-    public async Task ParkedCountUnknown_StaysHealthy()
+    public async Task NoParkedEvent_StaysHealthy()
     {
-        await using ServiceProvider provider = new ServiceCollection().AddScoped<IOutboxStore>(_ => new ParkedOutbox(null)).BuildServiceProvider();
+        await using ServiceProvider provider = new ServiceCollection().AddScoped<IOutboxStore>(_ => new ParkedOutbox(0)).BuildServiceProvider();
         var check = new SchedulerHealthCheck(new StubScheduler(0), new StaticMonitor(new SchedulerOptions()), provider.GetRequiredService<IServiceScopeFactory>());
 
         Assert.Equal(HealthStatus.Healthy, (await check.CheckHealthAsync(new HealthCheckContext())).Status);
     }
 
-    private sealed class ParkedOutbox(long? parked) : IOutboxStore
+    private sealed class ParkedOutbox(long parked) : IOutboxStore
     {
-        public Task<long?> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(parked);
+        public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) => Task.FromResult(parked);
         public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(int maxEvents = 10, TimeSpan? visibilityTimeout = default, int? maxAttempts = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<OutboxClaim> ClaimAsync(int maxEvents, TimeSpan lease, int? maxAttempts = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task CompleteAsync(IEnumerable<CompletedOutboxEvent> successes, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class StubScheduler(int failures) : IScheduler

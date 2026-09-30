@@ -966,9 +966,10 @@ compares with `ONERROR`.
   claim time (`FailAsync` no longer increments `AttemptCount`), so an event that crashes or hangs its worker reaches the
   limit. The retry delay comes from `SchedulerOptions.EventRetryBaseDelay`/`EventRetryMaxDelay` (20 s doubling to 10
   min; was 20…320 s).
-- New default interface members on `IOutboxStore`: `ClaimAsync` (returns `OutboxClaim`: claim id, events, attempt counts),
-  `ReleaseAsync` and `CountParkedAsync`; `CompletedOutboxEvent`/`FailedOutboxEvent` gain `ClaimId`, which restricts the
-  update to rows still holding that claim.
+- `IOutboxStore`: `DequeueAsync` is replaced by `ClaimAsync` (returns `OutboxClaim`: claim id, events, attempt counts);
+  new `ReleaseAsync` and `CountParkedAsync`; `FailAsync` returns the ids of the rows it updated.
+  `CompletedOutboxEvent`/`FailedOutboxEvent` gain `ClaimId`, which restricts the update to rows still holding that claim.
+  (Final shape from E2c: plain interface members, no defaults.)
 - `SchedulerOptions.BatchSize` is at most 1000 (`[Range(1, 1000)]`; the claim passes one parameter per event id).
   New options: `ClaimLease` (derived from the batch when not set: the fixed 5-minute lease let another instance reclaim a
   batch still being published), `EventRetryBaseDelay`, `EventRetryMaxDelay`.
@@ -985,9 +986,10 @@ compares with `ONERROR`.
   event published before the cancellation is recorded as completed (before: failed, then published again).
 - A registered `TimeProvider` drives leases, retries, timeouts, the breaker and the backoff.
 
-**Migration.** Lower a `BatchSize` above 1000. A custom `IOutboxStore` keeps compiling (the new members have defaults;
-its claims are not fenced). A consumer relying on sharing one DI scope with the other events of its batch resolves what
-it shares as a singleton.
+**Migration.** Lower a `BatchSize` above 1000. A custom `IOutboxStore` implements `ClaimAsync`, `ReleaseAsync`,
+`CountParkedAsync` and the new `FailAsync` return in place of `DequeueAsync`; `outbox.DequeueAsync(n)` becomes
+`(await outbox.ClaimAsync(n, lease)).Events` followed by completion with the claim id. A consumer relying on sharing one DI
+scope with the other events of its batch resolves what it shares as a singleton.
 
 ### Subscriptions and appends (Xpandables.Events)
 
@@ -1017,6 +1019,8 @@ it shares as a singleton.
   `AddXInboxStore<TDataEventInbox>(factory)`; `AddXOutboxStore`, `AddXInboxStore` and `AddXAllEventStores` lose their
   factory parameter. Removed obsolete members: `EventConsumerRegistry`, `AddXEventSubscriber(ServiceLifetime)`; and the
   `IEventSourcingExtensions.DequeueUncommittedEvents` extension, which the `IEventSourcing` member always shadowed.
+- The event converters derive from the new public `JsonEventConverter<TDataEvent, TEvent>` (JSON payload, type
+  resolution, error wrapping; a custom converter overrides `ToData`/`ToEvent`).
 - `AddXEventConsumer<TEvent, TConsumer>(factory: null)` and `AddXInboxEventConsumer` register with `TryAddEnumerable`:
   the same consumer registered twice runs once.
 

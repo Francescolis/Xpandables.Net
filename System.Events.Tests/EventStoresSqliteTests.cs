@@ -52,9 +52,9 @@ public sealed class EventStoresSqliteTests : IDisposable
 		var shipped = new SqliteShipped { Reference = "A-1" };
 
 		await outbox.EnqueueAsync([shipped]);
-		IReadOnlyList<IIntegrationEvent> dequeued = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
 		await outbox.CompleteAsync([new CompletedOutboxEvent(shipped.EventId)]);
-		IReadOnlyList<IIntegrationEvent> empty = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
 
 		Assert.Equal("A-1", Assert.IsType<SqliteShipped>(Assert.Single(dequeued)).Reference);
 		Assert.Empty(empty);

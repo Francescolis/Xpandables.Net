@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
 
 namespace System.Events.Data;
@@ -24,56 +23,23 @@ namespace System.Events.Data;
 /// </summary>
 /// <param name="typeResolver">The type resolver to use for resolving event types. Cannot be null.</param>
 /// <param name="converterContext">The context for event conversion. Cannot be null.</param>
-public sealed class EventConverterDomain(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext) : IEventConverter<DataEventDomain, IDomainEvent>
+public sealed class EventConverterDomain(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext)
+	: JsonEventConverter<DataEventDomain, IDomainEvent>(typeResolver, converterContext)
 {
-	private readonly JsonEventPayload _payload = new(typeResolver, converterContext);
+	/// <inheritdoc/>
+	protected override DataEventDomain ToData(IDomainEvent source) => new()
+	{
+		KeyId = source.EventId,
+		StreamId = source.StreamId,
+		StreamName = source.StreamName,
+		StreamVersion = source.StreamVersion,
+		CorrelationId = source.CorrelationId,
+		CausationId = source.CausationId,
+		EventName = source.GetEventName(),
+		EventData = Write(source)
+	};
 
 	/// <inheritdoc/>
-	public DataEventDomain ConvertEventToData(IDomainEvent @event)
-	{
-		ArgumentNullException.ThrowIfNull(@event);
-
-		try
-		{
-			string data = _payload.Write(@event);
-
-			return new DataEventDomain
-			{
-				KeyId = @event.EventId,
-				StreamId = @event.StreamId,
-				StreamName = @event.StreamName,
-				StreamVersion = @event.StreamVersion,
-				CorrelationId = @event.CorrelationId,
-				CausationId = @event.CausationId,
-				EventName = @event.GetEventName(),
-				EventData = data
-			};
-		}
-		catch (Exception exception)
-			when (exception is not InvalidOperationException and not ValidationException)
-		{
-			throw new InvalidOperationException(
-				$"Failed to convert the event {@event.GetType().Name} to entity. " +
-				"See inner exception for details.",
-				exception);
-		}
-	}
-
-	/// <inheritdoc/>
-	public IDomainEvent ConvertDataToEvent(DataEventDomain entity)
-	{
-		ArgumentNullException.ThrowIfNull(entity);
-
-		try
-		{
-			return (IDomainEvent)_payload.Read(entity.EventName, entity.EventData);
-		}
-		catch (Exception exception)
-			when (exception is not InvalidOperationException and not ValidationException)
-		{
-			throw new InvalidOperationException(
-				"Failed to convert the event entity. See inner exception for details.",
-				exception);
-		}
-	}
+	protected override IDomainEvent ToEvent(DataEventDomain entity) =>
+		(IDomainEvent)Read(entity.EventName, entity.EventData);
 }

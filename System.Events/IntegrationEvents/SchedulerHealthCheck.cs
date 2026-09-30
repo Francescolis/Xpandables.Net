@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -104,15 +104,10 @@ public sealed class SchedulerHealthCheck(
 			AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 			await using (scope.ConfigureAwait(false))
 			{
-				long? parked = await scope.ServiceProvider
+				long count = await scope.ServiceProvider
 					.GetRequiredService<IOutboxStore>()
 					.CountParkedAsync((int)current.MaxSchedulerRetries, cancellationToken)
 					.ConfigureAwait(false);
-
-				if (parked is not { } count)
-				{
-					return HealthCheckResult.Healthy("Scheduler is processing normally.", data);
-				}
 
 				data["parkedEvents"] = count;
 				return count > 0

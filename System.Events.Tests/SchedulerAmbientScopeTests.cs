@@ -151,22 +151,28 @@ public sealed class SchedulerAmbientScopeTests
 		public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) =>
 			Task.CompletedTask;
 
-		public Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
-			int maxEvents = 10,
-			TimeSpan? visibilityTimeout = default,
+		public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) =>
+			Task.CompletedTask;
+
+		public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+			Task.FromResult(0L);
+
+		public Task<OutboxClaim> ClaimAsync(
+			int maxEvents,
+			TimeSpan lease,
 			int? maxAttempts = null,
 			CancellationToken cancellationToken = default)
 		{
-			IReadOnlyList<IIntegrationEvent> claimed = [.. _pending.Take(maxEvents)];
-			_pending.RemoveRange(0, claimed.Count);
-			return Task.FromResult(claimed);
+			IIntegrationEvent[] claimed = [.. _pending.Take(maxEvents)];
+			_pending.RemoveRange(0, claimed.Length);
+			return Task.FromResult(new OutboxClaim(Guid.NewGuid(), claimed));
 		}
 
 		public Task CompleteAsync(IEnumerable<CompletedOutboxEvent> successes, CancellationToken cancellationToken = default) =>
 			Task.CompletedTask;
 
-		public Task FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default) =>
-			Task.CompletedTask;
+		public Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default) =>
+			Task.FromResult<IReadOnlyCollection<Guid>>([.. failures.Select(static failure => failure.EventId)]);
 	}
 
 	private sealed record SchedulerTestEvent : IntegrationEvent;

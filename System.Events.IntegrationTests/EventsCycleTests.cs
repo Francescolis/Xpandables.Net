@@ -33,7 +33,7 @@ public abstract class EventsCycleTests(EventsFixture fixture)
 
 		var shipped = new IntegrationShipped { Reference = "Z-9" };
 		await outbox.EnqueueAsync([shipped]);
-		Assert.Contains((await outbox.DequeueAsync(maxEvents: 10)), @event => @event.EventId == shipped.EventId);
+		Assert.Contains(((await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events), @event => @event.EventId == shipped.EventId);
 		await outbox.CompleteAsync([new CompletedOutboxEvent(shipped.EventId)]);
 
 		Assert.NotEqual(EventStatus.DUPLICATE, (await inbox.ReceiveAsync(shipped, "billing")).Status);

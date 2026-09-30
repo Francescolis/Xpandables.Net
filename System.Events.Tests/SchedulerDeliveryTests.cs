@@ -390,8 +390,11 @@ public sealed class SchedulerDeliveryTests
 		public Task EnqueueAsync(IEnumerable<IIntegrationEvent> events, CancellationToken cancellationToken = default) =>
 			Task.CompletedTask;
 
-		public Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(int maxEvents = 10, TimeSpan? visibilityTimeout = default, int? maxAttempts = null, CancellationToken cancellationToken = default) =>
-			throw new NotSupportedException("The scheduler claims.");
+		public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) =>
+			Task.CompletedTask;
+
+		public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+			Task.FromResult(0L);
 
 		public Task CompleteAsync(IEnumerable<CompletedOutboxEvent> successes, CancellationToken cancellationToken = default)
 		{
@@ -403,15 +406,16 @@ public sealed class SchedulerDeliveryTests
 			return Task.CompletedTask;
 		}
 
-		public Task FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default)
+		public Task<IReadOnlyCollection<Guid>> FailAsync(IEnumerable<FailedOutboxEvent> failures, CancellationToken cancellationToken = default)
 		{
+			List<FailedOutboxEvent> recorded = [.. failures];
 			lock (_failures)
 			{
 				FailCallCount++;
-				_failures.AddRange(failures);
+				_failures.AddRange(recorded);
 			}
 
-			return Task.CompletedTask;
+			return Task.FromResult<IReadOnlyCollection<Guid>>([.. recorded.Select(static failure => failure.EventId)]);
 		}
 	}
 

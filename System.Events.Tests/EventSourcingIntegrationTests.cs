@@ -145,12 +145,12 @@ public sealed class EventSourcingIntegrationTests
 
         await outbox.EnqueueAsync(events);
 
-		IReadOnlyList<IIntegrationEvent> dequeued = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Equal(2, dequeued.Count);
 
         await outbox.CompleteAsync(dequeued.Select(e => new CompletedOutboxEvent(e.EventId)));
 
-		IReadOnlyList<IIntegrationEvent> empty = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Empty(empty);
     }
 
@@ -161,12 +161,12 @@ public sealed class EventSourcingIntegrationTests
         var evt = new AccountCreatedIntegrationEvent(Guid.CreateVersion7(), 100m);
 
         await outbox.EnqueueAsync([evt]);
-		IReadOnlyList<IIntegrationEvent> dequeued = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> dequeued = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Single(dequeued);
 
         await outbox.FailAsync([new FailedOutboxEvent(evt.EventId, "Processing failed")]);
 
-		IReadOnlyList<IIntegrationEvent> empty = await outbox.DequeueAsync(maxEvents: 10);
+		IReadOnlyList<IIntegrationEvent> empty = (await outbox.ClaimAsync(10, TimeSpan.FromMinutes(5))).Events;
         Assert.Empty(empty);
     }
 
@@ -545,9 +545,15 @@ public sealed class EventSourcingIntegrationTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
-            int maxEvents = 10,
-            TimeSpan? visibilityTimeout = default,
+        public Task ReleaseAsync(Guid claimId, IReadOnlyCollection<Guid> eventIds, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default) =>
+            Task.FromResult(0L);
+
+        public Task<OutboxClaim> ClaimAsync(
+            int maxEvents,
+            TimeSpan lease,
             int? maxAttempts = null,
             CancellationToken cancellationToken = default)
         {
@@ -566,7 +572,7 @@ public sealed class EventSourcingIntegrationTests
                 }
             }
 
-            return Task.FromResult<IReadOnlyList<IIntegrationEvent>>(result.AsReadOnly());
+            return Task.FromResult(new OutboxClaim(Guid.NewGuid(), result.AsReadOnly()));
         }
 
         public Task CompleteAsync(
@@ -584,19 +590,21 @@ public sealed class EventSourcingIntegrationTests
             return Task.CompletedTask;
         }
 
-        public Task FailAsync(
+        public Task<IReadOnlyCollection<Guid>> FailAsync(
             IEnumerable<FailedOutboxEvent> failures,
             CancellationToken cancellationToken = default)
         {
+            var matched = new List<Guid>();
             foreach (FailedOutboxEvent failure in failures)
             {
                 if (_processing.TryRemove(failure.EventId, out OutboxEntry? entry))
                 {
                     _failed.TryAdd(failure.EventId, entry);
+                    matched.Add(failure.EventId);
                 }
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult<IReadOnlyCollection<Guid>>(matched);
         }
     }
 

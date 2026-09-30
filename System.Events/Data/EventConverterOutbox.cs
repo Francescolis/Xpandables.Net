@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.ComponentModel.DataAnnotations;
 using System.Events.IntegrationEvents;
 
 namespace System.Events.Data;
@@ -22,55 +21,22 @@ namespace System.Events.Data;
 /// <summary>
 /// Converts between <see cref="IIntegrationEvent"/> and <see cref="DataEventOutbox"/>.
 /// </summary>
-/// <param name="typeResolver">The type resolver to use for resolving event types.</param>
+/// <param name="typeResolver">The type resolver to use for resolving event types. Cannot be null.</param>
 /// <param name="converterContext">The context for event conversion. Cannot be null.</param>
-public sealed class EventConverterOutbox(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext) : IEventConverter<DataEventOutbox, IIntegrationEvent>
+public sealed class EventConverterOutbox(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext)
+	: JsonEventConverter<DataEventOutbox, IIntegrationEvent>(typeResolver, converterContext)
 {
-	private readonly JsonEventPayload _payload = new(typeResolver, converterContext);
+	/// <inheritdoc/>
+	protected override DataEventOutbox ToData(IIntegrationEvent source) => new()
+	{
+		KeyId = source.EventId,
+		EventName = source.GetEventName(),
+		CorrelationId = source.CorrelationId,
+		CausationId = source.CausationId,
+		EventData = Write(source)
+	};
 
 	/// <inheritdoc/>
-	public DataEventOutbox ConvertEventToData(IIntegrationEvent @event)
-	{
-		ArgumentNullException.ThrowIfNull(@event);
-
-		try
-		{
-			string data = _payload.Write(@event);
-
-			return new DataEventOutbox
-			{
-				KeyId = @event.EventId,
-				EventName = @event.GetEventName(),
-				CorrelationId = @event.CorrelationId,
-				CausationId = @event.CausationId,
-				EventData = data
-			};
-		}
-		catch (Exception exception)
-			when (exception is not InvalidOperationException and not ValidationException)
-		{
-			throw new InvalidOperationException(
-				$"Failed to convert the event {@event.GetType().Name} to data event. " +
-				"See inner exception for details.",
-				exception);
-		}
-	}
-
-	/// <inheritdoc/>
-	public IIntegrationEvent ConvertDataToEvent(DataEventOutbox entity)
-	{
-		ArgumentNullException.ThrowIfNull(entity);
-
-		try
-		{
-			return (IIntegrationEvent)_payload.Read(entity.EventName, entity.EventData);
-		}
-		catch (Exception exception)
-			when (exception is not InvalidOperationException and not ValidationException)
-		{
-			throw new InvalidOperationException(
-				"Failed to convert the data event to event. See inner exception for details.",
-				exception);
-		}
-	}
+	protected override IIntegrationEvent ToEvent(DataEventOutbox entity) =>
+		(IIntegrationEvent)Read(entity.EventName, entity.EventData);
 }

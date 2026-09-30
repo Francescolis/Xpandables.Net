@@ -40,7 +40,7 @@ namespace System.Events.Data;
 /// </para>
 /// </remarks>
 public sealed class OutboxStore<
-	TDataEventOutbox> : IOutboxStore, IOutboxFailureRecorder
+	TDataEventOutbox> : IOutboxStore
 	where TDataEventOutbox : class, IDataEventOutbox
 {
 	private readonly IDataRepository<TDataEventOutbox> _outboxRepository;
@@ -105,16 +105,6 @@ public sealed class OutboxStore<
 			.InsertAsync(list, cancellationToken)
 			.ConfigureAwait(false);
 	}
-
-	/// <inheritdoc />
-	public async Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(
-		int maxEvents = 10,
-		TimeSpan? visibilityTimeout = default,
-		int? maxAttempts = null,
-		CancellationToken cancellationToken = default) =>
-		(await ClaimAsync(maxEvents, visibilityTimeout ?? TimeSpan.FromMinutes(5), maxAttempts, cancellationToken)
-			.ConfigureAwait(false))
-			.Events;
 
 	/// <inheritdoc />
 	/// <remarks>At most <see cref="MaxClaimBatch"/> events are claimed. The attempt counts at claim time, so an event that
@@ -202,7 +192,7 @@ public sealed class OutboxStore<
 		// Events that cannot be read back are failed now, so that they are retried and eventually parked.
 		if (conversionFailures.Count > 0)
 		{
-			await FailAsync(conversionFailures, cancellationToken)
+			_ = await FailAsync(conversionFailures, cancellationToken)
 				.ConfigureAwait(false);
 		}
 
@@ -241,29 +231,19 @@ public sealed class OutboxStore<
 	/// <remarks>The attempt was counted when the event was claimed: this schedules the retry after
 	/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>, doubled per attempt up to
 	/// <see cref="SchedulerOptions.EventRetryMaxDelay"/>.</remarks>
-	public async Task FailAsync(
+	public async Task<IReadOnlyCollection<Guid>> FailAsync(
 		IEnumerable<FailedOutboxEvent> failures,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(failures);
-		var failuresList = failures.ToList();
+		List<FailedOutboxEvent> failuresList = [.. failures];
 		ArgumentOutOfRangeException.ThrowIfEqual(failuresList.Count, 0);
-
-		_ = await FailMatchedAsync(failuresList, cancellationToken).ConfigureAwait(false);
-	}
-
-	/// <inheritdoc />
-	public async Task<IReadOnlyCollection<Guid>> FailMatchedAsync(
-		IReadOnlyList<FailedOutboxEvent> failures,
-		CancellationToken cancellationToken)
-	{
-		ArgumentNullException.ThrowIfNull(failures);
 
 		DateTime now = UtcNow;
 		SchedulerOptions options = _options?.CurrentValue ?? new SchedulerOptions();
 
 		// One read for all the failures' attempt counts; a row whose claim changed (another worker holds it) is skipped.
-		var eventIds = failures.Select(static failure => failure.EventId).ToList();
+		var eventIds = failuresList.ConvertAll(static failure => failure.EventId);
 		DataQuery<TDataEventOutbox, TDataEventOutbox> rowsQuery = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => eventIds.Contains(e.KeyId))
@@ -275,8 +255,8 @@ public sealed class OutboxStore<
 			rows[row.KeyId] = (row.ClaimId, row.AttemptCount);
 		}
 
-		var matched = new List<Guid>(failures.Count);
-		foreach (FailedOutboxEvent failure in failures)
+		var matched = new List<Guid>(failuresList.Count);
+		foreach (FailedOutboxEvent failure in failuresList)
 		{
 			if (!rows.TryGetValue(failure.EventId, out (Guid? ClaimId, int AttemptCount) row)
 				|| (failure.ClaimId is { } claim && claim != Guid.Empty && row.ClaimId != claim))
@@ -335,7 +315,7 @@ public sealed class OutboxStore<
 	}
 
 	/// <inheritdoc />
-	public async Task<long?> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default)
+	public async Task<long> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default)
 	{
 		DateTime now = UtcNow;
 		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
