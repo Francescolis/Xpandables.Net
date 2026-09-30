@@ -65,6 +65,38 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Append_TriggerThrowingAfterCommit_LeavesTheAppendCommitted()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), extra: services =>
+			services.AddSingleton<IEventSchedulerTrigger, ThrowingTrigger>());
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			session.Pending.Add(new InboxProbeEvent());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => session.Store.AppendAsync(counter));
+
+			// The integration event was written with the append: it is not queued again for the next one.
+			Assert.Empty(session.Pending.Snapshot());
+		}
+
+		// Committed: the events are no longer pending (a retry would append them twice) and are stored with their outbox row.
+		Assert.Empty(counter.GetUncommittedEvents());
+		await using Session reader = new(provider);
+		Assert.True(await reader.Events.StreamExistsAsync(id));
+		Assert.Single(await DequeueAsync(provider));
+	}
+
+	private sealed class ThrowingTrigger : IEventSchedulerTrigger
+	{
+		public void Signal() => throw new InvalidOperationException("trigger failed");
+
+		public Task WaitAsync(CancellationToken cancellationToken = default) => Task.Delay(Timeout.Infinite, cancellationToken);
+	}
+
+	[Fact]
 	public async Task Append_PublisherThrows_RetrySavesEventsAndIntegrationEventsOnce()
 	{
 		var failures = new FailureSwitch(1);

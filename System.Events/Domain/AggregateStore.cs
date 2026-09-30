@@ -131,11 +131,12 @@ public sealed partial class AggregateStore<TAggregate>(
 			.BeginTransactionAsync(cancellationToken: cancellationToken)
 			.ConfigureAwait(false);
 
+		AppendResult result = AppendResult.Empty;
+		IIntegrationEvent[] outgoing;
 		await using (transaction.ConfigureAwait(false))
 		{
 			try
 			{
-				AppendResult result = AppendResult.Empty;
 				if (enriched.Length > 0)
 				{
 					result = await _eventStore
@@ -162,7 +163,7 @@ public sealed partial class AggregateStore<TAggregate>(
 				}
 
 				// Drained after publishing: integration events added by domain consumers belong to this transaction.
-				IIntegrationEvent[] outgoing = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
+				outgoing = [.. integrationEvents, .. carried, .. _pendingIntegrationEvents.Drain()];
 				if (outgoing.Length > 0)
 				{
 					await _outboxStore
@@ -173,15 +174,6 @@ public sealed partial class AggregateStore<TAggregate>(
 				await transaction
 					.CommitAsync(cancellationToken)
 					.ConfigureAwait(false);
-
-				aggregate.MarkEventsAsCommitted();
-
-				if (outgoing.Length > 0)
-				{
-					_schedulerTrigger.Signal();
-				}
-
-				return result;
 			}
 			catch
 			{
@@ -201,6 +193,17 @@ public sealed partial class AggregateStore<TAggregate>(
 				throw;
 			}
 		}
+
+		// Committed: nothing below may roll back or re-queue. A failure here (a custom aggregate or trigger) surfaces as it
+		// is, with the append already stored.
+		aggregate.MarkEventsAsCommitted();
+
+		if (outgoing.Length > 0)
+		{
+			_schedulerTrigger.Signal();
+		}
+
+		return result;
 	}
 
 	/// <summary>
