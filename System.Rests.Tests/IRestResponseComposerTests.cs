@@ -156,7 +156,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamComposer_CanCompose_WithStreamRequest_ReturnsTrue()
 	{
-		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
+		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext());
 		RestResponseContext context = CreateStreamContext();
 		Assert.True(composer.CanCompose(context));
 	}
@@ -164,7 +164,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamComposer_CanCompose_WithoutStreamRequest_ReturnsFalse()
 	{
-		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
+		var composer = new RestResponseStreamComposer(new TestJsonRespSerializerContext());
 		RestResponseContext context = CreateContentContext();
 		Assert.False(composer.CanCompose(context));
 	}
@@ -172,7 +172,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamPagedComposer_CanCompose_WithPagedRequest_ReturnsTrue()
 	{
-		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
+		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext());
 		RestResponseContext context = CreatePagedContext();
 		Assert.True(composer.CanCompose(context));
 	}
@@ -180,7 +180,7 @@ public sealed class IRestResponseComposerTests
 	[Fact]
 	public void RestResponseStreamPagedComposer_CanCompose_WithoutPagedRequest_ReturnsFalse()
 	{
-		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext(), new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider());
+		var composer = new RestResponseStreamPagedComposer(new TestJsonRespSerializerContext());
 		RestResponseContext context = CreateContentContext();
 		Assert.False(composer.CanCompose(context));
 	}
@@ -340,9 +340,9 @@ internal sealed class TestResultRespRequest : IRestRequestResult
 
 internal sealed class TestTypedResultRespRequest : IRestRequestResult<string> { }
 
-internal sealed class TestStreamResultRespRequest : IRestRequestStream<string> { }
+internal sealed partial class TestStreamResultRespRequest : IRestRequestStream<string> { }
 
-internal sealed class TestPagedResultRespRequest : IRestRequestStreamPaged<string>
+internal sealed partial class TestPagedResultRespRequest : IRestRequestStreamPaged<string>
 {
 	Type IRestRequestStreamPaged.ResultType => typeof(string);
 }

@@ -176,14 +176,14 @@ internal sealed class TestStreamRequest : IRestRequestStream
     public Type ResultType => typeof(byte[]);
 }
 
-internal sealed class TestTypedStreamRequest : IRestRequestStream<string> { }
+internal sealed partial class TestTypedStreamRequest : IRestRequestStream<string> { }
 
 internal sealed class TestPagedRequest : IRestRequestStreamPaged
 {
     public Type ResultType => typeof(string);
 }
 
-internal sealed class TestTypedPagedRequest : IRestRequestStreamPaged<int>
+internal sealed partial class TestTypedPagedRequest : IRestRequestStreamPaged<int>
 {
     Type IRestRequestStreamPaged.ResultType => typeof(int);
 }

@@ -140,6 +140,6 @@ public interface IRestRequestStreamPaged<TResult> : IRestRequestStreamPaged
 	new Type ResultType => typeof(TResult);
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
-	Type? IRestRequest.ResultType => ResultType;
+	Type IRestRequestStreamPaged.ResultType => ResultType;
 }
 

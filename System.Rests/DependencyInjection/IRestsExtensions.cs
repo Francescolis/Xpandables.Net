@@ -517,13 +517,6 @@ public static class IRestsExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		// The stream composers find the deserializer of a request's elements through the generated request metadata
-		// (RestRequests): nothing else needs to be registered.
-		services.TryAddSingleton<IRestStreamDeserializerFactory, RestStreamDeserializerFactory>();
-		services.TryAddSingleton<IRestStreamPagedDeserializerFactory, RestStreamPagedDeserializerFactory>();
-		services.TryAddSingleton<IRestStreamDeserializerProvider, RestStreamDeserializerProvider>();
-		services.TryAddSingleton<IRestStreamPagedDeserializerProvider, RestStreamPagedDeserializerProvider>();
-
 		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseFailureComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseContentComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Transient<IRestResponseComposer, RestResponseNoContentComposer>());

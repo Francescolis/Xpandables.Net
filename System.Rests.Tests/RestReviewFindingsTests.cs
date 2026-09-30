@@ -10,13 +10,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Rests.Tests;
 
 /// <summary>The runtime findings of the System.Rests R1 final review, each pinned by the scenario that exposed it.</summary>
-public sealed class RestReviewFindingsTests
+public sealed partial class RestReviewFindingsTests
 {
-	[Fact] // I3: the deserializer comes from the request's own metadata, not from the first request sharing its result type
-	public async Task StreamComposer_UsesTheFactoryOfItsOwnRequest()
+	[Fact] // I3: the deserializer is the request's own, not the one of another request sharing its result type
+	public async Task StreamComposer_UsesTheDeserializerOfItsOwnRequest()
 	{
-		RestRequests.Register(new RestRequestMetadata(typeof(SharedA), static () => new RestGetAttribute("/a"), typeof(Shared), static _ => new FixedShared(1)));
-		RestRequests.Register(new RestRequestMetadata(typeof(SharedB), static () => new RestGetAttribute("/b"), typeof(Shared), static _ => new FixedShared(2)));
 		IRestResponseComposer composer = StreamComposer(new ServiceCollection().AddXRestResponseComposers());
 
 		Assert.Equal(new[] { 1 }, await ComposeAsync(composer, new SharedA()));
@@ -24,7 +22,7 @@ public sealed class RestReviewFindingsTests
 	}
 
 	[Fact] // M13: the stream composer registered on its own still finds the generated deserializer
-	public async Task StreamComposer_RegisteredAlone_ComposesThroughTheMetadata()
+	public async Task StreamComposer_RegisteredAlone_ComposesThroughTheRequest()
 	{
 		IRestResponseComposer composer = StreamComposer(new ServiceCollection().AddTransient<IRestResponseComposer, RestResponseStreamComposer>());
 
@@ -32,16 +30,6 @@ public sealed class RestReviewFindingsTests
 		var rows = Assert.IsAssignableFrom<IAsyncEnumerable<Row?>>(response.Result.GetObjectValue());
 
 		Assert.Equal([7], (await rows.ToListAsync()).Select(row => row!.Id));
-	}
-
-	[Fact] // M11: the typed lookups give the default deserializer when none is registered
-	public void TypedLookups_FallBackToTheDefaultDeserializer()
-	{
-		ServiceProvider services = new ServiceCollection().BuildServiceProvider();
-
-		Assert.IsType<DefaultRestStreamDeserializer<Row>>(new RestStreamDeserializerFactory(services).CreateDeserializer<Row>());
-		Assert.IsType<DefaultRestStreamPagedDeserializer<Row>>(new RestStreamPagedDeserializerFactory(services).CreateDeserializer<Row>());
-		Assert.IsType<DefaultRestStreamDeserializer<Row>>(new RestStreamDeserializerProvider(new RestStreamDeserializerFactory(services)).TryGetDeserializer<Row>());
 	}
 
 	[Fact] // M12: registering the composers twice registers each once
@@ -57,17 +45,6 @@ public sealed class RestReviewFindingsTests
 		IRestResponseComposer[] responseComposers = [.. services.GetServices<IRestResponseComposer>()];
 		Assert.Equal(requestComposers.Length, requestComposers.Select(composer => composer.GetType()).Distinct().Count());
 		Assert.Equal(responseComposers.Length, responseComposers.Select(composer => composer.GetType()).Distinct().Count());
-	}
-
-	[Fact] // M10: the message names the generator and its diagnostics
-	public void UnregisteredRequest_MessageNamesTheGenerator()
-	{
-		var provider = new RestAttributeProvider(new ServiceCollection().BuildServiceProvider());
-
-		InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => provider.GetRestAttribute(new UndecoratedRequest()));
-
-		Assert.Contains("RestRequestGenerator", error.Message, StringComparison.Ordinal);
-		Assert.Contains("XRR001", error.Message, StringComparison.Ordinal);
 	}
 
 	[Fact] // M14 / Review Focus 5: the caller cancelling while the body streams
@@ -118,16 +95,19 @@ public sealed class RestReviewFindingsTests
 
 	public sealed record Shared(int Id);
 
-#pragma warning disable XRR002 // registered by hand above: two requests sharing one result type
-	private sealed class SharedA : IRestRequestStream<Shared>;
-
-	private sealed class SharedB : IRestRequestStream<Shared>;
-#pragma warning restore XRR002
-
-	private sealed class FixedShared(int id) : IRestStreamDeserializer<Shared>
+	// Two requests sharing one result type, each with its own deserializer.
+	[RestGet("/a")]
+	private sealed partial class SharedA : IRestRequestStream<Shared>, IRestStreamDeserializer<Shared>
 	{
 		public IAsyncEnumerable<Shared?> DeserializeAsAsyncEnumerable(HttpContent content, JsonTypeInfo<Shared> jsonTypeInfo, CancellationToken cancellationToken = default) =>
-			AsyncEnumerable.ToAsyncEnumerable<Shared?>([new Shared(id)]);
+			AsyncEnumerable.ToAsyncEnumerable<Shared?>([new Shared(1)]);
+	}
+
+	[RestGet("/b")]
+	private sealed partial class SharedB : IRestRequestStream<Shared>, IRestStreamDeserializer<Shared>
+	{
+		public IAsyncEnumerable<Shared?> DeserializeAsAsyncEnumerable(HttpContent content, JsonTypeInfo<Shared> jsonTypeInfo, CancellationToken cancellationToken = default) =>
+			AsyncEnumerable.ToAsyncEnumerable<Shared?>([new Shared(2)]);
 	}
 
 	/// <summary>Serves its bytes, then waits until the reader's token is cancelled.</summary>

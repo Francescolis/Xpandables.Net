@@ -1,17 +1,20 @@
 using System.Reflection;
 using System.Rests;
+using System.Runtime.Loader;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Generators.Tests;
 
-/// <summary>The request metadata generator of Xpandables.Rests (System.Rests R1).</summary>
+/// <summary>
+/// The partial implementations the RestRequestGenerator completes REST requests with (System.Rests R1): each request is
+/// compiled, loaded and asked for its attribute and its deserializer, as the runtime does.
+/// </summary>
 public sealed partial class RestRequestGeneratorTests
 {
-	private const string Registrations = "RestRequests.Registrations.g.cs";
-
 	[Theory]
 	[InlineData("RestGet", "RestGetAttribute")]
 	[InlineData("RestPost", "RestPostAttribute")]
@@ -28,57 +31,107 @@ public sealed partial class RestRequestGeneratorTests
 			using System.Rests;
 			namespace App;
 			[{{attribute}}("/items/{id}", IsSecured = true, Location = RestSettings.Location.Query | RestSettings.Location.Path, Scheme = "Basic")]
-			public sealed class Item : IRestRequest;
+			public sealed partial class Item : IRestRequest;
 			""", "App");
 
-		Assert.Empty(run.Errors);
-		string output = run.Source(Registrations);
-		Assert.Contains($"typeof(global::App.Item)", output, StringComparison.Ordinal);
-		Assert.Contains($"new global::System.Rests.{type}(\"/items/{{id}}\")", output, StringComparison.Ordinal);
-		Assert.Contains("IsSecured = true", output, StringComparison.Ordinal);
-		Assert.Contains("Scheme = \"Basic\"", output, StringComparison.Ordinal);
-		Assert.Contains("Location = (global::System.Rests.RestSettings.Location)", output, StringComparison.Ordinal);
+		RestAttribute built = Build(run, "App.Item");
+
+		Assert.Equal(type, built.GetType().Name);
+		Assert.Equal("/items/{id}", built.Path);
+		Assert.True(built.IsSecured);
+		Assert.Equal("Basic", built.Scheme);
+		Assert.Equal(RestSettings.Location.Query | RestSettings.Location.Path, built.Location);
 	}
 
 	[Fact]
-	public void InheritedAttribute_IsRebuilt_AndTheAbstractBaseIsNotRegistered()
+	public void AbstractBase_ImplementsTheBuilder_TheDerivedRequestInheritsIt()
 	{
 		GeneratorRun run = Run("""
 			using System.Rests;
 			namespace App;
 			[RestGet("/base")]
-			public abstract class Base : IRestRequest;
+			public abstract partial class Base : IRestRequest;
 			public sealed class Derived : Base;
 			""", "App");
 
-		Assert.Empty(run.Errors);
-		string output = run.Source(Registrations);
-		Assert.Contains("typeof(global::App.Derived), static () => new global::System.Rests.RestGetAttribute(\"/base\")", output, StringComparison.Ordinal);
-		Assert.DoesNotContain("typeof(global::App.Base)", output, StringComparison.Ordinal);
+		Assert.Equal("/base", Build(run, "App.Derived").Path);
+		Assert.DoesNotContain("class Derived", run.Generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void ConcreteBase_ImplementsTheBuilder_TheDerivedRequestInheritsIt()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			[RestGet("/base")]
+			public partial class Base : IRestRequest;
+			public sealed class Derived : Base;
+			""", "App");
+
+		Assert.Equal("/base", Build(run, "App.Derived").Path);
+	}
+
+	[Fact]
+	public void DerivedAttribute_WinsOverTheBase()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			[RestGet("/base")]
+			public abstract partial class Base : IRestRequest;
+			[RestPost("/derived")]
+			public sealed partial class Derived : Base;
+			""", "App");
+
+		RestAttribute built = Build(run, "App.Derived");
+
+		Assert.IsType<RestPostAttribute>(built);
+		Assert.Equal("/derived", built.Path);
 	}
 
 	[Fact] // Review Focus 1
-	public void AttributeOnABaseInAReferencedAssembly_IsRebuilt()
+	public void BaseOfAReferencedAssembly_ItsBuilderIsInherited()
 	{
-		MetadataReference library = Run("""
+		GeneratorRun library = Run("""
 			using System.Rests;
 			namespace Lib;
 			[RestPost("/lib", IsSecured = true)]
-			public abstract class LibBase : IRestRequest;
-			""", "Lib").Reference;
+			public abstract partial class LibBase : IRestRequest;
+			""", "Lib");
 
 		GeneratorRun run = Run("""
 			namespace App;
 			public sealed class FromLib : Lib.LibBase;
-			""", "App", library);
+			""", "App", library.Reference);
 
-		Assert.Empty(run.Errors);
-		string output = run.Source(Registrations);
-		Assert.Contains("typeof(global::App.FromLib), static () => new global::System.Rests.RestPostAttribute(\"/lib\") { IsSecured = true }", output, StringComparison.Ordinal);
+		RestAttribute built = Build(run, "App.FromLib", library);
+
+		Assert.Equal("/lib", built.Path);
+		Assert.True(built.IsSecured);
+		Assert.Empty(run.Sources);
 	}
 
 	[Fact]
-	public void BuilderRequest_GetsNoAttribute()
+	public void BaseOfAnAssemblyCompiledWithoutTheGenerator_IsRebuiltOnTheRequest()
+	{
+		GeneratorRun library = Compile("""
+			using System.Rests;
+			namespace Lib;
+			[RestPost("/old")]
+			public abstract class OldBase : IRestRequest;
+			""", "Lib");
+
+		GeneratorRun run = Run("""
+			namespace App;
+			public sealed partial class FromOld : Lib.OldBase;
+			""", "App", library.Reference);
+
+		Assert.Equal("/old", Build(run, "App.FromOld", library).Path);
+	}
+
+	[Fact]
+	public void HandWrittenBuilder_KeepsPriority_NothingIsGenerated()
 	{
 		GeneratorRun run = Run("""
 			using System;
@@ -91,135 +144,326 @@ public sealed partial class RestRequestGeneratorTests
 			}
 			""", "App");
 
-		Assert.Empty(run.Errors);
-		string output = run.Source(Registrations);
-		Assert.Contains("typeof(global::App.Built), null", output, StringComparison.Ordinal);
-		Assert.DoesNotContain("/ignored", output, StringComparison.Ordinal);
-	}
-
-	[Fact] // Review Focus 3
-	public void BuilderStreamRequest_GetsItsDeserializerOnly()
-	{
-		GeneratorRun run = Run("""
-			using System;
-			using System.Rests;
-			namespace App;
-			public sealed record Row(int Id);
-			public sealed class BuiltStream : IRestRequestStream<Row>, IRestAttributeBuilder
-			{
-				public RestAttribute Build(IServiceProvider serviceProvider) => new RestGetAttribute("/rows");
-			}
-			""", "App");
-
-		Assert.Empty(run.Errors);
-		string output = run.Source(Registrations);
-		Assert.Contains("typeof(global::App.BuiltStream), null, typeof(global::App.Row)", output, StringComparison.Ordinal);
-		Assert.Contains("new global::System.Rests.DefaultRestStreamDeserializer<global::App.Row>()", output, StringComparison.Ordinal);
+		Assert.Equal("/built", Build(run, "App.Built").Path);
+		Assert.Empty(run.Sources);
 	}
 
 	[Fact]
-	public void StreamAndPaged_GetClosedFactories()
+	public void StreamAndPagedRequests_GetTheirDeserializers()
 	{
 		GeneratorRun run = Run("""
 			using System.Rests;
 			namespace App;
 			public sealed record Row(int Id);
 			[RestGet("/rows")]
-			public sealed class Rows : IRestRequestStream<Row>;
+			public sealed partial class Rows : IRestRequestStream<Row>;
 			[RestGet("/pages")]
-			public sealed class Pages : IRestRequestStreamPaged<Row>
+			public sealed partial class Pages : IRestRequestStreamPaged<Row>;
+			""", "App");
+
+		Assembly assembly = Load(run);
+		Type row = assembly.GetType("App.Row", throwOnError: true)!;
+		Assert.Equal(row, Assert.IsAssignableFrom<IRestStreamDeserializer>(Activator.CreateInstance(assembly.GetType("App.Rows")!)).ResultType);
+		Assert.Equal(row, Assert.IsAssignableFrom<IRestStreamPagedDeserializer>(Activator.CreateInstance(assembly.GetType("App.Pages")!)).ResultType);
+		Assert.Equal("/pages", Build(run, "App.Pages").Path);
+	}
+
+	[Fact] // Review Focus 3
+	public void HandWrittenBuilderOnAStream_GetsItsDeserializerOnly()
+	{
+		GeneratorRun run = Run("""
+			using System;
+			using System.Rests;
+			namespace App;
+			public sealed record Row(int Id);
+			public sealed partial class BuiltStream : IRestRequestStream<Row>, IRestAttributeBuilder
 			{
-				System.Type IRestRequestStreamPaged.ResultType => typeof(Row);
+				public RestAttribute Build(IServiceProvider serviceProvider) => new RestGetAttribute("/rows");
+			}
+			""", "App");
+
+		Assert.IsAssignableFrom<IRestStreamDeserializer>(Create(run, "App.BuiltStream"));
+		Assert.Equal("/rows", Build(run, "App.BuiltStream").Path);
+		Assert.DoesNotContain("IRestAttributeBuilder", run.Generated, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void HandWrittenDeserializer_IsKept()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			public sealed record Row(int Id);
+			public sealed class Custom : IRestRequestStream<Row>, IRestStreamDeserializer<Row>, IRestAttributeBuilder
+			{
+				public RestAttribute Build(System.IServiceProvider serviceProvider) => new RestGetAttribute("/custom");
 			}
 			""", "App");
 
 		Assert.Empty(run.Errors);
-		string output = run.Source(Registrations);
-		Assert.Contains("global::System.Rests.IRestStreamDeserializer<global::App.Row>", output, StringComparison.Ordinal);
-		Assert.Contains("new global::System.Rests.DefaultRestStreamDeserializer<global::App.Row>()", output, StringComparison.Ordinal);
-		Assert.Contains("pagedResultType: typeof(global::App.Row)", output, StringComparison.Ordinal);
-		Assert.Contains("new global::System.Rests.DefaultRestStreamPagedDeserializer<global::App.Row>()", output, StringComparison.Ordinal);
+		Assert.Empty(run.Sources);
 	}
 
 	[Fact]
-	public void StructRequest_IsRegistered()
+	public void GenericStreamRequest_IsCompleted()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			public sealed record Row(int Id);
+			[RestGet("/page")]
+			public sealed partial class Page<T> : IRestRequestStream<T> where T : notnull;
+			""", "App");
+
+		Assembly assembly = Load(run);
+		Type row = assembly.GetType("App.Row", throwOnError: true)!;
+		object page = Activator.CreateInstance(assembly.GetType("App.Page`1", throwOnError: true)!.MakeGenericType(row))!;
+
+		Assert.Equal(row, Assert.IsAssignableFrom<IRestStreamDeserializer>(page).ResultType);
+		Assert.Equal("/page", ((IRestAttributeBuilder)page).Build(Services).Path);
+	}
+
+	[Fact] // I1
+	public void RequestsNestedInAGenericType_AreCompleted()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			public partial class Api<T> where T : notnull
+			{
+				[RestGet("/x")]
+				public sealed partial class Get : IRestRequest;
+
+				[RestGet("/s")]
+				public sealed partial class Stream : IRestRequestStream<T>;
+			}
+			""", "App");
+
+		Assembly assembly = Load(run);
+		object get = Activator.CreateInstance(assembly.GetType("App.Api`1+Get", throwOnError: true)!.MakeGenericType(typeof(int)))!;
+		object stream = Activator.CreateInstance(assembly.GetType("App.Api`1+Stream", throwOnError: true)!.MakeGenericType(typeof(string)))!;
+
+		Assert.Equal("/x", ((IRestAttributeBuilder)get).Build(Services).Path);
+		Assert.Equal(typeof(string), Assert.IsAssignableFrom<IRestStreamDeserializer>(stream).ResultType);
+	}
+
+	[Fact]
+	public void StructRequest_IsCompleted()
 	{
 		GeneratorRun run = Run("""
 			using System.Rests;
 			namespace App;
 			[RestDelete("/items")]
-			public readonly record struct Remove(int Id) : IRestRequest;
+			public readonly partial record struct Remove(int Id) : IRestRequest;
 			""", "App");
 
-		Assert.Empty(run.Errors);
-		Assert.Contains("typeof(global::App.Remove)", run.Source(Registrations), StringComparison.Ordinal);
+		Assert.IsType<RestDeleteAttribute>(Build(run, "App.Remove"));
 	}
 
-	[Fact]
-	public void GenericRequest_RegistersItsDefinition()
+	[Fact] // I2: generated inside the request, private types are reachable
+	public void PrivateRequestWithAPrivateAttribute_IsCompleted()
 	{
 		GeneratorRun run = Run("""
 			using System.Rests;
 			namespace App;
-			[RestGet("/page")]
-			public sealed class Page<T> : IRestRequest;
-			""", "App");
-
-		Assert.Empty(run.Errors);
-		Assert.Contains("typeof(global::App.Page<>), static () => new global::System.Rests.RestGetAttribute(\"/page\")", run.Source(Registrations), StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void GenericStreamRequest_Xrr003()
-	{
-		GeneratorRun run = Run("""
-			using System.Rests;
-			namespace App;
-			[RestGet("/page")]
-			public sealed class Page<T> : IRestRequestStream<T> where T : notnull;
-			""", "App");
-
-		Diagnostic warning = Assert.Single(run.Warnings, diagnostic => diagnostic.Id == "XRR003");
-		Assert.Contains("App.Page<T>", warning.GetMessage(), StringComparison.Ordinal);
-		string output = run.Source(Registrations);
-		Assert.Contains("typeof(global::App.Page<>), static () =>", output, StringComparison.Ordinal);
-		Assert.DoesNotContain("DefaultRestStreamDeserializer", output, StringComparison.Ordinal);
-	}
-
-	[Fact]
-	public void InaccessibleRequest_Xrr002()
-	{
-		GeneratorRun run = Run("""
-			using System.Rests;
-			namespace App;
-			public static class Holder
+			public static partial class Holder
 			{
-				[RestGet("/hidden")]
-				private sealed class Hidden : IRestRequest;
-			}
-			""", "App");
+				private sealed class SecretAttribute : RestAttribute
+				{
+					public SecretAttribute() => Path = "/secret";
+				}
 
-		Assert.Single(run.Warnings, diagnostic => diagnostic.Id == "XRR002");
-		Assert.DoesNotContain(run.Result.Results[0].GeneratedSources, source => source.SourceText.ToString().Contains("Hidden", StringComparison.Ordinal));
-	}
-
-	[Fact]
-	public void InaccessibleAttribute_Xrr001()
-	{
-		GeneratorRun run = Run("""
-			using System.Rests;
-			namespace App;
-			public static class Holder
-			{
-				private sealed class SecretAttribute : RestAttribute;
+				private sealed record Row(int Id);
 
 				[Secret]
-				public sealed class Uses : IRestRequest;
+				private sealed partial class Hidden : IRestRequestStream<Row>;
 			}
 			""", "App");
 
-		Assert.Single(run.Warnings, diagnostic => diagnostic.Id == "XRR001");
-		Assert.Contains("typeof(global::App.Holder.Uses), null", run.Source(Registrations), StringComparison.Ordinal);
+		Assert.Equal("/secret", Build(run, "App.Holder+Hidden").Path);
+		Assert.IsAssignableFrom<IRestStreamDeserializer>(Create(run, "App.Holder+Hidden"));
+	}
+
+	[Fact] // I2 (a): an internal attribute of the assembly declaring the base request
+	public void InternalAttributeOfAnotherAssembly_Xrr001()
+	{
+		GeneratorRun library = Compile("""
+			using System.Rests;
+			namespace Lib;
+			internal sealed class MyGetAttribute : RestAttribute;
+			[MyGet]
+			public abstract class LibBase : IRestRequest;
+			""", "Lib");
+
+		GeneratorRun run = Run("""
+			namespace App;
+			public sealed partial class FromLib : Lib.LibBase;
+			""", "App", library.Reference);
+
+		Assert.Equal("XRR001", Assert.Single(run.Errors).Id);
+		Assert.Empty(run.Sources);
+	}
+
+	[Fact] // I2 (b): a public attribute whose constructor is internal to its assembly
+	public void AttributeWithAnInternalConstructorOfAnotherAssembly_Xrr001()
+	{
+		GeneratorRun library = Compile("""
+			using System.Rests;
+			namespace Lib;
+			public sealed class OddAttribute : RestAttribute
+			{
+				internal OddAttribute() { }
+			}
+			public static class Holder
+			{
+				[Odd]
+				public abstract class LibBase : IRestRequest;
+			}
+			""", "Lib");
+
+		GeneratorRun run = Run("""
+			namespace App;
+			public sealed partial class FromLib : Lib.Holder.LibBase;
+			""", "App", library.Reference);
+
+		Assert.Equal("XRR001", Assert.Single(run.Errors).Id);
+	}
+
+	[Fact] // I2 (c): a generated partial cannot extend a file-local type
+	public void FileLocalRequest_Xrr002()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			[RestGet("/health")]
+			file sealed partial class Health : IRestRequest;
+			""", "App");
+
+		Assert.Equal("XRR002", Assert.Single(run.Errors).Id);
+		Assert.Empty(run.Sources);
+	}
+
+	[Fact] // M5 (b)
+	public void TwoRestAttributesOnARequest_Xrr004()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			[RestGet("/a")]
+			[RestPost("/b")]
+			public sealed partial class Twice : IRestRequest;
+			""", "App");
+
+		Assert.Equal("XRR004", Assert.Single(run.Errors).Id);
+		Assert.Empty(run.Sources);
+	}
+
+	[Fact]
+	public void RequestNotPartial_GeneratesNothing()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			[RestGet("/x")]
+			public sealed class Plain : IRestRequest;
+			public static class Outer
+			{
+				[RestGet("/y")]
+				public sealed partial class Nested : IRestRequest;
+			}
+			""", "App");
+
+		Assert.Empty(run.Errors);
+		Assert.Empty(run.Sources);
+	}
+
+	[Fact] // M1, M2, M3: literals of every kind compile
+	public void Literals_OfEveryKind_Compile()
+	{
+		GeneratorRun run = Run("""
+			using System;
+			using System.Rests;
+			namespace App;
+			[Flags] public enum Marks { None = 0, A = 1, B = 2, Minus = -8 }
+			public sealed class RichAttribute : RestAttribute
+			{
+				public RichAttribute(string path, string? note = null) => Path = path;
+				public float Weight { get; set; }
+				public double Ratio { get; set; }
+				public char Letter { get; set; }
+				public long Big { get; set; }
+				public Marks Marks { get; set; }
+				public Type? Kind { get; set; }
+				public string[]? Tags { get; set; }
+				public int[]? Missing { get; set; }
+				public string? @event { get; set; }
+			}
+			public static class Nest { public sealed class Inner<T>; }
+			[Rich("a \"quoted\\ path\"", Weight = float.NaN, Ratio = 0.1, Letter = '\'', Big = -9000000000,
+				Marks = Marks.A | Marks.Minus, Kind = typeof(Nest.Inner<int>), Tags = new[] { "x", null! }, Missing = null, @event = "e")]
+			public sealed partial class Rich : IRestRequest;
+			""", "App");
+
+		RestAttribute built = Build(run, "App.Rich");
+
+		Assert.Equal("a \"quoted\\ path\"", built.Path);
+		Assert.True(float.IsNaN((float)built.GetType().GetProperty("Weight")!.GetValue(built)!));
+		Assert.Equal(0.1, (double)built.GetType().GetProperty("Ratio")!.GetValue(built)!);
+		Assert.Equal(-9000000000L, (long)built.GetType().GetProperty("Big")!.GetValue(built)!);
+		Assert.Equal(-7, Convert.ToInt32(built.GetType().GetProperty("Marks")!.GetValue(built)!, Globalization.CultureInfo.InvariantCulture));
+		Assert.Equal("e", built.GetType().GetProperty("event")!.GetValue(built));
+	}
+
+	[Fact] // M7 and M14: a partial whose base list is on its second declaration; the global namespace; a nested request
+	public void PartialGlobalAndNestedRequests_AreCompleted()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			[RestGet("/global")]
+			public sealed partial class GlobalRequest;
+			public sealed partial class GlobalRequest : IRestRequest;
+			namespace App
+			{
+				public static partial class Outer
+				{
+					[RestGet("/nested")]
+					public sealed partial class Nested : IRestRequest;
+				}
+			}
+			""", "App");
+
+		Assert.Equal("/global", Build(run, "GlobalRequest").Path);
+		Assert.Equal("/nested", Build(run, "App.Outer+Nested").Path);
+	}
+
+	[Fact] // M14: an unrelated edit leaves the step cached
+	public void UnrelatedEdit_IsCached()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"App",
+			[CSharpSyntaxTree.ParseText("""
+				using System.Rests;
+				namespace App;
+				[RestGet("/x")]
+				public sealed partial class Get : IRestRequest;
+				""")],
+			GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new RestRequestGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		CSharpCompilation edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other; public sealed class Unrelated { }"));
+		GeneratorRunResult result = driver.RunGenerators(edited).GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. result.TrackedSteps["RestRequestTypes"], .. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
 	}
 
 	[Fact]
@@ -237,13 +481,53 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(result.GeneratedSources);
 	}
 
-	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
+	private static readonly IServiceProvider Services = new ServiceCollection().BuildServiceProvider();
+
+	private static RestAttribute Build(GeneratorRun run, string typeName, params GeneratorRun[] references) =>
+		Assert.IsAssignableFrom<IRestAttributeBuilder>(Create(run, typeName, references)).Build(Services);
+
+	private static object Create(GeneratorRun run, string typeName, params GeneratorRun[] references) =>
+		Activator.CreateInstance(Load(run, references).GetType(typeName, throwOnError: true)!, nonPublic: true)!;
+
+	/// <summary>Emits the run (and the runs it references) and loads them into a context of their own.</summary>
+	private static Assembly Load(GeneratorRun run, params GeneratorRun[] references)
 	{
-		public string Source(string hintName) =>
-			Result.Results[0].GeneratedSources.Single(source => source.HintName == hintName).SourceText.ToString();
+		var context = new InMemoryContext();
+		foreach (GeneratorRun reference in references)
+		{
+			_ = context.Add(reference.Compilation);
+		}
+
+		return context.Add(run.Compilation);
+	}
+
+	private sealed class InMemoryContext() : AssemblyLoadContext(isCollectible: true)
+	{
+		private readonly Dictionary<string, Assembly> _assemblies = new(StringComparer.Ordinal);
+
+		public Assembly Add(Compilation compilation)
+		{
+			using var stream = new MemoryStream();
+			EmitResult result = compilation.Emit(stream);
+			Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+			stream.Position = 0;
+			Assembly assembly = LoadFromStream(stream);
+			_assemblies[compilation.AssemblyName!] = assembly;
+			return assembly;
+		}
+
+		protected override Assembly? Load(AssemblyName assemblyName) =>
+			_assemblies.GetValueOrDefault(assemblyName.Name!);
+	}
+
+	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult? Result)
+	{
+		public IReadOnlyList<GeneratedSourceResult> Sources => Result?.Results[0].GeneratedSources ?? [];
+
+		public string Generated => string.Join(Environment.NewLine, Sources.Select(source => source.SourceText.ToString()));
 
 		public IReadOnlyList<Diagnostic> Diagnostics =>
-			[.. Result.Diagnostics, .. Compilation.GetDiagnostics()];
+			[.. Result?.Diagnostics ?? [], .. Compilation.GetDiagnostics()];
 
 		public IReadOnlyList<Diagnostic> Errors =>
 			[.. Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)];
@@ -254,19 +538,26 @@ public sealed partial class RestRequestGeneratorTests
 		public MetadataReference Reference => Compilation.ToMetadataReference();
 	}
 
-	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
-	{
-		CSharpCompilation compilation = CSharpCompilation.Create(
+	private static CSharpCompilation Create(string source, string assemblyName, MetadataReference[] references) =>
+		CSharpCompilation.Create(
 			assemblyName,
-			[CSharpSyntaxTree.ParseText(source)],
+			[CSharpSyntaxTree.ParseText(source, path: assemblyName + ".cs")],
 			[.. GetReferences(), .. references],
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+	/// <summary>Compiles <paramref name="source"/> with the generator.</summary>
+	private static GeneratorRun Run(string source, string assemblyName, params MetadataReference[] references)
+	{
 		GeneratorDriver driver = CSharpGeneratorDriver.Create(new RestRequestGenerator())
-			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+			.RunGeneratorsAndUpdateCompilation(Create(source, assemblyName, references), out Compilation output, out _);
 		return new GeneratorRun(output, driver.GetRunResult());
 	}
 
-	private static MetadataReference[] GetReferences()
+	/// <summary>Compiles <paramref name="source"/> as an assembly built without the generator would be.</summary>
+	private static GeneratorRun Compile(string source, string assemblyName, params MetadataReference[] references) =>
+		new(Create(source, assemblyName, references), null);
+
+	internal static MetadataReference[] GetReferences()
 	{
 		var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		var refs = new List<MetadataReference>();

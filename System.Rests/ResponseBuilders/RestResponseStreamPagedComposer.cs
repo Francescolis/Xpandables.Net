@@ -24,13 +24,11 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 /// <remarks>
 /// This implementation returns an <see cref="IAsyncPagedEnumerable{T}"/>.
-/// The deserializer of the elements comes from the request itself when it implements
-/// <see cref="IRestStreamPagedDeserializer{TResult}"/>, else from the generated request metadata
-/// (<see cref="RestRequests"/>), which prefers an <see cref="IRestStreamPagedDeserializer{TResult}"/> registered in the container.
+/// The deserializer of the elements is the request itself: the RestRequestGenerator adds
+/// <see cref="IRestStreamPagedDeserializer{TResult}"/> to it (or it implements the interface by hand).
 /// </remarks>
 public sealed class RestResponseStreamPagedComposer(
-	IJsonSerializerContext jsonSerializerContext,
-	IServiceProvider serviceProvider) : IRestResponseComposer
+	IJsonSerializerContext jsonSerializerContext) : IRestResponseComposer
 {
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
@@ -59,10 +57,11 @@ public sealed class RestResponseStreamPagedComposer(
 
 		await Task.Yield();
 
-		object? asyncPagedResult = context.Request is IRestStreamPagedDeserializer requestDeserializer
-			? requestDeserializer.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken)
-			: ResolveDeserializer(context)
-				.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
+		IRestStreamPagedDeserializer deserializer = context.Request as IRestStreamPagedDeserializer
+			?? throw new InvalidOperationException(
+				$"{nameof(ComposeAsync)}: The paged stream request '{context.Request.GetType().Name}' does not implement " +
+				$"{nameof(IRestStreamPagedDeserializer)}<T>: declare it partial so that the RestRequestGenerator adds it (XRR005), or implement it.");
+		object? asyncPagedResult = deserializer.DeserializeAsAsyncPagedEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
 		return new RestResponse
 		{
@@ -72,14 +71,4 @@ public sealed class RestResponseStreamPagedComposer(
 				.WithHeaders(response.Headers.ToElementCollection())
 		};
 	}
-
-	// Keyed by the request type: its own metadata (a probe that also runs its assembly's module initializer), never
-	// another request's deserializer for the same element type.
-	private IRestStreamPagedDeserializer ResolveDeserializer(RestResponseContext context) =>
-		RestRequests.TryGet(context.Request.GetType(), out RestRequestMetadata? metadata) && metadata.PagedDeserializer is { } create
-			? create(serviceProvider)
-			: throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: No paged stream deserializer for the request '{context.Request.GetType().Name}'. " +
-				$"Implement {nameof(IRestStreamPagedDeserializer<>)} on the request: its generated metadata carries none (a generic stream " +
-				"request, or one the RestRequestGenerator could not register — see XRR002 and XRR003).");
 }

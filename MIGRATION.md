@@ -263,14 +263,16 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 
 | Changed | Do instead |
 |---|---|
-| `services.AddXRestStreamDeserializers(assemblies)` / `AddXRestStreamDeserializers()` | Delete the call: the generated metadata registers the deserializers |
-| A generic stream request (`Page<T> : IRestRequestStream<T>`, warning XRR003) | Implement `IRestStreamDeserializer<T>` on it (no deserializer is generated for it) |
-| `new RestResponseStreamComposer(json, provider)` (paged alike) | `new RestResponseStreamComposer(json, serviceProvider)`; or register the composers with `AddXRestResponseComposers()` |
-| A request declared in an F# or Visual Basic assembly (no generator) | Implement `IRestAttributeBuilder` on it, or register it with `RestRequests.Register(new RestRequestMetadata(...))` |
-| Two `[Rest…]` attributes on one request or its bases (warning XRR004; reflection threw) | Keep one |
-| `new RestStreamDeserializerFactory(provider, resolvers)` | `new RestStreamDeserializerFactory(provider)` (paged alike) |
+| A request with a `[Rest…]` attribute, or a stream request (error XRR005) | Declare it `partial`, and the types containing it; the "Make partial" code fix does it |
+| `services.AddXRestStreamDeserializers(assemblies)` / `AddXRestStreamDeserializers()` | Delete the call: each stream request is its own deserializer |
+| An `IRestStreamDeserializer<T>` registered in the container to read a request's elements | Implement `IRestStreamDeserializer<T>` on the request (paged alike) |
+| `IRestStreamDeserializerFactory` / `IRestStreamDeserializerProvider` (paged alike) | The request is the deserializer (`request as IRestStreamDeserializer<T>`); elsewhere `new DefaultRestStreamDeserializer<T>()` |
+| `new RestResponseStreamComposer(json, provider)` (paged alike) | `new RestResponseStreamComposer(json)`; or register the composers with `AddXRestResponseComposers()` |
+| `System.Type IRestRequestStreamPaged.ResultType => typeof(T);` in a paged request | Delete it |
+| A request declared in an F# or Visual Basic assembly (no generator) | Implement `IRestAttributeBuilder` on it |
+| Two `[Rest…]` attributes on one request (error XRR004; reflection threw) | Keep one |
+| A `file`-local request (error XRR002) | Make it internal or public |
 | A failed `RestResponse` (504) after cancelling your own token | Catch `OperationCanceledException` |
-| A private nested request type (warning XRR002) | Make it internal or public |
 
 ## Migrating to Xpandables.Data 10.1.0
 

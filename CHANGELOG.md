@@ -132,11 +132,12 @@
 ### Xpandables.Rests — R1
 
 - **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators.
-- **Added** `RestRequestGenerator` (XRR001–XRR003) and the `RestRequests` registry: request attributes and stream deserializers by generation; nothing to call.
-- **Removed** `AddXRestStreamDeserializers` (assembly scanning) and the resolver machinery; no reflection is left in Xpandables.Rests.
+- **Added** `RestRequestGenerator`: requests are completed in generated partial declarations (`IRestAttributeBuilder` from the `[Rest…]` attribute, stream deserializers); `RestRequestPartialAnalyzer` (XRR005) and the "Make partial" code fix (Xpandables.Generators.CodeFixes, shipped in Xpandables.Generators).
+- **Removed** `AddXRestStreamDeserializers` (assembly scanning), the resolver machinery and the deserializer factory/provider layer; no reflection is left in Xpandables.Rests.
+- **Fixed** `IRestRequestStreamPaged<T>` implements `ResultType`.
 - **Changed** `RestClient` rethrows the caller's cancellation; failures take the System.Net status mapping.
 - **Added** an end-to-end client test harness and a Native AOT publish check.
-- **Fixed** (final review) requests nested in generic types, reachability across assemblies and `file` types, literals, `AttributeUsage.Inherited`, several attributes (XRR004), closed streams of generic requests; deserializers by the request's own metadata; composers registered once; typed lookups' default.
+- **Fixed** (final review) requests nested in generic types, attributes of other assemblies, literals, `AttributeUsage.Inherited`, several attributes (XRR004), each request its own deserializer; composers registered once.
 
 ### Xpandables.Data — D4 (finalisation)
 

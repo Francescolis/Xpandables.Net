@@ -42,19 +42,12 @@ public sealed class RestAttributeProvider(IServiceProvider serviceProvider) : IR
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Looked up first in every case: the lookup also registers the request's stream deserializers, which the
-        // response composers need once the request is sent.
-        _ = RestRequests.TryGet(request.GetType(), out RestRequestMetadata? metadata);
-        if (request is IRestAttributeBuilder builder)
-        {
-            return builder.Build(serviceProvider);
-        }
-
-        return metadata?.Attribute?.Invoke()
-            ?? throw new InvalidOperationException(
-                $"The request '{request.GetType().Name}' has no {nameof(RestAttribute)}: decorate it with one (the " +
-                "RestRequestGenerator of Xpandables.Generators registers it at compile time; XRR001, XRR002 and XRR004 say " +
-                $"why it could not) or implement {nameof(IRestAttributeBuilder)}. A request declared in an assembly compiled " +
-                "without the generator (F#, Visual Basic) implements IRestAttributeBuilder or is registered with RestRequests.Register.");
+        return request is IRestAttributeBuilder builder
+            ? builder.Build(serviceProvider)
+            : throw new InvalidOperationException(
+                $"The request '{request.GetType().Name}' does not implement {nameof(IRestAttributeBuilder)}: decorate it with a " +
+                $"{nameof(RestAttribute)} and declare it partial, so that the RestRequestGenerator of Xpandables.Generators " +
+                "implements it (XRR005 reports a request that is not partial), or implement it. A request declared in an " +
+                "assembly compiled without the generator (F#, Visual Basic) implements it by hand.");
     }
 }

@@ -14,6 +14,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.9.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
@@ -24,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\System.Generators\System.Generators.csproj" />
+    <ProjectReference Include="..\System.Generators.CodeFixes\System.Generators.CodeFixes.csproj" />
     <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
     <ProjectReference Include="..\System.Events\System.Events.csproj" />

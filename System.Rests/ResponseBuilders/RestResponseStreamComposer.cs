@@ -24,13 +24,11 @@ namespace System.Rests.ResponseBuilders;
 /// </summary>
 /// <remarks>
 /// This implementation returns an <see cref="IAsyncEnumerable{T}"/>.
-/// The deserializer of the elements comes from the request itself when it implements
-/// <see cref="IRestStreamDeserializer{TResult}"/>, else from the generated request metadata (<see cref="RestRequests"/>),
-/// which prefers an <see cref="IRestStreamDeserializer{TResult}"/> registered in the container.
+/// The deserializer of the elements is the request itself: the RestRequestGenerator adds
+/// <see cref="IRestStreamDeserializer{TResult}"/> to it (or it implements the interface by hand).
 /// </remarks>
 public sealed class RestResponseStreamComposer(
-	IJsonSerializerContext jsonSerializerContext,
-	IServiceProvider serviceProvider) : IRestResponseComposer
+	IJsonSerializerContext jsonSerializerContext) : IRestResponseComposer
 {
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
@@ -59,10 +57,11 @@ public sealed class RestResponseStreamComposer(
 
 		await Task.Yield();
 
-		object? asyncResult = context.Request is IRestStreamDeserializer requestDeserializer
-			? requestDeserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken)
-			: ResolveDeserializer(context)
-				.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
+		IRestStreamDeserializer deserializer = context.Request as IRestStreamDeserializer
+			?? throw new InvalidOperationException(
+				$"{nameof(ComposeAsync)}: The stream request '{context.Request.GetType().Name}' does not implement " +
+				$"{nameof(IRestStreamDeserializer)}<T>: declare it partial so that the RestRequestGenerator adds it (XRR005), or implement it.");
+		object? asyncResult = deserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
 		return new RestResponse
 		{
@@ -72,14 +71,4 @@ public sealed class RestResponseStreamComposer(
 				.WithHeaders(response.Headers.ToElementCollection())
 		};
 	}
-
-	// Keyed by the request type: its own metadata (a probe that also runs its assembly's module initializer), never
-	// another request's deserializer for the same element type.
-	private IRestStreamDeserializer ResolveDeserializer(RestResponseContext context) =>
-		RestRequests.TryGet(context.Request.GetType(), out RestRequestMetadata? metadata) && metadata.StreamDeserializer is { } create
-			? create(serviceProvider)
-			: throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: No stream deserializer for the request '{context.Request.GetType().Name}'. " +
-				$"Implement {nameof(IRestStreamDeserializer<>)} on the request: its generated metadata carries none (a generic stream " +
-				"request, or one the RestRequestGenerator could not register — see XRR002 and XRR003).");
 }

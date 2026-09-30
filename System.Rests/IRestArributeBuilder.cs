@@ -19,7 +19,9 @@ namespace System.Rests;
 /// <summary>
 /// Defines a builder for creating <see cref="RestAttribute"/> at runtime.
 /// </summary>
-/// <remarks>This interface take priority over the static <see cref="RestAttribute"/>.</remarks>
+/// <remarks>The RestRequestGenerator of Xpandables.Generators implements it, in a generated partial declaration of the
+/// request, from the request's <see cref="RestAttribute"/>. Implement it yourself to build the attribute at run time: a
+/// hand-written <see cref="Build(IServiceProvider)"/> is never replaced.</remarks>
 public interface IRestAttributeBuilder : IRestRequest
 {
     /// <summary>

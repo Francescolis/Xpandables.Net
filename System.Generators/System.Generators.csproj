@@ -21,11 +21,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Generators</Title>
-    <Description>Roslyn source generators for the Xpandables libraries: AOT-safe handler registration and mediator dispatch for Xpandables.Handlers, compiled-query argument types for Xpandables.Data, and service and cache-type registration for Xpandables.Net.</Description>
+    <Description>Roslyn source generators for the Xpandables libraries: AOT-safe handler registration and mediator dispatch for Xpandables.Handlers, compiled-query argument types for Xpandables.Data, service and cache-type registration for Xpandables.Net, and REST requests completed by generation (with a "Make partial" code fix) for Xpandables.Rests.</Description>
     <AssemblyName>Xpandables.Generators</AssemblyName>
     <RootNamespace>System</RootNamespace>
     <PackageId>Xpandables.Generators</PackageId>
-    <PackageTags>source-generator, aot, IRequest, IRequestHandler, IPipelineBehavior, DataQuery, IAddService, IUseService, CacheType</PackageTags>
+    <PackageTags>source-generator, aot, IRequest, IRequestHandler, IPipelineBehavior, DataQuery, IAddService, IUseService, CacheType, IRestRequest, analyzer, code-fix</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -150,10 +150,23 @@
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_PackAnalyzer</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
+  <!--
+    The code fixes (Xpandables.Generators.CodeFixes) ship in this package, next to the generators: they need
+    Microsoft.CodeAnalysis.Workspaces, which this assembly must not reference (RS1038), so they are an assembly of their
+    own. Built first, never referenced.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\System.Generators.CodeFixes\System.Generators.CodeFixes.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
   <Target Name="_PackAnalyzer" Returns="@(TfmSpecificPackageFile)">
+    <MSBuild Projects="..\System.Generators.CodeFixes\System.Generators.CodeFixes.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_CodeFixAssembly" />
+    </MSBuild>
     <ItemGroup>
       <TfmSpecificPackageFile Include="$(OutputPath)$(AssemblyName).dll" PackagePath="analyzers/dotnet/cs" />
       <TfmSpecificPackageFile Include="$(OutputPath)$(AssemblyName).pdb" PackagePath="analyzers/dotnet/cs" Condition="Exists('$(OutputPath)$(AssemblyName).pdb')" />
+      <TfmSpecificPackageFile Include="@(_CodeFixAssembly)" PackagePath="analyzers/dotnet/cs" />
     </ItemGroup>
   </Target>
 

@@ -31,7 +31,7 @@ XDV003 | Usage | Error | Data value type not supported
 XOJ001 | Usage | Warning | Optional<T> converter cannot be generated
 XEC001 | Usage | Warning | Event consumer not accessible from generated code
 XEC002 | Usage | Warning | Open-generic event consumer matches no event
-XRR001 | Usage | Warning | REST attribute cannot be rebuilt
-XRR002 | Usage | Warning | REST request not accessible from generated code
-XRR003 | Usage | Warning | Stream deserializer not generated
-XRR004 | Usage | Warning | Several REST attributes
+XRR001 | Usage | Error | REST attribute cannot be rebuilt
+XRR002 | Usage | Error | REST request is file-local
+XRR004 | Usage | Error | Several REST attributes
+XRR005 | Usage | Error | REST request must be partial

@@ -8,8 +8,6 @@ review passes over correctness, performance and duplication, then their fixes (e
 
 - A request with no composable part (a plain `IRestRequest`, e.g. `GET /health`) is refused by `RestRequestFactory`
   ("No request builder found"): the base message (method, path, Accept) is enough to send it.
-- `IRestStream(Paged)DeserializerFactory` and `IRestStream(Paged)DeserializerProvider` are two layers doing one lookup
-  (the provider only forwards to the factory).
 - `RestClient` answers an interceptor abort with 408 (Request Timeout), which is not a timeout.
 
 ## Passes
@@ -17,4 +15,4 @@ review passes over correctness, performance and duplication, then their fixes (e
 1. Correctness: request composition (every composer, locations, content types), response composition (failure,
    content, no content, result, stream, paged), the client's error paths, interceptors, authorization handler.
 2. Performance: allocations on the request/response path, header and query building, streaming (buffering, disposal).
-3. Duplication: composers, the factory/provider layering, `RestSettings` versus System.Net helpers, DI registrations.
+3. Duplication: composers, `RestSettings` versus System.Net helpers, DI registrations.

@@ -115,15 +115,15 @@ internal sealed class TestServiceProvider : IServiceProvider
 }
 
 [RestPost("/api/test")]
-internal class DecoratedRequest : IRestRequest { }
+internal partial class DecoratedRequest : IRestRequest { }
 
 internal sealed class InheritedDecoratedRequest : DecoratedRequest { }
 
 [RestGet("/api/get")]
-internal sealed class GetDecoratedRequest : IRestRequest { }
+internal sealed partial class GetDecoratedRequest : IRestRequest { }
 
 [RestPost("/api/post")]
-internal sealed class PostDecoratedRequest : IRestRequest { }
+internal sealed partial class PostDecoratedRequest : IRestRequest { }
 
 internal sealed class BuilderRequest : IRestAttributeBuilder
 {

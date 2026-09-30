@@ -312,21 +312,35 @@ builder.Services
 
 Use `AddXRestClientWithResilience(...)` instead of `AddXRestClient(...)` when retry, circuit-breaker, and timeout policies should be added. Configure those policies with `ConfigureXRestClientOptions` before registering the client.
 
-### Generated request metadata (Native AOT)
+### Requests completed by generation (Native AOT)
 
 Nothing is read by reflection. Xpandables.Rests flows the Xpandables.Generators package, whose `RestRequestGenerator`
-emits, for every request of your assembly, its `[Rest…]` attribute (on the type or a base type) rebuilt as code and, for
-`IRestRequestStream<T>` / `IRestRequestStreamPaged<T>`, the closed deserializer of `T`. A module initializer registers
-them in `RestRequests`; there is nothing to call. A request implementing `IRestAttributeBuilder` builds its own
-attribute; for a generated request, an `IRestStreamDeserializer<T>` registered in the container replaces the default
-deserializer of `T` (a generic stream request implements `IRestStreamDeserializer<T>` itself).
+completes each request of your assembly in a generated `partial` declaration:
+
+- a request declaring a `[Rest…]` attribute implements `IRestAttributeBuilder`: `Build` returns the attribute rebuilt as
+  code. Requests deriving from it inherit that builder; one declaring its own attribute re-implements it (the most
+  derived attribute wins). A request that implements `Build` itself keeps it.
+- an `IRestRequestStream<T>` / `IRestRequestStreamPaged<T>` implements `IRestStreamDeserializer<T>` /
+  `IRestStreamPagedDeserializer<T>`, whose default members read the elements with the `JsonTypeInfo<T>` of your
+  `IJsonSerializerContext` (generic requests included). To read them differently, implement the interface on the request.
+
+Declare those requests `partial`, and the types containing them: the analyzer reports XRR005 as you type, and the
+"Make partial" code fix adds the modifier.
+
+```csharp
+[RestGet("/users/{id}", Location = RestSettings.Location.Path)]
+public sealed partial class GetUser : IRestRequestResult<User>, IRestPathString
+{
+    public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["id"] = "1" };
+}
+```
 
 | Diagnostic | Meaning |
 |---|---|
-| XRR001 | The request's attribute type is not accessible from generated code: make it internal or public, or implement `IRestAttributeBuilder`. |
-| XRR002 | The request type is not accessible from generated code (a private nested type): it is not registered. |
-| XRR003 | A stream request whose element type depends on a type parameter, or is not accessible, gets no generated deserializer: implement `IRestStreamDeserializer<T>` on it. |
-| XRR004 | Several `[Rest…]` attributes on the request or its bases: none is registered; keep one. |
+| XRR001 | Error: the attribute cannot be rebuilt by generated code (its type, constructor, a member or an argument type is not accessible from the request): make it accessible, or implement `IRestAttributeBuilder`. |
+| XRR002 | Error: the request is `file`-local, and a generated partial declaration cannot complete it: make it internal or public. |
+| XRR004 | Error: several `[Rest…]` attributes on the request: keep one. |
+| XRR005 | Error: the request, or a type containing it, is not `partial`. Code fix: "Make partial". |
 
 ### Cancellation and failures
 

@@ -22,6 +22,7 @@
 - **DataRepositoryRegistrationGenerator** writes `AddXDataRepositoriesGenerated(lifetime)` for an assembly that declares sealed repository classes, replacing assembly scanning.
 - **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
 - **ServiceRegistrationGenerator** replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net: from the `IAddService`, `IUseService`, `[CacheType]` and `IEvent` types it finds, it emits `AddXServicesGenerated()`, `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddXCacheTypesGenerated()`.
+- **RestRequestGenerator** completes each Xpandables.Rests request in a generated `partial` declaration: `IRestAttributeBuilder` from its `[Rest…]` attribute, and the stream deserializer interface of a streamed response. The **RestRequestPartialAnalyzer** reports a request that is not `partial` (`XRR005`) as you type, and the "Make partial" code fix (Xpandables.Generators.CodeFixes, in this package) adds the modifier.
 - **PagedOperatorGenerator** writes the paged LINQ overloads of Xpandables.AsyncPaged while that library builds, and nothing in any other project. See [Paged operators](#-paged-operators-systemasyncpaged).
 
 ---
@@ -31,6 +32,10 @@
 **Xpandables.Net** depends on this package: every closed `Optional<T>` a project names gets its JSON converter registered
 at compile time (warning `XOJ001` for a `T` generated code cannot reach), and the service and cache-type registrations
 are generated as described in the Xpandables.Net README.
+
+**Xpandables.Rests** depends on this package: declare requests `partial` and they are completed at compile time. The
+diagnostics are the errors `XRR001` (an attribute generated code cannot rebuild), `XRR002` (a `file`-local request),
+`XRR004` (several `[Rest…]` attributes) and `XRR005` (a request that is not `partial`). See the Xpandables.Rests README.
 
 **Xpandables.Handlers** depends on this package: every assembly that declares handlers or behaviors gets
 `AddX{Assembly}Handlers(HandlerBehaviors)` without referencing it (below).

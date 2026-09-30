@@ -59,8 +59,8 @@ public sealed class RestClientBehaviourTests
 		Assert.Equal([1, 2], (await rows.ToListAsync()).Select(row => row!.Id));
 	}
 
-	[Fact]
-	public async Task StreamRequest_UsesTheDeserializerRegisteredInDI()
+	[Fact] // spec amendment A: the request's own deserializer; one registered in the container no longer replaces it
+	public async Task StreamRequest_UsesItsOwnDeserializer_NotOneRegisteredInTheContainer()
 	{
 		IRestClient client = Client(RowsHandler(), configure: services =>
 			services.AddSingleton<IRestStreamDeserializer<Row>>(new FixedRows()));
@@ -68,7 +68,7 @@ public sealed class RestClientBehaviourTests
 		RestResponse response = await client.SendAsync(new RowsRequest());
 		var rows = Assert.IsAssignableFrom<IAsyncEnumerable<Row?>>(response.Result.GetObjectValue());
 
-		Assert.Equal([42], (await rows.ToListAsync()).Select(row => row!.Id));
+		Assert.Equal([1, 2], (await rows.ToListAsync()).Select(row => row!.Id));
 	}
 
 	private static StubHandler RowsHandler() => new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -109,14 +109,14 @@ public sealed class RestClientBehaviourTests
 
 /// <summary>A GET with a path parameter: a request with no composable part is refused (recorded for R2).</summary>
 [RestGet("/ping/{id}", Location = RestSettings.Location.Path)]
-public sealed class PingRequest : IRestPathString
+public sealed partial class PingRequest : IRestPathString
 {
 	public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["id"] = "1" };
 }
 
 /// <summary>A streamed GET with a path parameter.</summary>
 [RestGet("/rows/{page}", Location = RestSettings.Location.Path)]
-public sealed class RowsRequest : IRestRequestStream<Row>, IRestPathString
+public sealed partial class RowsRequest : IRestRequestStream<Row>, IRestPathString
 {
 	public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["page"] = "1" };
 }

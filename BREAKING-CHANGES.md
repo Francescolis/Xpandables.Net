@@ -1028,21 +1028,27 @@ scope with the other events of its batch resolves what it shares as a singleton.
 registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>>()` (outbox, inbox alike);
 `EventConsumerRegistry` → `StaticEventConsumerRegistry`; `AddXEventSubscriber(lifetime)` → `AddXEventSubscriber()`.
 
-### Generated request metadata; caller cancellation (Xpandables.Rests, R1)
+### Requests completed by generation; caller cancellation (Xpandables.Rests, R1)
 
-- Version 10.1.0; Xpandables.Rests depends on Xpandables.Generators, whose `RestRequestGenerator` emits each request's
-  attribute and stream deserializer into the new `RestRequests` registry (`RestRequestMetadata`).
+- Version 10.1.0; Xpandables.Rests depends on Xpandables.Generators, whose `RestRequestGenerator` completes each request
+  in a generated partial declaration: `IRestAttributeBuilder` from its `[Rest…]` attribute, and
+  `IRestStreamDeserializer<T>` / `IRestStreamPagedDeserializer<T>` for a streamed response. Such a request, and every
+  type containing it, must be declared `partial` (error XRR005; code fix "Make partial").
+- `RestAttributeProvider` reads no attribute: a request implements `IRestAttributeBuilder` (generated or by hand) or is
+  refused. A request of an assembly compiled without the generator (F#, Visual Basic) implements it by hand.
+- The attribute of a request is the most derived one: an attribute declared on a request wins over a `Build` written on
+  its base. Several `[Rest…]` attributes on one request (reflection threw `AmbiguousMatchException`) are error XRR004; a
+  `file`-local request is error XRR002; an attribute generated code cannot rebuild is error XRR001.
+- An `IRestStreamDeserializer<T>` registered in the container no longer replaces a request's deserializer: the request
+  implements the interface itself.
 - Removed: both `AddXRestStreamDeserializers` overloads (assembly scanning, `MakeGenericType`), the
-  `IRestStreamDeserializerResolver(<T>)` / `IRestStreamPagedDeserializerResolver(<T>)` contracts and their
-  `RestStream(Paged)DeserializerResolver<T>` classes. `RestStreamDeserializerFactory` and
-  `RestStreamPagedDeserializerFactory` take only the service provider; `AddXRestResponseComposers` registers them.
-- `RestAttributeProvider` no longer reads attributes by reflection: a request is found through its generated metadata
-  (or `IRestAttributeBuilder`). A request of an assembly compiled without the generator (F#, Visual Basic) implements
-  `IRestAttributeBuilder` or is registered with `RestRequests.Register`.
-- `RestResponseStreamComposer` and `RestResponseStreamPagedComposer` take `(IJsonSerializerContext, IServiceProvider)`
-  and find the deserializer through the request's own generated metadata; `CreateDeserializer<T>()` /
-  `TryGetDeserializer<T>()` return the default deserializer when none is registered; `AddXRestRequestComposers` and
-  `AddXRestResponseComposers` register each composer once however often they are called.
+  `IRestStreamDeserializerResolver(<T>)` / `IRestStreamPagedDeserializerResolver(<T>)` contracts and their classes,
+  `IRestStreamDeserializerFactory`, `IRestStreamPagedDeserializerFactory`, `IRestStreamDeserializerProvider`,
+  `IRestStreamPagedDeserializerProvider` and their four classes. `DefaultRestStream(Paged)Deserializer<T>` stay.
+- `RestResponseStreamComposer` and `RestResponseStreamPagedComposer` take only `IJsonSerializerContext`: the deserializer
+  is the request. `AddXRestRequestComposers` and `AddXRestResponseComposers` register each composer once however often
+  they are called.
+- `IRestRequestStreamPaged<T>` implements `IRestRequestStreamPaged.ResultType`: a paged request no longer declares it.
 - `RestClient` rethrows `OperationCanceledException` when the caller's token is cancelled (it returned a failed
   response, 504); a timeout stays a 408 response; other failures take the System.Net status mapping (`IOException`
   500, was 409; an `HttpRequestException` with a status code keeps it, was 500).
