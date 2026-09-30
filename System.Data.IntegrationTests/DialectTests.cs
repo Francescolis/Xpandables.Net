@@ -246,6 +246,43 @@ public abstract class DialectTests<TFixture>(TFixture db) : IClassFixture<TFixtu
 		Assert.Equal(2, count);
 	}
 
+	[Fact] // D4 coverage
+	public async Task PagedTotal_FromTheFirstRow()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+		IAsyncPagedEnumerable<Measure> page = measures.QueryPagedAsync(DataQuery.For<Measure>().OrderBy(m => m.Id).Skip(0).Take(1).Build());
+
+		List<Measure> rows = await page.ToListAsync();
+
+		Assert.Equal(1, Assert.Single(rows).Id);
+		Assert.Equal(2, (await page.GetPaginationAsync()).TotalCount);
+	}
+
+	[Fact] // D4 coverage
+	public async Task Exists_AndSelfJoin()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+
+		Assert.True(await measures.ExistsAsync(DataQuery.For<Measure>().Where(m => m.Name == "abc").Build()));
+		Assert.False(await measures.ExistsAsync(DataQuery.For<Measure>().Where(m => m.Name == "none").Build()));
+		List<int> joined = await measures.QueryAsync(DataQuery.For<Measure>()
+			.InnerJoin<Measure>((m, other) => m.Id == other.Id, "other")
+			.Where<Measure>((m, other) => other.Value > 100m)
+			.Select(m => m.Id)).ToListAsync();
+		Assert.Equal([2], joined);
+	}
+
+	[Fact] // D4 coverage
+	public async Task CompiledNullSlot_MatchesNull()
+	{
+		DataRepository<Measure> measures = await MeasuresAsync();
+		CompiledDataQuery<Measure, string?, Measure> byNick = DataQuery.Compile<Measure, string?, Measure>(args =>
+			DataQuery.For<Measure>().Where(m => m.Nick == args.Value).Build());
+
+		Assert.Equal([1], (await measures.QueryAsync(byNick.Bind(null)).ToListAsync()).Select(m => m.Id));
+		Assert.Equal([2], (await measures.QueryAsync(byNick.Bind("x")).ToListAsync()).Select(m => m.Id));
+	}
+
 	[Fact]
 	public async Task DistinctCount_OfAnExpression_AndPagedTotal()
 	{
