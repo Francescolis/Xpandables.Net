@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace System.Events.Tests;
 
@@ -89,6 +90,21 @@ public sealed class SchedulerDeliveryTests
 		await scheduler.ScheduleAsync();
 
 		Assert.Equal(1, scheduler.ConsecutiveFailures);
+	}
+
+	[Fact]
+	public async Task EmptyPoll_AfterTheRetriesWereDue_ResetsTheFailureCount()
+	{
+		var clock = new FakeTimeProvider();
+		var outbox = new FakeOutbox(eventCount: 2);
+		using Scheduler scheduler = Create(
+			new Publisher(fail: _ => true), outbox, new ChangeableOptionsMonitor(new SchedulerOptions { BatchSize = 100 }), clock: clock);
+
+		await scheduler.ScheduleAsync();
+		clock.Advance(TimeSpan.FromMinutes(5));   // the retries were due long ago: another instance delivered them
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(0, scheduler.ConsecutiveFailures);
 	}
 
 	[Fact] // guard: passes before and after the change
@@ -176,7 +192,7 @@ public sealed class SchedulerDeliveryTests
 		return Create(publisher, outbox, new ChangeableOptionsMonitor(options), logger);
 	}
 
-	private static Scheduler Create(IEventPublisher publisher, IOutboxStore outbox, IOptionsMonitor<SchedulerOptions> monitor, ILogger<Scheduler>? logger = null)
+	private static Scheduler Create(IEventPublisher publisher, IOutboxStore outbox, IOptionsMonitor<SchedulerOptions> monitor, ILogger<Scheduler>? logger = null, TimeProvider? clock = null)
 	{
 		ServiceCollection services = new();
 		services.AddSingleton(publisher);
@@ -186,7 +202,8 @@ public sealed class SchedulerDeliveryTests
 		return new Scheduler(
 			provider.GetRequiredService<IServiceScopeFactory>(),
 			monitor,
-			logger ?? NullLogger<Scheduler>.Instance);
+			logger ?? NullLogger<Scheduler>.Instance,
+			clock);
 	}
 
 	/// <summary>Invokes its listeners in registration order; an exception stops the rest, like <c>OptionsMonitor</c>.</summary>

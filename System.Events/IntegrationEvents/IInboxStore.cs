@@ -23,14 +23,28 @@ namespace System.Events.IntegrationEvents;
 /// <param name="EventId">The unique identifier of the event that failed.</param>
 /// <param name="Consumer">The name of the consumer that attempted to process the event.</param>
 /// <param name="Error">A description of the error that occurred during event processing.</param>
-public readonly record struct FailedInboxEvent(Guid EventId, string Consumer, string Error);
+public readonly record struct FailedInboxEvent(Guid EventId, string Consumer, string Error)
+{
+	/// <summary>
+	/// Gets the claim the event was received under (<see cref="InboxReceiveResult.ClaimId"/>). When set, only a row still
+	/// holding that claim is updated: a receiver whose lease expired cannot overwrite the row another receiver now owns.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
 
 /// <summary>
 /// Represents an event indicating that an inbox operation has been completed by a specific consumer.
 /// </summary>
 /// <param name="EventId">The unique identifier for the completed event.</param>
 /// <param name="Consumer">The name of the consumer that completed the inbox event. Cannot be null.</param>
-public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer);
+public readonly record struct CompletedInboxEvent(Guid EventId, string Consumer)
+{
+	/// <summary>
+	/// Gets the claim the event was received under (<see cref="InboxReceiveResult.ClaimId"/>). When set, only a row still
+	/// holding that claim is updated: a receiver whose lease expired cannot overwrite the row another receiver now owns.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
+}
 
 /// <summary>
 /// Represents the result of an inbox event, including its unique identifier and current processing state.
@@ -44,6 +58,12 @@ public readonly record struct InboxReceiveResult(Guid EventId, EventStatus Statu
 	/// time for <see cref="EventStatus.ONERROR"/>; <see langword="null"/> otherwise or when unknown.
 	/// </summary>
 	public DateTime? RetryAfter { get; init; }
+
+	/// <summary>
+	/// Gets the claim of an <see cref="EventStatus.ACCEPTED"/> event: pass it to <see cref="CompletedInboxEvent.ClaimId"/>
+	/// or <see cref="FailedInboxEvent.ClaimId"/>. <see langword="null"/> for other statuses.
+	/// </summary>
+	public Guid? ClaimId { get; init; }
 }
 
 /// <summary>
@@ -60,7 +80,7 @@ public interface IInboxStore
 	/// <param name="consumer">Logical consumer/handler name (part of the idempotency key).</param>
 	/// <param name="event">The integration event to record.</param>
 	/// <param name="visibilityTimeout">How long the receiver owns the event before another receiver may reclaim it
-	/// (5 minutes when <see langword="null"/>).</param>
+	/// (<see cref="InboxOptions.Lease"/> when <see langword="null"/>).</param>
 	/// <returns>An <see cref="InboxReceiveResult"/>: <see cref="EventStatus.ACCEPTED"/> (process it),
 	/// <see cref="EventStatus.DUPLICATE"/> (already processed), <see cref="EventStatus.PROCESSING"/> (another receiver
 	/// holds it), <see cref="EventStatus.ONERROR"/> (failed, waiting for its retry) or <see cref="EventStatus.SUSPENDED"/>

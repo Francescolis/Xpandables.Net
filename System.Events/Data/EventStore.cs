@@ -400,7 +400,8 @@ public sealed class EventStore<
 	}
 
 	// Each poll runs in its own scope and unit of work when a scope factory is available: the subscription outlives the
-	// scope that created it, and does not share its connection with that scope's other commands.
+	// scope that created it, and does not share its connection with that scope's other commands. The poll's store is
+	// resolved as this one was, so it reads through the unit of work the store is registered with (AddXEventStore(factory)).
 	private async Task<List<TDataEventDomain>> PollAsync(
 		DataQuery<TDataEventDomain, TDataEventDomain> query,
 		CancellationToken cancellationToken)
@@ -413,9 +414,10 @@ public sealed class EventStore<
 		AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
 		await using (scope.ConfigureAwait(false))
 		{
-			IDataRepository<TDataEventDomain> repository = scope.ServiceProvider
-				.GetRequiredService<IDataUnitOfWork>()
-				.GetRepository<TDataEventDomain>();
+			IDataRepository<TDataEventDomain> repository =
+				scope.ServiceProvider.GetService<IEventStore>() is EventStore<TDataEventDomain, TDataEventSnapshot> store
+					? store._domainRepository
+					: scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>().GetRepository<TDataEventDomain>();
 			return await ToListAsync(repository, query, cancellationToken).ConfigureAwait(false);
 		}
 

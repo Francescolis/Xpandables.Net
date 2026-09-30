@@ -29,4 +29,10 @@ public sealed record InboxOptions
 	/// </summary>
 	[Range(1, 1000)]
 	public int MaxAttempts { get; set; } = 10;
+
+	/// <summary>
+	/// Gets or sets how long a receiver owns an event before another receiver may reclaim it, when the receive does not
+	/// pass a visibility timeout. Set it above the longest time a consumer takes. The default is 5 minutes.
+	/// </summary>
+	public TimeSpan Lease { get; set; } = TimeSpan.FromMinutes(5);
 }

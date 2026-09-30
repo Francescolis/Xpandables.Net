@@ -119,6 +119,19 @@ public sealed class OutboxClaimTests : IDisposable
 	}
 
 	[Fact]
+	public async Task Complete_WithAnEmptyClaimId_IsNotFenced()
+	{
+		// A decorator implementing only the 10.0 members gets the default ClaimAsync, whose claim id is Guid.Empty.
+		SqliteShipped shipped = await EnqueueAsync();
+		await WithOutboxAsync(outbox => outbox.ClaimAsync(10, Lease));
+
+		await WithOutboxAsync(outbox => outbox.CompleteAsync([new CompletedOutboxEvent(shipped.EventId) { ClaimId = Guid.Empty }]));
+		_clock.Advance(Lease + TimeSpan.FromSeconds(1));
+
+		Assert.Empty((await WithOutboxAsync(outbox => outbox.ClaimAsync(10, Lease))).Events);
+	}
+
+	[Fact]
 	public async Task Fail_SchedulesTheRetryAfterTheBaseDelay()
 	{
 		SqliteShipped shipped = await EnqueueAsync();

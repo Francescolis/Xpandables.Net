@@ -26,7 +26,7 @@ public sealed class InboxProtocolTests : IDisposable
 			.AddSingleton<TimeProvider>(_clock)
 			.AddSingleton(_hook)
 			.AddSingleton<ILogger<InboxStore<DataEventInbox>>>(_logger)
-			.Configure<InboxOptions>(options => options.MaxAttempts = 3),
+			.Configure<InboxOptions>(options => { options.MaxAttempts = 3; options.Lease = TimeSpan.FromMinutes(2); }),
 		configureData: data => data.AddInterceptor<HookInterceptor>());
 
 	public void Dispose()
@@ -55,6 +55,52 @@ public sealed class InboxProtocolTests : IDisposable
 
 		Assert.Equal(EventStatus.PROCESSING, second.Status);
 		Assert.Equal(_clock.GetUtcNow().UtcDateTime.Add(Lease), second.RetryAfter);
+	}
+
+	[Fact]
+	public async Task Receive_WithoutAVisibilityTimeout_UsesTheConfiguredLease()
+	{
+		SqliteShipped shipped = New();
+		await using (AsyncServiceScope scope = _provider.CreateAsyncScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(shipped, "billing");
+		}
+
+		Assert.Equal(_clock.GetUtcNow().UtcDateTime.AddMinutes(2), (await ReceiveAsync(shipped)).RetryAfter);
+	}
+
+	[Fact]
+	public async Task CompleteOrFail_WithAStaleClaimId_DoesNotTouchTheNewOwnersRow()
+	{
+		SqliteShipped shipped = New();
+		InboxReceiveResult stale = await ReceiveAsync(shipped);
+		_clock.Advance(Lease + TimeSpan.FromSeconds(1));
+		InboxReceiveResult owner = await ReceiveAsync(shipped);
+
+		await using (AsyncServiceScope scope = _provider.CreateAsyncScope())
+		{
+			IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+			await inbox.CompleteAsync(CancellationToken.None, new CompletedInboxEvent(shipped.EventId, "billing") { ClaimId = stale.ClaimId });
+			await inbox.FailAsync(CancellationToken.None, new FailedInboxEvent(shipped.EventId, "billing", "late") { ClaimId = stale.ClaimId });
+		}
+
+		Assert.Equal(EventStatus.ACCEPTED, owner.Status);
+		Assert.NotEqual(stale.ClaimId, owner.ClaimId);
+		InboxReceiveResult now = await ReceiveAsync(shipped);
+		Assert.Equal(EventStatus.PROCESSING, now.Status);
+		Assert.Equal(_clock.GetUtcNow().UtcDateTime.Add(Lease), now.RetryAfter);
+	}
+
+	[Fact]
+	public async Task Behavior_CompletesUnderItsClaim()
+	{
+		var inbox = new RecordingInbox();
+		var behavior = new InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>(
+			new CountingConsumer(), inbox, NullLogger<InboxEventConsumerBehavior<SqliteShipped, CountingConsumer>>.Instance);
+
+		await behavior.ConsumeAsync(New());
+
+		Assert.Equal(RecordingInbox.Claim, Assert.Single(inbox.Completed).ClaimId);
 	}
 
 	[Fact]
@@ -179,6 +225,24 @@ public sealed class InboxProtocolTests : IDisposable
 			Calls++;
 			return Task.CompletedTask;
 		}
+	}
+
+	private sealed class RecordingInbox : IInboxStore
+	{
+		public static readonly Guid Claim = Guid.NewGuid();
+
+		public List<CompletedInboxEvent> Completed { get; } = [];
+
+		public Task<InboxReceiveResult> ReceiveAsync(IIntegrationEvent @event, string consumer, TimeSpan? visibilityTimeout = default, CancellationToken cancellationToken = default) =>
+			Task.FromResult(new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED) { ClaimId = Claim });
+
+		public Task CompleteAsync(CancellationToken cancellationToken, params CompletedInboxEvent[] events)
+		{
+			Completed.AddRange(events);
+			return Task.CompletedTask;
+		}
+
+		public Task FailAsync(CancellationToken cancellationToken, params FailedInboxEvent[] failures) => Task.CompletedTask;
 	}
 
 	private sealed class FixedInbox(EventStatus status, DateTime? retryAfter) : IInboxStore

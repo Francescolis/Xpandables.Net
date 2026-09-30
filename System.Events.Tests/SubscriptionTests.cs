@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Data;
 using System.Events.Data;
 using System.Events.DomainEvents;
 using System.Events.Tests.Support;
@@ -47,6 +48,34 @@ public sealed class SubscriptionTests : IDisposable
 
 		await WaitUntilAsync(() => received.Count == 2);
 		await subscription.DisposeAsync();
+	}
+
+	[Fact]
+	public async Task Subscription_UsesTheUnitOfWorkTheStoreWasRegisteredWith()
+	{
+		// The store's unit of work comes from AddXEventStore(factory): there is no default IDataUnitOfWork to fall back on.
+		await using ServiceProvider provider = _database.CreateProvider(configure: services =>
+		{
+			ServiceDescriptor unitOfWork = services.Last(d => d.ServiceType == typeof(IDataUnitOfWork) && !d.IsKeyedService);
+			services.Remove(unitOfWork);
+			services.AddKeyedScoped<IDataUnitOfWork>("events", (sp, _) => (IDataUnitOfWork)unitOfWork.ImplementationFactory!(sp));
+			services.AddXEventStore(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
+		});
+		Guid id = Guid.CreateVersion7();
+		var received = new ConcurrentQueue<IDomainEvent>();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		await using IAsyncDisposable subscription = store.SubscribeToStream(new SubscribeToStreamRequest
+		{
+			StreamId = id,
+			FromVersion = 0,
+			PollingInterval = Poll,
+			OnEvent = @event => { received.Enqueue(@event); return ValueTask.CompletedTask; },
+		});
+
+		await store.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [new SqliteDeposited { StreamId = id, Amount = 1m }] });
+
+		await WaitUntilAsync(() => received.Count == 1);
 	}
 
 	[Fact]

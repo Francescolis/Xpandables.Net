@@ -948,7 +948,9 @@ return, so the broker acknowledged a message that was never processed. `DUPLICAT
 `IInboxStore.ReceiveAsync` now reports `ONERROR` (was `PROCESSING`) for a failed event waiting for its retry, reclaims an
 expired `PROCESSING` lease (before, a crashed receiver left the row `PROCESSING` forever), claims a retry with one
 conditional update (two receivers no longer both get `ACCEPTED`), and suspends an event after `InboxOptions.MaxAttempts`
-attempts (default 10; receives return `SUSPENDED`, a warning is logged). `InboxReceiveResult` gains `RetryAfter`. The
+attempts (default 10; receives return `SUSPENDED`, a warning is logged). `InboxReceiveResult` gains `RetryAfter` and
+`ClaimId`; `CompletedInboxEvent`/`FailedInboxEvent` gain `ClaimId`, which restricts the update to the row still holding
+that claim; the lease without a visibility timeout is `InboxOptions.Lease` (5 minutes). The
 attempt counts when the event is received (`FailAsync` no longer increments `AttemptCount`); the retry delay is
 `SchedulerOptions.EventRetryBaseDelay` (20 s) doubled per attempt up to `EventRetryMaxDelay` (10 min) — it was a fixed
 20…320 s ladder.

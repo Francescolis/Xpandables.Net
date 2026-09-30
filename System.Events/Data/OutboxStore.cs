@@ -333,14 +333,15 @@ public sealed class OutboxStore<
 				|| (e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
 				|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now));
 
-	// The rows of the events, restricted to those still holding the claim when one is given.
+	// The rows of the events, restricted to those still holding the claim when one is given. Guid.Empty is no claim: it
+	// is what the default IOutboxStore.ClaimAsync of a decorator returns, and no row ever holds it.
 	private static DataQuery<TDataEventOutbox, TDataEventOutbox> Fenced(List<Guid> eventIds, Guid? claimId)
 	{
 		DataQueryBuilder<TDataEventOutbox> builder = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => eventIds.Contains(e.KeyId));
 
-		if (claimId is { } claim)
+		if (claimId is { } claim && claim != Guid.Empty)
 		{
 			builder = builder.Where(e => e.ClaimId == claim);
 		}

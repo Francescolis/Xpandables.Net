@@ -58,8 +58,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	private int _consecutiveFailures;
 	private long _parkedEvents;
 
-	// 1 while events that failed in the last run wait for their retry: an empty poll is then no sign of recovery.
-	private int _retriesPending;
+	// When the events that failed in the last run are due again (UTC ticks, 0 when none): an empty poll before then is no
+	// sign of recovery; after it, the retries were delivered (by this or another instance) or parked.
+	private long _retriesDueTicks;
 
 	// Ticks rather than a captured closure: the previous 'volatile Func<DateTime>' allocated a
 	// delegate per failure to carry a single timestamp.
@@ -173,8 +174,8 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			{
 				LogNoEventsToSchedule(_logger);
 
-				// Failed events waiting for their retry are not a recovery: the count stays until a run publishes.
-				if (Volatile.Read(ref _retriesPending) == 0)
+				// Failed events waiting for their retry are not a recovery: the count stays until they were due.
+				if (_clock.GetUtcNow().UtcTicks >= Interlocked.Read(ref _retriesDueTicks))
 				{
 					ResetBackoffDelay();
 					HandleCircuitBreakerSuccess();
@@ -208,7 +209,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 				throw;
 			}
 
-			RecordRun(outcomes, options, stopwatch);
+			RecordRun(claim, outcomes, options, stopwatch);
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
 		{
@@ -330,13 +331,13 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		}
 	}
 
-	private void RecordRun(Outcome[] outcomes, SchedulerOptions options, Stopwatch stopwatch)
+	private void RecordRun(OutboxClaim claim, Outcome[] outcomes, SchedulerOptions options, Stopwatch stopwatch)
 	{
 		int total = outcomes.Length;
 		int published = outcomes.Count(static outcome => outcome == Outcome.Published);
 		int failed = total - published;
 
-		Volatile.Write(ref _retriesPending, outcomes.Contains(Outcome.Failed) ? 1 : 0);
+		Interlocked.Exchange(ref _retriesDueTicks, RetriesDueTicks(claim, outcomes, options));
 
 		if (options.EnableMetrics)
 		{
@@ -369,6 +370,25 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		{
 			LogProcessingWithErrors(_logger, published, failed, stopwatch.ElapsedMilliseconds);
 		}
+	}
+
+	// The latest time a failed (not parked) event of the run is due again, plus one polling period to claim it.
+	private long RetriesDueTicks(OutboxClaim claim, Outcome[] outcomes, SchedulerOptions options)
+	{
+		TimeSpan latest = TimeSpan.Zero;
+		for (int index = 0; index < outcomes.Length; index++)
+		{
+			if (outcomes[index] == Outcome.Failed)
+			{
+				int attempts = claim.AttemptCounts.TryGetValue(claim.Events[index].EventId, out int count) ? count : 1;
+				TimeSpan delay = SchedulerBackoff.GetRetryDelay(attempts, options.EventRetryBaseDelay, options.EventRetryMaxDelay);
+				latest = delay > latest ? delay : latest;
+			}
+		}
+
+		return latest == TimeSpan.Zero
+			? 0
+			: (_clock.GetUtcNow() + latest + TimeSpan.FromMilliseconds(options.SchedulerFrequency)).UtcTicks;
 	}
 
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed status update is logged; the lease expiry recovers the event.")]

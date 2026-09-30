@@ -40,8 +40,6 @@ public sealed partial class InboxStore<
 	TDataEventInbox> : IInboxStore
 	where TDataEventInbox : class, IDataEventInbox
 {
-	private static readonly TimeSpan DefaultLease = TimeSpan.FromMinutes(5);
-
 	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IDataRepository<TDataEventInbox> _inboxRepository;
 	private readonly IEventConverter<TDataEventInbox, IIntegrationEvent> _converter;
@@ -93,7 +91,7 @@ public sealed partial class InboxStore<
 		ArgumentException.ThrowIfNullOrWhiteSpace(consumer);
 
 		DateTime now = UtcNow;
-		TimeSpan lease = visibilityTimeout ?? DefaultLease;
+		TimeSpan lease = visibilityTimeout ?? (_inboxOptions?.CurrentValue ?? new InboxOptions()).Lease;
 		Guid eventId = @event.EventId;
 
 		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
@@ -151,11 +149,12 @@ public sealed partial class InboxStore<
 		}
 
 		// One conditional update: of two receivers retrying the same row, only the one whose update matched runs it.
+		var claimId = Guid.NewGuid();
 		DataUpdater<TDataEventInbox> claim = DataUpdater
 			.For<TDataEventInbox>()
 			.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
 			.SetProperty(e => e.ErrorMessage, (string?)null)
-			.SetProperty(e => e.ClaimId, Guid.NewGuid())
+			.SetProperty(e => e.ClaimId, claimId)
 			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
 			.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
 			.SetProperty(e => e.UpdatedOn, now);
@@ -164,7 +163,9 @@ public sealed partial class InboxStore<
 			.UpdateAsync(dueQuery, claim, cancellationToken)
 			.ConfigureAwait(false);
 
-		return new InboxReceiveResult(eventId, claimed == 1 ? EventStatus.ACCEPTED : EventStatus.PROCESSING);
+		return claimed == 1
+			? new InboxReceiveResult(eventId, EventStatus.ACCEPTED) { ClaimId = claimId }
+			: new InboxReceiveResult(eventId, EventStatus.PROCESSING);
 	}
 
 	/// <inheritdoc />
@@ -179,10 +180,7 @@ public sealed partial class InboxStore<
 
 		foreach (CompletedInboxEvent evt in events)
 		{
-			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == evt.EventId && e.Consumer == evt.Consumer)
-				.Build();
+			DataQuery<TDataEventInbox, TDataEventInbox> query = Fenced(evt.EventId, evt.Consumer, evt.ClaimId);
 
 			DataUpdater<TDataEventInbox> updater = DataUpdater
 				.For<TDataEventInbox>()
@@ -216,19 +214,18 @@ public sealed partial class InboxStore<
 
 		foreach (FailedInboxEvent failure in failures)
 		{
-			DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
-				.Build();
+			DataQuery<TDataEventInbox, TDataEventInbox> query = Fenced(failure.EventId, failure.Consumer, failure.ClaimId);
 
-			DataQuery<TDataEventInbox, int> attemptsQuery = DataQuery
-				.For<TDataEventInbox>()
-				.Where(e => e.KeyId == failure.EventId && e.Consumer == failure.Consumer)
-				.Select(e => e.AttemptCount);
-
-			int attempts = await _inboxRepository
-				.QueryFirstOrDefaultAsync(attemptsQuery, cancellationToken)
+			// No row: the event is not (or no longer) held under this claim.
+			TDataEventInbox? row = await _inboxRepository
+				.QueryFirstOrDefaultAsync(query, cancellationToken)
 				.ConfigureAwait(false);
+			if (row is null)
+			{
+				continue;
+			}
+
+			int attempts = row.AttemptCount;
 
 			bool suspended = attempts >= maxAttempts;
 			DataUpdater<TDataEventInbox> updater = DataUpdater
@@ -254,6 +251,21 @@ public sealed partial class InboxStore<
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
+	// The row of the event for the consumer, restricted to the one still holding the claim when one is given.
+	private static DataQuery<TDataEventInbox, TDataEventInbox> Fenced(Guid eventId, string consumer, Guid? claimId)
+	{
+		DataQueryBuilder<TDataEventInbox> builder = DataQuery
+			.For<TDataEventInbox>()
+			.Where(e => e.KeyId == eventId && e.Consumer == consumer);
+
+		if (claimId is { } claim && claim != Guid.Empty)
+		{
+			builder = builder.Where(e => e.ClaimId == claim);
+		}
+
+		return builder.Build();
+	}
+
 	private int MaxAttempts => Math.Max(1, _inboxOptions?.CurrentValue.MaxAttempts ?? new InboxOptions().MaxAttempts);
 
 	// Due for a new attempt: failed with its retry time reached (or unknown, as rows written by 10.0), or processing
@@ -273,7 +285,8 @@ public sealed partial class InboxStore<
 		TDataEventInbox entity = _converter.ConvertEventToData(@event);
 		entity.SetStatus(nameof(EventStatus.PROCESSING));
 		entity.Consumer = consumer;
-		entity.ClaimId = Guid.NewGuid();
+		var claimId = Guid.NewGuid();
+		entity.ClaimId = claimId;
 		entity.NextAttemptOn = now.Add(lease);
 		entity.AttemptCount = 1;
 
@@ -283,7 +296,7 @@ public sealed partial class InboxStore<
 
 		if (failure is null)
 		{
-			return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED);
+			return new InboxReceiveResult(@event.EventId, EventStatus.ACCEPTED) { ClaimId = claimId };
 		}
 
 		// Another receiver of the same event and consumer inserted first (a unique-key violation): it is processing it.

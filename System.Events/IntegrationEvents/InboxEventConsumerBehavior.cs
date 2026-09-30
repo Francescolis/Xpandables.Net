@@ -76,7 +76,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 
 			await _inbox.CompleteAsync(
 				cancellationToken,
-				new CompletedInboxEvent(@event.EventId, consumer)).ConfigureAwait(false);
+				new CompletedInboxEvent(@event.EventId, consumer) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
 		}
 		catch (Exception exception)
 		{
@@ -88,7 +88,7 @@ public sealed partial class InboxEventConsumerBehavior<TEvent, TEventConsumer>(
 				// MarkEventAsErrorSafeAsync already takes this approach.
 				await _inbox.FailAsync(
 					CancellationToken.None,
-					new FailedInboxEvent(@event.EventId, consumer, exception.ToString())).ConfigureAwait(false);
+					new FailedInboxEvent(@event.EventId, consumer, exception.ToString()) { ClaimId = receiveResult.ClaimId }).ConfigureAwait(false);
 			}
 			catch (Exception failException)
 			{

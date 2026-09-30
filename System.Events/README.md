@@ -292,6 +292,9 @@ InboxReceiveResult result = await inbox.ReceiveAsync(integrationEvent, consumer:
 
 Of two receivers retrying the same failed event, only one gets `ACCEPTED`. Inside a transaction, the first receive
 inserts under a savepoint, so a concurrent first receive is reported `PROCESSING` and the transaction can still commit.
+An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
+lease expired (`InboxOptions.Lease`, default 5 minutes, when no visibility timeout is passed) cannot overwrite the row
+another receiver now owns. Set the lease above the longest time a consumer takes.
 
 ### Inbox Consumer Decorator
 
