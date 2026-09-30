@@ -156,8 +156,11 @@ consumer.
 
 | Benchmark | Before mean | Before allocated | After mean | After allocated |
 |---|---|---|---|---|
-| Publish (1) | 1.721 μs | 960 B | — | — |
-| Publish (5) | 1.986 μs | 1264 B | — | — |
-| Publish (20) | 3.081 μs | 2320 B | — | — |
-| Replay (1000 events) | 20.92 μs | 480 B | — | — |
-| Converter round trip | 1.668 μs | 1.18 KB | — | — |
+| Publish (1) | 1.721 μs | 960 B | 231.2 ns | 504 B |
+| Publish (5) | 1.986 μs | 1264 B | 339.4 ns | 568 B |
+| Publish (20) | 3.081 μs | 2320 B | 700.7 ns | 808 B |
+| Replay (1000 events) | 20.92 μs | 480 B | 10.60 μs | 480 B |
+| Converter round trip | 1.668 μs | 1.18 KB | 1.586 μs | 1.1 KB |
+
+Publishing no longer scans every subscription, copies the handler dictionaries or builds a task list; replay no longer
+sorts a history that is already in order. The converter change is a refactor (no hot-path change intended).
