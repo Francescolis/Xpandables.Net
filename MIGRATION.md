@@ -259,6 +259,16 @@ services.AddXAuthorizationBehavior();
 services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization);
 ```
 
+## Migrating to Xpandables.Rests 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| `services.AddXRestStreamDeserializers(assemblies)` / `AddXRestStreamDeserializers()` | Delete the call: the generated metadata registers the deserializers |
+| A generic stream request (`Page<T> : IRestRequestStream<T>`, warning XRR003) | Implement `IRestStreamDeserializer<T>` on it, or register `IRestStreamDeserializer<T>` for the closed types |
+| `new RestStreamDeserializerFactory(provider, resolvers)` | `new RestStreamDeserializerFactory(provider)` (paged alike) |
+| A failed `RestResponse` (504) after cancelling your own token | Catch `OperationCanceledException` |
+| A private nested request type (warning XRR002) | Make it internal or public |
+
 ## Migrating to Xpandables.Data 10.1.0
 
 | Changed | Do instead |

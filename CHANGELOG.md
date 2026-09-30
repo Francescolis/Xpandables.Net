@@ -129,6 +129,14 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Rests — R1
+
+- **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators.
+- **Added** `RestRequestGenerator` (XRR001–XRR003) and the `RestRequests` registry: request attributes and stream deserializers by generation; nothing to call.
+- **Removed** `AddXRestStreamDeserializers` (assembly scanning) and the resolver machinery; no reflection is left in Xpandables.Rests.
+- **Changed** `RestClient` rethrows the caller's cancellation; failures take the System.Net status mapping.
+- **Added** an end-to-end client test harness and a Native AOT publish check.
+
 ### Xpandables.Data — D4 (finalisation)
 
 - **Changed** SQL Server table-valued parameters are configured by the application (`ConfigureTableValuedParameter`); no reflection is left in Xpandables.Data.

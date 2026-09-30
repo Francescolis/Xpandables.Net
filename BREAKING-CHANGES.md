@@ -1028,6 +1028,22 @@ scope with the other events of its batch resolves what it shares as a singleton.
 registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>>()` (outbox, inbox alike);
 `EventConsumerRegistry` → `StaticEventConsumerRegistry`; `AddXEventSubscriber(lifetime)` → `AddXEventSubscriber()`.
 
+### Generated request metadata; caller cancellation (Xpandables.Rests, R1)
+
+- Version 10.1.0; Xpandables.Rests depends on Xpandables.Generators, whose `RestRequestGenerator` emits each request's
+  attribute and stream deserializer into the new `RestRequests` registry (`RestRequestMetadata`).
+- Removed: both `AddXRestStreamDeserializers` overloads (assembly scanning, `MakeGenericType`), the
+  `IRestStreamDeserializerResolver(<T>)` / `IRestStreamPagedDeserializerResolver(<T>)` contracts and their
+  `RestStream(Paged)DeserializerResolver<T>` classes. `RestStreamDeserializerFactory` and
+  `RestStreamPagedDeserializerFactory` take only the service provider; `AddXRestResponseComposers` registers them.
+- `RestAttributeProvider` no longer reads attributes by reflection: a request is found through its generated metadata
+  (or `IRestAttributeBuilder`).
+- `RestClient` rethrows `OperationCanceledException` when the caller's token is cancelled (it returned a failed
+  response, 504); a timeout stays a 408 response; other failures take the System.Net status mapping (`IOException`
+  500, was 409; an `HttpRequestException` with a status code keeps it, was 500).
+
+**Migration.** See MIGRATION.
+
 ### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
 
 - SQL Server table-valued parameters need `DataSqlBuilderOptions.ConfigureTableValuedParameter` (or

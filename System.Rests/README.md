@@ -297,9 +297,6 @@ builder.Services.AddXRestResponseFactory();
 // Register interceptors
 builder.Services.AddXRestRequestInterceptor<MyRequestInterceptor>();
 builder.Services.AddXRestResponseInterceptor<MyResponseInterceptor>();
-
-// Register stream deserializers (with assembly scanning)
-builder.Services.AddXRestStreamDeserializers(typeof(MyDeserializer).Assembly);
 ```
 
 The one-line default registration is also available when no custom client service is required:
@@ -315,7 +312,25 @@ builder.Services
 
 Use `AddXRestClientWithResilience(...)` instead of `AddXRestClient(...)` when retry, circuit-breaker, and timeout policies should be added. Configure those policies with `ConfigureXRestClientOptions` before registering the client.
 
-`AddXRestStreamDeserializers(assemblies)` discovers stream and paged-stream request result types through reflection; use it only when those response shapes are used.
+### Generated request metadata (Native AOT)
+
+Nothing is read by reflection. Xpandables.Rests flows the Xpandables.Generators package, whose `RestRequestGenerator`
+emits, for every request of your assembly, its `[Rest…]` attribute (on the type or a base type) rebuilt as code and, for
+`IRestRequestStream<T>` / `IRestRequestStreamPaged<T>`, the closed deserializer of `T`. A module initializer registers
+them in `RestRequests`; there is nothing to call. A request implementing `IRestAttributeBuilder` builds its own
+attribute; an `IRestStreamDeserializer<T>` registered in the container replaces the default deserializer of `T`.
+
+| Diagnostic | Meaning |
+|---|---|
+| XRR001 | The request's attribute type is not accessible from generated code: make it internal or public, or implement `IRestAttributeBuilder`. |
+| XRR002 | The request type is not accessible from generated code (a private nested type): it is not registered. |
+| XRR003 | A generic stream request gets no generated deserializer: implement `IRestStreamDeserializer<T>` on it. |
+
+### Cancellation and failures
+
+A cancellation of your own token propagates as `OperationCanceledException`. A timeout (`RestClientOptions.Timeout`)
+returns a failed `RestResponse` with 408; any other failure a failed `RestResponse` whose status comes from the
+exception (`IOException` 500, `HttpRequestException` its own status code).
 
 ---
 
