@@ -51,6 +51,9 @@ public class OracleDialect : SqlDialectDefinition
 	/// <inheritdoc/>
 	public override bool EmptyStringIsNull => true;
 
+	/// <inheritdoc />
+	public override bool BindsParametersByPosition => true;
+
 	/// <inheritdoc/>
 	public override string QuoteIdentifier(string identifier)
 	{

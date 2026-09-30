@@ -12,6 +12,22 @@ public sealed class CompiledDataQueryTests
 	private static readonly decimal CapturedMinPrice = 5m;
 
 	[Fact]
+	public void Oracle_RepeatedFragmentWithASlot_BindsEveryCopy()
+	{
+		CompiledDataQuery<CompiledProduct, int?, CompiledProduct> compiled = DataQuery.Compile<CompiledProduct, int?, CompiledProduct>(args =>
+			DataQuery.For<CompiledProduct>().Where(p => p.ParentId != args.Value).Build());
+		var builder = new OracleDataSqlBuilder(new DataSqlBuilderOptions { NullSemantics = NullSemantics.CSharp });
+
+		SqlQueryResult bound = compiled.Bind(5).BuildSelect(builder);
+
+		string[] placeholders = [.. System.Text.RegularExpressions.Regex.Matches(bound.Sql, @":p\d+\b").Select(match => match.Value)];
+		Assert.True(placeholders.Length >= 2, bound.Sql);
+		Assert.Equal(placeholders.Length, placeholders.Distinct().Count());
+		Assert.Equal(placeholders.Length, bound.Parameters.Count);
+		Assert.All(bound.Parameters, parameter => Assert.Equal(5, parameter.Value));
+	}
+
+	[Fact]
 	public void Slot_Should_Become_Placeholder_Parameter()
 	{
 		var builder = new MsDataSqlBuilder();

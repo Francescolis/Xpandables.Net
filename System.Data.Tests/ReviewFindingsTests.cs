@@ -27,17 +27,19 @@ public sealed class ReviewFindingsTests
 	}
 
 	[Fact]
-	public void OracleCommands_BindParametersByName()
+	public void OracleCommands_NeedNoBindByName_EachPlaceholderIsWrittenOnce()
 	{
+		// ODP.NET binds by position unless BindByName is set: the Oracle SQL never repeats a placeholder, so positional
+		// binding is right and nothing is set on the command (System.Data D4, no reflection).
 		SqlQueryResult query = new OracleDataSqlBuilder().BuildSelect(DataQuery.For<Measure>().Where(m => m.Name.Trim('x', 'y') == "a").Build());
 		using var oracle = new OracleLikeCommand();
-		using var sqlite = new OracleLikeCommand();
 
 		query.ApplyParameters(oracle, SqlDialect.Oracle);
-		query.ApplyParameters(sqlite, SqlDialect.SQLite);
 
-		Assert.True(oracle.BindByName);
-		Assert.False(sqlite.BindByName);
+		string[] placeholders = [.. System.Text.RegularExpressions.Regex.Matches(query.Sql, @":p\d+\b").Select(match => match.Value)];
+		Assert.Equal(placeholders.Length, placeholders.Distinct().Count());
+		Assert.Equal(placeholders.Length, oracle.Parameters.Count);
+		Assert.False(oracle.BindByName);
 	}
 
 	[Fact]

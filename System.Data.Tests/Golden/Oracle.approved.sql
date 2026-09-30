@@ -319,8 +319,9 @@ WHERE ((t0."Active" = 1) AND (t0."Quantity" > :p0))
 === xor.bool
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (((t0."Active" = 1) OR (t0."Quantity" > :p0)) AND NOT ((t0."Active" = 1) AND (t0."Quantity" > :p0)))
+WHERE (((t0."Active" = 1) OR (t0."Quantity" > :p0)) AND NOT ((t0."Active" = 1) AND (t0."Quantity" > :p1)))
   p0 = 1
+  p1 = 1
 === coalesce
 SELECT t0."Id"
 FROM "Orders" t0
@@ -362,9 +363,10 @@ WHERE (BITAND(t0."Flags", :p0) = :p1)
 === flags.or
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE ((t0."Flags" + :p0 - BITAND(t0."Flags", :p0)) <> :p1)
+WHERE ((t0."Flags" + :p0 - BITAND(t0."Flags", :p1)) <> :p2)
   p0 = 2
-  p1 = 0
+  p1 = 2
+  p2 = 0
 === xor.int
 SELECT t0."Id"
 FROM "Orders" t0
@@ -608,15 +610,17 @@ WHERE (RTRIM(t0."Name") = :p0)
 === string.trim.char
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (LTRIM(RTRIM(t0."Name", :p0), :p0) = :p1)
+WHERE (LTRIM(RTRIM(t0."Name", :p0), :p1) = :p2)
   p0 = 'x'
-  p1 = 'a'
+  p1 = 'x'
+  p2 = 'a'
 === string.trim.chars
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE (LTRIM(RTRIM(t0."Name", :p0), :p0) = :p1)
+WHERE (LTRIM(RTRIM(t0."Name", :p0), :p1) = :p2)
   p0 = 'xy'
-  p1 = 'a'
+  p1 = 'xy'
+  p2 = 'a'
 === string.trimstart.char
 SELECT t0."Id"
 FROM "Orders" t0
@@ -1016,8 +1020,9 @@ FROM "Orders" t0 ORDER BY NULL OFFSET 0 ROWS FETCH NEXT :p0 ROWS ONLY
 === compiled.nullable.string
 SELECT t0."Id"
 FROM "Orders" t0
-WHERE ((t0."Note" = :p0) OR (t0."Note" IS NULL AND :p0 IS NULL))
+WHERE ((t0."Note" = :p0) OR (t0."Note" IS NULL AND :p1 IS NULL))
   p0 = NULL (String)
+  p1 = NULL (String)
 === compiled.contains
 SELECT t0."Id"
 FROM "Orders" t0

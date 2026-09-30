@@ -88,6 +88,12 @@ public abstract class SqlDialectDefinition
 	/// </summary>
 	public virtual bool EmptyStringIsNull => false;
 
+	/// <summary>
+	/// Gets whether the provider binds parameters by position (ODP.NET without <c>BindByName</c>): a placeholder is then
+	/// never written twice, a repeated fragment gets parameters of its own.
+	/// </summary>
+	public virtual bool BindsParametersByPosition => false;
+
 	/// <summary>Quotes an identifier, escaping any quote character inside it so that the name cannot end early.</summary>
 	/// <param name="identifier">The unquoted identifier.</param>
 	/// <returns>The quoted identifier.</returns>

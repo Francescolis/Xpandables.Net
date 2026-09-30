@@ -35,7 +35,7 @@ public sealed class SqlBuilderExactTranslationTests
 
 		Assert.Contains("TRIM(@p0 FROM t0.[Text])", new MsDataSqlBuilder().BuildSelect(query).Sql, StringComparison.Ordinal);
 		Assert.Contains("BTRIM(t0.\"Text\", @p0)", new PostgreDataSqlBuilder().BuildSelect(query).Sql, StringComparison.Ordinal);
-		Assert.Contains("LTRIM(RTRIM(t0.\"Text\", :p0), :p0)", new OracleDataSqlBuilder().BuildSelect(query).Sql, StringComparison.Ordinal);
+		Assert.Contains("LTRIM(RTRIM(t0.\"Text\", :p0), :p1)", new OracleDataSqlBuilder().BuildSelect(query).Sql, StringComparison.Ordinal);
 	}
 
 	[Fact]

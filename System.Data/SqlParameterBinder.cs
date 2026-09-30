@@ -14,11 +14,9 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reflection;
 
 namespace System.Data;
 
@@ -44,11 +42,6 @@ internal static class SqlParameterBinder
 	public static void Apply(DbCommand command, IReadOnlyList<SqlParameter> parameters, SqlDialect dialect)
 	{
 		ArgumentNullException.ThrowIfNull(command);
-
-		if (dialect == SqlDialect.Oracle)
-		{
-			BindByName(command);
-		}
 
 		if (parameters.Count == 0)
 		{
@@ -302,31 +295,6 @@ internal static class SqlParameterBinder
 		}
 
 		return DataValues.TryUnwrap(value, out object? primitive) ? UnwrapValue(primitive) : value;
-	}
-
-	private static readonly ConcurrentDictionary<Type, PropertyInfo?> _bindByName = new();
-
-	/// <summary>
-	/// ODP.NET binds parameters by position unless <c>OracleCommand.BindByName</c> is set, so a placeholder used twice
-	/// (<c>(col = :p0 OR (col IS NULL AND :p0 IS NULL))</c>) would take two values. The provider is not referenced here:
-	/// the property is found by name on the command's type. No <c>DynamicDependency</c> names ODP.NET: it would warn
-	/// (IL2035) in every trimmed application without Oracle, and ODP.NET itself does not support trimming.
-	/// </summary>
-	[UnconditionalSuppressMessage("Trimming", "IL2075:Target method return value does not satisfy annotation requirements",
-		Justification = "ODP.NET does not support trimming, so OracleCommand keeps its members; a command type without the property is left as is.")]
-	private static void BindByName(DbCommand command)
-	{
-		Type type = command.GetType();
-		if (!_bindByName.TryGetValue(type, out PropertyInfo? property))
-		{
-			property = type.GetProperty("BindByName", BindingFlags.Public | BindingFlags.Instance) is { CanWrite: true } found
-				&& found.PropertyType == typeof(bool)
-				? found
-				: null;
-			_bindByName[type] = property;
-		}
-
-		property?.SetValue(command, true);
 	}
 
 	/// <summary>

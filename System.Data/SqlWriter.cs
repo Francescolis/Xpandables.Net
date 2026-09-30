@@ -17,6 +17,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace System.Data;
 
@@ -25,7 +26,7 @@ namespace System.Data;
 /// (<see cref="SqlDialectDefinition"/>). A statement's build time is therefore linear in its size: no piece of text is
 /// copied into the one enclosing it.
 /// </summary>
-public sealed class SqlWriter
+public sealed partial class SqlWriter
 {
 	private const int NotWritten = -1;
 	private const int Writing = -2;
@@ -45,6 +46,7 @@ public sealed class SqlWriter
 	// The indexes of the written fragments, in the order they finished. A fragment finishes at the end of the text, and
 	// discarding cuts the text: the fragments a discard reaches are always the last ones finished.
 	private readonly List<int> _completed = [];
+	private readonly bool _bindsByPosition;
 	private StringBuilder _text;
 
 	/// <summary>Initializes a writer for one statement of the dialect <paramref name="definition"/>.</summary>
@@ -54,6 +56,7 @@ public sealed class SqlWriter
 	{
 		ArgumentNullException.ThrowIfNull(definition);
 		ParameterPrefix = definition.ParameterPrefix;
+		_bindsByPosition = definition.BindsParametersByPosition;
 		Parameters = [];
 		_text = _cachedText ?? new StringBuilder(256);
 		_cachedText = null;
@@ -117,7 +120,15 @@ public sealed class SqlWriter
 		switch (entry.Start)
 		{
 			case >= 0:
-				CopyWithin(entry.Start, entry.Length);
+				if (_bindsByPosition && entry.ParameterCount > 0)
+				{
+					CopyRenumbered(entry);
+				}
+				else
+				{
+					CopyWithin(entry.Start, entry.Length);
+				}
+
 				return this;
 			case Writing:
 				throw new InvalidOperationException("A fragment cannot contain itself.");
@@ -126,6 +137,7 @@ public sealed class SqlWriter
 		}
 
 		int start = _text.Length;
+		int firstParameter = Parameters.Count;
 		_fragments[fragment.Index] = entry with { Start = Writing };
 		if (entry.Text is not null)
 		{
@@ -136,7 +148,13 @@ public sealed class SqlWriter
 			entry.Render!(this);
 		}
 
-		_fragments[fragment.Index] = entry with { Start = start, Length = _text.Length - start };
+		_fragments[fragment.Index] = entry with
+		{
+			Start = start,
+			Length = _text.Length - start,
+			FirstParameter = firstParameter,
+			ParameterCount = Parameters.Count - firstParameter,
+		};
 		_completed.Add(fragment.Index);
 		return this;
 	}
@@ -303,6 +321,29 @@ public sealed class SqlWriter
 		return new SqlFragment(this, _fragments.Count - 1);
 	}
 
+	/// <summary>
+	/// Writes a fragment again for a provider binding parameters by position: the copy declares its own parameters (the
+	/// same values and compiled-query slots) under new names, so no placeholder is written twice. Every placeholder in a
+	/// fragment's text names a parameter the fragment declared: a fragment it copied was renumbered the same way.
+	/// </summary>
+	private void CopyRenumbered(Entry entry)
+	{
+		var renames = new Dictionary<string, string>(entry.ParameterCount, StringComparer.Ordinal);
+		for (int i = 0; i < entry.ParameterCount; i++)
+		{
+			SqlParameter original = Parameters[entry.FirstParameter + i];
+			string name = string.Create(CultureInfo.InvariantCulture, $"p{Parameters.Count}");
+			Parameters.Add(original with { Name = name });
+			renames[ParameterPrefix + original.Name] = ParameterPrefix + name;
+		}
+
+		string text = _text.ToString(entry.Start, entry.Length);
+		_ = Write(Placeholder().Replace(text, match => renames.TryGetValue(match.Value, out string? renamed) ? renamed : match.Value));
+	}
+
+	[GeneratedRegex(@"[:@]p\d+\b", RegexOptions.CultureInvariant)]
+	private static partial Regex Placeholder();
+
 	private void CopyWithin(int start, int length)
 	{
 		char[] buffer = ArrayPool<char>.Shared.Rent(length);
@@ -339,5 +380,6 @@ public sealed class SqlWriter
 	/// <summary>A point of the statement, to come back to with <see cref="DiscardTo"/>.</summary>
 	internal readonly record struct Mark(int Length, int Parameters);
 
-	private readonly record struct Entry(string? Text, Action<SqlWriter>? Render, int Start, int Length);
+	// FirstParameter and ParameterCount: the parameters the fragment declared when it was first written.
+	private readonly record struct Entry(string? Text, Action<SqlWriter>? Render, int Start, int Length, int FirstParameter = 0, int ParameterCount = 0);
 }

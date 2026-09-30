@@ -1161,6 +1161,7 @@ namespace System.Data
     public class OracleDialect : System.Data.SqlDialectDefinition
     {
         public OracleDialect() { }
+        public override bool BindsParametersByPosition { get; }
         public override System.Data.SqlDialect Dialect { get; }
         public override bool EmptyStringIsNull { get; }
         public override string ExistsFromClause { get; }
@@ -1275,6 +1276,7 @@ namespace System.Data
     public abstract class SqlDialectDefinition
     {
         protected SqlDialectDefinition() { }
+        public virtual bool BindsParametersByPosition { get; }
         public abstract System.Data.SqlDialect Dialect { get; }
         public virtual bool EmptyStringIsNull { get; }
         public virtual string ExistsFromClause { get; }

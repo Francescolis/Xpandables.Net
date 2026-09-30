@@ -65,6 +65,29 @@ public sealed class SqlGoldenTests
 		}
 	}
 
+	[Fact]
+	public void Oracle_EveryPlaceholder_AppearsOnce()
+	{
+		// ODP.NET binds by position: a placeholder written twice would take two values.
+		foreach (GoldenCase golden in GoldenCases.All)
+		{
+			SqlQueryResult result;
+			try
+			{
+				result = golden.Build(Create("Oracle", golden.Options));
+			}
+			catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException or ArgumentException)
+			{
+				continue;
+			}
+
+			foreach (IGrouping<string, Match> placeholder in Regex.Matches(result.Sql, @":p\d+\b").GroupBy(match => match.Value))
+			{
+				Assert.True(placeholder.Count() == 1, $"{golden.Name}: {placeholder.Key} appears {placeholder.Count()} times");
+			}
+		}
+	}
+
 	internal static void AssertMatchesApproved(string dialect, string received)
 	{
 		string directory = Path.Combine(TestsSourceDirectory(), "Golden");
