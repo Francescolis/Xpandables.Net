@@ -5,6 +5,13 @@ record the remaining infrastructure minors here instead of running a D3d cycle. 
 taken, where one was, so a later cycle starts from it. Sources: the ledgers under `.superpowers/sdd/2026-09-28-system-data-*`
 and `.superpowers/sdd/2026-09-29-system-data-d3c-values-and-generated-columns/progress.md`.
 
+## D4 (2026-09-30): done
+
+Every item below was closed by the System.Data D4 finalisation (spec
+`docs/superpowers/specs/2026-09-30-system-data-d4-finalisation-design.md`), with the SQLite schema pending row and the
+reflection left in `SqlParameterBinder`. Only the Oracle runtime verification remains, by the 2026-09-29 decision
+(no Oracle container).
+
 ## Decisions already taken (2026-09-29 brainstorming)
 
 - Oracle: no container for now. Oracle stays verified by SQL text only; ODP.NET output-parameter types

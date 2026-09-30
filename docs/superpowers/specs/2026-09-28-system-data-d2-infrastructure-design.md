@@ -92,7 +92,8 @@ transaction; a `DbDataSource`-backed factory (SQLite) and, in the integration pr
   - inside an active transaction, `DbTransaction.Save(name)`; with none, it behaves exactly like
     `BeginTransaction(Async)` (the handle is a new outer transaction: `Commit` commits, `Rollback` rolls back);
   - handle `Commit` → `Release(name)`; `Rollback` → `Rollback(name)`; the outer transaction can still commit;
-  - `NotSupportedException` when `DbTransaction.SupportsSavepoints` is false;
+  - not gated on `DbTransaction.SupportsSavepoints` (SqlClient and MySqlConnector report false): a provider without
+    savepoints throws from `Save` (corrected in D4);
   - generated names `xp_sp_{n}` when none is given.
 - Ambient `System.Transactions`: when `Transaction.Current` is not null, the connection enlists on open; then
   `BeginTransaction(Async)` returns a participant of the ambient transaction (`Commit` no-op; `Rollback` →

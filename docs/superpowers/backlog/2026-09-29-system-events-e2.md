@@ -7,8 +7,8 @@ E2 is the full review, to schedule.
   CompositeEventPublisher, EventBusPublisher, InboxEventConsumerBehavior failure paths, snapshot policy.
 - Performance: the stores' queries and allocations, the scheduler loop, the converters' JSON path.
 - Duplication: EventConverterDomain/Outbox/Snapshot/Inbox are near-identical; the four store registration families.
-- SQLite: the built-in entities' schema `Event` needs an attached database on SQLite (see the System.Data row in
-  `docs/superpowers/pending-adjustments.md`); the SQL Server and PostgreSQL scripts were not run against the stores in E1.
+- SQLite: the built-in entities' schema `Event` needed an attached database on SQLite — resolved by System.Data D4
+  (SQLite writes bare table names); the SQL Server and PostgreSQL scripts were not run against the stores in E1.
 - Carry-over from E1: its deferred minors (see its ledger) and the System.Data post-commit hook row (AggregateStore still
   signals, and marks events committed, before an outer transaction commits).
 

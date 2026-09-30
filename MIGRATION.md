@@ -373,6 +373,21 @@ A hook writes into the `SqlWriter` and never sees an operand's text: `writer.Wri
 first write and copies it on a later one, and `writer.WriteParameter(name => new SqlParameter { Name = name, … })`
 declares a parameter where it is written.
 
+D4: a SQL Server table-valued parameter is configured by the application, which references the provider:
+
+```csharp
+options.ConfigureTableValuedParameter = static (parameter, typeName) =>
+{
+    var sql = (Microsoft.Data.SqlClient.SqlParameter)parameter;
+    sql.TypeName = typeName;
+    sql.SqlDbType = SqlDbType.Structured;
+};
+```
+
+SQLite tables are no longer schema-qualified: an application that attaches a database per schema registers
+`data.UseSqlDialect(new SqliteDialect { SchemaAsAttachedDatabase = true })`. A savepoint name longer than the dialect
+allows (SQL Server 32 characters) is rejected: shorten it.
+
 ## Overview of Changes
 
 ### Breaking Changes (v1.x → v2.0)

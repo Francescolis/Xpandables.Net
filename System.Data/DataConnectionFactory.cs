@@ -110,7 +110,8 @@ public sealed class DataConnectionFactory : IDataConnectionFactory, IDisposable,
 	public string ProviderInvariantName { get; }
 
 	/// <inheritdoc />
-	/// <remarks>The data source's connection string; a provider may normalise it.</remarks>
+	/// <remarks>The data source's connection string. It may differ from the configured one: a provider can normalise it
+	/// (Npgsql drops the password once a connection has opened).</remarks>
 	public string ConnectionString => DataSource.ConnectionString;
 
 	/// <inheritdoc />

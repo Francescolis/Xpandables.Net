@@ -129,6 +129,17 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Data — D4 (finalisation)
+
+- **Changed** SQL Server table-valued parameters are configured by the application (`ConfigureTableValuedParameter`); no reflection is left in Xpandables.Data.
+- **Changed** Oracle SQL never repeats a placeholder; `BindByName` is not set.
+- **Changed** SQLite writes bare table names (`SchemaAsAttachedDatabase` opts back in).
+- **Fixed** savepoints: refused inside an ambient transaction, names checked per dialect; `HasActiveTransaction` covers an ambient transaction; participant and rollback-only commit rules.
+- **Fixed** readers end their command, span and duration when they close; a flat interceptor keeps the telemetry options; the duration histogram survives a throwing span listener.
+- **Fixed** a pagination request during an opening page waits for its total.
+- **Fixed** value objects: operators on either side, Oracle `''` in sets, sets by primitive, cross-assembly registration, XDR006 location, probe order.
+- **Added** container coverage (paged total, `EXISTS`, joins, compiled null slot, table-valued parameters) and an AOT publish check.
+
 ### Xpandables.Data and Xpandables.Events — post-commit hook
 
 - **Added** `IDataTransaction.OnCommitted(Action)`: runs after the outermost commit (joined transactions, savepoints, ambient `TransactionScope`), never after a rollback.

@@ -1028,6 +1028,29 @@ scope with the other events of its batch resolves what it shares as a singleton.
 registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>>()` (outbox, inbox alike);
 `EventConsumerRegistry` → `StaticEventConsumerRegistry`; `AddXEventSubscriber(lifetime)` → `AddXEventSubscriber()`.
 
+### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
+
+- SQL Server table-valued parameters need `DataSqlBuilderOptions.ConfigureTableValuedParameter` (or
+  `SqlParameter.ConfigureTableValued`): the application sets `TypeName` and `SqlDbType.Structured` on the provider's
+  parameter. It used to be done by reflection; a table type without it now throws `NotSupportedException` when the SQL
+  is built.
+- Oracle SQL never repeats a placeholder: a repeated fragment (null-safe comparisons, `XOR`, trims, flags) gets its own
+  parameters, so such statements carry more parameters. `BindByName` is no longer set on the command.
+- SQLite writes bare table names (no schema); `SqliteDialect.SchemaAsAttachedDatabase` restores `"schema"."table"`.
+  New virtual members on `SqlDialectDefinition`: `QualifyTable`, `BindsParametersByPosition`, `MaxSavepointNameLength`.
+- Transactions: a savepoint inside an ambient `TransactionScope` throws `NotSupportedException`; a savepoint name longer
+  than the dialect allows throws `ArgumentException`; `HasActiveTransaction` is true in an active ambient transaction;
+  a participant rolled back after its outer transaction completed throws, and its disposal then does nothing; a
+  rollback-only commit whose rollback fails keeps its "inner transaction rolled back" message, the failure inside.
+- A reader command's span, duration and `CommandExecutedAsync` end when the reader closes (they ended when it opened);
+  a failure while reading raises `CommandFailedAsync`.
+- `AddXDataCommandInterceptor<T>()` after `AddXData(...)` keeps the builder's telemetry options.
+- `GetPaginationAsync` issued while a page opens waits for its first row instead of answering an unknown total.
+- A set of data values resolves its table type or array by the primitive; an ordering operator of a data value is
+  rejected on either side of the comparison.
+
+**Migration.** See MIGRATION (the SqlClient binder; SQLite attached databases).
+
 ### `IDataTransaction.OnCommitted`; the aggregate store signals after the outermost commit (Xpandables.Data, Xpandables.Events)
 
 - `IDataTransaction` gains `void OnCommitted(Action callback)`: the callback runs once the transaction's work is

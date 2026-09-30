@@ -42,6 +42,11 @@ the application builds. There is nothing else to install.
 | Oracle | `OracleDataSqlBuilder` | `"Name"` | `OFFSET/FETCH` |
 | SQLite | `LiteDataSqlBuilder` | `"Name"` | `LIMIT/OFFSET` |
 
+SQLite has no schemas: its dialect writes the bare table name, whatever `[Table(Schema = …)]` says.
+`new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes `"schema"."table"`
+for tables kept in an attached database. Oracle binds parameters by position: its SQL never repeats a placeholder (a
+repeated fragment gets parameters of its own), so no `BindByName` is needed.
+
 ## Queries
 
 `DataQuery` supports filtering, projection, joins, grouping, HAVING, ordering, paging, distinct queries, and custom sources — a view, a table-valued function, a derived table or another query.
@@ -235,10 +240,20 @@ Above `CollectionParameterThreshold` (200 by default), a set can instead be boun
 
   ```csharp
   services.AddXDataSqlBuilderOptions(options =>
-      options.TableTypeNames[typeof(int)] = "dbo.IntList");
+  {
+      options.TableTypeNames[typeof(int)] = "dbo.IntList";
+      // Xpandables.Data does not reference SqlClient: the application sets the structured type.
+      options.ConfigureTableValuedParameter = static (parameter, typeName) =>
+      {
+          var sql = (Microsoft.Data.SqlClient.SqlParameter)parameter;
+          sql.TypeName = typeName;
+          sql.SqlDbType = SqlDbType.Structured;
+      };
+  });
   ```
 
-  Without a registered type the set degrades to chunked `IN` lists rather than emitting SQL that would fail at execution.
+  Without a registered type the set degrades to chunked `IN` lists rather than emitting SQL that would fail at execution;
+  a table type without `ConfigureTableValuedParameter` throws `NotSupportedException` when the SQL is built.
 - **MySQL, Oracle and SQLite** have no equivalent. They always use chunked `IN` lists, and throw `NotSupportedException` only for an explicit `SqlFunctions.InTable` or `InArray` call.
 
 Set `UseCollectionParameters = false` to disable the provider-binding path entirely.
@@ -519,11 +534,14 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   committed. A participant cannot change the isolation level of the running transaction.
 - **Isolation.** The default is `IsolationLevel.Unspecified`, the provider's own default; pass a level to choose one.
 - **Savepoints.** `BeginSavepointAsync(name?)` rolls back part of a transaction: rolling the savepoint back undoes only
-  the work done since, and the transaction can still commit. Without an active transaction it begins one.
+  the work done since, and the transaction can still commit. Without an active transaction it begins one. A name is
+  checked against the dialect's limit (SQL Server 32, PostgreSQL 63, MySQL 64, Oracle 128 characters), and a savepoint
+  inside an ambient `TransactionScope` throws `NotSupportedException` (it needs a local transaction).
 - **`TransactionScope`.** Inside an ambient `System.Transactions` transaction the connection enlists in it;
   `BeginTransaction(Async)` returns a handle whose commit does nothing (call `Complete()` on the scope) and whose
   rollback — or disposal without a commit — aborts the ambient transaction. A connection opened before the scope is
-  enlisted then; Microsoft.Data.Sqlite cannot enlist and throws `NotSupportedException`.
+  enlisted then; Microsoft.Data.Sqlite cannot enlist and throws `NotSupportedException`. `HasActiveTransaction` is
+  true while that ambient transaction is active.
 - **After the commit.** `transaction.OnCommitted(callback)` runs the callback once the work is durable: after this
   transaction's commit, or after the outermost one for a participant, a savepoint or an ambient transaction; never when
   it rolls back (a rollback to a savepoint drops the callbacks registered after it). Callbacks run synchronously on the
