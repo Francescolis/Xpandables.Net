@@ -27,7 +27,12 @@ namespace System.Events;
 public sealed class EventPublisherSubscriber(
 	IEventConsumerRegistry handlerRegistry) : IDisposable, IEventPublisher, IEventSubscriber
 {
-	private readonly ConcurrentDictionary<Type, EventHandlerCollection> _subscribers = new();
+	// Subscriptions change rarely and publishing is the hot path: the subscriptions are edited under a lock, and each
+	// publish reads the invokers cached for its runtime event type, rebuilt only after a subscription changed.
+	private readonly Lock _gate = new();
+	private readonly Dictionary<Type, EventHandlerCollection> _subscribers = [];
+	private readonly ConcurrentDictionary<Type, Snapshot> _snapshots = new();
+	private long _version;
 
 	/// <inheritdoc/>
 	public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
@@ -36,51 +41,39 @@ public sealed class EventPublisherSubscriber(
 		ArgumentNullException.ThrowIfNull(@event);
 
 		Type eventType = @event.GetType();
-		var tasks = new List<Task>();
 
-		// Handlers are keyed by the type they subscribed to, which is not necessarily the runtime type
-		// of the event: a subscriber to a base type or interface must still be invoked for a derived
-		// instance. Looking up the runtime type alone missed those subscribers entirely, and casting
-		// whatever it did find to the publish-site's TEvent threw InvalidCastException when the two
-		// differed. Each handler therefore carries an invoker closed over its own subscribed type.
-		foreach (KeyValuePair<Type, EventHandlerCollection> entry in _subscribers)
-		{
-			if (!entry.Key.IsAssignableFrom(eventType))
-			{
-				continue;
-			}
-
-			foreach (Func<IEvent, CancellationToken, Task> invoker in entry.Value.Invokers)
-			{
-				// A handler that throws before returning its task (a synchronous one) must not stop the others.
-				try
-				{
-					tasks.Add(invoker(@event, cancellationToken));
-				}
-#pragma warning disable CA1031 // Not swallowed: the faulted task is awaited with the others and surfaces the exception.
-				catch (Exception exception)
-#pragma warning restore CA1031
-				{
-					tasks.Add(Task.FromException(exception));
-				}
-			}
-		}
+		// Handlers are keyed by the type they subscribed to, which is not necessarily the runtime type of the event: a
+		// subscriber to a base type or interface is invoked for a derived instance too. Each handler carries an invoker
+		// closed over its own subscribed type.
+		Func<IEvent, CancellationToken, Task>[] invokers = InvokersOf(eventType);
 
 		// The consumers of the event's type, base types and interfaces, most-derived first, one after another.
 		IReadOnlyList<IEventConsumerWrapper> wrappers = handlerRegistry.GetWrappers(eventType);
-		if (wrappers.Count > 0)
+
+		if (invokers.Length == 0)
 		{
-			tasks.Add(ConsumeInOrderAsync(wrappers, @event, cancellationToken));
+			if (wrappers.Count == 0)
+			{
+				Trace.WriteLine($"No handlers found for event type {eventType.Name}. Event ID: {@event.EventId}");
+				return;
+			}
+
+			await ConsumeInOrderAsync(wrappers, @event, cancellationToken).ConfigureAwait(false);
+			return;
 		}
 
-		if (tasks.Count > 0)
+		var tasks = new Task[invokers.Length + (wrappers.Count > 0 ? 1 : 0)];
+		for (int index = 0; index < invokers.Length; index++)
 		{
-			await Task.WhenAll(tasks).ConfigureAwait(false);
+			tasks[index] = Invoke(invokers[index], @event, cancellationToken);
 		}
-		else
+
+		if (wrappers.Count > 0)
 		{
-			Trace.WriteLine($"No handlers found for event type {eventType.Name}. Event ID: {@event.EventId}");
+			tasks[^1] = ConsumeInOrderAsync(wrappers, @event, cancellationToken);
 		}
+
+		await (tasks.Length == 1 ? tasks[0] : Task.WhenAll(tasks)).ConfigureAwait(false);
 	}
 
 	/// <inheritdoc/>
@@ -138,20 +131,26 @@ public sealed class EventPublisherSubscriber(
 
 	/// <inheritdoc/>
 	public bool Unsubscribe<TEvent>(Action<TEvent> consumer) where TEvent : class, IEvent
-		=> _subscribers.TryGetValue(typeof(TEvent), out EventHandlerCollection? handlers) && handlers.RemoveSyncHandler(consumer);
+		=> TryGetHandlersOf(typeof(TEvent), out EventHandlerCollection? handlers) && handlers.RemoveSyncHandler(consumer);
 
 	/// <inheritdoc/>
 	public bool Unsubscribe<TEvent>(Func<TEvent, CancellationToken, Task> consumer) where TEvent : class, IEvent
-		=> _subscribers.TryGetValue(typeof(TEvent), out EventHandlerCollection? handlers) && handlers.RemoveAsyncHandler(consumer);
+		=> TryGetHandlersOf(typeof(TEvent), out EventHandlerCollection? handlers) && handlers.RemoveAsyncHandler(consumer);
 
 	/// <inheritdoc/>
 	public bool Unsubscribe<TEvent>(IEventConsumer<TEvent> consumer) where TEvent : class, IEvent
-		=> _subscribers.TryGetValue(typeof(TEvent), out EventHandlerCollection? handlers) && handlers.RemoveServiceHandler(consumer);
+		=> TryGetHandlersOf(typeof(TEvent), out EventHandlerCollection? handlers) && handlers.RemoveServiceHandler(consumer);
 
 	/// <inheritdoc/>
 	public void Dispose()
 	{
-		_subscribers.Clear();
+		lock (_gate)
+		{
+			_subscribers.Clear();
+			_ = Interlocked.Increment(ref _version);
+		}
+
+		_snapshots.Clear();
 	}
 
 	private static async Task ConsumeInOrderAsync(IReadOnlyList<IEventConsumerWrapper> wrappers, IEvent @event, CancellationToken cancellationToken)
@@ -163,7 +162,84 @@ public sealed class EventPublisherSubscriber(
 	}
 
 	private EventHandlerCollection GetOrCreateHandlersOf<TEvent>() where TEvent : class, IEvent
-		=> _subscribers.GetOrAdd(typeof(TEvent), static _ => new EventHandlerCollection());
+	{
+		lock (_gate)
+		{
+			if (!_subscribers.TryGetValue(typeof(TEvent), out EventHandlerCollection? handlers))
+			{
+				handlers = new EventHandlerCollection(this);
+				_subscribers.Add(typeof(TEvent), handlers);
+			}
+
+			return handlers;
+		}
+	}
+
+	private bool TryGetHandlersOf(Type eventType, [Diagnostics.CodeAnalysis.NotNullWhen(true)] out EventHandlerCollection? handlers)
+	{
+		lock (_gate)
+		{
+			return _subscribers.TryGetValue(eventType, out handlers);
+		}
+	}
+
+	// Applies a subscription change under the lock; a change invalidates every cached snapshot.
+	private bool Change(Func<bool> change)
+	{
+		lock (_gate)
+		{
+			bool changed = change();
+			if (changed)
+			{
+				_ = Interlocked.Increment(ref _version);
+			}
+
+			return changed;
+		}
+	}
+
+	private Func<IEvent, CancellationToken, Task>[] InvokersOf(Type eventType)
+	{
+		if (_snapshots.TryGetValue(eventType, out Snapshot? snapshot) && snapshot.Version == Interlocked.Read(ref _version))
+		{
+			return snapshot.Invokers;
+		}
+
+		lock (_gate)
+		{
+			var invokers = new List<Func<IEvent, CancellationToken, Task>>();
+			foreach (KeyValuePair<Type, EventHandlerCollection> entry in _subscribers)
+			{
+				if (entry.Key.IsAssignableFrom(eventType))
+				{
+					entry.Value.AppendInvokersTo(invokers);
+				}
+			}
+
+			// Read under the lock: no change can happen between the build and its version.
+			snapshot = new Snapshot(Interlocked.Read(ref _version), [.. invokers]);
+		}
+
+		_snapshots[eventType] = snapshot;
+		return snapshot.Invokers;
+	}
+
+	// A handler that throws before returning its task (a synchronous one) must not stop the others.
+	private static Task Invoke(Func<IEvent, CancellationToken, Task> invoker, IEvent @event, CancellationToken cancellationToken)
+	{
+		try
+		{
+			return invoker(@event, cancellationToken);
+		}
+#pragma warning disable CA1031 // Not swallowed: the faulted task is awaited with the others and surfaces the exception.
+		catch (Exception exception)
+#pragma warning restore CA1031
+		{
+			return Task.FromException(exception);
+		}
+	}
+
+	private sealed record Snapshot(long Version, Func<IEvent, CancellationToken, Task>[] Invokers);
 
 	/// <summary>
 	/// Holds the handlers subscribed against one event type.
@@ -171,29 +247,68 @@ public sealed class EventPublisherSubscriber(
 	/// <remarks>
 	/// Each handler is stored as the original delegate or consumer (the identity used by Unsubscribe) paired
 	/// with an invoker that casts the published event to the subscribed type. Keeping the cast at the
-	/// subscription site is what makes dispatch by runtime type type-safe.
+	/// subscription site is what makes dispatch by runtime type type-safe. The lists are only touched under the
+	/// publisher's lock.
 	/// </remarks>
-	private sealed class EventHandlerCollection
+	private sealed class EventHandlerCollection(EventPublisherSubscriber owner)
 	{
-		private readonly ConcurrentDictionary<object, Func<IEvent, CancellationToken, Task>> _syncHandlers = new();
-		private readonly ConcurrentDictionary<object, Func<IEvent, CancellationToken, Task>> _asyncHandlers = new();
-		private readonly ConcurrentDictionary<object, Func<IEvent, CancellationToken, Task>> _serviceHandlers = new();
+		private readonly List<Handler> _syncHandlers = [];
+		private readonly List<Handler> _asyncHandlers = [];
+		private readonly List<Handler> _serviceHandlers = [];
 
-		public IEnumerable<Func<IEvent, CancellationToken, Task>> Invokers =>
-			_syncHandlers.Values.Concat(_asyncHandlers.Values).Concat(_serviceHandlers.Values);
+		public void AppendInvokersTo(List<Func<IEvent, CancellationToken, Task>> invokers)
+		{
+			Append(_syncHandlers, invokers);
+			Append(_asyncHandlers, invokers);
+			Append(_serviceHandlers, invokers);
+		}
 
 		public void AddSyncHandler(object handler, Func<IEvent, CancellationToken, Task> invoker)
-			=> _syncHandlers.TryAdd(handler, invoker);
+			=> owner.Change(() => Add(_syncHandlers, handler, invoker));
 
 		public void AddAsyncHandler(object handler, Func<IEvent, CancellationToken, Task> invoker)
-			=> _asyncHandlers.TryAdd(handler, invoker);
+			=> owner.Change(() => Add(_asyncHandlers, handler, invoker));
 
 		public void AddServiceHandler(object handler, Func<IEvent, CancellationToken, Task> invoker)
-			=> _serviceHandlers.TryAdd(handler, invoker);
+			=> owner.Change(() => Add(_serviceHandlers, handler, invoker));
 
-		public bool RemoveSyncHandler(object handler) => _syncHandlers.TryRemove(handler, out _);
-		public bool RemoveAsyncHandler(object handler) => _asyncHandlers.TryRemove(handler, out _);
-		public bool RemoveServiceHandler(object handler) => _serviceHandlers.TryRemove(handler, out _);
+		public bool RemoveSyncHandler(object handler) => owner.Change(() => Remove(_syncHandlers, handler));
+		public bool RemoveAsyncHandler(object handler) => owner.Change(() => Remove(_asyncHandlers, handler));
+		public bool RemoveServiceHandler(object handler) => owner.Change(() => Remove(_serviceHandlers, handler));
+
+		private static void Append(List<Handler> handlers, List<Func<IEvent, CancellationToken, Task>> invokers)
+		{
+			foreach (Handler handler in handlers)
+			{
+				invokers.Add(handler.Invoker);
+			}
+		}
+
+		// Subscribing the same handler twice keeps one subscription, as before.
+		private static bool Add(List<Handler> handlers, object handler, Func<IEvent, CancellationToken, Task> invoker)
+		{
+			if (handlers.Exists(existing => existing.Instance.Equals(handler)))
+			{
+				return false;
+			}
+
+			handlers.Add(new Handler(handler, invoker));
+			return true;
+		}
+
+		private static bool Remove(List<Handler> handlers, object handler)
+		{
+			int index = handlers.FindIndex(existing => existing.Instance.Equals(handler));
+			if (index < 0)
+			{
+				return false;
+			}
+
+			handlers.RemoveAt(index);
+			return true;
+		}
+
+		private readonly record struct Handler(object Instance, Func<IEvent, CancellationToken, Task> Invoker);
 	}
 
 	private enum HandlerType { Sync, Async, Service }

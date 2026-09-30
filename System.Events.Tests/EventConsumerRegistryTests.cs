@@ -136,6 +136,30 @@ public sealed class EventConsumerRegistryTests
         Assert.False(sut.TryGetWrapper(typeof(TestEvent), out _));
     }
 
+    [Fact]
+    public void Dynamic_GetWrappers_IsPolymorphic()
+    {
+        var sut = new DynamicEventConsumerRegistry();
+        sut.Register<RegistryBaseEvent>([]);
+
+        Assert.Single(((IEventConsumerRegistry)sut).GetWrappers(typeof(RegistryDerivedEvent)));
+    }
+
+    [Fact] // guard: the composite cache must see a later registration
+    public void Composite_SeesARegistrationAfterTheFirstLookup()
+    {
+        var dynamicRegistry = new DynamicEventConsumerRegistry();
+        var sut = new CompositeEventConsumerRegistry(
+            new StaticEventConsumerRegistry(new ServiceCollection().BuildServiceProvider()), dynamicRegistry);
+        Assert.Empty(sut.GetWrappers(typeof(RegistryDerivedEvent)));
+
+        dynamicRegistry.Register<RegistryDerivedEvent>([]);
+
+        Assert.Single(sut.GetWrappers(typeof(RegistryDerivedEvent)));
+    }
+
+    private record RegistryBaseEvent : EventBase;
+    private sealed record RegistryDerivedEvent : RegistryBaseEvent;
     private sealed record TestEvent : EventBase;
     private sealed record OtherEvent : EventBase;
 

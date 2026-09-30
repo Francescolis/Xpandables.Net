@@ -125,6 +125,8 @@ public sealed class StaticEventConsumerRegistry(IServiceProvider serviceProvider
 public sealed class DynamicEventConsumerRegistry : IEventConsumerRegistry
 {
 	private readonly ConcurrentDictionary<Type, IEventConsumerWrapper> _mapper = [];
+	private readonly ConcurrentDictionary<Type, IEventConsumerWrapper[]> _resolved = new();
+	private long _version;
 
 	/// <summary>
 	/// Registers a collection of event consumers for the specified event type.
@@ -137,6 +139,7 @@ public sealed class DynamicEventConsumerRegistry : IEventConsumerRegistry
 	{
 		var wrapper = new DirectEventConsumerWrapper<TEvent>(handlers);
 		_mapper[typeof(TEvent)] = wrapper;
+		Invalidate();
 	}
 
 	/// <summary>
@@ -147,8 +150,33 @@ public sealed class DynamicEventConsumerRegistry : IEventConsumerRegistry
 	/// <typeparam name="TEvent">The event type to unregister. Must be a reference type that implements <see cref="IEvent"/>.</typeparam>
 	/// <returns>true if the mapping for the specified event type was successfully removed; otherwise, false.</returns>
 	public bool Unregister<TEvent>()
-		where TEvent : class, IEvent =>
-		_mapper.TryRemove(typeof(TEvent), out _);
+		where TEvent : class, IEvent
+	{
+		bool removed = _mapper.TryRemove(typeof(TEvent), out _);
+		Invalidate();
+		return removed;
+	}
+
+	/// <summary>
+	/// Gets the wrappers of the consumers of <paramref name="eventType"/>, its base types and its interfaces, most-derived
+	/// first (as <see cref="StaticEventConsumerRegistry.GetWrappers"/>).
+	/// </summary>
+	/// <param name="eventType">The runtime type of the published event.</param>
+	/// <returns>The wrappers to dispatch to, in order.</returns>
+	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType)
+	{
+		ArgumentNullException.ThrowIfNull(eventType);
+		return _resolved.GetOrAdd(eventType, static (type, mapper) => StaticEventConsumerRegistry.ResolveWrappers(mapper, type), _mapper);
+	}
+
+	/// <summary>Changes on every <see cref="Register{TEvent}"/> and <see cref="Unregister{TEvent}"/>.</summary>
+	internal long Version => Interlocked.Read(ref _version);
+
+	private void Invalidate()
+	{
+		_resolved.Clear();
+		_ = Interlocked.Increment(ref _version);
+	}
 
 	/// <inheritdoc/>
 	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>
@@ -176,12 +204,23 @@ public sealed class CompositeEventConsumerRegistry(
 	/// <inheritdoc/>
 	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType)
 	{
-		IReadOnlyList<IEventConsumerWrapper> dynamic = ((IEventConsumerRegistry)dynamicRegistry).GetWrappers(eventType);
-		if (dynamic.Count == 0)
+		ArgumentNullException.ThrowIfNull(eventType);
+
+		long version = dynamicRegistry.Version;
+		if (_merged.TryGetValue(eventType, out Merged? merged) && merged.Version == version)
 		{
-			return staticRegistry.GetWrappers(eventType);
+			return merged.Wrappers;
 		}
 
-		return [.. dynamic, .. staticRegistry.GetWrappers(eventType).Where(wrapper => !dynamic.Any(d => d.EventType == wrapper.EventType))];
+		IReadOnlyList<IEventConsumerWrapper> dynamic = dynamicRegistry.GetWrappers(eventType);
+		IEventConsumerWrapper[] wrappers = dynamic.Count == 0
+			? [.. staticRegistry.GetWrappers(eventType)]
+			: [.. dynamic, .. staticRegistry.GetWrappers(eventType).Where(wrapper => !dynamic.Any(d => d.EventType == wrapper.EventType))];
+		_merged[eventType] = new Merged(version, wrappers);
+		return wrappers;
 	}
+
+	private readonly ConcurrentDictionary<Type, Merged> _merged = new();
+
+	private sealed record Merged(long Version, IEventConsumerWrapper[] Wrappers);
 }
