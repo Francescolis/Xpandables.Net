@@ -24,6 +24,21 @@ public sealed class DataTransactionFinalisationTests
 		Assert.False(inner.IsRolledBack);
 	}
 
+	[Fact] // final review M-b: an ambient transaction the connection never joined does not refuse a local savepoint
+	public async Task LocalTransaction_UnderAnUnjoinedAmbient_StillTakesASavepoint()
+	{
+		await using SqliteDb db = await CreateAsync();
+		await using IDataTransaction local = await db.Scope.BeginTransactionAsync();
+
+		using (new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
+		{
+			await using IDataTransaction savepoint = await db.Scope.BeginSavepointAsync();
+			await savepoint.CommitAsync();
+		}
+
+		await local.CommitAsync();
+	}
+
 	[Fact] // M6
 	public void RollbackOnlyCommit_WhoseRollbackFails_KeepsTheMessage_WithTheFailureInside()
 	{

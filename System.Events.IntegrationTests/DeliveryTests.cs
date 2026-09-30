@@ -49,6 +49,24 @@ public abstract class DeliveryTests(EventsFixture fixture)
 		Assert.Equal(200, workers[0].Count + workers[1].Count);
 	}
 
+	[Fact] // System.Data D4 final review C1: an ambient transaction is active, but it takes no savepoint
+	public async Task Append_InsideATransactionScope_Commits()
+	{
+		await using ServiceProvider provider = Fixture.CreateProvider();
+		Guid id = Guid.CreateVersion7();
+
+		using (var ambient = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
+		{
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			await scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+				new AppendRequest { StreamId = id, Events = [Deposit(id, 1m)], ExpectedVersion = -1 });
+			ambient.Complete();
+		}
+
+		await using AsyncServiceScope reader = provider.CreateAsyncScope();
+		Assert.True(await reader.ServiceProvider.GetRequiredService<IEventStore>().StreamExistsAsync(id));
+	}
+
 	[Fact]
 	public async Task ConcurrentAppenders_OneWins_OneGetsTheConcurrencyException()
 	{

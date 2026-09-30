@@ -207,7 +207,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public async Task<IDataTransaction> BeginSavepointAsync(string? name = null, CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
-		if (Transactions.Transaction.Current is not null)
+		// Without a local transaction, a savepoint would begin one — inside an ambient transaction, a handle of that ambient
+		// transaction, which has no savepoints. A local transaction under an ambient scope it never joined still takes one.
+		if (_currentTransaction is not { IsCompleted: false } && Transactions.Transaction.Current is not null)
 		{
 			throw new NotSupportedException(
 				"A savepoint needs a local transaction: the connection is enlisted in an ambient System.Transactions transaction.");
@@ -226,7 +228,9 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	public IDataTransaction BeginSavepoint(string? name = null)
 	{
 		ThrowIfDisposed();
-		if (Transactions.Transaction.Current is not null)
+		// Without a local transaction, a savepoint would begin one — inside an ambient transaction, a handle of that ambient
+		// transaction, which has no savepoints. A local transaction under an ambient scope it never joined still takes one.
+		if (_currentTransaction is not { IsCompleted: false } && Transactions.Transaction.Current is not null)
 		{
 			throw new NotSupportedException(
 				"A savepoint needs a local transaction: the connection is enlisted in an ambient System.Transactions transaction.");

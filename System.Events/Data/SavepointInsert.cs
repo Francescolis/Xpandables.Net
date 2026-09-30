@@ -36,7 +36,9 @@ internal static class SavepointInsert
 		CancellationToken cancellationToken)
 		where TEntity : class
 	{
-		if (!unitOfWork.HasActiveTransaction)
+		// A savepoint needs a local transaction: outside one — no transaction, or an ambient System.Transactions one — the
+		// insert runs as is.
+		if (unitOfWork.CurrentTransaction is not { IsCompleted: false })
 		{
 			try
 			{

@@ -35,6 +35,9 @@ public sealed class SavepointTests
 		IDataUnitOfWork unitOfWork = Stub.Of<IDataUnitOfWork>((method, _) => method.Name switch
 		{
 			"get_HasActiveTransaction" => true,
+			"get_CurrentTransaction" => Stub.Of<IDataTransaction>((member, _) => member.Name == "get_IsCompleted"
+				? false
+				: throw new NotSupportedException(member.Name)),
 			"get_ConnectionScope" => connection,
 			"GetRepository" => repository,
 			_ => throw new NotSupportedException(method.Name),
