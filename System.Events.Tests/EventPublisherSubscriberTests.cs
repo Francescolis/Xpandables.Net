@@ -8,7 +8,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldInvokeSyncHandler()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         string? captured = null;
         sut.Subscribe<TestEvent>(e => captured = e.Value);
@@ -21,7 +21,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldInvokeAsyncHandler()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         string? captured = null;
         sut.Subscribe<TestEvent>(async (e, ct) =>
@@ -38,7 +38,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldInvokeServiceHandler()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var captured = new List<string>();
         sut.Subscribe(new ListConsumer(captured));
@@ -51,7 +51,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldInvokeAllHandlerTypes()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var bag = new ConcurrentBag<string>();
 
@@ -73,7 +73,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task SubscribeDisposable_Sync_ShouldUnsubscribeWhenDisposed()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
 		IDisposable token = sut.SubscribeDisposable<TestEvent>(_ => count++);
@@ -90,7 +90,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task SubscribeDisposable_Sync_ShouldBeIdempotent()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
 		IDisposable token = sut.SubscribeDisposable<TestEvent>(_ => count++);
@@ -105,7 +105,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task SubscribeDisposable_Async_ShouldUnsubscribeWhenDisposed()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
 		IDisposable token = sut.SubscribeDisposable<TestEvent>(async (_, _) =>
@@ -126,7 +126,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task SubscribeDisposable_Service_ShouldUnsubscribeWhenDisposed()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
         var consumer = new CountingConsumer(() => count++);
@@ -144,7 +144,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task Unsubscribe_Sync_ShouldRemoveHandler()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
         Action<TestEvent> handler = _ => count++;
@@ -162,7 +162,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task Unsubscribe_Sync_ShouldReturnFalse_WhenNotSubscribed()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         Action<TestEvent> handler = _ => { };
 
@@ -172,7 +172,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task Unsubscribe_Async_ShouldRemoveHandler()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
         Func<TestEvent, CancellationToken, Task> handler = async (_, _) =>
@@ -194,7 +194,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task Unsubscribe_Service_ShouldRemoveHandler()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var count = 0;
         var consumer = new CountingConsumer(() => count++);
@@ -212,7 +212,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldInvokeMultipleSyncHandlers()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         var results = new ConcurrentBag<string>();
 
@@ -229,7 +229,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldNotThrow_WhenNoHandlers()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
 
         await sut.PublishAsync(new TestEvent());
@@ -238,7 +238,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task PublishAsync_ShouldThrowOnNullEvent()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
 
         await Assert.ThrowsAsync<ArgumentNullException>(() =>
@@ -248,7 +248,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task Dispose_ShouldClearAllSubscribers()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         var sut = new EventPublisherSubscriber(registry);
         var count = 0;
         sut.Subscribe<TestEvent>(_ => count++);
@@ -262,7 +262,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task HandlerException_ShouldPropagateException()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
 
         sut.Subscribe<TestEvent>(_ => throw new InvalidOperationException("fail"));
@@ -276,7 +276,7 @@ public sealed class EventPublisherSubscriberTests
     [Fact]
     public async Task Subscribe_ShouldSupportMultipleEventTypes()
     {
-        var registry = new EventConsumerRegistry(CreateEmptyProvider());
+        var registry = new StaticEventConsumerRegistry(CreateEmptyProvider());
         using var sut = new EventPublisherSubscriber(registry);
         string? captured1 = null;
         string? captured2 = null;

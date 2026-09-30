@@ -65,7 +65,7 @@ public sealed class EventStore<
 	/// <param name="timeProvider">The clock for the all-streams commit lag; <see cref="TimeProvider.System"/> when
 	/// <see langword="null"/>.</param>
 	public EventStore(
-		IDataUnitOfWork unitOfWork,
+		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterProvider,
 		IServiceScopeFactory? scopeFactory = null,
 		ILogger<EventStore<TDataEventDomain, TDataEventSnapshot>>? logger = null,

@@ -35,19 +35,5 @@ public static class IEventSourcingExtensions
             ArgumentNullException.ThrowIfNull(history);
             source.LoadFromHistory(history);
         }
-
-        /// <summary>
-        /// Returns a snapshot of uncommitted events and clears the buffer.
-        /// </summary>
-        public IReadOnlyCollection<IDomainEvent> DequeueUncommittedEvents()
-        {
-            ArgumentNullException.ThrowIfNull(source);
-			IReadOnlyCollection<IDomainEvent> events = source.GetUncommittedEvents();
-            if (events.Count > 0)
-            {
-                source.MarkEventsAsCommitted();
-            }
-            return events;
-        }
     }
 }

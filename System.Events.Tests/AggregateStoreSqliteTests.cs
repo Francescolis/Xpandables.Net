@@ -1,4 +1,5 @@
-﻿using System.Events.Domain;
+﻿using System.Data;
+using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
@@ -36,6 +37,31 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		SnapshotCounter read = await reader.Store.ReadAsync(id);
 		Assert.Equal(2, read.Count);
 		Assert.Equal(1, read.StreamVersion);
+	}
+
+	[Fact]
+	public async Task Append_UnderAFactoryUnitOfWork_RollsBackTheEventsWithTheTransaction()
+	{
+		var failures = new FailureSwitch(1);
+		await using ServiceProvider provider = Build(failures, extra: services =>
+		{
+			// A unit of work of its own (another connection), as a keyed database would give.
+			ServiceDescriptor unitOfWork = services.Last(d => d.ServiceType == typeof(IDataUnitOfWork) && !d.IsKeyedService);
+			services.AddXEventUnitOfWork(sp => (IDataUnitOfWork)unitOfWork.ImplementationFactory!(sp));
+		});
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			session.Pending.Add(new InboxProbeEvent());
+			await Assert.ThrowsAsync<InvalidOperationException>(() => session.Store.AppendAsync(counter));
+		}
+
+		await using Session reader = new(provider);
+		Assert.False(await reader.Events.StreamExistsAsync(id));
+		Assert.Empty(await DequeueAsync(provider));
 	}
 
 	[Fact]
@@ -225,7 +251,7 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		Assert.Single(await DequeueAsync(provider));
 	}
 
-	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false, bool pendingBeforeThrowing = false) =>
+	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false, bool pendingBeforeThrowing = false, Action<IServiceCollection>? extra = null) =>
 		_database.CreateProvider(
 			types: new Dictionary<string, Type>
 			{
@@ -253,6 +279,7 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 				}
 
 				services.AddXAggregateStore<SnapshotCounter>();
+				extra?.Invoke(services);
 			});
 
 	private static async Task<IReadOnlyList<IIntegrationEvent>> DequeueAsync(ServiceProvider provider)

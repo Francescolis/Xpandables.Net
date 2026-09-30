@@ -22,6 +22,7 @@ using System.States;
 using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Domain;
 
@@ -43,7 +44,7 @@ public sealed partial class AggregateStore<TAggregate>(
 	IOptions<SnapshotOptions> options,
 	IOutboxStore outboxStore,
 	IEventPublisher publisher,
-	IDataUnitOfWork unitOfWork,
+	[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 	IPendingIntegrationEvents pendingIntegrationEvents,
 	IEventSchedulerTrigger schedulerTrigger,
 	IServiceProvider? serviceProvider = null) : IAggregateStore<TAggregate>

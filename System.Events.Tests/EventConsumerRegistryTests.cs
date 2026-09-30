@@ -5,40 +5,6 @@ namespace System.Events.Tests;
 public sealed class EventConsumerRegistryTests
 {
     [Fact]
-    public void EventConsumerRegistry_TryGetWrapper_ShouldReturnFalse_WhenNoWrappersRegistered()
-    {
-		ServiceProvider provider = new ServiceCollection().BuildServiceProvider();
-        var sut = new EventConsumerRegistry(provider);
-
-        Assert.False(sut.TryGetWrapper(typeof(TestEvent), out _));
-    }
-
-    [Fact]
-    public void EventConsumerRegistry_TryGetWrapper_ShouldReturnWrapper_WhenRegistered()
-    {
-		ServiceProvider provider = new ServiceCollection()
-            .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
-            .BuildServiceProvider();
-        var sut = new EventConsumerRegistry(provider);
-
-        Assert.True(sut.TryGetWrapper(typeof(TestEvent), out IEventConsumerWrapper? wrapper));
-        Assert.IsType<TestWrapper<TestEvent>>(wrapper);
-    }
-
-    [Fact]
-    public void EventConsumerRegistry_TryGetWrapper_ShouldReturnCorrectType()
-    {
-		ServiceProvider provider = new ServiceCollection()
-            .AddSingleton<IEventConsumerWrapper>(new TestWrapper<TestEvent>())
-            .AddSingleton<IEventConsumerWrapper>(new TestWrapper<OtherEvent>())
-            .BuildServiceProvider();
-        var sut = new EventConsumerRegistry(provider);
-
-        Assert.True(sut.TryGetWrapper(typeof(OtherEvent), out IEventConsumerWrapper? wrapper));
-        Assert.Equal(typeof(OtherEvent), wrapper!.EventType);
-    }
-
-    [Fact]
     public void StaticEventConsumerRegistry_TryGetWrapper_ShouldReturnWrapper_WhenRegistered()
     {
 		ServiceProvider provider = new ServiceCollection()

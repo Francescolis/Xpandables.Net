@@ -20,6 +20,7 @@ using System.Events.IntegrationEvents;
 using System.Linq.Expressions;
 
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Data;
 
@@ -64,7 +65,7 @@ public sealed class OutboxStore<
 	/// <param name="timeProvider">The clock for leases and retry times; <see cref="TimeProvider.System"/> when
 	/// <see langword="null"/>.</param>
 	public OutboxStore(
-		IDataUnitOfWork unitOfWork,
+		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterFactory,
 		IIntegrationEventEnricher eventEnricher,
 		IOptionsMonitor<SchedulerOptions>? schedulerOptions = null,

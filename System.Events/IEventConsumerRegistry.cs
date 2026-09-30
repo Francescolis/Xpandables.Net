@@ -52,25 +52,6 @@ public interface IEventConsumerRegistry
 }
 
 /// <summary>
-/// Resolves event consumer wrappers from the registered <see cref="IEventConsumerWrapper"/> services.
-/// </summary>
-/// <remarks>Obsolete: it forwards to a <see cref="StaticEventConsumerRegistry"/>, which <see cref="EventRegistryMode.Default"/>
-/// now registers (wrappers are singletons, so resolving them per publish bought nothing).</remarks>
-/// <param name="rootProvider">The root service provider.</param>
-[Obsolete("Use StaticEventConsumerRegistry; EventRegistryMode.Default now registers it.")]
-public sealed class EventConsumerRegistry(IServiceProvider rootProvider) : IEventConsumerRegistry
-{
-	private readonly StaticEventConsumerRegistry _inner = new(rootProvider);
-
-	/// <inheritdoc/>
-	public bool TryGetWrapper(Type eventType, [NotNullWhen(true)] out IEventConsumerWrapper? wrapper) =>
-		_inner.TryGetWrapper(eventType, out wrapper);
-
-	/// <inheritdoc/>
-	public IReadOnlyList<IEventConsumerWrapper> GetWrappers(Type eventType) => _inner.GetWrappers(eventType);
-}
-
-/// <summary>
 /// Provides a thread-safe registry for event consumer wrappers, allowing lookup of consumers by event type.
 /// </summary>
 /// <remarks>This registry is immutable after construction and is safe for concurrent access. Wrappers are

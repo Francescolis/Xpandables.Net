@@ -23,6 +23,7 @@ using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Data;
 
@@ -61,7 +62,7 @@ public sealed partial class InboxStore<
 	/// <see langword="null"/>.</param>
 	/// <param name="logger">The logger reporting suspended events; none when <see langword="null"/>.</param>
 	public InboxStore(
-		IDataUnitOfWork unitOfWork,
+		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterFactory,
 		IOptionsMonitor<InboxOptions>? inboxOptions = null,
 		IOptionsMonitor<SchedulerOptions>? schedulerOptions = null,

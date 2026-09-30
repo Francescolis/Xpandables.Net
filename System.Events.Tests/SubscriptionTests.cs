@@ -59,7 +59,7 @@ public sealed class SubscriptionTests : IDisposable
 			ServiceDescriptor unitOfWork = services.Last(d => d.ServiceType == typeof(IDataUnitOfWork) && !d.IsKeyedService);
 			services.Remove(unitOfWork);
 			services.AddKeyedScoped<IDataUnitOfWork>("events", (sp, _) => (IDataUnitOfWork)unitOfWork.ImplementationFactory!(sp));
-			services.AddXEventStore(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
+			services.AddXEventUnitOfWork(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
 		});
 		Guid id = Guid.CreateVersion7();
 		var received = new ConcurrentQueue<IDomainEvent>();

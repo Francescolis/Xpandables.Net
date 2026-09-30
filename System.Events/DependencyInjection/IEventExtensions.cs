@@ -144,6 +144,7 @@ public static class IEventExtensions
 		where TAggregate : class, IAggregate, IAggregateFactory<TAggregate>
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXEventUnitOfWork();
 		services.TryAddSingleton<IEventSchedulerTrigger, EventSchedulerTrigger>();
 		services.TryAddScoped<IAggregateStore<TAggregate>, AggregateStore<TAggregate>>();
 		return services;
@@ -163,6 +164,7 @@ public static class IEventExtensions
 	public static IServiceCollection AddXAggregateStore(this IServiceCollection services, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type aggregateStoreType)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXEventUnitOfWork();
 		services.TryAddSingleton<IEventSchedulerTrigger, EventSchedulerTrigger>();
 		services.TryAddScoped(typeof(IAggregateStore<>), aggregateStoreType);
 		return services;
@@ -202,16 +204,6 @@ public static class IEventExtensions
 
 		return services;
 	}
-
-	/// <summary>
-	/// Adds the default XSubscriber implementation to the service collection for dependency injection.
-	/// </summary>
-	/// <param name="services"></param>
-	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
-	/// <returns>The updated <see cref="IServiceCollection"/> instance with the XSubscriber service registered.</returns>
-	[Obsolete("A non-singleton subscriber loses its subscriptions: the lifetime is ignored. Use AddXEventSubscriber().")]
-	public static IServiceCollection AddXEventSubscriber(this IServiceCollection services, ServiceLifetime lifetime) =>
-		services.AddXEventSubscriber();
 
 	/// <summary>
 	/// Registers <see cref="IEventSubscriber"/> as the <see cref="EventPublisherSubscriber"/> singleton that
@@ -488,11 +480,8 @@ public static class IEventExtensions
 		}
 		else
 		{
-			services.Add(
-				new ServiceDescriptor(
-					typeof(IEventConsumer<TEvent>),
-					typeof(TEventConsumer),
-					ServiceLifetime.Transient));
+			// The same consumer registered twice would run twice.
+			services.TryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, TEventConsumer>());
 		}
 
 		return services.AddXEventConsumerWrapper<TEvent>();
@@ -513,7 +502,7 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddTransient<TEventConsumer>();
-		services.Add(ServiceDescriptor.Transient<IEventConsumer<TEvent>, InboxEventConsumerBehavior<TEvent, TEventConsumer>>());
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, InboxEventConsumerBehavior<TEvent, TEventConsumer>>());
 		return services.AddXEventConsumerWrapper<TEvent>();
 	}
 
@@ -559,54 +548,8 @@ public static class IEventExtensions
 		where TEventStore : class, IEventStore
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXEventUnitOfWork();
 		services.TryAddScoped<IEventStore, TEventStore>();
-		return services;
-	}
-
-	/// <summary>
-	/// Registers an event store with default event domain and snapshot types.
-	/// </summary>
-	/// <param name="services">The service collection.</param>
-	/// <param name="factory">An optional factory function to create the data unit of work.</param>
-	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXEventStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXEventStore<DataEventDomain, DataEventSnapshot>(factory);
-	}
-
-	/// <summary>
-	/// Registers an event store implementation with the specified domain event and snapshot types.
-	/// </summary>
-	/// <typeparam name="TDataEventDomain">The domain event type.</typeparam>
-	/// <typeparam name="TDataEventSnapshot">The event snapshot type.</typeparam>
-	/// <param name="services">The service collection.</param>
-	/// <param name="factory">An optional factory function to create the data unit of work. If <see langword="null"/>, a default registration is
-	/// used.</param>
-	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXEventStore<TDataEventDomain,
-		TDataEventSnapshot>(
-		this IServiceCollection services,
-		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
-		where TDataEventDomain : class, IDataEventDomain
-		where TDataEventSnapshot : class, IDataEventSnapshot
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		if (factory is null)
-		{
-			return services.AddXEventStore<EventStore<TDataEventDomain, TDataEventSnapshot>>();
-		}
-
-		ObjectFactory<EventStore<TDataEventDomain, TDataEventSnapshot>> objectFactory =
-			ActivatorUtilities.CreateFactory<EventStore<TDataEventDomain, TDataEventSnapshot>>([typeof(IDataUnitOfWork)]);
-
-		services.AddScoped<IEventStore>(provider =>
-		{
-			IDataUnitOfWork unitOfWork = factory(provider);
-			return objectFactory(provider, [unitOfWork]);
-		});
-
 		return services;
 	}
 
@@ -626,47 +569,11 @@ public static class IEventExtensions
 	/// <summary>
 	/// Registers the outbox store services using the default DataEventOutbox implementation.
 	/// </summary>
+	/// <remarks>The store takes the events unit of work (<see cref="AddXEventUnitOfWork"/>).</remarks>
 	/// <param name="services">The service collection to add services to.</param>
-	/// <param name="factory">An optional factory function to resolve the IDataUnitOfWork instance. If null, the default resolution mechanism is
-	/// used.</param>
 	/// <returns>The same service collection so that multiple calls can be chained.</returns>
-	public static IServiceCollection AddXOutboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXOutboxStore<DataEventOutbox>(factory);
-	}
-
-	/// <summary>
-	/// Registers an outbox store service in the service collection with an optional unit of work factory.
-	/// </summary>
-	/// <typeparam name="TDataEventOutbox">The type implementing <see cref="IDataEventOutbox"/> used by the outbox store.</typeparam>
-	/// <param name="services">The service collection to add the services to.</param>
-	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. When <see langword="null"/>,
-	/// default registration is used.</param>
-	/// <returns>The service collection for method chaining.</returns>
-	public static IServiceCollection AddXOutboxStore<TDataEventOutbox>(
-		this IServiceCollection services,
-		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
-		where TDataEventOutbox : class, IDataEventOutbox
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		if (factory is null)
-		{
-			return services.AddXOutboxStore<OutboxStore<TDataEventOutbox>>();
-		}
-
-		ObjectFactory<OutboxStore<TDataEventOutbox>> objectFactory =
-			ActivatorUtilities.CreateFactory<OutboxStore<TDataEventOutbox>>([typeof(IDataUnitOfWork)]);
-
-		services.AddScoped<IOutboxStore>(provider =>
-		{
-			IDataUnitOfWork unitOfWork = factory(provider);
-			return objectFactory(provider, [unitOfWork]);
-		});
-
-		return services;
-	}
+	public static IServiceCollection AddXOutboxStore(this IServiceCollection services) =>
+		services.AddXOutboxStore<OutboxStore<DataEventOutbox>>();
 
 	/// <summary>
 	/// Registers the specified outbox store implementation as a scoped service in the dependency injection container.
@@ -680,6 +587,7 @@ public static class IEventExtensions
 		where TOutboxStore : class, IOutboxStore
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXEventUnitOfWork();
 		services.TryAddScoped<IOutboxStore, TOutboxStore>();
 		return services;
 	}
@@ -687,46 +595,11 @@ public static class IEventExtensions
 	/// <summary>
 	/// Adds an inbox store to the specified service collection using DataEventInbox.
 	/// </summary>
+	/// <remarks>The store takes the events unit of work (<see cref="AddXEventUnitOfWork"/>).</remarks>
 	/// <param name="services">The service collection to add services to.</param>
-	/// <param name="factory">Optional factory to create the data unit of work instance.</param>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
-	public static IServiceCollection AddXInboxStore(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXInboxStore<DataEventInbox>(factory);
-	}
-
-	/// <summary>
-	/// Registers an inbox store with the specified data event inbox type in the service collection.
-	/// </summary>
-	/// <typeparam name="TDataEventInbox">The type that implements <see cref="IDataEventInbox"/> to be used by the inbox store.</typeparam>
-	/// <param name="services">The service collection to add the inbox store to.</param>
-	/// <param name="factory">An optional factory function to create <see cref="IDataUnitOfWork"/> instances. If <see langword="null"/>, the
-	/// default registration is used.</param>
-	/// <returns>The service collection for chaining.</returns>
-	public static IServiceCollection AddXInboxStore<TDataEventInbox>(
-		this IServiceCollection services,
-		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
-		where TDataEventInbox : class, IDataEventInbox
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		if (factory is null)
-		{
-			return services.AddXInboxStore<InboxStore<TDataEventInbox>>();
-		}
-
-		ObjectFactory<InboxStore<TDataEventInbox>> objectFactory =
-			ActivatorUtilities.CreateFactory<InboxStore<TDataEventInbox>>([typeof(IDataUnitOfWork)]);
-
-		services.AddScoped<IInboxStore>(provider =>
-		{
-			IDataUnitOfWork unitOfWork = factory(provider);
-			return objectFactory(provider, [unitOfWork]);
-		});
-
-		return services;
-	}
+	public static IServiceCollection AddXInboxStore(this IServiceCollection services) =>
+		services.AddXInboxStore<InboxStore<DataEventInbox>>();
 
 	/// <summary>
 	/// Registers the specified inbox store implementation as a scoped service in the dependency injection container.
@@ -737,41 +610,54 @@ public static class IEventExtensions
 		where TInboxStore : class, IInboxStore
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		services.AddXEventUnitOfWork();
 		services.TryAddScoped<IInboxStore, TInboxStore>();
 		return services;
-	}
-
-	internal static ServiceDescriptor WithFactory(
-		this ServiceDescriptor descriptor,
-		Func<IServiceProvider, object> factory)
-	{
-		_ = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-		_ = factory ?? throw new ArgumentNullException(nameof(factory));
-
-		return ServiceDescriptor
-			.Describe(
-				descriptor.ServiceType,
-				factory,
-				descriptor.Lifetime);
 	}
 
 	/// <summary>
 	/// Registers the event store, outbox store, and inbox store services with the dependency injection container.
 	/// </summary>
-	/// <remarks>This method requires dynamic code generation for expression compilation and uses generic
-	/// instantiation for ADO.NET event store registration, which may not be compatible with ahead-of-time (AOT)
-	/// compilation or trimming scenarios.</remarks>
+	/// <remarks>The stores share the events unit of work (<see cref="AddXEventUnitOfWork"/>): call it with a factory to
+	/// use another unit of work than the default one.</remarks>
 	/// <param name="services">The service collection to add the services to.</param>
-	/// <param name="factory">An optional factory function that creates an <see cref="IDataUnitOfWork"/> instance. If <see langword="null"/>,
-	/// default registration is used.</param>
 	/// <returns>The service collection to enable method chaining.</returns>
-	public static IServiceCollection AddXAllEventStores(this IServiceCollection services, Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+	public static IServiceCollection AddXAllEventStores(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		return services
-			.AddXEventStore(factory)
-			.AddXOutboxStore(factory)
-			.AddXInboxStore(factory);
+			.AddXEventStore()
+			.AddXOutboxStore()
+			.AddXInboxStore();
+	}
+
+	/// <summary>
+	/// Registers the events unit of work (<see cref="EventStoreServiceKeys.UnitOfWork"/>), shared by the event, outbox and
+	/// inbox stores and by <see cref="AggregateStore{TAggregate}"/>, so that an append and its outbox rows are written in one
+	/// transaction.
+	/// </summary>
+	/// <param name="services">The service collection.</param>
+	/// <param name="factory">Creates the unit of work once per scope (for instance a keyed database's); when
+	/// <see langword="null"/>, the scope's default <see cref="IDataUnitOfWork"/> is used. A factory replaces an earlier
+	/// registration; without one, an existing registration is kept.</param>
+	/// <returns>The service collection.</returns>
+	public static IServiceCollection AddXEventUnitOfWork(
+		this IServiceCollection services,
+		Func<IServiceProvider, IDataUnitOfWork>? factory = null)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		if (factory is null)
+		{
+			services.TryAddKeyedScoped<IDataUnitOfWork>(
+				EventStoreServiceKeys.UnitOfWork,
+				static (provider, _) => provider.GetRequiredService<IDataUnitOfWork>());
+			return services;
+		}
+
+		services.RemoveAllKeyed<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork);
+		services.AddKeyedScoped<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork, (provider, _) => factory(provider));
+		return services;
 	}
 
 	/// <summary>
@@ -824,35 +710,6 @@ public static class IEventExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddSingleton<IEventConverterProvider, TEventConverterProvider>();
 		return services;
-	}
-
-	internal static object GetInstance(
-		this IServiceProvider serviceProvider,
-		ServiceDescriptor descriptor)
-	{
-		_ = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
-		_ = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-
-		if (descriptor.ImplementationInstance != null)
-		{
-			return descriptor.ImplementationInstance;
-		}
-
-		if (descriptor.ImplementationType != null)
-		{
-			return ActivatorUtilities
-				.GetServiceOrCreateInstance(
-					serviceProvider,
-					descriptor.ImplementationType);
-		}
-
-		if (descriptor.ImplementationFactory is { })
-		{
-			return descriptor.ImplementationFactory(serviceProvider);
-		}
-
-		throw new InvalidOperationException(
-			$"Unable to get instance from descriptor {descriptor.ServiceType.Name}.");
 	}
 
 	internal static ServiceDescriptor[] GetServiceDescriptors(
