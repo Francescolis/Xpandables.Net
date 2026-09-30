@@ -126,6 +126,6 @@ public interface IDataTransaction : IDisposable, IAsyncDisposable
     /// the callbacks registered after that savepoint was set.</remarks>
     /// <param name="callback">The action to run after the commit.</param>
     /// <exception cref="ArgumentNullException"><paramref name="callback"/> is <see langword="null"/>.</exception>
-    /// <exception cref="InvalidOperationException">The transaction has been rolled back.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has been rolled back, or disposed without a commit.</exception>
     void OnCommitted(Action callback);
 }

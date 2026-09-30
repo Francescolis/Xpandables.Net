@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Data.Tests.Support;
 
 namespace System.Data.Tests;
@@ -196,6 +197,100 @@ public sealed class DataTransactionCommittedTests
 
 		Assert.Equal(1, runs);
 		Assert.Equal(1L, (long)(await db.ScalarAsync("SELECT COUNT(*) FROM Notes"))!);
+	}
+
+	[Fact]
+	public void DisposedAfterAFailedRollback_RegisteringThrowsNotCommitted()
+	{
+		var transaction = new DataTransaction(new StubDbTransaction(failRollback: true));
+		transaction.Dispose();                                           // the rollback fails: disposal still completes
+
+		InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => transaction.OnCommitted(() => { }));
+
+		Assert.Contains("will not be committed", error.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void CompletionHandlerThrowing_AfterTheCommit_StillRunsTheCallbacks()
+	{
+		int runs = 0;
+		var transaction = new DataTransaction(new StubDbTransaction(failRollback: false), () => throw new InvalidOperationException("dispose failed"));
+		transaction.OnCommitted(() => runs++);
+
+		Assert.Throws<InvalidOperationException>(transaction.Commit);   // the commit is durable; the handler's failure surfaces
+
+		Assert.True(transaction.IsCommitted);
+		Assert.Equal(1, runs);
+	}
+
+	[Fact]
+	public async Task Callback_BeginningTheNextTransaction_GetsANewOneOnTheReleasedScope()
+	{
+		await using SqliteDb db = await CreateAsync();
+		int next = 0;
+
+		await using IDataTransaction transaction = await db.Scope.BeginTransactionAsync();
+		transaction.OnCommitted(() =>
+		{
+			Assert.Null(db.Scope.CurrentTransaction);
+			using IDataTransaction following = db.Scope.BeginTransaction();
+			following.OnCommitted(() => next++);
+			following.Commit();
+		});
+		await transaction.CommitAsync();
+
+		Assert.Equal(1, next);
+	}
+
+	[Fact]
+	public async Task Callback_RegisteringAnother_WhileCallbacksRun_RunsItAtOnce()
+	{
+		await using SqliteDb db = await CreateAsync();
+		var order = new List<string>();
+
+		await using IDataTransaction transaction = await db.Scope.BeginTransactionAsync();
+		transaction.OnCommitted(() =>
+		{
+			order.Add("first");
+			transaction.OnCommitted(() => order.Add("nested"));
+		});
+		transaction.OnCommitted(() => order.Add("second"));
+		await transaction.CommitAsync();
+
+		Assert.Equal(["first", "nested", "second"], order);
+	}
+
+	[Fact]
+	public async Task SyncDispose_WithoutACommit_DoesNotRun()
+	{
+		await using SqliteDb db = await CreateAsync();
+		int runs = 0;
+
+		using (IDataTransaction transaction = db.Scope.BeginTransaction())
+		{
+			transaction.OnCommitted(() => runs++);
+		}
+
+		Assert.Equal(0, runs);
+	}
+
+	private sealed class StubDbTransaction(bool failRollback) : DbTransaction
+	{
+		public override IsolationLevel IsolationLevel => IsolationLevel.Unspecified;
+
+		protected override DbConnection? DbConnection => null;
+
+		public override void Commit()
+		{
+		}
+
+		public override void Rollback()
+		{
+			if (failRollback)
+			{
+				throw new InvalidOperationException("the connection is broken");
+			}
+		}
 	}
 
 	[Fact]

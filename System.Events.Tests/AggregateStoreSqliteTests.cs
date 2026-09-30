@@ -125,6 +125,48 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		Assert.Single(await DequeueAsync(provider));
 	}
 
+	[Fact]
+	public async Task Append_JoinedToAnOuterTransaction_SignalsAfterItCommits_NeverAfterARollback()
+	{
+		var trigger = new CountingTrigger();
+		await using ServiceProvider provider = Build(new FailureSwitch(0), extra: services =>
+			services.AddSingleton<IEventSchedulerTrigger>(trigger));
+
+		foreach (bool commit in new[] { false, true })
+		{
+			var counter = new SnapshotCounter();
+			counter.Increment(Guid.CreateVersion7());
+			await using Session session = new(provider);
+			await using IDataTransaction outer = await session.UnitOfWork.BeginTransactionAsync();
+
+			session.Pending.Add(new InboxProbeEvent());
+			await session.Store.AppendAsync(counter);                   // joins the outer transaction
+			Assert.Equal(0, trigger.Signals);
+
+			if (commit)
+			{
+				await outer.CommitAsync();
+			}
+			else
+			{
+				await outer.RollbackAsync();
+			}
+		}
+
+		Assert.Equal(1, trigger.Signals);
+	}
+
+	private sealed class CountingTrigger : IEventSchedulerTrigger
+	{
+		private int _signals;
+
+		public int Signals => Volatile.Read(ref _signals);
+
+		public void Signal() => Interlocked.Increment(ref _signals);
+
+		public Task WaitAsync(CancellationToken cancellationToken = default) => Task.Delay(Timeout.Infinite, cancellationToken);
+	}
+
 	private sealed class ThrowingTrigger : IEventSchedulerTrigger
 	{
 		public void Signal() => throw new InvalidOperationException("trigger failed");
@@ -377,6 +419,8 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		public IEventStore Events => _scope.ServiceProvider.GetRequiredService<IEventStore>();
 
 		public IPendingIntegrationEvents Pending => _scope.ServiceProvider.GetRequiredService<IPendingIntegrationEvents>();
+
+		public IDataUnitOfWork UnitOfWork => _scope.ServiceProvider.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork);
 
 		public async ValueTask DisposeAsync()
 		{

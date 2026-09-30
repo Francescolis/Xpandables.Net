@@ -81,7 +81,12 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 			case State.RolledBack:
 				throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
 			default:
-				ObjectDisposedException.ThrowIf(_isDisposed, this);
+				if (_isDisposed)
+				{
+					// Disposed while active: its rollback failed, and the provider discarded the work.
+					throw new InvalidOperationException("The transaction was disposed without a commit: its work will not be committed.");
+				}
+
 				(_committedCallbacks ??= []).Add(callback);
 				break;
 		}
@@ -232,16 +237,22 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	private void Complete(State state)
 	{
 		_state = state;
-		_onCompleted?.Invoke();
-
-		// After the scope released the transaction: a callback may begin the next one.
-		List<Action>? callbacks = _committedCallbacks;
-		_committedCallbacks = null;
-		if (state is State.Committed && callbacks is not null)
+		try
 		{
-			foreach (Action callback in callbacks)
+			_onCompleted?.Invoke();
+		}
+		finally
+		{
+			// After the scope released the transaction, so a callback may begin the next one; and even when releasing it
+			// failed, since the commit itself is durable.
+			List<Action>? callbacks = _committedCallbacks;
+			_committedCallbacks = null;
+			if (state is State.Committed && callbacks is not null)
 			{
-				RunCommitted(callback);
+				foreach (Action callback in callbacks)
+				{
+					RunCommitted(callback);
+				}
 			}
 		}
 	}

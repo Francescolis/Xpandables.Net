@@ -23,15 +23,27 @@ namespace System.Data;
 /// enlisted in it, so there is no local <see cref="Common.DbTransaction"/>. Committing does nothing — the ambient scope
 /// completes the transaction — and rolling back rolls the ambient transaction back.
 /// </summary>
-internal sealed class AmbientTransactionParticipant(Transactions.Transaction ambient) : IDataTransaction
+internal sealed class AmbientTransactionParticipant : IDataTransaction
 {
+	private readonly Transactions.Transaction _ambient;
+	private readonly Lock _gate = new();
+	private List<Action>? _committedCallbacks;
+	private Transactions.TransactionStatus? _outcome;
 	private bool _isCommitted;
 	private bool _isRolledBack;
+
+	// The outcome is recorded as soon as the ambient transaction reports it: once its scope is disposed, the transaction
+	// can no longer be subscribed to, and a callback registered then is answered from the recorded outcome.
+	public AmbientTransactionParticipant(Transactions.Transaction ambient)
+	{
+		_ambient = ambient;
+		_ambient.TransactionCompleted += OnAmbientCompleted;
+	}
 
 	public DbTransaction DbTransaction => throw new InvalidOperationException(
 		"The connection is enlisted in an ambient System.Transactions transaction: there is no local DbTransaction.");
 
-	public IsolationLevel IsolationLevel => ambient.IsolationLevel switch
+	public IsolationLevel IsolationLevel => _ambient.IsolationLevel switch
 	{
 		Transactions.IsolationLevel.Serializable => IsolationLevel.Serializable,
 		Transactions.IsolationLevel.RepeatableRead => IsolationLevel.RepeatableRead,
@@ -69,7 +81,7 @@ internal sealed class AmbientTransactionParticipant(Transactions.Transaction amb
 	public void Rollback()
 	{
 		ThrowIfCompleted();
-		ambient.Rollback();
+		_ambient.Rollback();
 		_isRolledBack = true;
 	}
 
@@ -90,7 +102,7 @@ internal sealed class AmbientTransactionParticipant(Transactions.Transaction amb
 		_isRolledBack = true;
 		try
 		{
-			ambient.Rollback();
+			_ambient.Rollback();
 		}
 		catch (Exception exception)
 		{
@@ -104,23 +116,46 @@ internal sealed class AmbientTransactionParticipant(Transactions.Transaction amb
 		return ValueTask.CompletedTask;
 	}
 
-	// The ambient transaction reports its outcome once its scope completes (at once when it already has); a distributed
-	// transaction may report it on another thread.
+	// The ambient transaction reports its outcome once its scope completes; a distributed transaction may report it on
+	// another thread, hence the lock.
 	public void OnCommitted(Action callback)
 	{
 		ArgumentNullException.ThrowIfNull(callback);
-		if (_isRolledBack)
+		lock (_gate)
 		{
-			throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
+			if (_isRolledBack || _outcome is { } outcome && outcome is not Transactions.TransactionStatus.Committed)
+			{
+				throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
+			}
+
+			if (_outcome is null)
+			{
+				(_committedCallbacks ??= []).Add(callback);
+				return;
+			}
 		}
 
-		ambient.TransactionCompleted += (_, e) =>
+		DataTransaction.RunCommitted(callback);
+	}
+
+	private void OnAmbientCompleted(object? sender, Transactions.TransactionEventArgs e)
+	{
+		List<Action>? callbacks;
+		Transactions.TransactionStatus outcome = e.Transaction?.TransactionInformation.Status ?? Transactions.TransactionStatus.Aborted;
+		lock (_gate)
 		{
-			if (e.Transaction?.TransactionInformation.Status is Transactions.TransactionStatus.Committed)
+			_outcome = outcome;
+			callbacks = _committedCallbacks;
+			_committedCallbacks = null;
+		}
+
+		if (outcome is Transactions.TransactionStatus.Committed && callbacks is not null)
+		{
+			foreach (Action callback in callbacks)
 			{
 				DataTransaction.RunCommitted(callback);
 			}
-		};
+		}
 	}
 
 	private void ThrowIfCompleted()

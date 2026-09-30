@@ -26,7 +26,8 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 	public async Task OnCommitted_RunsWhenTheScopeCompletes_NotWhenItAborts()
 	{
 		await db.RecreateAsync("TsHook", "CREATE TABLE [TsHook] ([Id] int PRIMARY KEY, [Text] nvarchar(50) NOT NULL)");
-		int runs = 0;
+		var visible = new List<int>();
+		var handles = new Dictionary<bool, IDataTransaction>();
 
 		foreach (bool complete in new[] { false, true })
 		{
@@ -38,17 +39,33 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 				using var repository = new DataRepository<TsHook>(scope, new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
 				await repository.InsertAsync(new TsHook { Id = complete ? 2 : 1, Text = "x" });
 				await transaction.CommitAsync();
-				transaction.OnCommitted(() => runs++);
+				transaction.OnCommitted(() => visible.Add(CountRows()));    // durable: another connection sees the row
+				handles[complete] = transaction;
 			}
 
-			Assert.Equal(0, runs);
+			Assert.Empty(visible);
 			if (complete)
 			{
 				ambient.Complete();
 			}
 		}
 
-		Assert.Equal(1, runs);
+		Assert.Equal([1], visible);
+
+		// Once the scope is gone, the handle answers from the outcome it recorded.
+		int late = 0;
+		handles[true].OnCommitted(() => late++);
+		Assert.Equal(1, late);
+		Assert.Throws<InvalidOperationException>(() => handles[false].OnCommitted(() => late++));
+	}
+
+	private int CountRows()
+	{
+		var builder = new SqlConnectionStringBuilder(db.FullConnectionString) { Enlist = false };
+		using var connection = new SqlConnection(builder.ConnectionString);
+		connection.Open();
+		using var command = new SqlCommand("SELECT COUNT(*) FROM [TsHook]", connection);
+		return (int)command.ExecuteScalar();
 	}
 
 	[Fact]
