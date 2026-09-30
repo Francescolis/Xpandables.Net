@@ -17,8 +17,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Events.DomainEvents;
 using System.States;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 namespace System.Events.Data;
 
@@ -29,8 +27,7 @@ namespace System.Events.Data;
 /// <param name="converterContext">The context for event conversion. Cannot be null.</param>
 public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext) : IEventConverter<DataEventSnapshot, ISnapshotEvent>
 {
-	private readonly ICacheTypeResolver _typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
-	private readonly IJsonSerializerContext _converterContext = converterContext ?? throw new ArgumentNullException(nameof(converterContext));
+	private readonly JsonEventPayload _payload = new(typeResolver, converterContext);
 
 	/// <inheritdoc/>
 	public DataEventSnapshot ConvertEventToData(ISnapshotEvent @event)
@@ -43,8 +40,7 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 		Type mementoType = @event.Memento.GetType();
 		try
 		{
-			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(mementoType);
-			string data = JsonSerializer.Serialize(@event.Memento, typeInfo);
+			string data = _payload.Write(@event.Memento);
 
 			return new DataEventSnapshot
 			{
@@ -72,14 +68,13 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 	{
 		ArgumentNullException.ThrowIfNull(entity);
 
-		Type mementoType = _typeResolver.TryResolve(entity.EventName)
+		Type mementoType = _payload.TryResolve(entity.EventName)
 			?? throw new InvalidOperationException(
 				$"The snapshot memento type '{entity.EventName}' is not registered: mark it [CacheType] (or register it " +
 				"with the ICacheTypeResolver) and add it to the JSON serializer context.");
 		try
 		{
-			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(mementoType);
-			IMemento memento = JsonSerializer.Deserialize(entity.EventData, typeInfo) as IMemento
+			IMemento memento = _payload.Read(mementoType, entity.EventData) as IMemento
 				?? throw new InvalidOperationException(
 					$"Failed to deserialize the snapshot memento to {mementoType.Name}.");
 

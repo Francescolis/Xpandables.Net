@@ -16,8 +16,6 @@
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
 using System.Events.IntegrationEvents;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 namespace System.Events.Data;
 
@@ -28,8 +26,7 @@ namespace System.Events.Data;
 /// <param name="converterContext">The context for event conversion. Cannot be null.</param>
 public sealed class EventConverterOutbox(ICacheTypeResolver typeResolver, IJsonSerializerContext converterContext) : IEventConverter<DataEventOutbox, IIntegrationEvent>
 {
-	private readonly ICacheTypeResolver _typeResolver = typeResolver ?? throw new ArgumentNullException(nameof(typeResolver));
-	private readonly IJsonSerializerContext _converterContext = converterContext ?? throw new ArgumentNullException(nameof(converterContext));
+	private readonly JsonEventPayload _payload = new(typeResolver, converterContext);
 
 	/// <inheritdoc/>
 	public DataEventOutbox ConvertEventToData(IIntegrationEvent @event)
@@ -38,8 +35,7 @@ public sealed class EventConverterOutbox(ICacheTypeResolver typeResolver, IJsonS
 
 		try
 		{
-			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(@event.GetType());
-			string data = JsonSerializer.Serialize(@event, typeInfo);
+			string data = _payload.Write(@event);
 
 			return new DataEventOutbox
 			{
@@ -67,14 +63,7 @@ public sealed class EventConverterOutbox(ICacheTypeResolver typeResolver, IJsonS
 
 		try
 		{
-			Type targetType = _typeResolver.Resolve(entity.EventName);
-			JsonTypeInfo typeInfo = _converterContext.ResolveJsonTypeInfo(targetType);
-
-			object? @event = JsonSerializer.Deserialize(entity.EventData, typeInfo)
-				?? throw new InvalidOperationException(
-					$"Failed to deserialize the event data to {typeInfo.Type.Name}.");
-
-			return (IIntegrationEvent)@event;
+			return (IIntegrationEvent)_payload.Read(entity.EventName, entity.EventData);
 		}
 		catch (Exception exception)
 			when (exception is not InvalidOperationException and not ValidationException)
