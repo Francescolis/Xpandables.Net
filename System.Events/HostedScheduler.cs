@@ -44,6 +44,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	private readonly ILogger<HostedScheduler> _logger;
 	private readonly IDisposable? _optionsMonitor;
 	private volatile SchedulerOptions _options;
+	private readonly TimeProvider _clock;
 
 	// The backoff ceiling now comes from SchedulerOptions.BackoffMaxDelayMs rather than a constant.
 
@@ -114,13 +115,17 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	/// <param name="options">The options monitor that provides configuration settings for the scheduler and notifies of changes at runtime.
 	/// Cannot be null.</param>
 	/// <param name="logger">The logger used to record scheduler events and diagnostic information. Cannot be null.</param>
+	/// <param name="timeProvider">The clock for the polling timer and the backoff; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
 	/// <exception cref="ArgumentNullException">Thrown if scheduler, schedulerTrigger, options, or logger is null.</exception>
 	public HostedScheduler(
 		IScheduler scheduler,
 		IEventSchedulerTrigger schedulerTrigger,
 		IOptionsMonitor<SchedulerOptions> options,
-		ILogger<HostedScheduler> logger)
+		ILogger<HostedScheduler> logger,
+		TimeProvider? timeProvider = null)
 	{
+		_clock = timeProvider ?? TimeProvider.System;
 		_scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
 		_schedulerTrigger = schedulerTrigger ?? throw new ArgumentNullException(nameof(schedulerTrigger));
 		_logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -152,7 +157,8 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	{
 		s_logBackgroundServiceStarting(_logger, null);
 
-		int consecutiveErrors = 0;
+		// Set when a wake-up signal cut a backoff short: the loop runs at once instead of waiting for the next tick.
+		bool runNow = false;
 
 		// Kept across both inner- and outer-loop iterations (including timer recreation on a
 		// frequency change): SemaphoreSlim.WaitAsync has no "one outstanding call" restriction like
@@ -172,12 +178,34 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 			// dispose this timer, and create a new one in the next outer iteration.
 			try
 			{
-				using var timer = new PeriodicTimer(period);
+				using var timer = new PeriodicTimer(period, _clock);
 
 				// Kept across iterations: PeriodicTimer supports only one outstanding
 				// WaitForNextTickAsync call at a time, so when the trigger wins the race below we must
 				// keep awaiting this same task next iteration rather than starting a new one.
 				Task<bool>? pendingTimerTask = null;
+
+				// Waits for the next tick or a wake-up signal: true when signaled, false on a tick, null when the timer stopped.
+				async Task<bool?> WaitForTickOrSignalAsync()
+				{
+					pendingTimerTask ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
+					pendingTriggerTask ??= _schedulerTrigger.WaitAsync(stoppingToken);
+
+					Task winner = await Task.WhenAny(pendingTimerTask, pendingTriggerTask).ConfigureAwait(false);
+
+					if (winner == pendingTimerTask)
+					{
+						bool tickReceived = await pendingTimerTask.ConfigureAwait(false);
+						pendingTimerTask = null;
+						return tickReceived ? false : null;
+					}
+
+					// Signaled ahead of the timer — observe the task (propagates cancellation) and clear it so a fresh wait is
+					// registered next time. pendingTimerTask is deliberately left outstanding so the pending tick isn't lost.
+					await pendingTriggerTask.ConfigureAwait(false);
+					pendingTriggerTask = null;
+					return true;
+				}
 
 				while (!stoppingToken.IsCancellationRequested)
 				{
@@ -190,43 +218,28 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 					try
 					{
-						// 2. Wait for next tick, or an immediate wake-up signal — whichever comes first.
-						pendingTimerTask ??= timer.WaitForNextTickAsync(stoppingToken).AsTask();
-						pendingTriggerTask ??= _schedulerTrigger.WaitAsync(stoppingToken);
-
-						Task winner = await Task.WhenAny(pendingTimerTask, pendingTriggerTask).ConfigureAwait(false);
-
-						if (winner == pendingTimerTask)
+						// 2. Wait for next tick, or an immediate wake-up signal — whichever comes first. A signal
+						// that already cut a backoff short is not waited for a second time.
+						if (runNow)
 						{
-							bool tickReceived = await pendingTimerTask.ConfigureAwait(false);
-							pendingTimerTask = null;
-							if (!tickReceived)
-							{
-								break;
-							}
-
-							s_logWokenByTimer(_logger, null);
+							runNow = false;
+							s_logWokenBySignal(_logger, null);
+						}
+						else if (await WaitForTickOrSignalAsync().ConfigureAwait(false) is not { } signaled)
+						{
+							break;
+						}
+						else if (signaled)
+						{
+							s_logWokenBySignal(_logger, null);
 						}
 						else
 						{
-							// Signaled ahead of the timer — observe the task (propagates cancellation)
-							// and clear it so a fresh wait is registered next iteration. pendingTimerTask
-							// is deliberately left outstanding so the pending tick isn't lost; it will be
-							// awaited again on a future iteration.
-							await pendingTriggerTask.ConfigureAwait(false);
-							pendingTriggerTask = null;
-
-							s_logWokenBySignal(_logger, null);
+							s_logWokenByTimer(_logger, null);
 						}
 
 						// 3. Execute Task
 						await _scheduler.ScheduleAsync(stoppingToken).ConfigureAwait(false);
-
-						// 4. Reset backoff on success
-						if (consecutiveErrors > 0)
-						{
-							consecutiveErrors = 0;
-						}
 
 						// A run can fail without throwing: if most of the batch errored, the
 						// scheduler records it but returns normally. Pacing on exceptions alone let
@@ -239,7 +252,7 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 						{
 							s_logBackoffActive(_logger, (int)partialFailureDelay.TotalMilliseconds, null);
 
-							await DelayOrSignalAsync(partialFailureDelay, stoppingToken).ConfigureAwait(false);
+							runNow = await DelayOrSignalAsync(partialFailureDelay, stoppingToken).ConfigureAwait(false);
 						}
 					}
 					catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -250,13 +263,13 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 					{
 						s_logBackgroundServiceError(_logger, exception);
 
-						// 5. Backoff, through the one policy shared with the scheduler.
-						consecutiveErrors++;
-						TimeSpan backoffDelay = SchedulerBackoff.GetDelay(consecutiveErrors, _options);
+						// 5. Backoff, through the one policy and the one failure count shared with the scheduler
+						// (at least one step: a throwing run always backs off).
+						TimeSpan backoffDelay = SchedulerBackoff.GetDelay(Math.Max(1, _scheduler.ConsecutiveFailures), _options);
 
 						s_logBackoffActive(_logger, (int)backoffDelay.TotalMilliseconds, null);
 
-						await DelayOrSignalAsync(backoffDelay, stoppingToken).ConfigureAwait(false);
+						runNow = await DelayOrSignalAsync(backoffDelay, stoppingToken).ConfigureAwait(false);
 					}
 				}
 			}
@@ -271,25 +284,29 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 
 		// Waits out a backoff, but lets a wake-up signal cut it short: a writer that has just
 		// committed should not sit through a long backoff caused by an unrelated earlier failure.
-		// The trigger wait is preserved when it loses the race, so no signal is ever dropped.
-		async Task DelayOrSignalAsync(TimeSpan delay, CancellationToken cancellationToken)
+		// The trigger wait is preserved when it loses the race, so no signal is ever dropped; when it wins, the signal
+		// is consumed here and the method returns true so that the loop runs at once instead of waiting for it again.
+		async Task<bool> DelayOrSignalAsync(TimeSpan delay, CancellationToken cancellationToken)
 		{
 			if (delay <= TimeSpan.Zero)
 			{
-				return;
+				return false;
 			}
 
 			pendingTriggerTask ??= _schedulerTrigger.WaitAsync(cancellationToken);
 
 			Task winner = await Task
-				.WhenAny(Task.Delay(delay, cancellationToken), pendingTriggerTask)
+				.WhenAny(Task.Delay(delay, _clock, cancellationToken), pendingTriggerTask)
 				.ConfigureAwait(false);
 
-			if (winner == pendingTriggerTask)
+			if (winner != pendingTriggerTask)
 			{
-				await pendingTriggerTask.ConfigureAwait(false);
-				pendingTriggerTask = null;
+				return false;
 			}
+
+			await pendingTriggerTask.ConfigureAwait(false);
+			pendingTriggerTask = null;
+			return true;
 		}
 	}
 

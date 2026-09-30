@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -30,14 +31,20 @@ namespace System.Events.IntegrationEvents;
 /// <para>With <see cref="SchedulerOptions.EnableHealthChecks"/> disabled the check always reports
 /// healthy, so the endpoint can stay registered without scheduler state affecting readiness.</para>
 /// </remarks>
+/// <para>When a scope factory is available, the check also asks the outbox for its parked events (those that failed
+/// <see cref="SchedulerOptions.MaxSchedulerRetries"/> times): while there are any, a scheduler whose runs succeed is
+/// reported degraded, since those events will never be delivered without intervention.</para>
 /// <param name="scheduler">The scheduler to report on.</param>
 /// <param name="options">The scheduler options supplying the thresholds.</param>
+/// <param name="scopeFactory">The factory for the scope the outbox is resolved from; without it, parked events are not
+/// reported.</param>
 public sealed class SchedulerHealthCheck(
 	IScheduler scheduler,
-	IOptionsMonitor<SchedulerOptions> options) : IHealthCheck
+	IOptionsMonitor<SchedulerOptions> options,
+	IServiceScopeFactory? scopeFactory = null) : IHealthCheck
 {
 	/// <inheritdoc />
-	public Task<HealthCheckResult> CheckHealthAsync(
+	public async Task<HealthCheckResult> CheckHealthAsync(
 		HealthCheckContext context,
 		CancellationToken cancellationToken = default)
 	{
@@ -48,12 +55,12 @@ public sealed class SchedulerHealthCheck(
 
 		if (!current.EnableHealthChecks)
 		{
-			return Task.FromResult(HealthCheckResult.Healthy("Scheduler health reporting is disabled."));
+			return HealthCheckResult.Healthy("Scheduler health reporting is disabled.");
 		}
 
 		if (!current.IsEventSchedulerEnabled)
 		{
-			return Task.FromResult(HealthCheckResult.Healthy("Scheduler is disabled."));
+			return HealthCheckResult.Healthy("Scheduler is disabled.");
 		}
 
 		int failures = scheduler.ConsecutiveFailures;
@@ -64,20 +71,60 @@ public sealed class SchedulerHealthCheck(
 			["unhealthyAfter"] = current.UnhealthyAfterConsecutiveFailures
 		};
 
-		if (failures == 0)
+		if (failures >= current.UnhealthyAfterConsecutiveFailures)
 		{
-			return Task.FromResult(HealthCheckResult.Healthy("Scheduler is processing normally.", data));
+			return HealthCheckResult.Unhealthy(
+				$"Scheduler has failed {failures} consecutive run(s); integration events are not being delivered.",
+				data: data);
 		}
 
-		if (failures < current.UnhealthyAfterConsecutiveFailures)
+		if (failures > 0)
 		{
-			return Task.FromResult(HealthCheckResult.Degraded(
+			return HealthCheckResult.Degraded(
 				$"Scheduler has failed {failures} consecutive run(s) and is backing off.",
-				data: data));
+				data: data);
 		}
 
-		return Task.FromResult(HealthCheckResult.Unhealthy(
-			$"Scheduler has failed {failures} consecutive run(s); integration events are not being delivered.",
-			data: data));
+		return await CheckParkedAsync(current, data, cancellationToken).ConfigureAwait(false);
+	}
+
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A health check reports a failure; it does not throw.")]
+	private async Task<HealthCheckResult> CheckParkedAsync(
+		SchedulerOptions current,
+		Dictionary<string, object> data,
+		CancellationToken cancellationToken)
+	{
+		if (scopeFactory is null)
+		{
+			return HealthCheckResult.Healthy("Scheduler is processing normally.", data);
+		}
+
+		try
+		{
+			AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+			await using (scope.ConfigureAwait(false))
+			{
+				long? parked = await scope.ServiceProvider
+					.GetRequiredService<IOutboxStore>()
+					.CountParkedAsync((int)current.MaxSchedulerRetries, cancellationToken)
+					.ConfigureAwait(false);
+
+				if (parked is not { } count)
+				{
+					return HealthCheckResult.Healthy("Scheduler is processing normally.", data);
+				}
+
+				data["parkedEvents"] = count;
+				return count > 0
+					? HealthCheckResult.Degraded(
+						$"{count} integration event(s) failed {current.MaxSchedulerRetries} times and are parked; they are not retried.",
+						data: data)
+					: HealthCheckResult.Healthy("Scheduler is processing normally.", data);
+			}
+		}
+		catch (Exception exception) when (exception is not OperationCanceledException)
+		{
+			return HealthCheckResult.Degraded("The parked integration events could not be counted.", exception, data);
+		}
 	}
 }
