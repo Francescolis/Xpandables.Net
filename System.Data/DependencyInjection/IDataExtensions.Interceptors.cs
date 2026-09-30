@@ -92,16 +92,18 @@ public static partial class IDataExtensions
 	internal static IServiceCollection AddInterceptorChain(IServiceCollection services, object? databaseKey, DataTelemetryOptions? telemetry = null)
 	{
 		var membersKey = new DataInterceptorKey(databaseKey);
-		var chain = new ChainFactory(membersKey, telemetry);
 
 		// An interceptor registered directly as the database's IDataCommandInterceptor becomes a member of the chain
-		// instead of being replaced by it.
+		// instead of being replaced by it; a chain already registered (AddXData) keeps its telemetry options.
 		ServiceDescriptor? existing = services.LastOrDefault(descriptor =>
 			descriptor.ServiceType == typeof(IDataCommandInterceptor) && Equals(descriptor.ServiceKey, databaseKey));
 		if (existing is not null && !ChainFactory.Creates(existing))
 		{
 			services.Add(AsMember(existing, membersKey));
 		}
+
+		telemetry ??= existing is null ? null : ChainFactory.Of(existing)?.Telemetry;
+		var chain = new ChainFactory(membersKey, telemetry);
 
 		return databaseKey is null
 			? services.Replace(ServiceDescriptor.Singleton<IDataCommandInterceptor>(chain.Create))
@@ -129,8 +131,12 @@ public static partial class IDataExtensions
 	/// <summary>Creates a database's chain; its methods mark the descriptors the library registered.</summary>
 	private sealed class ChainFactory(DataInterceptorKey membersKey, DataTelemetryOptions? telemetry)
 	{
-		public static bool Creates(ServiceDescriptor descriptor) =>
-			(descriptor.IsKeyedService ? descriptor.KeyedImplementationFactory?.Target : descriptor.ImplementationFactory?.Target) is ChainFactory;
+		public DataTelemetryOptions? Telemetry => telemetry;
+
+		public static bool Creates(ServiceDescriptor descriptor) => Of(descriptor) is not null;
+
+		public static ChainFactory? Of(ServiceDescriptor descriptor) =>
+			(descriptor.IsKeyedService ? descriptor.KeyedImplementationFactory?.Target : descriptor.ImplementationFactory?.Target) as ChainFactory;
 
 		public DataCommandInterceptorChain Create(IServiceProvider provider) => new(
 			provider.GetKeyedServices<IDataCommandInterceptor>(membersKey),

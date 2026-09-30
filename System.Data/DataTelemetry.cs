@@ -89,19 +89,9 @@ internal static class DataTelemetry
 		Justification = "A telemetry listener must not change the command's outcome.")]
 	internal static void EndCommand(Activity? activity, DataCommandContext context, SqlDialect dialect, TimeSpan duration, Exception? failure)
 	{
+		// The histogram first, then the span: a listener failing on either does not skip the other.
 		try
 		{
-			if (activity is not null)
-			{
-				if (failure is not null)
-				{
-					activity.SetStatus(ActivityStatusCode.Error, failure.GetType().FullName);
-					activity.SetTag("error.type", failure.GetType().FullName);
-				}
-
-				activity.Dispose();
-			}
-
 			if (Duration.Enabled)
 			{
 				var tags = new TagList
@@ -116,6 +106,24 @@ internal static class DataTelemetry
 				}
 
 				Duration.Record(duration.TotalSeconds, tags);
+			}
+		}
+		catch (Exception exception)
+		{
+			Trace.TraceWarning($"A telemetry listener of {Name} failed when a command's duration was recorded: {exception}");
+		}
+
+		try
+		{
+			if (activity is not null)
+			{
+				if (failure is not null)
+				{
+					activity.SetStatus(ActivityStatusCode.Error, failure.GetType().FullName);
+					activity.SetTag("error.type", failure.GetType().FullName);
+				}
+
+				activity.Dispose();
 			}
 		}
 		catch (Exception exception)

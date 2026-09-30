@@ -160,19 +160,39 @@ public class DataRepository<TData>(
 	{
 		await using (command.ConfigureAwait(false))
 		{
-			DbDataReader reader = await ExecuteInterceptedAsync(
-				command,
-				context,
-				(dbCommand, token) => dbCommand.ExecuteReaderAsync(behavior, token),
-				static _ => null,
-				cancellationToken).ConfigureAwait(false);
-
-			await using (reader.ConfigureAwait(false))
+			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
+				.ConfigureAwait(false);
+			try
 			{
-				while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+				await using (reader.ConfigureAwait(false))
 				{
-					yield return map(reader);
+					while (true)
+					{
+						T item;
+						try
+						{
+							if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+							{
+								break;
+							}
+
+							item = map(reader);
+						}
+						catch (Exception exception)
+						{
+							await observation.FailAsync(exception).ConfigureAwait(false);
+							throw;
+						}
+
+						yield return item;
+					}
 				}
+			}
+			finally
+			{
+				// The command ends when its reader closes: after the last row, or when the consumer stops early (a no-op
+				// after a failure).
+				await observation.SucceedAsync(rowsAffected: null, CancellationToken.None).ConfigureAwait(false);
 			}
 		}
 	}
@@ -825,28 +845,39 @@ public class DataRepository<TData>(
 			}
 			else
 			{
-				DbDataReader reader = await ExecuteInterceptedAsync(
+				(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(
 					command,
 					context,
-					static (dbCommand, token) => dbCommand.ExecuteReaderAsync(token),
-					static _ => null,
+					CommandBehavior.Default,
 					cancellationToken).ConfigureAwait(false);
-				await using (reader.ConfigureAwait(false))
+				bool found;
+				try
 				{
-					while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+					await using (reader.ConfigureAwait(false))
 					{
-					}
+						while (reader.FieldCount == 0 && await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
+						{
+						}
 
-					if (reader.FieldCount == 0 || !await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-					{
-						throw update ? ConcurrencyFailure(entity) : NoRowReturned();
+						found = reader.FieldCount != 0 && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+						for (int i = 0; found && i < values.Length; i++)
+						{
+							object value = reader.GetValue(i);
+							values[i] = value is DBNull ? null : value;
+						}
 					}
+				}
+				catch (Exception exception)
+				{
+					await observation.FailAsync(exception).ConfigureAwait(false);
+					throw;
+				}
 
-					for (int i = 0; i < values.Length; i++)
-					{
-						object value = reader.GetValue(i);
-						values[i] = value is DBNull ? null : value;
-					}
+				// The command ran: a missing row is the entity's outcome, not the command's failure.
+				await observation.SucceedAsync(rowsAffected: null, cancellationToken).ConfigureAwait(false);
+				if (!found)
+				{
+					throw update ? ConcurrencyFailure(entity) : NoRowReturned();
 				}
 			}
 		}
@@ -913,12 +944,7 @@ public class DataRepository<TData>(
 		Func<T, int?> rowsAffected,
 		CancellationToken cancellationToken)
 	{
-		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
-		await NotifyAsync(() => _interceptor.CommandExecutingAsync(context, cancellationToken), context).ConfigureAwait(false);
-
-		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
-		Activity? activity = DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText);
-		long startTimestamp = Stopwatch.GetTimestamp();
+		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
 		T result;
 		try
 		{
@@ -926,16 +952,76 @@ public class DataRepository<TData>(
 		}
 		catch (Exception exception)
 		{
-			TimeSpan failedAfter = Stopwatch.GetElapsedTime(startTimestamp);
-			DataTelemetry.EndCommand(activity, context, ConnectionScope.Dialect, failedAfter, exception);
-			await NotifyAsync(() => _interceptor.CommandFailedAsync(context, failedAfter, exception, CancellationToken.None), context).ConfigureAwait(false);
+			await observation.FailAsync(exception).ConfigureAwait(false);
 			throw;
 		}
 
-		TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
-		DataTelemetry.EndCommand(activity, context, ConnectionScope.Dialect, duration, failure: null);
-		await NotifyAsync(() => _interceptor.CommandExecutedAsync(context, duration, rowsAffected(result), cancellationToken), context).ConfigureAwait(false);
+		await observation.SucceedAsync(rowsAffected(result), cancellationToken).ConfigureAwait(false);
 		return result;
+	}
+
+	/// <summary>
+	/// Opens a reader between the interceptor callbacks: a failure to open ends the command at once; otherwise the
+	/// caller ends it when the reader closes (<see cref="CommandObservation"/>).
+	/// </summary>
+	private async ValueTask<(DbDataReader Reader, CommandObservation Observation)> ExecuteReaderObservedAsync(
+		DbCommand command,
+		DataCommandContext context,
+		CommandBehavior behavior,
+		CancellationToken cancellationToken)
+	{
+		CommandObservation observation = await StartObservingAsync(context, cancellationToken).ConfigureAwait(false);
+		try
+		{
+			return (await command.ExecuteReaderAsync(behavior, cancellationToken).ConfigureAwait(false), observation);
+		}
+		catch (Exception exception)
+		{
+			await observation.FailAsync(exception).ConfigureAwait(false);
+			throw;
+		}
+	}
+
+	/// <summary>Tells the interceptor a command starts, then starts its span and its clock.</summary>
+	private async ValueTask<CommandObservation> StartObservingAsync(DataCommandContext context, CancellationToken cancellationToken)
+	{
+		await ConnectionScope.EnsureOpenAsync(cancellationToken).ConfigureAwait(false);
+		await NotifyAsync(() => _interceptor.CommandExecutingAsync(context, cancellationToken), context).ConfigureAwait(false);
+
+		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
+		return new CommandObservation(this, context, DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText), Stopwatch.GetTimestamp());
+	}
+
+	/// <summary>
+	/// One command's observation — its span, its clock and its interceptor callbacks — ended exactly once, as a success
+	/// or a failure. The failure callback gets <see cref="CancellationToken.None"/>, so a cancelled command is still
+	/// reported; a callback that throws is traced and ignored, because observing a command must never change its outcome.
+	/// </summary>
+	private sealed class CommandObservation(DataRepository<TData> owner, DataCommandContext context, Activity? activity, long startTimestamp)
+	{
+		private int _ended;
+
+		public async ValueTask SucceedAsync(int? rowsAffected, CancellationToken cancellationToken)
+		{
+			if (Interlocked.Exchange(ref _ended, 1) == 0)
+			{
+				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
+				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, failure: null);
+				await owner.NotifyAsync(() => owner._interceptor.CommandExecutedAsync(context, duration, rowsAffected, cancellationToken), context)
+					.ConfigureAwait(false);
+			}
+		}
+
+		public async ValueTask FailAsync(Exception exception)
+		{
+			if (Interlocked.Exchange(ref _ended, 1) == 0)
+			{
+				TimeSpan duration = Stopwatch.GetElapsedTime(startTimestamp);
+				DataTelemetry.EndCommand(activity, context, owner.ConnectionScope.Dialect, duration, exception);
+				await owner.NotifyAsync(() => owner._interceptor.CommandFailedAsync(context, duration, exception, CancellationToken.None), context)
+					.ConfigureAwait(false);
+			}
+		}
 	}
 
 	[SuppressMessage("Design", "CA1031:Do not catch general exception types",
