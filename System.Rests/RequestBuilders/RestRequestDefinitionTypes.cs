@@ -100,7 +100,7 @@ internal class RestRequestDefinition :
 		_state.QueryParameters;
 
 	ElementCollection IRestHeader.GetHeaders() =>
-		_resolvedHeaders ?? _state.Headers ?? ElementCollection.Empty;
+		_resolvedHeaders ?? _state.Headers ?? [];
 
 	string? IRestHeader.GetHeaderModelName() =>
 		_state.HeaderModelName;
