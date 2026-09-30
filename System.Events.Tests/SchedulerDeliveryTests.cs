@@ -185,6 +185,82 @@ public sealed class SchedulerDeliveryTests
 		Assert.All(again.Events, @event => Assert.Equal(1, again.AttemptCounts[@event.EventId]));
 	}
 
+	[Fact]
+	public async Task PoisonEventRetries_DoNotFailTheRun_NorOpenTheBreaker()
+	{
+		var outbox = new FakeOutbox(eventCount: 2, attempts: 2);
+		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => { o.BatchSize = 1; o.CircuitBreakerFailureThreshold = 1; });
+
+		await scheduler.ScheduleAsync();
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(0, scheduler.ConsecutiveFailures);
+		Assert.Equal(2, outbox.ClaimCallCount);
+	}
+
+	[Fact]
+	public async Task MixedRun_FirstAttemptsDecide_AndParkedCountsOnce()
+	{
+		// Two first attempts (one fails) and a retry at the limit that fails: not a failed run, one parked event.
+		var outbox = new FakeOutbox([1, 1, 3]);
+		int calls = 0;
+		using Scheduler scheduler = Create(new Publisher(fail: _ => Interlocked.Increment(ref calls) != 2), outbox,
+			o => { o.MaxSchedulerRetries = 3; o.MaxConcurrentProcessors = 1; });
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(0, scheduler.ConsecutiveFailures);
+		Assert.Equal(1, scheduler.ParkedEvents);
+	}
+
+	[Fact]
+	public async Task RunFailures_AreRecordedInOneCall()
+	{
+		var outbox = new FakeOutbox(eventCount: 3);
+		using Scheduler scheduler = Create(new Publisher(fail: _ => true), outbox, o => o.BatchSize = 10);
+
+		await scheduler.ScheduleAsync();
+
+		Assert.Equal(1, outbox.FailCallCount);
+		Assert.Equal(3, outbox.Failures.Count);
+	}
+
+	[Fact]
+	public async Task LostLease_IsNotCountedAsParked()
+	{
+		var clock = new FakeTimeProvider(new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero));
+		using var database = new SqliteEventsDatabase();
+		var logger = new ListLogger<Scheduler>();
+		ServiceProvider? provider = null;
+		var publisher = new Publisher(onPublishAsync: async _ =>
+		{
+			clock.Advance(TimeSpan.FromMinutes(10));   // this worker's lease expires...
+			await using AsyncServiceScope rival = provider!.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IOutboxStore>().ClaimAsync(10, TimeSpan.FromMinutes(5));   // ...and another worker takes the event
+			throw new InvalidOperationException("broker down");
+		});
+		provider = database.CreateProvider(configure: services => services.AddSingleton<TimeProvider>(clock).AddSingleton<IEventPublisher>(publisher));
+		await using (AsyncServiceScope seed = provider.CreateAsyncScope())
+		{
+			await seed.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([new SqliteShipped { Reference = "lost" }]);
+		}
+
+		using var scheduler = new Scheduler(
+			provider.GetRequiredService<IServiceScopeFactory>(),
+			new ChangeableOptionsMonitor(new SchedulerOptions { MaxSchedulerRetries = 1 }),
+			logger,
+			clock);
+		await scheduler.ScheduleAsync();
+		await provider.DisposeAsync();
+
+		Assert.Equal(0, scheduler.ParkedEvents);
+		Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("parked", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
+	public void ClaimLease_MustBePositive() =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => new SchedulerOptions { ClaimLease = TimeSpan.Zero });
+
 	private static Scheduler Create(IEventPublisher publisher, IOutboxStore outbox, Action<SchedulerOptions> configure, ILogger<Scheduler>? logger = null)
 	{
 		var options = new SchedulerOptions();
@@ -239,11 +315,17 @@ public sealed class SchedulerDeliveryTests
 	private sealed class Publisher(
 		Func<IEvent, bool>? fail = null,
 		TimeSpan? ignoreTokenFor = null,
-		Action<IEvent>? onPublish = null) : IEventPublisher
+		Action<IEvent>? onPublish = null,
+		Func<IEvent, Task>? onPublishAsync = null) : IEventPublisher
 	{
 		public async Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 			where TEvent : class, IEvent
 		{
+			if (onPublishAsync is not null)
+			{
+				await onPublishAsync(@event);
+			}
+
 			if (onPublish is not null)
 			{
 				onPublish(@event);
@@ -262,10 +344,26 @@ public sealed class SchedulerDeliveryTests
 		}
 	}
 
-	private sealed class FakeOutbox(int eventCount, int attempts = 1) : IOutboxStore
+	private sealed class FakeOutbox : IOutboxStore
 	{
-		private readonly List<IIntegrationEvent> _pending =
-			[.. Enumerable.Range(0, eventCount).Select(_ => (IIntegrationEvent)new SchedulerTestEvent())];
+		private readonly List<IIntegrationEvent> _pending;
+		private readonly Dictionary<Guid, int> _attempts = [];
+
+		public FakeOutbox(int eventCount, int attempts = 1)
+			: this([.. Enumerable.Repeat(attempts, eventCount)])
+		{
+		}
+
+		public FakeOutbox(int[] attemptsPerEvent)
+		{
+			_pending = [.. attemptsPerEvent.Select(_ => (IIntegrationEvent)new SchedulerTestEvent())];
+			for (int index = 0; index < attemptsPerEvent.Length; index++)
+			{
+				_attempts[_pending[index].EventId] = attemptsPerEvent[index];
+			}
+		}
+
+		public int FailCallCount { get; private set; }
 		private readonly List<CompletedOutboxEvent> _completions = [];
 		private readonly List<FailedOutboxEvent> _failures = [];
 
@@ -285,7 +383,7 @@ public sealed class SchedulerDeliveryTests
 			_pending.RemoveRange(0, claimed.Length);
 			return Task.FromResult(new OutboxClaim(LastClaimId, claimed)
 			{
-				AttemptCounts = claimed.ToDictionary(@event => @event.EventId, _ => attempts),
+				AttemptCounts = claimed.ToDictionary(@event => @event.EventId, @event => _attempts[@event.EventId]),
 			});
 		}
 
@@ -309,6 +407,7 @@ public sealed class SchedulerDeliveryTests
 		{
 			lock (_failures)
 			{
+				FailCallCount++;
 				_failures.AddRange(failures);
 			}
 

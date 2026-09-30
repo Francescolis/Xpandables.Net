@@ -62,7 +62,15 @@ public sealed record SchedulerOptions
 	/// <see langword="null"/>, it is <c>max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)</c>:
 	/// long enough for the whole batch to be published.
 	/// </summary>
-	public TimeSpan? ClaimLease { get; set; }
+	/// <exception cref="ArgumentOutOfRangeException">The value is zero or negative: another worker could reclaim the batch
+	/// at once and publish it again.</exception>
+	public TimeSpan? ClaimLease
+	{
+		get;
+		set => field = value is { } lease && lease <= TimeSpan.Zero
+			? throw new ArgumentOutOfRangeException(nameof(value), lease, "The claim lease must be positive.")
+			: value;
+	}
 
 	/// <summary>
 	/// Gets or sets the delay before the first retry of a failed event; it doubles with each attempt, up to

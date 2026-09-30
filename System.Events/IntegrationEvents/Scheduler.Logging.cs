@@ -133,4 +133,10 @@ public sealed partial class Scheduler
         Level = LogLevel.Error,
         Message = "Failed to release {Count} unattempted events at shutdown; they are reclaimed when their lease expires")]
     private static partial void LogReleaseFailed(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(
+        EventId = 1025,
+        Level = LogLevel.Error,
+        Message = "Failed to record {Count} failed events in the outbox; they are reclaimed when their lease expires")]
+    private static partial void LogFailuresNotRecorded(ILogger logger, Exception exception, int count);
 }

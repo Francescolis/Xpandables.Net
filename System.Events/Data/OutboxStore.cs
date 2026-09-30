@@ -40,7 +40,7 @@ namespace System.Events.Data;
 /// </para>
 /// </remarks>
 public sealed class OutboxStore<
-	TDataEventOutbox> : IOutboxStore
+	TDataEventOutbox> : IOutboxStore, IOutboxFailureRecorder
 	where TDataEventOutbox : class, IDataEventOutbox
 {
 	private readonly IDataRepository<TDataEventOutbox> _outboxRepository;
@@ -249,18 +249,37 @@ public sealed class OutboxStore<
 		var failuresList = failures.ToList();
 		ArgumentOutOfRangeException.ThrowIfEqual(failuresList.Count, 0);
 
+		_ = await FailMatchedAsync(failuresList, cancellationToken).ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public async Task<IReadOnlyCollection<Guid>> FailMatchedAsync(
+		IReadOnlyList<FailedOutboxEvent> failures,
+		CancellationToken cancellationToken)
+	{
+		ArgumentNullException.ThrowIfNull(failures);
+
 		DateTime now = UtcNow;
 		SchedulerOptions options = _options?.CurrentValue ?? new SchedulerOptions();
 
-		foreach (FailedOutboxEvent failure in failuresList)
+		// One read for all the failures' attempt counts; a row whose claim changed (another worker holds it) is skipped.
+		var eventIds = failures.Select(static failure => failure.EventId).ToList();
+		DataQuery<TDataEventOutbox, TDataEventOutbox> rowsQuery = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => eventIds.Contains(e.KeyId))
+			.Build();
+		var rows = new Dictionary<Guid, (Guid? ClaimId, int AttemptCount)>();
+		await foreach (TDataEventOutbox row in _outboxRepository
+			.QueryAsync(rowsQuery, cancellationToken).ConfigureAwait(false))
 		{
-			DataQuery<TDataEventOutbox, TDataEventOutbox> query = Fenced([failure.EventId], failure.ClaimId);
+			rows[row.KeyId] = (row.ClaimId, row.AttemptCount);
+		}
 
-			// No row: the event is not (or no longer) held under this claim.
-			TDataEventOutbox? row = await _outboxRepository
-				.QueryFirstOrDefaultAsync(query, cancellationToken)
-				.ConfigureAwait(false);
-			if (row is null)
+		var matched = new List<Guid>(failures.Count);
+		foreach (FailedOutboxEvent failure in failures)
+		{
+			if (!rows.TryGetValue(failure.EventId, out (Guid? ClaimId, int AttemptCount) row)
+				|| (failure.ClaimId is { } claim && claim != Guid.Empty && row.ClaimId != claim))
 			{
 				continue;
 			}
@@ -278,10 +297,16 @@ public sealed class OutboxStore<
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
 
-			await _outboxRepository
-				.UpdateAsync(query, updater, cancellationToken)
-				.ConfigureAwait(false);
+			// Still fenced: the claim can change between the read and this update.
+			if (await _outboxRepository
+				.UpdateAsync(Fenced([failure.EventId], failure.ClaimId), updater, cancellationToken)
+				.ConfigureAwait(false) > 0)
+			{
+				matched.Add(failure.EventId);
+			}
 		}
+
+		return matched;
 	}
 
 	/// <inheritdoc />
@@ -315,9 +340,12 @@ public sealed class OutboxStore<
 		DateTime now = UtcNow;
 		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
 			.For<TDataEventOutbox>()
+			// Every row at or over the limit that is neither processed nor held under a live lease: failed rows, rows of a
+			// worker that died on their last attempt, and rows released at shutdown after the limit was lowered.
 			.Where(e => e.AttemptCount >= maxAttempts
-				&& (e.Status == nameof(EventStatus.ONERROR)
-					|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now)))
+				&& e.Status != nameof(EventStatus.PROCESSED)
+				&& e.Status != nameof(EventStatus.DELETED)
+				&& !(e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn > now))
 			.Build();
 
 		return await _outboxRepository

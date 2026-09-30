@@ -13,14 +13,16 @@ public sealed class OutboxClaimTests : IDisposable
 	private readonly SqliteEventsDatabase _database = new();
 	private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero));
 	private readonly CommandHook _hook = new();
+	private readonly CommandCounter _counter = new();
 	private readonly ServiceProvider _provider;
 
 	public OutboxClaimTests() => _provider = _database.CreateProvider(
 		configure: services => services
 			.AddSingleton<TimeProvider>(_clock)
 			.AddSingleton(_hook)
+			.AddSingleton(_counter)
 			.Configure<SchedulerOptions>(options => options.EventRetryBaseDelay = TimeSpan.FromSeconds(20)),
-		configureData: data => data.AddInterceptor<HookInterceptor>());
+		configureData: data => data.AddInterceptor<HookInterceptor>().AddInterceptor<CountingInterceptor>());
 
 	public void Dispose()
 	{
@@ -166,6 +168,31 @@ public sealed class OutboxClaimTests : IDisposable
 
 		Assert.Equal(1, await WithOutboxAsync(outbox => outbox.CountParkedAsync(maxAttempts: 1)));
 		Assert.Equal(0, await WithOutboxAsync(outbox => outbox.CountParkedAsync(maxAttempts: 2)));
+	}
+
+	[Fact]
+	public async Task CountParked_IncludesPendingRowsOverTheLimit()
+	{
+		SqliteShipped shipped = await EnqueueAsync();
+		OutboxClaim first = await WithOutboxAsync(outbox => outbox.ClaimAsync(10, Lease));
+		await WithOutboxAsync(outbox => outbox.FailAsync([new FailedOutboxEvent(shipped.EventId, "x") { ClaimId = first.ClaimId }]));
+		_clock.Advance(TimeSpan.FromHours(1));
+		OutboxClaim second = await WithOutboxAsync(outbox => outbox.ClaimAsync(10, Lease));
+		await WithOutboxAsync(outbox => outbox.ReleaseAsync(second.ClaimId, [shipped.EventId]));   // PENDING with 1 attempt
+
+		Assert.Equal(1, await WithOutboxAsync(outbox => outbox.CountParkedAsync(maxAttempts: 1)));
+	}
+
+	[Fact]
+	public async Task Fail_ReadsTheAttemptsOfAllFailuresInOneQuery()
+	{
+		SqliteShipped[] events = [await EnqueueAsync(), await EnqueueAsync(), await EnqueueAsync()];
+		OutboxClaim claim = await WithOutboxAsync(outbox => outbox.ClaimAsync(10, Lease));
+		_counter.Reset();
+
+		await WithOutboxAsync(outbox => outbox.FailAsync([.. events.Select(e => new FailedOutboxEvent(e.EventId, "x") { ClaimId = claim.ClaimId })]));
+
+		Assert.Equal(1, _counter.Count(context => context.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)));
 	}
 
 	private async Task<SqliteShipped> EnqueueAsync()

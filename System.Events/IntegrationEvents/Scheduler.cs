@@ -185,6 +185,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			}
 
 			var outcomes = new Outcome[claim.Events.Count];
+			string?[] errors = new string?[claim.Events.Count];
 			try
 			{
 				await Parallel.ForEachAsync(
@@ -198,17 +199,20 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					{
 						// Marked before publishing: an event cancelled in flight has been attempted and is not released.
 						outcomes[index] = Outcome.Failed;
-						outcomes[index] = await ProcessEventAsync(claim, claim.Events[index], options, token)
+						errors[index] = "Operation was cancelled during processing";
+						(outcomes[index], errors[index]) = await ProcessEventAsync(claim, claim.Events[index], options, token)
 							.ConfigureAwait(false);
 					})
 					.ConfigureAwait(false);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
+				await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 				await ReleaseUnattemptedAsync(claim, outcomes).ConfigureAwait(false);
 				throw;
 			}
 
+			await RecordFailuresAsync(claim, outcomes, errors, options).ConfigureAwait(false);
 			RecordRun(claim, outcomes, options, stopwatch);
 		}
 		catch (Exception exception) when (exception is not OperationCanceledException)
@@ -235,8 +239,9 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		return TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, ticks));
 	}
 
+	// Publishes one event and completes it; a failure is returned, and recorded with the run's others in one call.
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failing event is recorded in the outbox and must not stop the others.")]
-	private async Task<Outcome> ProcessEventAsync(
+	private async Task<(Outcome Outcome, string? Error)> ProcessEventAsync(
 		OutboxClaim claim,
 		IIntegrationEvent @event,
 		SchedulerOptions options,
@@ -251,7 +256,6 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			IEventPublisher eventPublisher = eventScope.ServiceProvider.GetRequiredService<IEventPublisher>();
 			IOutboxStore outbox = eventScope.ServiceProvider.GetRequiredService<IOutboxStore>();
 			TimeSpan timeout = TimeSpan.FromMilliseconds(options.EventProcessingTimeout);
-			string error;
 
 			try
 			{
@@ -269,37 +273,84 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 					.CompleteAsync([new CompletedOutboxEvent(@event.EventId) { ClaimId = claim.ClaimId }], CancellationToken.None)
 					.ConfigureAwait(false);
 
-				return Outcome.Published;
+				return (Outcome.Published, null);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
-				await MarkEventAsErrorSafeAsync(outbox, @event, claim.ClaimId, "Operation was cancelled during processing")
-					.ConfigureAwait(false);
 				LogEventCancelled(_logger, @event.EventId);
 				throw;
 			}
 			catch (Exception exception) when (exception is TimeoutException or OperationCanceledException)
 			{
-				error = "Event processing timeout exceeded";
 				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
+				return (Outcome.Failed, "Event processing timeout exceeded");
 			}
 			catch (Exception exception)
 			{
-				error = exception.ToString();
 				LogEventProcessingFailed(_logger, exception, @event.EventId, @event.GetType().Name);
+				return (Outcome.Failed, exception.ToString());
 			}
+		}
+	}
 
-			await MarkEventAsErrorSafeAsync(outbox, @event, claim.ClaimId, error).ConfigureAwait(false);
+	// Records the run's failures in one call. An event is parked only when its failure matched its row: a worker whose
+	// lease expired no longer holds it, and the event is the new owner's.
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed status update is logged; the lease expiry recovers the events.")]
+	private async Task RecordFailuresAsync(OutboxClaim claim, Outcome[] outcomes, string?[] errors, SchedulerOptions options)
+	{
+		var failures = new List<FailedOutboxEvent>();
+		for (int index = 0; index < outcomes.Length; index++)
+		{
+			if (outcomes[index] == Outcome.Failed)
+			{
+				failures.Add(new FailedOutboxEvent(claim.Events[index].EventId, errors[index] ?? "Event processing failed")
+				{
+					ClaimId = claim.ClaimId
+				});
+			}
+		}
 
-			if (claim.AttemptCounts.TryGetValue(@event.EventId, out int attempts)
+		if (failures.Count == 0)
+		{
+			return;
+		}
+
+		HashSet<Guid> matched;
+		try
+		{
+			AsyncServiceScope failScope = _serviceScopeFactory.CreateAsyncScope();
+			await using (failScope.ConfigureAwait(false))
+			{
+				IOutboxStore outbox = failScope.ServiceProvider.GetRequiredService<IOutboxStore>();
+				if (outbox is IOutboxFailureRecorder recorder)
+				{
+					matched = [.. await recorder.FailMatchedAsync(failures, CancellationToken.None).ConfigureAwait(false)];
+				}
+				else
+				{
+					await outbox.FailAsync(failures, CancellationToken.None).ConfigureAwait(false);
+					matched = [.. failures.Select(static failure => failure.EventId)];
+				}
+			}
+		}
+		catch (Exception exception)
+		{
+			LogFailuresNotRecorded(_logger, exception, failures.Count);
+			return;
+		}
+
+		for (int index = 0; index < outcomes.Length; index++)
+		{
+			IIntegrationEvent @event = claim.Events[index];
+			if (outcomes[index] == Outcome.Failed
+				&& matched.Contains(@event.EventId)
+				&& claim.AttemptCounts.TryGetValue(@event.EventId, out int attempts)
 				&& attempts >= options.MaxSchedulerRetries)
 			{
+				outcomes[index] = Outcome.Parked;
 				_ = Interlocked.Increment(ref _parkedEvents);
 				LogEventParked(_logger, @event.EventId, @event.GetType().Name, attempts);
-				return Outcome.Parked;
 			}
-
-			return Outcome.Failed;
 		}
 	}
 
@@ -344,13 +395,28 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			UpdateMetrics(published, failed, stopwatch.Elapsed);
 		}
 
-		// Measured against what was claimed, not BatchSize: 10 failures out of 10 claimed is a failed run.
-		if (failed * 2 > total)
+		// Health is judged on first attempts: a retry of an event that already failed says nothing new about the broker, and
+		// a poison event is reported through parking. Measured against what was claimed, not BatchSize.
+		int firstAttempts = 0;
+		int failedFirstAttempts = 0;
+		for (int index = 0; index < total; index++)
+		{
+			if (!claim.AttemptCounts.TryGetValue(claim.Events[index].EventId, out int attempts) || attempts <= 1)
+			{
+				firstAttempts++;
+				if (outcomes[index] != Outcome.Published)
+				{
+					failedFirstAttempts++;
+				}
+			}
+		}
+
+		if (firstAttempts > 0 && failedFirstAttempts * 2 > firstAttempts)
 		{
 			_ = Interlocked.Increment(ref _consecutiveFailures);
 
-			// Nothing got through (a broker outage caught per event): the breaker counts it like a throwing run.
-			if (failed == total)
+			// No first attempt got through (a broker outage caught per event): the breaker counts it like a throwing run.
+			if (failedFirstAttempts == firstAttempts)
 			{
 				RecordCircuitBreakerFailure();
 			}
@@ -359,8 +425,12 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 			return;
 		}
 
-		ResetBackoffDelay();
-		HandleCircuitBreakerSuccess();
+		// A run of failed retries only neither fails nor clears the count.
+		if (published > 0)
+		{
+			ResetBackoffDelay();
+			HandleCircuitBreakerSuccess();
+		}
 
 		if (failed == 0)
 		{
@@ -389,25 +459,6 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		return latest == TimeSpan.Zero
 			? 0
 			: (_clock.GetUtcNow() + latest + TimeSpan.FromMilliseconds(options.SchedulerFrequency)).UtcTicks;
-	}
-
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "A failed status update is logged; the lease expiry recovers the event.")]
-	private async Task MarkEventAsErrorSafeAsync(
-		IOutboxStore outbox,
-		IIntegrationEvent @event,
-		Guid claimId,
-		string errorMessage)
-	{
-		try
-		{
-			await outbox
-				.FailAsync([new FailedOutboxEvent(@event.EventId, errorMessage) { ClaimId = claimId }], CancellationToken.None)
-				.ConfigureAwait(false);
-		}
-		catch (Exception exception)
-		{
-			LogOutboxUpdateFailed(_logger, exception, @event.EventId);
-		}
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
