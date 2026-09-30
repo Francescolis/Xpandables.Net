@@ -54,5 +54,19 @@ public sealed class EventPublisherSnapshotTests
 		await churn;
 	}
 
+	[Fact] // guard: a change reaches the cached snapshots of the types derived from the subscribed one
+	public async Task SubscribeToABaseType_AfterPublishingADerivedEvent_IsSeen()
+	{
+		using var publisher = new EventPublisherSubscriber(new DynamicEventConsumerRegistry());
+		int calls = 0;
+		await publisher.PublishAsync(new DerivedEvent());
+		publisher.Subscribe<BaseEvent>(_ => calls++);
+		publisher.Subscribe<SnapshotProbe>(_ => { });   // unrelated: leaves the DerivedEvent snapshot as it is
+
+		await publisher.PublishAsync(new DerivedEvent());
+
+		Assert.Equal(1, calls);
+	}
+
 	private sealed record SnapshotProbe : EventBase;
 }
