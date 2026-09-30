@@ -205,6 +205,10 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		Assert.Equal(3, read.StreamVersion);
 		Assert.Equal(id, read.StreamId);
 		Assert.Equal(1, read.Restores);
+
+		// BusinessVersion (1 + one per significant event) is kept on append and restored from the snapshot.
+		Assert.Equal(5, counter.BusinessVersion);
+		Assert.Equal(5, read.BusinessVersion);
 	}
 
 	[Fact]
@@ -385,6 +389,9 @@ public sealed class SnapshotCounter : Aggregate, IAggregateFactory<SnapshotCount
 	public void Increment(Guid id) => AppendEvent(new CounterIncremented { StreamId = id });
 
 	public IMemento Save() => new CounterMemento(Count);
+
+	// Every increment is a business change: BusinessVersion counts them.
+	protected override bool IsSignificantBusinessEvent(IDomainEvent @event) => true;
 
 	public void Restore(IMemento memento)
 	{

@@ -263,6 +263,7 @@ public abstract class Aggregate : IAggregate
 		// The version is taken and the event queued before the handler runs, so that an event the handler raises gets
 		// the next version, after this one. A handler that throws takes back this event and everything it raised.
 		long previousVersion = StreamVersion;
+		int previousBusinessVersion = BusinessVersion;
 		Guid previousId = StreamId;
 		int mark = _uncommittedEvents.Count;
 		if (StreamId == Guid.Empty && @event.StreamId != Guid.Empty)
@@ -275,11 +276,15 @@ public abstract class Aggregate : IAggregate
 		try
 		{
 			handler(@event);
+
+			// As a replay does: the business version counts every significant event, appended or loaded.
+			UpdateBusinessVersionFromEvent(@event);
 		}
 		catch
 		{
 			_uncommittedEvents.RemoveRange(mark, _uncommittedEvents.Count - mark);
 			StreamVersion = previousVersion;
+			BusinessVersion = previousBusinessVersion;
 			StreamId = previousId;
 			throw;
 		}
@@ -288,8 +293,10 @@ public abstract class Aggregate : IAggregate
 	/// <summary>Sets the identity and the persisted version of an aggregate restored from a snapshot.</summary>
 	/// <param name="streamId">The stream identifier of the snapshot.</param>
 	/// <param name="streamVersion">The stream version the snapshot was taken at.</param>
-	internal void RestoreStreamPosition(Guid streamId, long streamVersion)
+	/// <param name="businessVersion">The business version the snapshot was taken at.</param>
+	internal void RestoreStreamPosition(Guid streamId, long streamVersion, int businessVersion)
 	{
+		BusinessVersion = businessVersion;
 		StreamId = streamId;
 		StreamVersion = streamVersion;
 		_persistedVersion = streamVersion;

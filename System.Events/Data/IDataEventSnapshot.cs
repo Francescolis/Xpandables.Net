@@ -29,6 +29,9 @@ public interface IDataEventSnapshot : IDataEvent
     /// <summary>Gets the version of the owner's stream the snapshot was taken at; <c>-1</c> when unknown.</summary>
     long StreamVersion => -1;
 
+    /// <summary>Gets the owner's business version when the snapshot was taken.</summary>
+    int BusinessVersion { get; }
+
     /// <summary>
     /// Gets the JSON data associated with this instance.
     /// </summary>

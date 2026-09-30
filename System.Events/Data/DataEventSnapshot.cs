@@ -36,6 +36,10 @@ public sealed class DataEventSnapshot : DataEvent, IDataEventSnapshot
 	[Column("StreamVersion")]
 	public long StreamVersion { get; init; } = -1;
 
+	/// <summary>Gets the owner's business version when the snapshot was taken.</summary>
+	[Column("BusinessVersion")]
+	public int BusinessVersion { get; init; } = 1;
+
 	/// <inheritdoc />
 	[Column("EventData")]
 	public required string EventData { get; init; }

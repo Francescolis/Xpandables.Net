@@ -43,6 +43,11 @@ public interface ISnapshotEvent : IEvent
 	long StreamVersion => -1;
 
 	/// <summary>
+	/// Gets the owner's business version (<c>IAggregate.BusinessVersion</c>) when the snapshot was taken.
+	/// </summary>
+	int BusinessVersion { get; }
+
+	/// <summary>
 	/// Associates the specified owner identifier with the snapshot event.
 	/// </summary>
 	/// <param name="ownerId">The unique identifier of the owner to associate with the snapshot event.</param>
@@ -66,6 +71,9 @@ public sealed record SnapshotEvent : EventBase, ISnapshotEvent
 
 	/// <inheritdoc />
 	public long StreamVersion { get; init; } = -1;
+
+	/// <inheritdoc />
+	public int BusinessVersion { get; init; } = 1;
 
 	/// <inheritdoc />
 	public ISnapshotEvent WithOwnerId(Guid ownerId) => this with { OwnerId = ownerId };

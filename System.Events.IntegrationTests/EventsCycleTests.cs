@@ -26,10 +26,11 @@ public abstract class EventsCycleTests(EventsFixture fixture)
 		Assert.Equal(new long?[] { 0, 1 }, read.Select(envelope => envelope.StreamVersion));
 		Assert.Equal(15m, read.Sum(envelope => ((IntegrationDeposited)envelope.Event).Amount));
 
-		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 1, Memento = new CountMemento(2) });
+		await store.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, StreamVersion = 1, BusinessVersion = 4, Memento = new CountMemento(2) });
 		ISnapshotEvent snapshot = (ISnapshotEvent)(await store.GetLatestSnapshotAsync(id))!.Value.Event;
 		Assert.Equal(new CountMemento(2), snapshot.Memento);
 		Assert.Equal(1, snapshot.StreamVersion);
+		Assert.Equal(4, snapshot.BusinessVersion);
 
 		var shipped = new IntegrationShipped { Reference = "Z-9" };
 		await outbox.EnqueueAsync([shipped]);

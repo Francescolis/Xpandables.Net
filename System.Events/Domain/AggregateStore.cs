@@ -228,7 +228,8 @@ public sealed partial class AggregateStore<TAggregate>(
 			EventId = Guid.CreateVersion7(),
 			Memento = originator.Save(),
 			OwnerId = aggregate.StreamId,
-			StreamVersion = aggregate.StreamVersion
+			StreamVersion = aggregate.StreamVersion,
+			BusinessVersion = aggregate.BusinessVersion
 		};
 
 		await _eventStore
@@ -311,7 +312,7 @@ public sealed partial class AggregateStore<TAggregate>(
 			// The store restores identity and version itself: Restore only rebuilds the state.
 			if (aggregate is Aggregate concrete)
 			{
-				concrete.RestoreStreamPosition(snapshot.OwnerId, snapshot.StreamVersion);
+				concrete.RestoreStreamPosition(snapshot.OwnerId, snapshot.StreamVersion, snapshot.BusinessVersion);
 			}
 		}
 		else

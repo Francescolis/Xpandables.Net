@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS "{{eventSnapshot}}" (
     "KeyId" TEXT NOT NULL PRIMARY KEY,
     "OwnerId" TEXT NOT NULL,
     "StreamVersion" INTEGER NOT NULL DEFAULT 0,
+    "BusinessVersion" INTEGER NOT NULL DEFAULT 1,
     "Status" TEXT NOT NULL,
     "CausationId" TEXT NULL,
     "CorrelationId" TEXT NULL,
