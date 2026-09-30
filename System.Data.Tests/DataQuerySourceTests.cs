@@ -15,7 +15,7 @@ public sealed class DataQuerySourceTests
 			{ SqlDialect.PostgreSql, "FROM \"reporting\".\"vw_ActiveProducts\" t0" },
 			{ SqlDialect.MySql, "FROM `reporting`.`vw_ActiveProducts` t0" },
 			{ SqlDialect.Oracle, "FROM \"reporting\".\"vw_ActiveProducts\" t0" },
-			{ SqlDialect.SQLite, "FROM \"reporting\".\"vw_ActiveProducts\" t0" }
+			{ SqlDialect.SQLite, "FROM \"vw_ActiveProducts\" t0" }
 		};
 
 	[Theory]

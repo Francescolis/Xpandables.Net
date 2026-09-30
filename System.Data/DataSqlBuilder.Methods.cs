@@ -517,14 +517,15 @@ public partial class DataSqlBuilder
 		Definition.WriteMathFunction(w, "Round", arguments);
 	}
 
+	/// <summary>The primitive of a data value; any other value as is.</summary>
+	private static object? Primitive(object? value) =>
+		value is not null && DataValues.TryUnwrap(value, out object? primitive) ? primitive : value;
+
 	/// <summary>
 	/// Writes every set-membership form: <c>Contains</c>, <see cref="SqlFunctions.In{T}"/>, <see cref="SqlFunctions.InTable{T}"/>
 	/// and <see cref="SqlFunctions.InArray{T}"/>. SQL never finds NULL in an <c>IN</c> list (NULL = NULL is unknown), while a
 	/// C# collection holding null contains a null item: the null is tested with <c>IS NULL</c>, like a null constant.
 	/// </summary>
-	private static object? Primitive(object? value) =>
-		value is not null && DataValues.TryUnwrap(value, out object? primitive) ? primitive : value;
-
 	private void WriteSetMembership(
 		SqlWriter w,
 		Expression itemExpr,

@@ -1038,7 +1038,10 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   parameters, so such statements carry more parameters. `BindByName` is no longer set on the command, so ODP.NET binds
   by position: raw SQL (`QueryRawAsync`, `ExecuteAsync`, `DataQuerySource.Raw`) must list its parameters in placeholder
   order and use each placeholder once, unless the application sets `OracleConfiguration.BindByName = true`.
-- SQLite writes bare table names (no schema); `SqliteDialect.SchemaAsAttachedDatabase` restores `"schema"."table"`.
+- SQLite writes bare table names (no schema), `DataQuerySource.Table(name, schema)` included;
+  `SqliteDialect.SchemaAsAttachedDatabase` restores `"schema"."table"`. A custom definition from
+  `DataBuilder.UseSqlDialect` reaches the connection scope too (`DataConnectionScope(connection, definition)`,
+  `DataConnectionScopeFactory(connectionFactory, definition)`), so its savepoint name limit applies.
   New virtual members on `SqlDialectDefinition`: `QualifyTable`, `BindsParametersByPosition`, `MaxSavepointNameLength`.
 - Transactions: a savepoint inside an ambient `TransactionScope` throws `NotSupportedException`; a savepoint name longer
   than the dialect allows throws `ArgumentException`; `HasActiveTransaction` is true in an active ambient transaction;

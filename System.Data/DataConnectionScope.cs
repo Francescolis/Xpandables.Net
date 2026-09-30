@@ -40,6 +40,18 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private Transactions.Transaction? _enlistedIn;
 	private bool _isDisposed;
 	private readonly SemaphoreSlim _openLock = new(1, 1);
+	private readonly SqlDialectDefinition _definition = SqlDialectDefinition.Of(dialect);
+
+	/// <summary>
+	/// Initializes a scope over <paramref name="connection"/> written for a custom dialect definition (its savepoint name
+	/// limit, for instance, applies).
+	/// </summary>
+	/// <param name="connection">The database connection to manage.</param>
+	/// <param name="definition">The dialect definition; its <see cref="SqlDialectDefinition.Dialect"/> is the scope's dialect.</param>
+	/// <exception cref="ArgumentNullException">An argument is <see langword="null"/>.</exception>
+	public DataConnectionScope(DbConnection connection, SqlDialectDefinition definition)
+		: this(connection, (definition ?? throw new ArgumentNullException(nameof(definition))).Dialect) =>
+		_definition = definition;
 
 	/// <inheritdoc />
 	public DbConnection Connection
@@ -263,7 +275,7 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 			throw new ArgumentException("A savepoint name contains only letters, digits and underscores, and does not start with a digit.", nameof(name));
 		}
 
-		int limit = SqlDialectDefinition.Of(Dialect).MaxSavepointNameLength;
+		int limit = _definition.MaxSavepointNameLength;
 		return name.Length <= limit
 			? name
 			: throw new ArgumentException($"A savepoint name has at most {limit} characters on {Dialect}.", nameof(name));

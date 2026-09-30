@@ -187,7 +187,7 @@ FROM "Orders" t0
 GROUP BY t0."Status") CountQuery
 === source.table
 SELECT t0."Id"
-FROM "rpt"."vw_orders" t0
+FROM "vw_orders" t0
 WHERE (t0."Active" = 1)
 === source.raw
 SELECT t0."Id"

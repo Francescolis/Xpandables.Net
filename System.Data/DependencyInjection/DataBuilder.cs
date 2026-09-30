@@ -253,7 +253,7 @@ public sealed class DataBuilder
 		services.TryAddSingleton<IDataSqlMapper, DataSqlMapper>();
 		Add(services, key, typeof(IDataConnectionFactory), ServiceLifetime.Singleton, connectionFactory);
 		Add(services, key, typeof(IDataConnectionScopeFactory), ServiceLifetime.Singleton, provider =>
-			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key)));
+			new DataConnectionScopeFactory(Required<IDataConnectionFactory>(provider, key), sqlDialect));
 		Add(services, key, typeof(IDataConnectionScope), ServiceLifetime.Scoped, provider =>
 			Required<IDataConnectionScopeFactory>(provider, key).CreateScope());
 		Add(services, key, typeof(IDataSqlServiceAccessor), ServiceLifetime.Singleton, provider =>

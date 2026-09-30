@@ -31,11 +31,22 @@ namespace System.Data;
 /// </para>
 /// </remarks>
 /// <param name="connectionFactory">The factory used to create database connections.</param>
+/// <param name="definition">The application's dialect definition (<c>DataBuilder.UseSqlDialect</c>), or <see langword="null"/> for the built-in one; its dialect is the connection's.</param>
 /// <exception cref="ArgumentNullException">Thrown when <paramref name="connectionFactory"/> is null.</exception>
-public sealed class DataConnectionScopeFactory(IDataConnectionFactory connectionFactory) : IDataConnectionScopeFactory
+public sealed class DataConnectionScopeFactory(IDataConnectionFactory connectionFactory, SqlDialectDefinition? definition = null)
+	: IDataConnectionScopeFactory
 {
 	private readonly IDataConnectionFactory _connectionFactory = connectionFactory
 		?? throw new ArgumentNullException(nameof(connectionFactory));
+
+	// A custom definition (DataBuilder.UseSqlDialect) reaches the scope too: its savepoint name limit applies.
+	private DataConnectionScope Scope(DbConnection connection) =>
+		definition is null
+			? new DataConnectionScope(connection, _connectionFactory.Dialect)
+			: definition.Dialect == _connectionFactory.Dialect
+				? new DataConnectionScope(connection, definition)
+				: throw new InvalidOperationException(
+					$"The SQL dialect definition '{definition.GetType().Name}' writes {definition.Dialect}, but the database is {_connectionFactory.Dialect}.");
 
 	/// <inheritdoc />
 	public async Task<IDataConnectionScope> CreateScopeAsync(CancellationToken cancellationToken = default)
@@ -44,7 +55,7 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 			.CreateConnectionAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
+		return Scope(connection);
 	}
 
 	/// <inheritdoc/>
@@ -54,7 +65,7 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 			.CreateOpenConnectionAsync(cancellationToken)
 			.ConfigureAwait(false);
 
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
+		return Scope(connection);
 	}
 
 	/// <inheritdoc />
@@ -66,13 +77,13 @@ public sealed class DataConnectionScopeFactory(IDataConnectionFactory connection
 	public IDataConnectionScope CreateScope()
 	{
 		DbConnection connection = _connectionFactory.CreateConnection();
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
+		return Scope(connection);
 	}
 
 	/// <inheritdoc />
 	public IDataConnectionScope CreateOpenScope()
 	{
 		DbConnection connection = _connectionFactory.CreateOpenConnection();
-		return new DataConnectionScope(connection, _connectionFactory.Dialect);
+		return Scope(connection);
 	}
 }

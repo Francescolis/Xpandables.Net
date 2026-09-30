@@ -222,11 +222,13 @@ internal static class SqlParameterBinder
 			: elementType == typeof(nuint) ? new nuint[values.Count]
 			: elementType == typeof(DateTimeOffset) ? new DateTimeOffset[values.Count]
 			: elementType == typeof(TimeSpan) ? new TimeSpan[values.Count]
+			: elementType == typeof(DateOnly) ? new DateOnly[values.Count]
+			: elementType == typeof(TimeOnly) ? new TimeOnly[values.Count]
 			: elementType == typeof(byte[]) ? new byte[values.Count][]
 			: throw new NotSupportedException(
 				$"Element type '{elementType}' cannot be bound as a native array parameter. " +
 				$"Supported element types are the primitives, string, decimal, Guid, DateTime, " +
-				$"DateTimeOffset, TimeSpan and byte[].");
+				$"DateTimeOffset, TimeSpan, DateOnly, TimeOnly and byte[].");
 
 		for (int i = 0; i < values.Count; i++)
 		{
@@ -323,6 +325,8 @@ internal static class SqlParameterBinder
 		: elementType == typeof(nuint) ? typeof(nuint)
 		: elementType == typeof(DateTimeOffset) ? typeof(DateTimeOffset)
 		: elementType == typeof(TimeSpan) ? typeof(TimeSpan)
+		: elementType == typeof(DateOnly) ? typeof(DateOnly)
+		: elementType == typeof(TimeOnly) ? typeof(TimeOnly)
 		: elementType == typeof(byte[]) ? typeof(byte[])
 		: throw new NotSupportedException($"Element type '{elementType}' cannot be a table-valued parameter column.");
 
@@ -336,6 +340,8 @@ internal static class SqlParameterBinder
 			|| t == typeof(DateTime)
 			|| t == typeof(DateTimeOffset)
 			|| t == typeof(TimeSpan)
+			|| t == typeof(DateOnly)
+			|| t == typeof(TimeOnly)
 			|| t == typeof(byte[]);
 	}
 }

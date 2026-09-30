@@ -313,6 +313,7 @@ namespace System.Data
     public sealed class DataConnectionScope : System.Data.IDataConnectionScope, System.IAsyncDisposable, System.IDisposable
     {
         public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialect dialect) { }
+        public DataConnectionScope(System.Data.Common.DbConnection connection, System.Data.SqlDialectDefinition definition) { }
         public System.Data.Common.DbConnection Connection { get; }
         public System.Data.IDataTransaction? CurrentTransaction { get; }
         public System.Data.SqlDialect Dialect { get; }
@@ -330,7 +331,7 @@ namespace System.Data
     }
     public sealed class DataConnectionScopeFactory : System.Data.IDataConnectionScopeFactory
     {
-        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory) { }
+        public DataConnectionScopeFactory(System.Data.IDataConnectionFactory connectionFactory, System.Data.SqlDialectDefinition? definition = null) { }
         public System.Data.IDataConnectionScope CreateOpenScope() { }
         public System.Threading.Tasks.Task<System.Data.IDataConnectionScope> CreateOpenScopeAsync(System.Threading.CancellationToken cancellationToken = default) { }
         public System.Data.IDataConnectionScope CreateScope() { }

@@ -102,7 +102,10 @@ public static partial class IDataExtensions
 			services.Add(AsMember(existing, membersKey));
 		}
 
-		telemetry ??= existing is null ? null : ChainFactory.Of(existing)?.Telemetry;
+		telemetry ??= services
+			.Where(descriptor => descriptor.ServiceType == typeof(IDataCommandInterceptor) && Equals(descriptor.ServiceKey, databaseKey))
+			.Select(ChainFactory.Of)
+			.LastOrDefault(factory => factory is not null)?.Telemetry;
 		var chain = new ChainFactory(membersKey, telemetry);
 
 		return databaseKey is null

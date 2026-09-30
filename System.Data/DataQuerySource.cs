@@ -115,9 +115,7 @@ public abstract class DataQuerySource
 	private sealed class TableSource(string name, string? schema) : DataQuerySource
 	{
 		internal override void Render(DataSqlBuilder builder, SqlWriter writer) =>
-			writer.Write(schema is null
-				? builder.QuoteIdentifier(name)
-				: $"{builder.QuoteIdentifier(schema)}.{builder.QuoteIdentifier(name)}");
+			writer.Write(builder.Definition.QualifyTable(schema, name));
 	}
 
 	private sealed class RawSource(FormattableString sql, bool parenthesize) : DataQuerySource

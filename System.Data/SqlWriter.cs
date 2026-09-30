@@ -105,7 +105,8 @@ public sealed partial class SqlWriter
 
 	/// <summary>
 	/// Appends a fragment. The first write translates it here; a later write copies the text the first one produced, so
-	/// its parameters are declared once.
+	/// its parameters are declared once — except for a dialect binding by position
+	/// (<see cref="SqlDialectDefinition.BindsParametersByPosition"/>), where the copy declares parameters of its own.
 	/// </summary>
 	/// <param name="fragment">A fragment the builder handed to the hook writing this statement.</param>
 	/// <returns>This writer.</returns>
@@ -120,7 +121,7 @@ public sealed partial class SqlWriter
 		switch (entry.Start)
 		{
 			case >= 0:
-				if (_bindsByPosition && entry.ParameterCount > 0)
+				if (_bindsByPosition)
 				{
 					CopyRenumbered(entry);
 				}
@@ -137,7 +138,6 @@ public sealed partial class SqlWriter
 		}
 
 		int start = _text.Length;
-		int firstParameter = Parameters.Count;
 		_fragments[fragment.Index] = entry with { Start = Writing };
 		if (entry.Text is not null)
 		{
@@ -148,13 +148,7 @@ public sealed partial class SqlWriter
 			entry.Render!(this);
 		}
 
-		_fragments[fragment.Index] = entry with
-		{
-			Start = start,
-			Length = _text.Length - start,
-			FirstParameter = firstParameter,
-			ParameterCount = Parameters.Count - firstParameter,
-		};
+		_fragments[fragment.Index] = entry with { Start = start, Length = _text.Length - start };
 		_completed.Add(fragment.Index);
 		return this;
 	}
@@ -322,23 +316,29 @@ public sealed partial class SqlWriter
 	}
 
 	/// <summary>
-	/// Writes a fragment again for a provider binding parameters by position: the copy declares its own parameters (the
-	/// same values and compiled-query slots) under new names, so no placeholder is written twice. Every placeholder in a
-	/// fragment's text names a parameter the fragment declared: a fragment it copied was renumbered the same way.
+	/// Writes a fragment again for a provider binding parameters by position: each placeholder of the copy declares a
+	/// parameter of its own (the same value and compiled-query slot) under a new name, so no placeholder is written twice
+	/// — whether the fragment declared the parameter or holds one declared before it (a paging slot's literal).
 	/// </summary>
 	private void CopyRenumbered(Entry entry)
 	{
-		var renames = new Dictionary<string, string>(entry.ParameterCount, StringComparer.Ordinal);
-		for (int i = 0; i < entry.ParameterCount; i++)
-		{
-			SqlParameter original = Parameters[entry.FirstParameter + i];
-			string name = string.Create(CultureInfo.InvariantCulture, $"p{Parameters.Count}");
-			Parameters.Add(original with { Name = name });
-			renames[ParameterPrefix + original.Name] = ParameterPrefix + name;
-		}
-
 		string text = _text.ToString(entry.Start, entry.Length);
-		_ = Write(Placeholder().Replace(text, match => renames.TryGetValue(match.Value, out string? renamed) ? renamed : match.Value));
+		_ = Write(Placeholder().Replace(text, match =>
+		{
+			// A placeholder is the prefix and "p" followed by the index of the parameter it names.
+			ReadOnlySpan<char> digits = match.ValueSpan[(ParameterPrefix.Length + 1)..];
+			if (!match.Value.StartsWith(ParameterPrefix, StringComparison.Ordinal)
+				|| !int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int index)
+				|| index >= Parameters.Count
+				|| !string.Equals(ParameterPrefix + Parameters[index].Name, match.Value, StringComparison.Ordinal))
+			{
+				return match.Value;
+			}
+
+			string name = string.Create(CultureInfo.InvariantCulture, $"p{Parameters.Count}");
+			Parameters.Add(Parameters[index] with { Name = name });
+			return ParameterPrefix + name;
+		}));
 	}
 
 	[GeneratedRegex(@"[:@]p\d+\b", RegexOptions.CultureInvariant)]
@@ -380,6 +380,5 @@ public sealed partial class SqlWriter
 	/// <summary>A point of the statement, to come back to with <see cref="DiscardTo"/>.</summary>
 	internal readonly record struct Mark(int Length, int Parameters);
 
-	// FirstParameter and ParameterCount: the parameters the fragment declared when it was first written.
-	private readonly record struct Entry(string? Text, Action<SqlWriter>? Render, int Start, int Length, int FirstParameter = 0, int ParameterCount = 0);
+	private readonly record struct Entry(string? Text, Action<SqlWriter>? Render, int Start, int Length);
 }

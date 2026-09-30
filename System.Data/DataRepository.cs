@@ -162,37 +162,28 @@ public class DataRepository<TData>(
 		{
 			(DbDataReader reader, CommandObservation observation) = await ExecuteReaderObservedAsync(command, context, behavior, cancellationToken)
 				.ConfigureAwait(false);
-			try
+			await using (new ReaderClosing(reader, observation).ConfigureAwait(false))
 			{
-				await using (reader.ConfigureAwait(false))
+				while (true)
 				{
-					while (true)
+					T item;
+					try
 					{
-						T item;
-						try
+						if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
 						{
-							if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-							{
-								break;
-							}
-
-							item = map(reader);
-						}
-						catch (Exception exception)
-						{
-							await observation.FailAsync(exception).ConfigureAwait(false);
-							throw;
+							break;
 						}
 
-						yield return item;
+						item = map(reader);
 					}
+					catch (Exception exception)
+					{
+						await observation.FailAsync(exception).ConfigureAwait(false);
+						throw;
+					}
+
+					yield return item;
 				}
-			}
-			finally
-			{
-				// The command ends when its reader closes: after the last row, or when the consumer stops early (a no-op
-				// after a failure).
-				await observation.SucceedAsync(rowsAffected: null, CancellationToken.None).ConfigureAwait(false);
 			}
 		}
 	}
@@ -1027,6 +1018,28 @@ public class DataRepository<TData>(
 
 		bool recordCommandText = _interceptor is DataCommandInterceptorChain { Telemetry.RecordCommandText: true };
 		return new CommandObservation(this, context, DataTelemetry.StartCommand(context, ConnectionScope.Dialect, recordCommandText), Stopwatch.GetTimestamp());
+	}
+
+	/// <summary>
+	/// Closes a reader and ends its command: after the last row, or when the consumer stops early. A reader failing while
+	/// it closes (an error of a trailing statement) fails the command; a success after a failure is a no-op.
+	/// </summary>
+	private sealed class ReaderClosing(DbDataReader reader, CommandObservation observation) : IAsyncDisposable
+	{
+		public async ValueTask DisposeAsync()
+		{
+			try
+			{
+				await reader.DisposeAsync().ConfigureAwait(false);
+			}
+			catch (Exception exception)
+			{
+				await observation.FailAsync(exception).ConfigureAwait(false);
+				throw;
+			}
+
+			await observation.SucceedAsync(rowsAffected: null, CancellationToken.None).ConfigureAwait(false);
+		}
 	}
 
 	/// <summary>

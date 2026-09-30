@@ -143,7 +143,10 @@ public class SqlServerDialect : SqlDialectDefinition
 			?? throw new NotSupportedException(
 				$"The set bound to the table type '{resolved}' needs DataSqlBuilderOptions.{nameof(DataSqlBuilderOptions.ConfigureTableValuedParameter)}: " +
 				"Xpandables.Data does not reference the provider, so the application sets the parameter's TypeName and " +
-				"SqlDbType.Structured there. Set DataSqlBuilderOptions.UseCollectionParameters to false for chunked IN lists instead.");
+				"SqlDbType.Structured there." +
+				(values.TableTypeName is null
+					? $" Set DataSqlBuilderOptions.{nameof(DataSqlBuilderOptions.UseCollectionParameters)} to false for chunked IN lists instead."
+					: " SqlFunctions.InTable always binds a table-valued parameter."));
 
 		// SELECT * rather than a named column: the inner column name belongs to the user-defined table type, and
 		// table-valued parameter columns bind by ordinal anyway.
