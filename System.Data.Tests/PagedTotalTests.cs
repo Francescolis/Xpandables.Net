@@ -44,6 +44,25 @@ public sealed class PagedTotalTests
 		Assert.Equal(3, pagination.TotalCount);
 	}
 
+	[Fact] // final review M-d: a second enumeration must not steal the first one's settlement
+	public async Task Pagination_WaitingOnAPage_WhileASecondEnumerationRuns_Completes()
+	{
+		await using SqliteDb db = await NotesAsync();
+		var interceptor = new PausingInterceptor();
+		IAsyncPagedEnumerable<Note> page = db.Repository<Note>(interceptor).QueryPagedAsync(DataQuery.For<Note>().Skip(0).Take(2).Build());
+
+		Task<List<Note>> first = page.ToListAsync().AsTask();
+		await interceptor.Paused.WaitAsync(TimeSpan.FromSeconds(10));    // the first page's reader is about to open
+		Task<Pagination> pagination = page.GetPaginationAsync();
+		interceptor.PauseOnlyOnce();
+		List<Note> second = await page.ToListAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+		interceptor.Resume();
+
+		Assert.Equal(2, second.Count);
+		Assert.Equal(2, (await first.WaitAsync(TimeSpan.FromSeconds(10))).Count);
+		Assert.Equal(3, (await pagination.WaitAsync(TimeSpan.FromSeconds(10))).TotalCount);
+	}
+
 	/// <summary>Holds the page reader before it opens, until resumed.</summary>
 	private sealed class PausingInterceptor : DataCommandInterceptor
 	{
@@ -52,11 +71,16 @@ public sealed class PagedTotalTests
 
 		public Task Paused => _paused.Task;
 
+		private int _pausedOnce;
+
 		public void Resume() => _resume.TrySetResult();
+
+		/// <summary>Lets the readers after the first one through.</summary>
+		public void PauseOnlyOnce() => _pausedOnce = 1;
 
 		public override async ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
 		{
-			if (context.OperationType == DataCommandOperationType.Reader)
+			if (context.OperationType == DataCommandOperationType.Reader && Interlocked.Exchange(ref _pausedOnce, 1) == 0)
 			{
 				_paused.TrySetResult();
 				await _resume.Task.ConfigureAwait(false);

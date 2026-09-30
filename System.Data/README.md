@@ -45,7 +45,9 @@ the application builds. There is nothing else to install.
 SQLite has no schemas: its dialect writes the bare table name, whatever `[Table(Schema = …)]` says.
 `new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes `"schema"."table"`
 for tables kept in an attached database. Oracle binds parameters by position: its SQL never repeats a placeholder (a
-repeated fragment gets parameters of its own), so no `BindByName` is needed.
+repeated fragment gets parameters of its own), so no `BindByName` is needed for the SQL it generates. Raw SQL on
+Oracle binds by position too: list its parameters in placeholder order, each placeholder once, or set
+`OracleConfiguration.BindByName = true` at start-up.
 
 ## Queries
 

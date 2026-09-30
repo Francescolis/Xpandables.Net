@@ -264,6 +264,9 @@ public class DataRepository<TData>(
 
 			var selectContext = new DataCommandContext(selectResult.Sql, selectResult.Parameters, DataCommandOperationType.Reader, _entityTypeName);
 
+			// This enumeration's settlement: a later enumeration replaces the shared one, never this one's.
+			var settledHere = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
 			await commandGate.WaitAsync(token).ConfigureAwait(false);
 			try
 			{
@@ -272,7 +275,7 @@ public class DataRepository<TData>(
 					await EnsureTotalAsync(token).ConfigureAwait(false);
 				}
 
-				totalSettled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				totalSettled = settledHere;
 				readerOpen = true;
 			}
 			finally
@@ -287,10 +290,14 @@ public class DataRepository<TData>(
 					selectContext,
 					reader =>
 					{
-						if (totalInRow && Interlocked.Read(ref total) < 0)
+						if (totalInRow)
 						{
-							_ = Interlocked.Exchange(ref total, Convert.ToInt64(reader.GetValue(reader.FieldCount - 1), CultureInfo.InvariantCulture));
-							_ = totalSettled.TrySetResult();
+							if (Interlocked.Read(ref total) < 0)
+							{
+								_ = Interlocked.Exchange(ref total, Convert.ToInt64(reader.GetValue(reader.FieldCount - 1), CultureInfo.InvariantCulture));
+							}
+
+							_ = settledHere.TrySetResult();
 						}
 
 						return _sqlMapper.MapToResult(query, reader, selectResult.ProjectionLayout);
@@ -307,7 +314,7 @@ public class DataRepository<TData>(
 				try
 				{
 					readerOpen = false;
-					_ = totalSettled.TrySetResult();
+					_ = settledHere.TrySetResult();
 				}
 				finally
 				{

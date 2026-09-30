@@ -388,6 +388,15 @@ SQLite tables are no longer schema-qualified: an application that attaches a dat
 `data.UseSqlDialect(new SqliteDialect { SchemaAsAttachedDatabase = true })`. A savepoint name longer than the dialect
 allows (SQL Server 32 characters) is rejected: shorten it.
 
+Oracle: `OracleCommand.BindByName` is no longer set, so ODP.NET binds by position. Generated SQL is written in
+parameter order with each placeholder once; raw SQL whose parameters are not in placeholder order, or that repeats a
+placeholder, binds the wrong values. Either order raw parameters as their placeholders appear (one each), or turn
+name binding on once at start-up:
+
+```csharp
+Oracle.ManagedDataAccess.Client.OracleConfiguration.BindByName = true;
+```
+
 ## Overview of Changes
 
 ### Breaking Changes (v1.x → v2.0)

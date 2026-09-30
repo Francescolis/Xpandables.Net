@@ -1035,7 +1035,9 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   parameter. It used to be done by reflection; a table type without it now throws `NotSupportedException` when the SQL
   is built.
 - Oracle SQL never repeats a placeholder: a repeated fragment (null-safe comparisons, `XOR`, trims, flags) gets its own
-  parameters, so such statements carry more parameters. `BindByName` is no longer set on the command.
+  parameters, so such statements carry more parameters. `BindByName` is no longer set on the command, so ODP.NET binds
+  by position: raw SQL (`QueryRawAsync`, `ExecuteAsync`, `DataQuerySource.Raw`) must list its parameters in placeholder
+  order and use each placeholder once, unless the application sets `OracleConfiguration.BindByName = true`.
 - SQLite writes bare table names (no schema); `SqliteDialect.SchemaAsAttachedDatabase` restores `"schema"."table"`.
   New virtual members on `SqlDialectDefinition`: `QualifyTable`, `BindsParametersByPosition`, `MaxSavepointNameLength`.
 - Transactions: a savepoint inside an ambient `TransactionScope` throws `NotSupportedException`; a savepoint name longer
