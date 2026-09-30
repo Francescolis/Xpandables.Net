@@ -12,8 +12,9 @@ does not change except where a leftover defect is fixed; the gains are measured.
 - Version stays `10.1.0`; changes are documented in BREAKING-CHANGES `## 10.1.0`, CHANGELOG (`### Xpandables.Events — E2c`)
   and MIGRATION.
 - Other libraries are never edited; their breakages and requests go to `docs/superpowers/pending-adjustments.md`.
-- Public members are not deleted for lack of in-repo usage: a member whose behavior cannot be kept is `[Obsolete]`-forwarded;
-  interface additions are default interface members. Exception (owner, E2c-1): the store factory overloads are removed.
+- Public members are not deleted for lack of in-repo usage; interface additions are default interface members. A member
+  whose behavior cannot be kept is removed and documented (BREAKING-CHANGES, MIGRATION), never `[Obsolete]`: System.Events
+  carries no `[Obsolete]` member after E2c (E2c-5). The store factory overloads are removed (E2c-1).
 - System.Events is `IsAotCompatible`; no reflection path; libraries build with 0 warnings.
 
 ## Survey (2026-09-30)
@@ -31,6 +32,7 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
 | E2c-2 | Scheduler health for a poison event (E2b I5) | Run health and the breaker count first attempts only |
 | E2c-3 | Table layout | Snapshot `(OwnerId, Sequence DESC)` index, SQL Server non-clustered GUID keys with a clustered `Sequence` index, redundant indexes dropped; MIGRATION has a cheap block and an optional heavy key rebuild |
 | E2c-4 | Evidence for the performance changes | A System.Events.Benchmarks project (BenchmarkDotNet); before/after results recorded here |
+| E2c-5 | `[Obsolete]` members | None left in System.Events: the E2a ones (`EventConsumerRegistry`, `AddXEventSubscriber(ServiceLifetime)`) are removed, and E2c adds none |
 
 ## Section 1 — Unit of work, registrations, converters
 
@@ -54,6 +56,9 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
   `ActivatorUtilities` factory paths go.
 - **Consumers.** `AddXEventConsumer<TEvent, TConsumer>()` without a factory registers with `TryAddEnumerable`: the same
   consumer registered twice runs once.
+- **Obsolete members removed (E2c-5).** `EventConsumerRegistry` (use `StaticEventConsumerRegistry`, which
+  `EventRegistryMode.Default` registers) and `AddXEventSubscriber(ServiceLifetime)` (use `AddXEventSubscriber()`) are
+  deleted, with their tests.
 - **Converters.** One internal `JsonEventConverter<TData, TEvent>` base holds the serialization, the type resolution, the
   exception wrapping and a per-type `JsonTypeInfo` cache. The four public converters stay public sealed classes with
   their API; their bodies keep only the column mapping.
@@ -109,11 +114,13 @@ The E2 backlog's E2c line (`docs/superpowers/backlog/2026-09-29-system-events-e2
   constructor, and runs the transition hooks and events outside its lock (the swap stays under it);
   `AppendVersioningEvent` throws `ArgumentException` for an event of another stream; events without metadata share one
   empty dictionary; metadata values are documented as `JsonElement` after a round trip (unchanged);
-  `IEventSourcingExtensions` members shadowed by the interface are `[Obsolete]`; the `DeleteStream`/`TruncateStream` docs
+  the `IEventSourcingExtensions.DequeueUncommittedEvents` extension, shadowed by the `IEventSourcing` member and never
+  reached by a call, is removed (`Replay` stays: `IEventSourcing` has no such member); the `DeleteStream`/`TruncateStream` docs
   match the behavior.
 
 ## Section 5 — Tests, benchmarks, docs
 
+- A test asserts that no public type or member of System.Events carries `[Obsolete]` (source scan of the project).
 - Tests (each change RED first), System.Events.Tests over SQLite with `FakeTimeProvider` where time matters: an append and
   its outbox write under `AddXEventUnitOfWork(factory)` commit and roll back together; the stores and `AggregateStore`
   resolve the same unit of work instance; a consumer registered twice runs once; converters round-trip as before; publisher snapshots see a subscribe
