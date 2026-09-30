@@ -164,7 +164,7 @@ public sealed class SqlGoldenTests
 		_ => value.ToString() ?? string.Empty,
 	};
 
-	private static string TestsSourceDirectory() =>
+	internal static string TestsSourceDirectory() =>
 		typeof(SqlGoldenTests).Assembly
 			.GetCustomAttributes<AssemblyMetadataAttribute>()
 			.Single(attribute => attribute.Key == "DataTestsSourceDir")
