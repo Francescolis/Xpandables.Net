@@ -17,6 +17,9 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Events.IntegrationEvents;
+using System.Linq.Expressions;
+
+using Microsoft.Extensions.Options;
 
 namespace System.Events.Data;
 
@@ -42,6 +45,13 @@ public sealed class OutboxStore<
 	private readonly IDataRepository<TDataEventOutbox> _outboxRepository;
 	private readonly IIntegrationEventEnricher _eventEnricher;
 	private readonly IEventConverter<TDataEventOutbox, IIntegrationEvent> _converter;
+	private readonly IOptionsMonitor<SchedulerOptions>? _options;
+	private readonly TimeProvider _clock;
+
+	/// <summary>
+	/// The most events one claim returns: the claim passes one query parameter per claimed event id.
+	/// </summary>
+	public const int MaxClaimBatch = SchedulerOptions.MaxBatchSize;
 
 	/// <summary>
 	/// Initializes a new instance of the OutboxStore class.
@@ -49,10 +59,16 @@ public sealed class OutboxStore<
 	/// <param name="unitOfWork">The ADO.NET unit of work.</param>
 	/// <param name="converterFactory">The factory used to obtain event converters.</param>
 	/// <param name="eventEnricher">The enricher used to enrich integration events before processing.</param>
+	/// <param name="schedulerOptions">The scheduler options supplying the retry delays; the defaults when
+	/// <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock for leases and retry times; <see cref="TimeProvider.System"/> when
+	/// <see langword="null"/>.</param>
 	public OutboxStore(
 		IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterFactory,
-		IIntegrationEventEnricher eventEnricher)
+		IIntegrationEventEnricher eventEnricher,
+		IOptionsMonitor<SchedulerOptions>? schedulerOptions = null,
+		TimeProvider? timeProvider = null)
 	{
 		ArgumentNullException.ThrowIfNull(unitOfWork);
 		ArgumentNullException.ThrowIfNull(converterFactory);
@@ -61,6 +77,8 @@ public sealed class OutboxStore<
 		_outboxRepository = unitOfWork.GetRepository<TDataEventOutbox>();
 		_eventEnricher = eventEnricher;
 		_converter = converterFactory.GetOutboxEventConverter<TDataEventOutbox>();
+		_options = schedulerOptions;
+		_clock = timeProvider ?? TimeProvider.System;
 	}
 
 	/// <inheritdoc />
@@ -92,110 +110,102 @@ public sealed class OutboxStore<
 		int maxEvents = 10,
 		TimeSpan? visibilityTimeout = default,
 		int? maxAttempts = null,
+		CancellationToken cancellationToken = default) =>
+		(await ClaimAsync(maxEvents, visibilityTimeout ?? TimeSpan.FromMinutes(5), maxAttempts, cancellationToken)
+			.ConfigureAwait(false))
+			.Events;
+
+	/// <inheritdoc />
+	/// <remarks>At most <see cref="MaxClaimBatch"/> events are claimed. The attempt counts at claim time, so an event that
+	/// crashes or hangs its worker still reaches <paramref name="maxAttempts"/>.</remarks>
+	public async Task<OutboxClaim> ClaimAsync(
+		int maxEvents,
+		TimeSpan lease,
+		int? maxAttempts = null,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEvents);
 
-		DateTime now = DateTime.UtcNow;
-		TimeSpan lease = visibilityTimeout ?? TimeSpan.FromMinutes(5);
+		DateTime now = UtcNow;
 		var claimId = Guid.NewGuid();
+		Expression<Func<TDataEventOutbox, bool>> claimable = Claimable(now, maxAttempts ?? int.MaxValue);
 
-		// AttemptCount is incremented on every failure but was never compared against anything, so a
-		// permanently failing event was re-selected forever, consuming a slot in every batch. Beyond
-		// this bound it stays put for inspection.
-		int attemptCeiling = maxAttempts ?? int.MaxValue;
-
-		// Step 1: Find candidate events.
-		// Unclaimed PENDING and due ONERROR rows, plus PROCESSING rows whose visibility lease has
-		// expired. That last branch is the recovery path: a worker that dies mid-processing leaves a
-		// claimed PROCESSING row behind, and the lease expiry is the only evidence it was abandoned.
-		// Without it such rows are stranded permanently, since every other branch requires ClaimId to
-		// be null.
-		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
+		DataQuery<TDataEventOutbox, Guid> candidatesQuery = DataQuery
 			.For<TDataEventOutbox>()
-			.Where(e => e.AttemptCount < attemptCeiling)
-			.Where(e =>
-				(e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null) ||
-				(e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now)) ||
-				(e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now))
+			.Where(claimable)
 			.OrderBy(e => e.Sequence)
-			.Take(Math.Max(1, maxEvents))
-			.Build();
+			.Take(Math.Min(maxEvents, MaxClaimBatch))
+			.Select(e => e.KeyId);
 
 		var candidates = new List<Guid>();
-		await foreach (TDataEventOutbox? entity in _outboxRepository
-			.QueryAsync(query, cancellationToken).ConfigureAwait(false))
+		await foreach (Guid candidate in _outboxRepository
+			.QueryAsync(candidatesQuery, cancellationToken).ConfigureAwait(false))
 		{
-			candidates.Add(entity.KeyId);
+			candidates.Add(candidate);
 		}
 
 		if (candidates.Count == 0)
 		{
-			return [];
+			return new OutboxClaim(claimId, []);
 		}
 
-		// Step 2: Claim the events atomically
-		DataUpdater<TDataEventOutbox> updater = DataUpdater
+		// The claim tests the eligibility again: a row another worker completed, failed or claimed since the read above
+		// is no longer claimable and stays with that worker.
+		DataQuery<TDataEventOutbox, TDataEventOutbox> claimQuery = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => candidates.Contains(e.KeyId))
+			.Where(claimable)
+			.Build();
+
+		DataUpdater<TDataEventOutbox> claim = DataUpdater
 			.For<TDataEventOutbox>()
 			.SetProperty(e => e.Status, nameof(EventStatus.PROCESSING))
 			.SetProperty(e => e.ClaimId, claimId)
 			.SetProperty(e => e.ErrorMessage, (string?)null)
 			.SetProperty(e => e.NextAttemptOn, now.Add(lease))
+			.SetProperty(e => e.AttemptCount, e => e.AttemptCount + 1)
 			.SetProperty(e => e.UpdatedOn, now);
 
-		// The claim stays atomic for reclaimed rows too: a competing worker that won the race has
-		// already pushed NextAttemptOn into the future, so the expiry test fails and the row is not
-		// stolen from it.
-		DataQuery<TDataEventOutbox, TDataEventOutbox> updateSpec = DataQuery
-			.For<TDataEventOutbox>()
-			.Where(e => candidates.Contains(e.KeyId)
-				&& (e.ClaimId == null
-					|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now)))
-			.Build();
-
-		int updated = await _outboxRepository
-			.UpdateAsync(updateSpec, updater, cancellationToken)
-			.ConfigureAwait(false);
-
-		if (updated == 0)
+		if (await _outboxRepository.UpdateAsync(claimQuery, claim, cancellationToken).ConfigureAwait(false) == 0)
 		{
-			return [];
+			return new OutboxClaim(claimId, []);
 		}
 
-		// Step 3: Fetch the claimed events and convert them individually
-		DataQuery<TDataEventOutbox, TDataEventOutbox> selectSpec = DataQuery
+		DataQuery<TDataEventOutbox, TDataEventOutbox> claimedQuery = DataQuery
 			.For<TDataEventOutbox>()
 			.Where(e => e.ClaimId == claimId)
 			.OrderBy(e => e.Sequence)
 			.Build();
 
-		var list = new List<IIntegrationEvent>();
+		var events = new List<IIntegrationEvent>();
+		var attempts = new Dictionary<Guid, int>();
 		var conversionFailures = new List<FailedOutboxEvent>();
-
-		await foreach (TDataEventOutbox? entity in _outboxRepository.QueryAsync(selectSpec, cancellationToken).ConfigureAwait(false))
+		await foreach (TDataEventOutbox entity in _outboxRepository
+			.QueryAsync(claimedQuery, cancellationToken).ConfigureAwait(false))
 		{
 			try
 			{
-				if (_converter.ConvertDataToEvent(entity) is IIntegrationEvent ie)
+				if (_converter.ConvertDataToEvent(entity) is IIntegrationEvent @event)
 				{
-					list.Add(ie);
+					events.Add(@event);
+					attempts[entity.KeyId] = entity.AttemptCount;
 				}
 			}
-			catch (Exception ex)
-				when (ex is InvalidOperationException or ValidationException)
+			catch (Exception exception)
+				when (exception is InvalidOperationException or ValidationException)
 			{
-				conversionFailures.Add(new FailedOutboxEvent(entity.KeyId, ex.Message));
+				conversionFailures.Add(new FailedOutboxEvent(entity.KeyId, exception.Message) { ClaimId = claimId });
 			}
 		}
 
-		// Step 4: Restore state for events that failed conversion
+		// Events that cannot be read back are failed now, so that they are retried and eventually parked.
 		if (conversionFailures.Count > 0)
 		{
 			await FailAsync(conversionFailures, cancellationToken)
 				.ConfigureAwait(false);
 		}
 
-		return list;
+		return new OutboxClaim(claimId, events) { AttemptCounts = attempts };
 	}
 
 	/// <inheritdoc />
@@ -207,12 +217,7 @@ public sealed class OutboxStore<
 		var countSuccesses = successes.ToList();
 		ArgumentOutOfRangeException.ThrowIfEqual(countSuccesses.Count, 0);
 
-		var eventIds = countSuccesses.Select(e => e.EventId).ToList();
-		DateTime now = DateTime.UtcNow;
-		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
-			.For<TDataEventOutbox>()
-			.Where(e => eventIds.Contains(e.KeyId))
-			.Build();
+		DateTime now = UtcNow;
 
 		DataUpdater<TDataEventOutbox> updater = DataUpdater
 			.For<TDataEventOutbox>()
@@ -222,12 +227,19 @@ public sealed class OutboxStore<
 			.SetProperty(e => e.ClaimId, (Guid?)null)
 			.SetProperty(e => e.UpdatedOn, now);
 
-		await _outboxRepository
-			.UpdateAsync(query, updater, cancellationToken)
-			.ConfigureAwait(false);
+		foreach (IGrouping<Guid?, CompletedOutboxEvent> group in countSuccesses.GroupBy(static e => e.ClaimId))
+		{
+			var eventIds = group.Select(static e => e.EventId).ToList();
+			await _outboxRepository
+				.UpdateAsync(Fenced(eventIds, group.Key), updater, cancellationToken)
+				.ConfigureAwait(false);
+		}
 	}
 
 	/// <inheritdoc />
+	/// <remarks>The attempt was counted when the event was claimed: this schedules the retry after
+	/// <see cref="SchedulerOptions.EventRetryBaseDelay"/>, doubled per attempt up to
+	/// <see cref="SchedulerOptions.EventRetryMaxDelay"/>.</remarks>
 	public async Task FailAsync(
 		IEnumerable<FailedOutboxEvent> failures,
 		CancellationToken cancellationToken = default)
@@ -236,38 +248,32 @@ public sealed class OutboxStore<
 		var failuresList = failures.ToList();
 		ArgumentOutOfRangeException.ThrowIfEqual(failuresList.Count, 0);
 
-		DateTime now = DateTime.UtcNow;
+		DateTime now = UtcNow;
+		SchedulerOptions options = _options?.CurrentValue ?? new SchedulerOptions();
 
 		foreach (FailedOutboxEvent failure in failuresList)
 		{
-			// Get current attempt count
-			DataQuery<TDataEventOutbox, int> getSpec = DataQuery
-				.For<TDataEventOutbox>()
-				.Where(e => e.KeyId == failure.EventId)
-				.Select(e => e.AttemptCount);
+			DataQuery<TDataEventOutbox, TDataEventOutbox> query = Fenced([failure.EventId], failure.ClaimId);
 
-			int currentAttempt = await _outboxRepository
-				.QueryFirstOrDefaultAsync(getSpec, cancellationToken)
+			// No row: the event is not (or no longer) held under this claim.
+			TDataEventOutbox? row = await _outboxRepository
+				.QueryFirstOrDefaultAsync(query, cancellationToken)
 				.ConfigureAwait(false);
+			if (row is null)
+			{
+				continue;
+			}
 
-			int nextAttempt = currentAttempt + 1;
-			int backoffSeconds = nextAttempt < 1 ? 10 :
-								 nextAttempt < 2 ? 20 :
-								 nextAttempt < 3 ? 40 :
-								 nextAttempt < 4 ? 80 :
-								 nextAttempt < 5 ? 160 : 320;
-
-			DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
-				.For<TDataEventOutbox>()
-				.Where(e => e.KeyId == failure.EventId)
-				.Build();
+			TimeSpan delay = SchedulerBackoff.GetRetryDelay(
+				Math.Max(row.AttemptCount, 1),
+				options.EventRetryBaseDelay,
+				options.EventRetryMaxDelay);
 
 			DataUpdater<TDataEventOutbox> updater = DataUpdater
 				.For<TDataEventOutbox>()
 				.SetProperty(e => e.Status, nameof(EventStatus.ONERROR))
 				.SetProperty(e => e.ErrorMessage, failure.Error)
-				.SetProperty(e => e.AttemptCount, nextAttempt)
-				.SetProperty(e => e.NextAttemptOn, now.AddSeconds(backoffSeconds))
+				.SetProperty(e => e.NextAttemptOn, now.Add(delay))
 				.SetProperty(e => e.ClaimId, (Guid?)null)
 				.SetProperty(e => e.UpdatedOn, now);
 
@@ -275,5 +281,70 @@ public sealed class OutboxStore<
 				.UpdateAsync(query, updater, cancellationToken)
 				.ConfigureAwait(false);
 		}
+	}
+
+	/// <inheritdoc />
+	public async Task ReleaseAsync(
+		Guid claimId,
+		IReadOnlyCollection<Guid> eventIds,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(eventIds);
+		if (eventIds.Count == 0)
+		{
+			return;
+		}
+
+		DataUpdater<TDataEventOutbox> updater = DataUpdater
+			.For<TDataEventOutbox>()
+			.SetProperty(e => e.Status, nameof(EventStatus.PENDING))
+			.SetProperty(e => e.ClaimId, (Guid?)null)
+			.SetProperty(e => e.NextAttemptOn, (DateTime?)null)
+			.SetProperty(e => e.AttemptCount, e => e.AttemptCount - 1)
+			.SetProperty(e => e.UpdatedOn, UtcNow);
+
+		await _outboxRepository
+			.UpdateAsync(Fenced([.. eventIds], claimId), updater, cancellationToken)
+			.ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
+	public async Task<long?> CountParkedAsync(int maxAttempts, CancellationToken cancellationToken = default)
+	{
+		DateTime now = UtcNow;
+		DataQuery<TDataEventOutbox, TDataEventOutbox> query = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => e.AttemptCount >= maxAttempts
+				&& (e.Status == nameof(EventStatus.ONERROR)
+					|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now)))
+			.Build();
+
+		return await _outboxRepository
+			.CountAsync(query, cancellationToken)
+			.ConfigureAwait(false);
+	}
+
+	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
+
+	// Claimable: pending and unclaimed; failed and due; or claimed by a worker whose lease expired (it died or hung).
+	private static Expression<Func<TDataEventOutbox, bool>> Claimable(DateTime now, int attemptCeiling) =>
+		e => e.AttemptCount < attemptCeiling
+			&& ((e.Status == nameof(EventStatus.PENDING) && e.ClaimId == null)
+				|| (e.Status == nameof(EventStatus.ONERROR) && e.ClaimId == null && (e.NextAttemptOn == null || e.NextAttemptOn <= now))
+				|| (e.Status == nameof(EventStatus.PROCESSING) && e.NextAttemptOn != null && e.NextAttemptOn <= now));
+
+	// The rows of the events, restricted to those still holding the claim when one is given.
+	private static DataQuery<TDataEventOutbox, TDataEventOutbox> Fenced(List<Guid> eventIds, Guid? claimId)
+	{
+		DataQueryBuilder<TDataEventOutbox> builder = DataQuery
+			.For<TDataEventOutbox>()
+			.Where(e => eventIds.Contains(e.KeyId));
+
+		if (claimId is { } claim)
+		{
+			builder = builder.Where(e => e.ClaimId == claim);
+		}
+
+		return builder.Build();
 	}
 }

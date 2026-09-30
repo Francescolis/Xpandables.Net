@@ -157,4 +157,13 @@ public sealed class SchedulerBackoffTests
 
         Assert.False(options.EnableMetrics);
     }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 20)]
+    [InlineData(2, 40)]
+    [InlineData(6, 600)]
+    public void GetRetryDelay_DoublesFromTheBaseUpToTheCap(int attempt, int expectedSeconds) =>
+        Assert.Equal(TimeSpan.FromSeconds(expectedSeconds),
+            SchedulerBackoff.GetRetryDelay(attempt, TimeSpan.FromSeconds(20), TimeSpan.FromMinutes(10)));
 }

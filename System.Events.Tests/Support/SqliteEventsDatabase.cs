@@ -42,12 +42,14 @@ internal sealed class SqliteEventsDatabase : IDisposable
 	/// <summary>
 	/// Registers Xpandables.Data over this database, the event stores and converters, a type resolver for
 	/// <paramref name="types"/> (plus the SQLite test events) and a JSON context over <paramref name="json"/> (the SQLite
-	/// test events' context when null); <paramref name="configure"/> adds or overrides registrations.
+	/// test events' context when null); <paramref name="configure"/> adds or overrides registrations and
+	/// <paramref name="configureData"/> configures the database (interceptors).
 	/// </summary>
 	public ServiceProvider CreateProvider(
 		IReadOnlyDictionary<string, Type>? types = null,
 		IJsonTypeInfoResolver? json = null,
-		Action<IServiceCollection>? configure = null)
+		Action<IServiceCollection>? configure = null,
+		Action<DataBuilder>? configureData = null)
 	{
 		var resolved = new Dictionary<string, Type>
 		{
@@ -60,7 +62,11 @@ internal sealed class SqliteEventsDatabase : IDisposable
 		}
 
 		var services = new ServiceCollection();
-		services.AddXData(data => data.UseDataSource(new AttachingDataSource($"Data Source={_main};Pooling=False", EventDatabase), SqlDialect.SQLite));
+		services.AddXData(data =>
+		{
+			_ = data.UseDataSource(new AttachingDataSource($"Data Source={_main};Pooling=False", EventDatabase), SqlDialect.SQLite);
+			configureData?.Invoke(data);
+		});
 		services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(resolved));
 		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
 			new JsonSerializerOptions { TypeInfoResolver = json ?? SqliteEventsJsonContext.Default }));

@@ -35,6 +35,25 @@ namespace System.Events.IntegrationEvents;
 public static class SchedulerBackoff
 {
 	/// <summary>
+	/// Gets the delay before retrying an event after its <paramref name="attempt"/>-th attempt failed:
+	/// <paramref name="baseDelay"/> doubled per attempt, capped at <paramref name="maxDelay"/>, without jitter.
+	/// </summary>
+	/// <param name="attempt">The number of attempts made so far. Zero or less means no delay.</param>
+	/// <param name="baseDelay">The delay after the first attempt.</param>
+	/// <param name="maxDelay">The longest delay.</param>
+	/// <returns>The delay before the next attempt.</returns>
+	public static TimeSpan GetRetryDelay(int attempt, TimeSpan baseDelay, TimeSpan maxDelay)
+	{
+		if (attempt <= 0)
+		{
+			return TimeSpan.Zero;
+		}
+
+		double delayMs = baseDelay.TotalMilliseconds * Math.Pow(2, Math.Min(attempt - 1, 20));
+		return TimeSpan.FromMilliseconds(Math.Min(delayMs, maxDelay.TotalMilliseconds));
+	}
+
+	/// <summary>
 	/// Gets the delay to apply before the next attempt.
 	/// </summary>
 	/// <param name="consecutiveFailures">The number of consecutive failures observed. Zero means no backoff.</param>

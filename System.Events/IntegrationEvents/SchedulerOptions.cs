@@ -46,11 +46,34 @@ public sealed record SchedulerOptions
 	public uint SchedulerFrequency { get; set; } = 15000;
 
 	/// <summary>
-	/// Gets the maximum number of events per batch for the scheduler.
+	/// The most events one claim returns: the claim passes one query parameter per claimed event id.
+	/// </summary>
+	public const int MaxBatchSize = 1000;
+
+	/// <summary>
+	/// Gets the maximum number of events per batch for the scheduler, at most <see cref="MaxBatchSize"/>.
 	/// This replaces the previous MaxSchedulerEventPerThread for clarity.
 	/// </summary>
-	[Range(1, 10000)]
+	[Range(1, MaxBatchSize)]
 	public ushort BatchSize { get; set; } = 100;
+
+	/// <summary>
+	/// Gets or sets how long a claimed batch stays owned by this worker before another worker may reclaim it. When
+	/// <see langword="null"/>, it is <c>max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)</c>:
+	/// long enough for the whole batch to be published.
+	/// </summary>
+	public TimeSpan? ClaimLease { get; set; }
+
+	/// <summary>
+	/// Gets or sets the delay before the first retry of a failed event; it doubles with each attempt, up to
+	/// <see cref="EventRetryMaxDelay"/>. The default is 20 seconds.
+	/// </summary>
+	public TimeSpan EventRetryBaseDelay { get; set; } = TimeSpan.FromSeconds(20);
+
+	/// <summary>
+	/// Gets or sets the longest delay between two retries of a failed event. The default is 10 minutes.
+	/// </summary>
+	public TimeSpan EventRetryMaxDelay { get; set; } = TimeSpan.FromMinutes(10);
 
 	/// <summary>
 	/// Gets the maximum number of concurrent processors for parallel event processing.
