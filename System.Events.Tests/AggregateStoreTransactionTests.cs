@@ -28,20 +28,39 @@ public sealed class AggregateStoreTransactionTests
 	}
 
 	[Fact]
-	public async Task AppendAsync_InsideAnActiveTransaction_StillSignals()
+	public async Task AppendAsync_InsideAnActiveTransaction_SignalsOnlyAfterTheOuterCommit()
 	{
 		var trigger = new CountingTrigger();
 		var outbox = new ListOutbox();
-		AggregateStore<ProbeCounter> store = Create(new FakeUnitOfWork(active: true), trigger, outbox);
+		var unitOfWork = new FakeUnitOfWork(active: true);
+		AggregateStore<ProbeCounter> store = Create(unitOfWork, trigger, outbox);
 		var counter = new ProbeCounter();
 		counter.Increment(Guid.CreateVersion7());
 
 		await store.AppendAsync(counter, [new InboxProbeEvent()]);
 
-		// Until Xpandables.Data offers a post-commit hook: with locking reads the woken scheduler waits for the outer
-		// commit and delivers at once; otherwise the next poll does.
-		Assert.Equal(1, trigger.Signals);
+		// The rows become visible when the outer transaction commits: the scheduler is woken then, not before.
+		Assert.Equal(0, trigger.Signals);
 		Assert.Single(outbox.Enqueued);
+		Assert.Empty(counter.GetUncommittedEvents());
+
+		unitOfWork.Last!.CommitOuter();
+		Assert.Equal(1, trigger.Signals);
+	}
+
+	[Fact]
+	public async Task AppendAsync_InsideAnActiveTransaction_OuterRollback_DoesNotSignal()
+	{
+		var trigger = new CountingTrigger();
+		var unitOfWork = new FakeUnitOfWork(active: true);
+		AggregateStore<ProbeCounter> store = Create(unitOfWork, trigger, new ListOutbox());
+		var counter = new ProbeCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		await store.AppendAsync(counter, [new InboxProbeEvent()]);
+		unitOfWork.Last!.RollbackOuter();
+
+		Assert.Equal(0, trigger.Signals);
 	}
 
 	[Fact]
@@ -68,9 +87,27 @@ public sealed class AggregateStoreTransactionTests
 			new PendingIntegrationEvents(),
 			trigger);
 
-	private sealed class RecordingTransaction : IDataTransaction
+	// Joined, it behaves as a participant: its callbacks wait for the outer transaction's outcome.
+	private sealed class RecordingTransaction(bool joined) : IDataTransaction
 	{
+		private readonly List<Action> _callbacks = [];
+
 		public CancellationToken RollbackToken { get; private set; }
+
+		public void OnCommitted(Action callback)
+		{
+			if (IsCommitted && !joined)
+			{
+				callback();
+				return;
+			}
+
+			_callbacks.Add(callback);
+		}
+
+		public void CommitOuter() => _callbacks.ForEach(callback => callback());
+
+		public void RollbackOuter() => _callbacks.Clear();
 
 		public DbTransaction DbTransaction => throw new NotSupportedException();
 
@@ -123,7 +160,7 @@ public sealed class AggregateStoreTransactionTests
 
 		public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.Unspecified, CancellationToken cancellationToken = default)
 		{
-			Last = new RecordingTransaction();
+			Last = new RecordingTransaction(joined: active);
 			return Task.FromResult<IDataTransaction>(Last);
 		}
 

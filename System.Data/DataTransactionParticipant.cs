@@ -78,6 +78,18 @@ internal sealed class DataTransactionParticipant(DataTransaction outer) : IDataT
 		return ValueTask.CompletedTask;
 	}
 
+	// The work commits with the outer transaction; a refusal here makes the outer one roll back, dropping the callback.
+	public void OnCommitted(Action callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
+		if (_isRolledBack)
+		{
+			throw new InvalidOperationException("The inner transaction has been rolled back: its work will not be committed.");
+		}
+
+		outer.OnCommitted(callback);
+	}
+
 	private void ThrowIfCompleted()
 	{
 		if (IsCompleted)

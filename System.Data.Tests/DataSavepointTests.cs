@@ -191,6 +191,8 @@ public sealed class DataSavepointTests
 			throw new InvalidOperationException("rollback failed");
 		}
 
+		public void OnCommitted(Action callback) => inner.OnCommitted(callback);
+
 		public void Dispose() => inner.Dispose();
 
 		public ValueTask DisposeAsync() => inner.DisposeAsync();

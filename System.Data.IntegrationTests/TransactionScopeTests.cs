@@ -23,6 +23,35 @@ public sealed class TransactionScopeTests(SqlServerFixture db) : IClassFixture<S
 	}
 
 	[Fact]
+	public async Task OnCommitted_RunsWhenTheScopeCompletes_NotWhenItAborts()
+	{
+		await db.RecreateAsync("TsHook", "CREATE TABLE [TsHook] ([Id] int PRIMARY KEY, [Text] nvarchar(50) NOT NULL)");
+		int runs = 0;
+
+		foreach (bool complete in new[] { false, true })
+		{
+			using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+			await using (var connection = new SqlConnection(db.FullConnectionString))
+			await using (var scope = new DataConnectionScope(connection, SqlDialect.SqlServer))
+			{
+				await using IDataTransaction transaction = await scope.BeginTransactionAsync();
+				using var repository = new DataRepository<TsHook>(scope, new DataSqlServiceAccessor(new MsDataSqlBuilder(), new DataSqlMapper()));
+				await repository.InsertAsync(new TsHook { Id = complete ? 2 : 1, Text = "x" });
+				await transaction.CommitAsync();
+				transaction.OnCommitted(() => runs++);
+			}
+
+			Assert.Equal(0, runs);
+			if (complete)
+			{
+				ambient.Complete();
+			}
+		}
+
+		Assert.Equal(1, runs);
+	}
+
+	[Fact]
 	public async Task TransactionScope_AfterTheConnectionOpened_EnlistsIt()
 	{
 		await db.RecreateAsync("TsLate", "CREATE TABLE [TsLate] ([Id] int PRIMARY KEY, [Text] nvarchar(50) NOT NULL)");
@@ -73,6 +102,15 @@ public sealed class TsNote
 [Table("TsLate")]
 [DataRecord]
 public sealed class TsLate
+{
+	public int Id { get; set; }
+
+	public string Text { get; set; } = "";
+}
+
+[Table("TsHook")]
+[DataRecord]
+public sealed class TsHook
 {
 	public int Id { get; set; }
 

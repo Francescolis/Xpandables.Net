@@ -129,6 +129,11 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Data and Xpandables.Events — post-commit hook
+
+- **Added** `IDataTransaction.OnCommitted(Action)`: runs after the outermost commit (joined transactions, savepoints, ambient `TransactionScope`), never after a rollback.
+- **Fixed** `AggregateStore` joined to a caller's transaction wakes the scheduler after that transaction commits (it signalled before, and after a rollback too).
+
 ### Xpandables.Events — E2d
 
 - **Changed** appending to a soft-deleted stream throws `EventStreamDeletedException` (a soft delete is a tombstone; a hard delete frees the id).

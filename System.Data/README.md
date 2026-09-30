@@ -524,6 +524,10 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   `BeginTransaction(Async)` returns a handle whose commit does nothing (call `Complete()` on the scope) and whose
   rollback — or disposal without a commit — aborts the ambient transaction. A connection opened before the scope is
   enlisted then; Microsoft.Data.Sqlite cannot enlist and throws `NotSupportedException`.
+- **After the commit.** `transaction.OnCommitted(callback)` runs the callback once the work is durable: after this
+  transaction's commit, or after the outermost one for a participant, a savepoint or an ambient transaction; never when
+  it rolls back. Registered on a committed transaction it runs at once; a callback that throws is traced and does not
+  fail the commit.
 - **One command at a time.** A scope wraps one ADO.NET connection, which runs one command at a time (MARS is
   provider-specific): do not run queries of the same scope concurrently.
 

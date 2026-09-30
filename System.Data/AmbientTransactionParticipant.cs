@@ -104,6 +104,25 @@ internal sealed class AmbientTransactionParticipant(Transactions.Transaction amb
 		return ValueTask.CompletedTask;
 	}
 
+	// The ambient transaction reports its outcome once its scope completes (at once when it already has); a distributed
+	// transaction may report it on another thread.
+	public void OnCommitted(Action callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
+		if (_isRolledBack)
+		{
+			throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
+		}
+
+		ambient.TransactionCompleted += (_, e) =>
+		{
+			if (e.Transaction?.TransactionInformation.Status is Transactions.TransactionStatus.Committed)
+			{
+				DataTransaction.RunCommitted(callback);
+			}
+		};
+	}
+
 	private void ThrowIfCompleted()
 	{
 		if (IsCompleted)

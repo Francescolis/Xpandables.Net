@@ -26,3 +26,5 @@ E2 is the full review, to schedule.
 - **E2d (the remaining minors of E2a and E2c): done** — tombstones, business version in snapshots, one scope per publish,
   the scheduler breaker rules, the publisher's invalidation, MIGRATION order; the System.Events rows of
   `docs/superpowers/pending-adjustments.md` are closed except the post-commit hook that waits for System.Data.
+- **Post-commit hook: done** (2026-09-30, owner) — `IDataTransaction.OnCommitted`; `AggregateStore` signals after the
+  outermost commit. Both pending rows closed; the AspNetCore.Net test doubles got a row.

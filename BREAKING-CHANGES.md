@@ -1028,6 +1028,18 @@ scope with the other events of its batch resolves what it shares as a singleton.
 registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>>()` (outbox, inbox alike);
 `EventConsumerRegistry` → `StaticEventConsumerRegistry`; `AddXEventSubscriber(lifetime)` → `AddXEventSubscriber()`.
 
+### `IDataTransaction.OnCommitted`; the aggregate store signals after the outermost commit (Xpandables.Data, Xpandables.Events)
+
+- `IDataTransaction` gains `void OnCommitted(Action callback)`: the callback runs once the transaction's work is
+  committed — after its own commit, or after the outermost commit for a joined transaction, a savepoint or an ambient
+  `TransactionScope` — and never when that work rolls back. A failing callback is traced and does not fail the commit.
+- `AggregateStore` wakes the scheduler through it: joined to a caller's transaction (for example the request pipeline's),
+  it signals after that transaction commits, and not at all when it rolls back; it used to signal before the outer
+  commit. Outside a transaction nothing changes. Events are still marked committed at once.
+
+**Migration.** A custom `IDataTransaction` implements `OnCommitted` (run the callback after the commit that makes the
+work durable; throw `InvalidOperationException` once rolled back).
+
 ### Tombstones, business version in snapshots, one scope per publish (Xpandables.Events)
 
 - Appending to a soft-deleted stream throws the new `EventStreamDeletedException` (`StreamId`); it used to continue the

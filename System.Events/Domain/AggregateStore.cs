@@ -199,12 +199,15 @@ public sealed partial class AggregateStore<TAggregate>(
 		}
 
 		// Committed: nothing below may roll back or re-queue. A custom aggregate's failure here surfaces as it is, with the
-		// append already stored.
+		// append already stored. The events are marked at once, even when joined to a caller's transaction: a second append
+		// in that transaction must not write them again.
 		aggregate.MarkEventsAsCommitted();
 
+		// The scheduler is woken once the rows are visible: now, or after the caller's transaction commits (never if it
+		// rolls back).
 		if (outgoing.Length > 0)
 		{
-			SignalScheduler();
+			transaction.OnCommitted(SignalScheduler);
 		}
 
 		return result;

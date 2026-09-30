@@ -43,6 +43,7 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	private readonly Action? _onCompleted = onCompleted;
 	private State _state;
 	private bool _isDisposed;
+	private List<Action>? _committedCallbacks;
 
 	/// <inheritdoc />
 	public DbTransaction DbTransaction => _transaction;
@@ -66,6 +67,40 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 
 	/// <summary>Marks the transaction rollback-only: an inner transaction that joined it rolled back.</summary>
 	internal void MarkRollbackOnly() => IsRollbackOnly = true;
+
+	/// <inheritdoc />
+	public void OnCommitted(Action callback)
+	{
+		ArgumentNullException.ThrowIfNull(callback);
+
+		switch (_state)
+		{
+			case State.Committed:
+				RunCommitted(callback);
+				break;
+			case State.RolledBack:
+				throw new InvalidOperationException("The transaction has been rolled back: its work will not be committed.");
+			default:
+				ObjectDisposedException.ThrowIf(_isDisposed, this);
+				(_committedCallbacks ??= []).Add(callback);
+				break;
+		}
+	}
+
+	/// <summary>Runs a callback of a committed transaction: its failure is traced, never thrown to the committer.</summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "The transaction is committed: a failing callback must not report the commit as failed.")]
+	internal static void RunCommitted(Action callback)
+	{
+		try
+		{
+			callback();
+		}
+		catch (Exception exception)
+		{
+			Diagnostics.Trace.TraceWarning($"A callback run after the commit failed: {exception}");
+		}
+	}
 
 	/// <inheritdoc />
 	/// <exception cref="InvalidOperationException">The transaction is completed, or rollback-only (it is rolled back
@@ -186,5 +221,16 @@ public sealed class DataTransaction(DbTransaction transaction, Action? onComplet
 	{
 		_state = state;
 		_onCompleted?.Invoke();
+
+		// After the scope released the transaction: a callback may begin the next one.
+		List<Action>? callbacks = _committedCallbacks;
+		_committedCallbacks = null;
+		if (state is State.Committed && callbacks is not null)
+		{
+			foreach (Action callback in callbacks)
+			{
+				RunCommitted(callback);
+			}
+		}
 	}
 }

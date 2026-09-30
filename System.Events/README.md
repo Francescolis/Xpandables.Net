@@ -374,7 +374,8 @@ builder.Services.Configure<SchedulerOptions>(options =>
   failure matched its row (a worker whose lease expired no longer holds it).
 - **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event published
   just before shutdown is still recorded as completed.
-- **Wake-up.** `IEventSchedulerTrigger.Signal()` (called after an append) wakes the loop, also during a backoff.
+- **Wake-up.** `IEventSchedulerTrigger.Signal()` (called once an append's outbox rows are committed — after the
+  caller's transaction when the append joined one) wakes the loop, also during a backoff.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker and the backoff.
 
 ---
