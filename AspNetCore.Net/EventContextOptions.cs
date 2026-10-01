@@ -26,14 +26,14 @@ namespace Microsoft.AspNetCore;
 public sealed record EventContextOptions
 {
 	/// <summary>
-	/// Gets the name of the HTTP header used to transmit the correlation ID for request tracing.
+	/// Gets or sets the name of the HTTP header used to transmit the correlation ID for request tracing.
 	/// The default value is "traceparent".
 	/// </summary>
-	public string CorrelationIdHeaderName { get; init; } = "traceparent";
+	public string CorrelationIdHeaderName { get; set; } = "traceparent";
 
 	/// <summary>
-	/// Gets the name of the HTTP header used to carry the causation identifier for distributed tracing or correlation
+	/// Gets or sets the name of the HTTP header used to carry the causation identifier for distributed tracing or correlation
 	/// purposes. The default value is "X-Causation-Id".
 	/// </summary>
-	public string CausationIdHeaderName { get; init; } = "X-Causation-Id";
+	public string CausationIdHeaderName { get; set; } = "X-Causation-Id";
 }

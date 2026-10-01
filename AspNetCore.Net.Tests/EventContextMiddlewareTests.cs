@@ -4,6 +4,7 @@ using System.Diagnostics;
 
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 /// <summary>A2: the identifiers end up in the event tables' 100-character columns (Xpandables.Events E2a).</summary>
@@ -59,6 +60,16 @@ public sealed class EventContextMiddlewareTests
 
 		Assert.Equal("abc", seen.CorrelationId);
 		Assert.Equal(0, monitor.Subscriptions);
+	}
+
+	[Fact] // A2: the options were init-only, so the documented Configure<EventContextOptions>(…) could not set them
+	public void Options_CanBeConfigured()
+	{
+		ServiceProvider provider = new ServiceCollection()
+			.Configure<EventContextOptions>(options => options.CorrelationIdHeaderName = "X-Correlation-Id")
+			.BuildServiceProvider();
+
+		Assert.Equal("X-Correlation-Id", provider.GetRequiredService<IOptions<EventContextOptions>>().Value.CorrelationIdHeaderName);
 	}
 
 	private static async Task<(CorrelationContext Seen, HttpContext Context)> InvokeAsync(Dictionary<string, string> headers)
