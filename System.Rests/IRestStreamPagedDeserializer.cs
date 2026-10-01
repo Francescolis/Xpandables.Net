@@ -27,11 +27,6 @@ namespace System.Rests;
 public interface IRestStreamPagedDeserializer
 {
 	/// <summary>
-	/// Gets the item type deserialized by this paged stream deserializer.
-	/// </summary>
-	Type ResultType { get; }
-
-	/// <summary>
 	/// Deserializes HTTP content into an async paged stream result.
 	/// </summary>
 	object DeserializeAsAsyncPagedEnumerable(
@@ -47,13 +42,6 @@ public interface IRestStreamPagedDeserializer
 public interface IRestStreamPagedDeserializer<TResult> : IRestStreamPagedDeserializer
 	where TResult : notnull
 {
-	/// <summary>
-	/// Gets the item type deserialized by this paged stream deserializer.
-	/// </summary>
-	new Type ResultType => typeof(TResult);
-
-	Type IRestStreamPagedDeserializer.ResultType => ResultType;
-
 	/// <inheritdoc/>
 	object IRestStreamPagedDeserializer.DeserializeAsAsyncPagedEnumerable(
 		HttpContent content,

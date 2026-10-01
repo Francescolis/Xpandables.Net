@@ -135,8 +135,7 @@ internal class RestRequestDefinition :
 		Scheme = _state.Scheme,
 		ContentType = _state.ContentType,
 		Accept = _state.Accept,
-		DataFormat = _state.DataFormat,
-		BodyFormat = _state.BodyFormat,
+		BodyFormat = BodyFormat.String,
 		Location = ComputeLocation(values)
 	};
 

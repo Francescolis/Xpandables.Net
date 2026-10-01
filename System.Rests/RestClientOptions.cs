@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.Collections.Immutable;
 
+using Microsoft.Extensions.Logging;
+
 namespace System.Rests;
 
 /// <summary>
@@ -84,11 +86,11 @@ public sealed class RestClientOptions
 
     /// <summary>
     /// Gets or sets the severity at which request and response entries are written.
-    /// Default is <see cref="RestLogLevel.Information"/>.
+    /// Default is <see cref="LogLevel.Information"/>.
     /// </summary>
     /// <remarks>Applies to the normal request/response entries only. Failures and timeouts keep their own
     /// severities so that lowering this cannot hide errors.</remarks>
-    public RestLogLevel LogLevel { get; set; } = RestLogLevel.Information;
+    public LogLevel LogLevel { get; set; } = LogLevel.Information;
 
     /// <summary>
     /// Gets or sets whether request bodies are logged.
@@ -112,33 +114,6 @@ public sealed class RestClientOptions
     /// Default is 4096.
     /// </summary>
     public int MaxLoggedBodyLength { get; set; } = 4096;
-}
-
-/// <summary>
-/// Severities available for REST client request and response logging.
-/// </summary>
-public enum RestLogLevel
-{
-    /// <summary>Most detailed messages.</summary>
-    Trace,
-
-    /// <summary>Messages useful when debugging.</summary>
-    Debug,
-
-    /// <summary>Messages that track the general flow of the application.</summary>
-    Information,
-
-    /// <summary>Messages that highlight an abnormal or unexpected event.</summary>
-    Warning,
-
-    /// <summary>Messages that highlight a failure in the current activity.</summary>
-    Error,
-
-    /// <summary>Messages describing an unrecoverable failure.</summary>
-    Critical,
-
-    /// <summary>Writes no messages.</summary>
-    None
 }
 
 /// <summary>

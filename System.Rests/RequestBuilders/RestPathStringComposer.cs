@@ -53,41 +53,10 @@ public sealed class RestPathStringComposer : IRestRequestComposer
             // earlier composer had already applied.
             string basePath = RestComposition.RunningPath(context);
 
-            string path = AddPathString(basePath, pathString);
+            string path = basePath.AddPathString(pathString);
 
             context.Message.RequestUri = new Uri(path, UriKind.RelativeOrAbsolute);
         }
         return ValueTask.CompletedTask;
-    }
-
-    /// <summary>
-    /// Adds path string parameters to the given path.
-    /// </summary>
-    /// <param name="path">The base path.</param>
-    /// <param name="pathString">The path string parameters to add.</param>
-    /// <returns>The path with the added parameters.</returns>
-    public static string AddPathString(
-        string path,
-        IDictionary<string, string> pathString)
-    {
-        ArgumentNullException.ThrowIfNull(path);
-        ArgumentNullException.ThrowIfNull(pathString);
-
-        if (pathString.Count == 0)
-        {
-            return path;
-        }
-
-        foreach (KeyValuePair<string, string> parameter in pathString)
-        {
-            // Values must be percent-encoded. Substituting them raw let a value containing '/',
-            // '?', '#' or ".." rewrite the route rather than fill a segment of it.
-            path = path.Replace(
-                string.Concat("{", parameter.Key, "}"),
-                Uri.EscapeDataString(parameter.Value ?? string.Empty),
-                StringComparison.OrdinalIgnoreCase);
-        }
-
-        return path;
     }
 }

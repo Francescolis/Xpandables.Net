@@ -61,165 +61,165 @@ public static partial class RestRequestBuilder
 
 	/// <summary>Sets the HTTP method to GET and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Get<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Get<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to GET and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Get<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Get<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to POST and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Post<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Post<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to POST and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Post<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Post<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to PUT and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Put<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Put<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to PUT and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Put<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Put<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to DELETE and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Delete<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Delete<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to DELETE and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Delete<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Delete<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to PATCH and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Patch<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Patch<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to PATCH and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Patch<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Patch<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to HEAD and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Head<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Head<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to HEAD and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Head<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Head<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to OPTIONS and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Options<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Options<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to OPTIONS and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Options<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Options<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to TRACE and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Trace<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Trace<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to TRACE and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Trace<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Trace<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Sets the HTTP method to CONNECT and the request URL.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="url">The request URL.</param>
+	/// <param name="path">The request path, relative to the client's base address; it may hold {placeholders}.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Connect<TBuilder>(this TBuilder builder, string url)
+	public static TBuilder Connect<TBuilder>(this TBuilder builder, string path)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.Path = url; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.Path = path; return builder; }
 
 	/// <summary>Sets the HTTP method to CONNECT and provides a factory for the request URL resolved at build time.</summary>
 	/// <param name="builder">The builder instance.</param>
-	/// <param name="urlFactory">A factory delegate that produces the URL from the service provider.</param>
+	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
-	public static TBuilder Connect<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> urlFactory)
+	public static TBuilder Connect<TBuilder>(this TBuilder builder, Func<IServiceProvider, string> pathFactory)
 		where TBuilder : RestRequestBuilderBase
-	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.PathFactory = urlFactory; return builder; }
+	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.PathFactory = pathFactory; return builder; }
 
 	/// <summary>Configures the request with an authentication header value.</summary>
 	/// <param name="builder">The builder instance.</param>

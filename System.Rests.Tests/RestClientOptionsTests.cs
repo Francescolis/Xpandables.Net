@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 using System.Rests;
 
 namespace System.Rests.Tests;
@@ -16,7 +18,7 @@ public sealed class RestClientOptionsTests
         // Defaults to true: the client logged unconditionally before this setting was wired up, so
         // false would have silently turned existing logging off.
         Assert.True(options.EnableLogging);
-        Assert.Equal(RestLogLevel.Information, options.LogLevel);
+        Assert.Equal(LogLevel.Information, options.LogLevel);
 
         // Bodies stay off by default: they routinely carry credentials or personal data, and logging
         // them buffers content that would otherwise stream.
@@ -30,28 +32,16 @@ public sealed class RestClientOptionsTests
     {
         var options = new RestClientOptions
         {
-            LogLevel = RestLogLevel.Debug,
+            LogLevel = LogLevel.Debug,
             LogRequestBody = true,
             LogResponseBody = true,
             MaxLoggedBodyLength = 128
         };
 
-        Assert.Equal(RestLogLevel.Debug, options.LogLevel);
+        Assert.Equal(LogLevel.Debug, options.LogLevel);
         Assert.True(options.LogRequestBody);
         Assert.True(options.LogResponseBody);
         Assert.Equal(128, options.MaxLoggedBodyLength);
-    }
-
-    [Fact]
-    public void RestLogLevel_ShouldHaveAllValues()
-    {
-        Assert.Equal(0, (int)RestLogLevel.Trace);
-        Assert.Equal(1, (int)RestLogLevel.Debug);
-        Assert.Equal(2, (int)RestLogLevel.Information);
-        Assert.Equal(3, (int)RestLogLevel.Warning);
-        Assert.Equal(4, (int)RestLogLevel.Error);
-        Assert.Equal(5, (int)RestLogLevel.Critical);
-        Assert.Equal(6, (int)RestLogLevel.None);
     }
 
     [Fact]

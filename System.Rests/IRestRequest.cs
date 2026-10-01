@@ -42,7 +42,6 @@ public interface IRestRequest
 /// Represents the result of a REST request operation.
 /// </summary>
 /// <remarks>This interface extends <see cref="IRestRequest"/>, providing additional context or result information for REST request processing.</remarks>
-[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
 public interface IRestRequestResult : IRestRequest
 {
 	/// <summary>
@@ -77,7 +76,7 @@ public interface IRestRequestResult<TResult> : IRestRequestResult
 /// </summary>
 /// <remarks>This interface is intended for advanced scenarios where direct manipulation of the request body
 /// stream is required, such as uploading large files or streaming data.</remarks>
-[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "A request whose response is streamed; the name describes the request, not a Stream subtype.")]
 public interface IRestRequestStream : IRestRequest
 {
 	/// <summary>
@@ -94,7 +93,7 @@ public interface IRestRequestStream : IRestRequest
 /// Represents a strongly typed REST request stream that produces results of a specified type.
 /// </summary>
 /// <typeparam name="TResult">The type of the result produced by the request stream. Must be a non-nullable type.</typeparam>
-[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "A request whose response is streamed; the name describes the request, not a Stream subtype.")]
 public interface IRestRequestStream<TResult> : IRestRequestStream
 	where TResult : notnull
 {
@@ -114,7 +113,6 @@ public interface IRestRequestStream<TResult> : IRestRequestStream
 /// </summary>
 /// <remarks>This interface extends <see cref="IRestRequest"/> to provide support for paged streaming scenarios, such as iterating over large result sets
 /// that are returned in multiple pages from a REST API.</remarks>
-[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
 public interface IRestRequestStreamPaged : IRestRequest
 {
 	/// <summary>

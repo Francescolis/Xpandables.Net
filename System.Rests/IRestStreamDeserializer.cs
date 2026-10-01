@@ -27,11 +27,6 @@ namespace System.Rests;
 public interface IRestStreamDeserializer
 {
 	/// <summary>
-	/// Gets the item type deserialized by this stream deserializer.
-	/// </summary>
-	Type ResultType { get; }
-
-	/// <summary>
 	/// Deserializes HTTP content into an async stream result.
 	/// </summary>
 	object DeserializeAsAsyncEnumerable(
@@ -47,13 +42,6 @@ public interface IRestStreamDeserializer
 public interface IRestStreamDeserializer<TResult> : IRestStreamDeserializer
 	where TResult : notnull
 {
-	/// <summary>
-	/// Gets the item type deserialized by this stream deserializer.
-	/// </summary>
-	new Type ResultType => typeof(TResult);
-
-	Type IRestStreamDeserializer.ResultType => ResultType;
-
 	/// <inheritdoc/>
 	object IRestStreamDeserializer.DeserializeAsAsyncEnumerable(
 		HttpContent content,

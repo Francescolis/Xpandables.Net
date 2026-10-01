@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http.Headers;
+using System.Net.Mime;
 
 using static System.Rests.RestSettings;
 
@@ -26,13 +27,13 @@ namespace System.Rests;
 /// authorization requirements.
 /// </summary>
 /// <remarks>Apply this attribute to a class or struct to define how it should be mapped to a RESTful endpoint.
-/// The attribute allows configuration of the request path, HTTP method, data and body formats, content types, and
+/// The attribute allows configuration of the request path, HTTP method, body format, content types, and
 /// security settings. When the IsSecured property is set to <see langword="true"/>, the request will include an
 /// authorization header using the specified scheme. This attribute is typically used in conjunction with a REST client
 /// or framework that interprets these settings to construct and send HTTP requests. Immutable: the generated builder
 /// returns one shared instance per request type.</remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = true)]
-[SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "<Pending>")]
+[SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "The base of RestGet/RestPost/... and of the attributes IRestAttributeBuilder implementations return; it cannot be sealed.")]
 public class RestAttribute : Attribute
 {
     /// <summary>
@@ -53,12 +54,6 @@ public class RestAttribute : Attribute
     public Method Method { get; init; } = Method.POST;
 
     /// <summary>
-    /// Gets or sets the format of the data.
-    /// The default value is <see cref="DataFormat.Json" />.
-    /// </summary>
-    public DataFormat DataFormat { get; init; } = DataFormat.Json;
-
-    /// <summary>
     /// Gets or sets the body format for data.
     /// The default value is <see cref="BodyFormat.String" />.
     /// </summary>
@@ -66,15 +61,15 @@ public class RestAttribute : Attribute
 
     /// <summary>
     /// Gets or sets the content type.
-    /// The default value is <see cref="ContentType.Json" />.
+    /// The default value is <c>application/json</c>.
     /// </summary>
-    public string ContentType { get; init; } = RestSettings.ContentType.Json;
+    public string ContentType { get; init; } = MediaTypeNames.Application.Json;
 
     /// <summary>
     /// Gets or sets the accept content.
-    /// The default value is <see cref="ContentType.Json" />.
+    /// The default value is <c>application/json</c>.
     /// </summary>
-    public string Accept { get; init; } = RestSettings.ContentType.Json;
+    public string Accept { get; init; } = MediaTypeNames.Application.Json;
 
     /// <summary>
     /// Gets the value indicating whether the request needs authorization.
@@ -194,7 +189,7 @@ public sealed class RestPatchAttribute : RestAttribute
         Path = path;
         Method = Method.PATCH;
         IsSecured = true;
-        ContentType = RestSettings.ContentType.JsonPatch;
+        ContentType = MediaTypeNames.Application.JsonPatch;
     }
 }
 

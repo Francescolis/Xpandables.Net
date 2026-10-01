@@ -15,6 +15,7 @@ public sealed class NoReflectionTests
 	[InlineData("GetInterfaces()")]
 	[InlineData("Assembly.GetCallingAssembly")]
 	[InlineData("[Obsolete")]
+	[InlineData("Justification = \"<Pending>\"")]
 	public void LibrarySources_DoNotContain(string token)
 	{
 		string library = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "System.Rests"));

@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.Immutable;
+using System.Net.Mime;
 using System.Diagnostics.CodeAnalysis;
 
 namespace System.Rests;
@@ -136,7 +136,7 @@ public static class RestSettings
 	/// <summary>
 	/// Represents the format of the body content in an HTTP request.
 	/// </summary>
-	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "<Pending>")]
+	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "String names the body format (a string body); the member is public API.")]
 	public enum BodyFormat
 	{
 		/// <summary>
@@ -174,187 +174,26 @@ public static class RestSettings
 	}
 
 	/// <summary>
-	/// Represents the data format used in HTTP requests and responses.
+	/// Media types that <see cref="MediaTypeNames"/> does not provide, and the accept lists.
 	/// </summary>
-	public enum DataFormat
-	{
-		/// <summary>
-		/// Uses for the JSON format.
-		/// </summary>
-		Json,
-
-		/// <summary>
-		/// Uses for XML format.
-		/// </summary>
-		Xml,
-
-		/// <summary>
-		/// Uses for Pdf format.
-		/// </summary>
-		Pdf,
-
-		/// <summary>
-		/// Uses for Jpeg format.
-		/// </summary>
-		Jpeg,
-
-		/// <summary>
-		/// Uses for Png format.
-		/// </summary>
-		Png,
-
-		/// <summary>
-		/// Uses for Text format.
-		/// </summary>
-		Text,
-
-		/// <summary>
-		/// Uses for Multi part format.
-		/// </summary>
-		Multipart,
-
-		/// <summary>
-		/// No specified format.
-		/// </summary>
-		None
-	}
-
-	/// <summary>
-	/// Provides constants for HTTP content types.
-	/// </summary>
-	/// <remarks>You can also use the MediaTypeNames class of the System.Net.Mime namespace.</remarks>
-	[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
+	/// <remarks>Use <see cref="MediaTypeNames"/> for the others (<c>application/json</c>, <c>application/json-patch+json</c>,
+	/// <c>text/plain</c>...): this class used to repeat twenty of them.</remarks>
 	public static class ContentType
 	{
 		/// <summary>
-		/// Represents the JSON content type.
+		/// Represents the APNG image content type.
 		/// </summary>
-		public const string Json = "application/json";
-
-		/// <summary>  
-		/// Represents the JSON Patch content type.  
-		/// </summary>  
-		public const string JsonPatch = "application/json-patch+json";
-
-		/// <summary>  
-		/// Represents the JSON problem content type.  
-		/// </summary>  
-		public const string JsonProblem = "application/problem+json";
-
-		/// <summary>
-		/// Represents the XML content type.
-		/// </summary>
-		public const string Xml = "application/xml";
-
-		/// <summary>
-		/// Represents the JPEG content type.
-		/// </summary>
-		public const string Jpeg = "image/jpeg";
-
-		/// <summary>  
-		/// Represents the PNG content type.  
-		/// </summary>  
-		public const string Png = "image/png";
-
-		/// <summary>  
-		/// Represents the APNG content type.  
-		/// </summary>  
 		public const string Apng = "image/apng";
-
-		/// <summary>
-		/// Represents the GIF content type.
-		/// </summary>
-		public const string Gif = "image/gif";
-
-		/// <summary>
-		/// Represents the SVG content type.
-		/// </summary>
-		public const string Svg = "image/svg+xml";
-
-		/// <summary>
-		/// Represents the WebP content type.
-		/// </summary>
-		public const string Webp = "image/webp";
-
-		/// <summary>
-		/// Represents the PDF content type.
-		/// </summary>
-		public const string Pdf = "application/pdf";
-
-		/// <summary>
-		/// Represents the ZIP content type.
-		/// </summary>
-		public const string Zip = "application/zip";
-
-		/// <summary>
-		/// Represents the plain text content type.
-		/// </summary>
-		public const string TextPlain = "text/plain";
-
-		/// <summary>
-		/// Represents the HTML content type.
-		/// </summary>
-		public const string TextHtml = "text/html";
-
-		/// <summary>
-		/// Represents the XML content type.
-		/// </summary>
-		public const string TextXml = "text/xml";
-
-		/// <summary>
-		/// Represents the CSS content type.
-		/// </summary>
-		public const string TextCss = "text/css";
-
-		/// <summary>
-		/// Represents the JavaScript content type.
-		/// </summary>
-		public const string TextJavascript = "text/javascript";
-
-		/// <summary>  
-		/// Represents the multipart/byteranges content type.  
-		/// </summary>  
-		public const string MultipartByteRanges = "multipart/byteranges";
-
-		/// <summary>
-		/// Represents the multipart/form-data content type.
-		/// </summary>
-		public const string MultipartFormData = "multipart/form-data";
-
-		/// <summary>
-		/// Represents the form URL encoded content type.
-		/// </summary>
-		public const string FormUrlEncoded = "application/x-www-form-urlencoded";
-
-		/// <summary>
-		/// Represents the octet-stream content type.
-		/// </summary>
-		public const string OctetStream = "application/octet-stream";
-
-		/// <summary>
-		/// Represents collection of content types from <see cref="DataFormat"/>.
-		/// </summary>
-		public static readonly ImmutableDictionary<DataFormat, string>
-			DataFormats = new Dictionary<DataFormat, string>()
-		{
-			{ DataFormat.Xml, Xml },
-			{ DataFormat.Json, Json },
-			{ DataFormat.Jpeg, Jpeg },
-			{ DataFormat.Multipart, MultipartFormData },
-			{ DataFormat.Pdf, Pdf },
-			{ DataFormat.Png, Png },
-			{ DataFormat.Text, TextPlain }
-		}.ToImmutableDictionary();
 
 		/// <summary>
 		/// Represents the JSON accept headers.
 		/// </summary>
 		public static readonly string[] JsonHeader =
 		[
-			Json,
+			MediaTypeNames.Application.Json,
 			"text/json",
 			"text/x-json",
-			TextJavascript,
+			MediaTypeNames.Text.JavaScript,
 			"*+json"
 		];
 
@@ -363,150 +202,40 @@ public static class RestSettings
 		/// </summary>
 		public static readonly string[] XmlHeader =
 		[
-			Xml,
-			TextXml,
+			MediaTypeNames.Application.Xml,
+			MediaTypeNames.Text.Xml,
 			"*+xml",
 			"*"
 		];
 	}
 
 	/// <summary>
-	/// Provides constants for HTTP operations used in PATCH requests.
+	/// The operations of a JSON Patch document (RFC 6902); <see cref="Patch"/> builds them and documents each one.
 	/// </summary>
-	[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
 	public static class Operation
 	{
-		/// <summary>
-		/// The <see cref="Add"/> operation performs one of the following 
-		/// functions, depending upon what the target location references:
-		/// <list type="number">
-		///     <item>If path points to an array element: inserts new element 
-		///     before the one specified by path.</item>
-		///     <item>If path points to a property: sets the property value.</item>
-		///     <item>If path points to a nonexistent location:
-		///         <list type="bullet">
-		///             <item>If the resource to patch is a dynamic object: 
-		///                 adds a property.</item>
-		///             <item>If the resource to patch is a static object: 
-		///                 the request fails.</item>
-		///         </list>
-		///     </item>
-		/// </list>
-		/// <example>
-		/// For example:
-		/// <code> { "op": "add", "path": "/a/b/c", "value": [ "foo", "bar" ] }</code>
-		/// </example>
-		/// </summary>
+		/// <summary>The <c>add</c> operation (RFC 6902 section 4.1); see <see cref="Patch.Add(string, object)"/>.</summary>
 		public const string Add = "add";
 
-		/// <summary>
-		/// The <see cref="Remove"/> operation removes the value at the target 
-		/// location :
-		/// <list type="number">
-		///     <item>If path points to an array element: removes the element.</item>
-		///     <item>If path points to a property:</item>
-		///     <list type="bullet">
-		///         <item>If resource to patch is a dynamic object: removes 
-		///             the property.</item>
-		///         <item>If resource to patch is a static object:
-		///             <list type="number">
-		///                 <item>If the property is nullable: sets it to null.
-		///                     </item>
-		///                 <item>If the property is non-nullable, sets it to 
-		///                     default{T}.</item>
-		///             </list>
-		///         </item>
-		///     </list>
-		/// </list>
-		/// <example>
-		/// For example:
-		/// <code> { "op": "remove", "path": "/a/b/c" }</code>
-		/// </example>
-		/// </summary>
+		/// <summary>The <c>remove</c> operation (RFC 6902 section 4.2); see <see cref="Patch.Remove(string)"/>.</summary>
 		public const string Remove = "remove";
 
-		/// <summary>
-		/// The <see cref="Replace"/> operation replaces the value at the target
-		/// location with a new value. The operation object MUST contain a 
-		/// "value" member whose content specifies the replacement value.
-		/// <para>This operation is functionally the same as a remove followed 
-		/// by an add.</para>
-		/// <para></para>
-		/// <example>
-		/// For example:
-		/// <code> { "op": "replace", "path": "/a/b/c", "value": 42 }</code>
-		/// </example>
-		/// </summary>
-		/// <remarks>The target location MUST exist for the operation to 
-		/// be successful.</remarks>
+		/// <summary>The <c>replace</c> operation (RFC 6902 section 4.3); see <see cref="Patch.Replace(string, object)"/>.</summary>
 		public const string Replace = "replace";
 
-		/// <summary>
-		/// The <see cref="Move"/> operation removes the value at a specified 
-		/// location and adds it to the target location.
-		/// <list type="number">
-		///     <item>If path points to an array element: copies from element 
-		///     to location of path element, then runs a remove operation on 
-		///     the from element.</item>
-		///     <item>If path points to a property: copies value of from 
-		///     property to path property, then runs a remove operation on the 
-		///     from property.</item>
-		///     <item>If path points to a nonexistent property:
-		///         <list type="bullet">
-		///             <item>If the resource to patch is a static object: 
-		///                 the request fails.</item>
-		///             <item>If the resource to patch is a dynamic object: 
-		///                 copies from property to location indicated by path,
-		/// then runs a remove operation on the from property.</item>
-		///         </list>
-		///     </item>
-		/// </list>
-		/// <para></para>
-		/// <example>
-		/// For example:
-		/// <code> { "op": "move", "from": "/a/b/c", "path": "/a/b/d" }</code>
-		/// </example>
-		/// </summary>
+		/// <summary>The <c>move</c> operation (RFC 6902 section 4.4); see <see cref="Patch.Move(string, string)"/>.</summary>
 		public const string Move = "move";
 
-		/// <summary>
-		/// The <see cref="Copy"/> operation copies the value at a specified 
-		/// location to the target location. The operation object MUST contain 
-		/// a "from" member, which is a string containing a JSON Pointer value
-		/// that references the location in the target document to copy the 
-		/// value from.
-		/// <para></para>
-		/// <example>
-		/// For example:
-		/// <code> { "op": "copy", "from": "/a/b/c", "path": "/a/b/e" }</code>
-		/// </example>
-		/// </summary>
-		/// <remarks>This operation is functionally the same as a move operation
-		/// without the final remove step.</remarks>
+		/// <summary>The <c>copy</c> operation (RFC 6902 section 4.5); see <see cref="Patch.Copy(string, string)"/>.</summary>
 		public const string Copy = "copy";
 
-		/// <summary>
-		///  The <see cref="Test"/> operation tests that a value at the target 
-		///  location is equal to a specified value.
-		///  <para>If the value at the location indicated by path is different 
-		///  from the value provided in value, the request fails. In that case, 
-		///  the whole PATCH request fails even if all other operations in the 
-		///  patch document would otherwise succeed.</para>
-		/// <para></para>
-		/// <example>
-		/// For example:
-		/// <code>  { "op": "test", "path": "/a/b/c", "value": "foo" }</code>
-		/// </example>
-		/// </summary>
-		/// <remarks>The test operation is commonly used to prevent an update 
-		/// when there's a concurrency conflict.</remarks>
+		/// <summary>The <c>test</c> operation (RFC 6902 section 4.6); see <see cref="Patch.Test(string, object)"/>.</summary>
 		public const string Test = "test";
 	}
 
 	/// <summary>
 	/// A helper used to build patch operations.
 	/// </summary>
-	[SuppressMessage("Design", "CA1034:Nested types should not be visible", Justification = "<Pending>")]
 	public static class Patch
 	{
 		/// <summary>

@@ -1,4 +1,5 @@
-﻿using System.Rests;
+﻿using System.Net.Mime;
+using System.Rests;
 
 namespace System.Rests.Tests;
 
@@ -49,60 +50,16 @@ public sealed class RestSettingsTests
     }
 
     [Fact]
-    public void DataFormat_ShouldHaveAllValues()
-    {
-        Assert.Equal(0, (int)RestSettings.DataFormat.Json);
-        Assert.Equal(1, (int)RestSettings.DataFormat.Xml);
-        Assert.Equal(2, (int)RestSettings.DataFormat.Pdf);
-        Assert.Equal(3, (int)RestSettings.DataFormat.Jpeg);
-        Assert.Equal(4, (int)RestSettings.DataFormat.Png);
-        Assert.Equal(5, (int)RestSettings.DataFormat.Text);
-        Assert.Equal(6, (int)RestSettings.DataFormat.Multipart);
-        Assert.Equal(7, (int)RestSettings.DataFormat.None);
-    }
-
-    [Fact]
     public void ContentType_Constants_ShouldBeCorrect()
     {
-        Assert.Equal("application/json", RestSettings.ContentType.Json);
-        Assert.Equal("application/json-patch+json", RestSettings.ContentType.JsonPatch);
-        Assert.Equal("application/problem+json", RestSettings.ContentType.JsonProblem);
-        Assert.Equal("application/xml", RestSettings.ContentType.Xml);
-        Assert.Equal("image/jpeg", RestSettings.ContentType.Jpeg);
-        Assert.Equal("image/png", RestSettings.ContentType.Png);
+        // R2: the media types System.Net.Mime.MediaTypeNames provides are no longer repeated here.
         Assert.Equal("image/apng", RestSettings.ContentType.Apng);
-        Assert.Equal("image/gif", RestSettings.ContentType.Gif);
-        Assert.Equal("image/svg+xml", RestSettings.ContentType.Svg);
-        Assert.Equal("image/webp", RestSettings.ContentType.Webp);
-        Assert.Equal("application/pdf", RestSettings.ContentType.Pdf);
-        Assert.Equal("application/zip", RestSettings.ContentType.Zip);
-        Assert.Equal("text/plain", RestSettings.ContentType.TextPlain);
-        Assert.Equal("text/html", RestSettings.ContentType.TextHtml);
-        Assert.Equal("text/xml", RestSettings.ContentType.TextXml);
-        Assert.Equal("text/css", RestSettings.ContentType.TextCss);
-        Assert.Equal("text/javascript", RestSettings.ContentType.TextJavascript);
-        Assert.Equal("multipart/byteranges", RestSettings.ContentType.MultipartByteRanges);
-        Assert.Equal("multipart/form-data", RestSettings.ContentType.MultipartFormData);
-        Assert.Equal("application/x-www-form-urlencoded", RestSettings.ContentType.FormUrlEncoded);
-        Assert.Equal("application/octet-stream", RestSettings.ContentType.OctetStream);
-    }
-
-    [Fact]
-    public void ContentType_DataFormats_ShouldMapCorrectly()
-    {
-        Assert.Equal(RestSettings.ContentType.Xml, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Xml]);
-        Assert.Equal(RestSettings.ContentType.Json, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Json]);
-        Assert.Equal(RestSettings.ContentType.Jpeg, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Jpeg]);
-        Assert.Equal(RestSettings.ContentType.MultipartFormData, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Multipart]);
-        Assert.Equal(RestSettings.ContentType.Pdf, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Pdf]);
-        Assert.Equal(RestSettings.ContentType.Png, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Png]);
-        Assert.Equal(RestSettings.ContentType.TextPlain, RestSettings.ContentType.DataFormats[RestSettings.DataFormat.Text]);
     }
 
     [Fact]
     public void ContentType_JsonHeader_ShouldContainExpectedValues()
     {
-        Assert.Contains(RestSettings.ContentType.Json, RestSettings.ContentType.JsonHeader);
+        Assert.Contains(MediaTypeNames.Application.Json, RestSettings.ContentType.JsonHeader);
         Assert.Contains("text/json", RestSettings.ContentType.JsonHeader);
         Assert.Contains("text/x-json", RestSettings.ContentType.JsonHeader);
         Assert.Contains("text/javascript", RestSettings.ContentType.JsonHeader);
@@ -112,7 +69,7 @@ public sealed class RestSettingsTests
     [Fact]
     public void ContentType_XmlHeader_ShouldContainExpectedValues()
     {
-        Assert.Contains(RestSettings.ContentType.Xml, RestSettings.ContentType.XmlHeader);
+        Assert.Contains(MediaTypeNames.Application.Xml, RestSettings.ContentType.XmlHeader);
         Assert.Contains("text/xml", RestSettings.ContentType.XmlHeader);
         Assert.Contains("*+xml", RestSettings.ContentType.XmlHeader);
         Assert.Contains("*", RestSettings.ContentType.XmlHeader);

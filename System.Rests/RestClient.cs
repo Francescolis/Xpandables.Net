@@ -120,7 +120,7 @@ public partial class RestClient(
 				};
 			}
 
-			LogLevel logLevel = ToLogLevel(_options.LogLevel);
+			LogLevel logLevel = _options.LogLevel;
 
 			LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
 				restRequest.HttpRequestMessage.RequestUri, request.Name);
@@ -282,20 +282,6 @@ public partial class RestClient(
 		Polly.Timeout.TimeoutRejectedException => HttpStatusCode.GatewayTimeout,
 		Polly.CircuitBreaker.BrokenCircuitException => HttpStatusCode.ServiceUnavailable,
 		_ => exception.GetHttpStatusCode()
-	};
-
-	/// <summary>
-	/// Maps the configured <see cref="RestLogLevel"/> onto the logging framework's level.
-	/// </summary>
-	private static LogLevel ToLogLevel(RestLogLevel level) => level switch
-	{
-		RestLogLevel.Trace => LogLevel.Trace,
-		RestLogLevel.Debug => LogLevel.Debug,
-		RestLogLevel.Information => LogLevel.Information,
-		RestLogLevel.Warning => LogLevel.Warning,
-		RestLogLevel.Error => LogLevel.Error,
-		RestLogLevel.Critical => LogLevel.Critical,
-		_ => LogLevel.None
 	};
 
 	/// <summary>

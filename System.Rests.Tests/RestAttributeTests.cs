@@ -1,3 +1,4 @@
+using System.Net.Mime;
 using System.Rests;
 
 namespace System.Rests.Tests;
@@ -94,10 +95,9 @@ public sealed class RestAttributeTests
         Assert.Equal("/", attribute.Path);
         Assert.Equal(RestSettings.Location.Body, attribute.Location);
         Assert.Equal(RestSettings.Method.POST, attribute.Method);
-        Assert.Equal(RestSettings.DataFormat.Json, attribute.DataFormat);
         Assert.Equal(RestSettings.BodyFormat.String, attribute.BodyFormat);
-        Assert.Equal(RestSettings.ContentType.Json, attribute.ContentType);
-        Assert.Equal(RestSettings.ContentType.Json, attribute.Accept);
+        Assert.Equal(MediaTypeNames.Application.Json, attribute.ContentType);
+        Assert.Equal(MediaTypeNames.Application.Json, attribute.Accept);
         Assert.False(attribute.IsSecured);
         Assert.Equal("Bearer", attribute.Scheme);
     }
@@ -109,20 +109,18 @@ public sealed class RestAttributeTests
         {
             Path = "/custom",
             Location = RestSettings.Location.Query | RestSettings.Location.Header,
-            DataFormat = RestSettings.DataFormat.Xml,
             BodyFormat = RestSettings.BodyFormat.ByteArray,
-            ContentType = RestSettings.ContentType.Xml,
-            Accept = RestSettings.ContentType.Xml,
+            ContentType = MediaTypeNames.Application.Xml,
+            Accept = MediaTypeNames.Application.Xml,
             IsSecured = true,
             Scheme = "Custom"
         };
 
         Assert.Equal("/custom", attribute.Path);
         Assert.Equal(RestSettings.Location.Query | RestSettings.Location.Header, attribute.Location);
-        Assert.Equal(RestSettings.DataFormat.Xml, attribute.DataFormat);
         Assert.Equal(RestSettings.BodyFormat.ByteArray, attribute.BodyFormat);
-        Assert.Equal(RestSettings.ContentType.Xml, attribute.ContentType);
-        Assert.Equal(RestSettings.ContentType.Xml, attribute.Accept);
+        Assert.Equal(MediaTypeNames.Application.Xml, attribute.ContentType);
+        Assert.Equal(MediaTypeNames.Application.Xml, attribute.Accept);
         Assert.True(attribute.IsSecured);
         Assert.Equal("Custom", attribute.Scheme);
     }

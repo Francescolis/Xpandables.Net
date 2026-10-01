@@ -16,6 +16,7 @@
  ********************************************************************************/
 using System.Collections;
 using System.Net.Http.Headers;
+using System.Net.Mime;
 
 namespace System.Rests.RequestBuilders;
 
@@ -33,10 +34,8 @@ internal sealed class RestBuilderState
 	internal Dictionary<string, string?>? QueryParameters { get; set; }
 	internal IDictionary<string, object?>? Cookies { get; set; }
 	internal object? Body { get; set; }
-	internal RestSettings.BodyFormat BodyFormat { get; set; } = RestSettings.BodyFormat.String;
-	internal RestSettings.DataFormat DataFormat { get; set; } = RestSettings.DataFormat.Json;
-	internal string ContentType { get; set; } = RestSettings.ContentType.Json;
-	internal string Accept { get; set; } = RestSettings.ContentType.Json;
+	internal string ContentType { get; set; } = MediaTypeNames.Application.Json;
+	internal string Accept { get; set; } = MediaTypeNames.Application.Json;
 	internal bool IsSecured { get; set; }
 	internal string Scheme { get; set; } = "Bearer";
 
@@ -63,8 +62,6 @@ internal sealed class RestBuilderState
 		QueryParameters = QueryParameters is null ? null : new Dictionary<string, string?>(QueryParameters, QueryParameters.Comparer),
 		Cookies = Cookies is null ? null : new Dictionary<string, object?>(Cookies),
 		Body = Body,
-		BodyFormat = BodyFormat,
-		DataFormat = DataFormat,
 		ContentType = ContentType,
 		Accept = Accept,
 		IsSecured = IsSecured,
