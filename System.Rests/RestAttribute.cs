@@ -181,7 +181,7 @@ public sealed class RestDeleteAttribute : RestAttribute
 /// </summary>
 /// <remarks>Apply this attribute to a controller method to indicate that it should respond to HTTP PATCH requests
 /// at the specified URI path. This attribute is typically used in web frameworks that support attribute-based routing
-/// for REST APIs.</remarks>
+/// for REST APIs. Its content type is <c>application/json-patch+json</c> (RFC 6902).</remarks>
 public sealed class RestPatchAttribute : RestAttribute
 {
     /// <summary>
@@ -193,6 +193,7 @@ public sealed class RestPatchAttribute : RestAttribute
         Path = path;
         Method = Method.PATCH;
         IsSecured = true;
+        ContentType = RestSettings.ContentType.JsonPatch;
     }
 }
 

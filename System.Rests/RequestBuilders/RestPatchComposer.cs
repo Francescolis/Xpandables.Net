@@ -14,56 +14,27 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 
 using static System.Rests.RestSettings;
 
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the HTTP request body for a PATCH operation based on the provided context. It serializes patch operations
-/// into a StringContent.
+/// Composes the JSON Patch (RFC 6902) body of a PATCH request from <see cref="IRestPatch.PatchOperations"/>.
 /// </summary>
-public sealed class RestPatchComposer : IRestRequestComposer
+/// <remarks>The operations are written with <see cref="Utf8JsonWriter"/>: <c>op</c>, <c>from</c> and <c>path</c> as
+/// strings, <c>value</c> as JSON - primitives directly, any other type through the metadata the application registers
+/// (<see cref="IJsonSerializerContext"/>), as for bodies. Values used to go through a context that only knew
+/// <see cref="string"/>, so an <see cref="int"/>, a <see cref="bool"/> or an array failed the request.
+/// <see cref="IPatchOperation"/> exposes no serializable members; <c>GetOperation()</c> reaches the
+/// <see cref="PatchOperation"/> that carries them.</remarks>
+/// <param name="jsonSerializerContext">The metadata for operation values that are not primitives.</param>
+public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
 	/// <inheritdoc/>
 	public int Order => 100;
-
-	/// <summary>
-	/// Metadata for the patch document, taken straight from this library's own source-generated context.
-	/// </summary>
-	/// <remarks>
-	/// <para>Composing a PATCH used to append <c>PatchOperationJsonContext.Default</c> to the caller's
-	/// <see cref="JsonSerializerOptions.TypeInfoResolverChain"/> on first use, guarded by a static flag. That was
-	/// wrong in four separate ways, and only the first is about AOT:</para>
-	/// <list type="bullet">
-	/// <item><description>mutating <see cref="JsonSerializerOptions"/> throws once the instance is frozen, which
-	/// happens the first time anything serializes with it — so a PATCH issued after any other request failed;</description></item>
-	/// <item><description>the flag was <see langword="static"/>, so a second container never received the resolver
-	/// and its PATCH requests failed to resolve the operation type;</description></item>
-	/// <item><description>the flag was read outside the lock without being volatile;</description></item>
-	/// <item><description>it mutated state the caller owns, as a side effect of sending a request.</description></item>
-	/// </list>
-	/// <para>None of it was necessary: the collection type is already declared on the context, so the metadata can
-	/// be read directly and the caller's options left untouched.</para>
-	/// </remarks>
-	/// <remarks>
-	/// <para>The metadata is for <c>Collection&lt;PatchOperation&gt;</c>, not <c>Collection&lt;IPatchOperation&gt;</c>.
-	/// <see cref="IPatchOperation"/> declares no serializable members — only an internal <c>GetOperation()</c> — so
-	/// serializing the collection through the interface emitted <c>[{},{}]</c>: every PATCH request went out with
-	/// its operations erased. The concrete <see cref="PatchOperation"/> carries the <c>op</c>, <c>path</c>,
-	/// <c>from</c> and <c>value</c> members that RFC 6902 requires, and <c>GetOperation()</c> exists precisely to
-	/// reach it.</para>
-	/// </remarks>
-	private static readonly JsonTypeInfo<Collection<PatchOperation>> s_patchOperationsTypeInfo =
-		(JsonTypeInfo<Collection<PatchOperation>>)(PatchOperationJsonContext.Default
-			.GetTypeInfo(typeof(Collection<PatchOperation>))
-			?? throw new InvalidOperationException(
-				$"'{nameof(PatchOperationJsonContext)}' does not declare '{typeof(Collection<PatchOperation>)}'."));
 
 	/// <inheritdoc/>
 	public bool CanCompose(RestRequestContext context)
@@ -71,12 +42,12 @@ public sealed class RestPatchComposer : IRestRequestComposer
 		ArgumentNullException.ThrowIfNull(context);
 		return context.Request is IRestPatch
 			&& (context.Attribute.Location & Location.Body) == Location.Body
-			&& context.Attribute.BodyFormat == BodyFormat.String
-			&& context.Request is IRestPatch;
+			&& context.Attribute.BodyFormat == BodyFormat.String;
 	}
 
 	/// <inheritdoc/>
-	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "Ownership of the content passes to the HttpRequestMessage or to the MultipartFormDataContent, which disposes it with the message.")]
 	public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);
@@ -84,18 +55,58 @@ public sealed class RestPatchComposer : IRestRequestComposer
 
 		RestComposition.EnsureCanCompose(this, context);
 
-		Collection<PatchOperation> operations = [];
-		foreach (IPatchOperation operation in ((IRestPatch)context.Request).PatchOperations)
+		using var body = new MemoryStream();
+		using (var writer = new Utf8JsonWriter(body))
 		{
-			operations.Add(operation.GetOperation());
+			writer.WriteStartArray();
+			foreach (IPatchOperation item in ((IRestPatch)context.Request).PatchOperations)
+			{
+				PatchOperation operation = item.GetOperation();
+				writer.WriteStartObject();
+				writer.WriteString("op"u8, operation.Op);
+				if (operation.From is not null)
+				{
+					writer.WriteString("from"u8, operation.From);
+				}
+
+				writer.WriteString("path"u8, operation.Path);
+				if (operation.Value is { } value)
+				{
+					writer.WritePropertyName("value"u8);
+					WriteValue(writer, value);
+				}
+
+				writer.WriteEndObject();
+			}
+
+			writer.WriteEndArray();
 		}
 
-		StringContent content = new(
-			JsonSerializer.Serialize(operations, s_patchOperationsTypeInfo),
-			Encoding.UTF8,
-			context.Attribute.ContentType);
+		ByteArrayContent content = new(body.ToArray());
+		content.Headers.ContentType = RestComposition.MediaType(context.Attribute.ContentType);
 
 		RestComposition.SetBody(context, content);
 		return ValueTask.CompletedTask;
+	}
+
+	private void WriteValue(Utf8JsonWriter writer, object value)
+	{
+		switch (value)
+		{
+			case string text: writer.WriteStringValue(text); break;
+			case bool flag: writer.WriteBooleanValue(flag); break;
+			case int number: writer.WriteNumberValue(number); break;
+			case long number: writer.WriteNumberValue(number); break;
+			case double number: writer.WriteNumberValue(number); break;
+			case float number: writer.WriteNumberValue(number); break;
+			case decimal number: writer.WriteNumberValue(number); break;
+			case Guid guid: writer.WriteStringValue(guid); break;
+			case DateTime date: writer.WriteStringValue(date); break;
+			case DateTimeOffset date: writer.WriteStringValue(date); break;
+			default:
+				JsonSerializer.Serialize(writer, value,
+					RestJsonMetadata.Resolve(jsonSerializerContext, value.GetType(), "patch operation value"));
+				break;
+		}
 	}
 }

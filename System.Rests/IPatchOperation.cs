@@ -162,5 +162,4 @@ public sealed record PatchOperation : IPatchOperation
 /// and reduce runtime reflection overhead when working with PatchOperation collections.</remarks>
 [JsonSerializable(typeof(Collection<PatchOperation>))]
 [JsonSerializable(typeof(PatchOperation))]
-[JsonSerializable(typeof(Collection<IPatchOperation>))]
 public sealed partial class PatchOperationJsonContext : JsonSerializerContext { }

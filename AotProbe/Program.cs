@@ -474,7 +474,7 @@ internal static class Program
 		Require(stringBody.Contains("first", StringComparison.Ordinal), "rest string body");
 
 		var patchRequest = new ProbePatchRequest();
-		patchRequest.PatchOperations.Add(new PatchOperation("replace", "/name") { Value = "probe" });
+		patchRequest.PatchOperations.Add(new PatchOperation("replace", "/count") { Value = 42 });
 
 		RestRequestContext patchContext = new()
 		{
@@ -484,10 +484,10 @@ internal static class Program
 			IsAborted = false
 		};
 
-		await new RestPatchComposer().ComposeAsync(patchContext).ConfigureAwait(false);
+		await new RestPatchComposer(new ProbeSerializerContext()).ComposeAsync(patchContext).ConfigureAwait(false);
 
 		string patchBody = await patchContext.Message.Content!.ReadAsStringAsync().ConfigureAwait(false);
-		Require(patchBody.Contains("\"op\":\"replace\"", StringComparison.Ordinal), "rest patch body");
+		Require(patchBody.Contains("\"value\":42", StringComparison.Ordinal), "rest patch body");
 
 		// Requests completed by the RestRequestGenerator (partial, [RestGet]) sent through RestClient over a stub handler:
 		// the attribute and the stream deserializer come from generated code, nothing is read by reflection.

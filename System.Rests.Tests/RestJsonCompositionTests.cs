@@ -37,7 +37,7 @@ public sealed class RestJsonCompositionTests
 
         RestRequestContext context = CreatePatchContext();
 
-        await new RestPatchComposer().ComposeAsync(context);
+        await new RestPatchComposer(new BodyJsonContextAdapter()).ComposeAsync(context);
 
         // The composer used to append PatchOperationJsonContext.Default to the caller's resolver chain as a
         // side effect of sending a request. It owns neither the options nor the chain.
@@ -56,7 +56,7 @@ public sealed class RestJsonCompositionTests
 
         RestRequestContext context = CreatePatchContext();
 
-        await new RestPatchComposer().ComposeAsync(context);
+        await new RestPatchComposer(new BodyJsonContextAdapter()).ComposeAsync(context);
 
         Assert.NotNull(context.Message.Content);
     }
@@ -66,7 +66,7 @@ public sealed class RestJsonCompositionTests
     {
         RestRequestContext context = CreatePatchContext();
 
-        await new RestPatchComposer().ComposeAsync(context);
+        await new RestPatchComposer(new BodyJsonContextAdapter()).ComposeAsync(context);
 
         string body = await context.Message.Content!.ReadAsStringAsync();
 
@@ -81,10 +81,10 @@ public sealed class RestJsonCompositionTests
     public async Task PatchComposer_WorksForASecondIndependentInstance()
     {
         // The "already registered" flag was static, so a second container never received the resolver.
-        await new RestPatchComposer().ComposeAsync(CreatePatchContext());
+        await new RestPatchComposer(new BodyJsonContextAdapter()).ComposeAsync(CreatePatchContext());
 
         RestRequestContext second = CreatePatchContext();
-        await new RestPatchComposer().ComposeAsync(second);
+        await new RestPatchComposer(new BodyJsonContextAdapter()).ComposeAsync(second);
 
         Assert.NotNull(second.Message.Content);
     }

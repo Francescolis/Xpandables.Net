@@ -111,5 +111,6 @@ public sealed partial class RowsRequest : IRestRequestStream<Row>, IRestPathStri
 public sealed record Row(int Id);
 
 [JsonSerializable(typeof(Row))]
+[JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(RestReviewFindingsTests.Shared))]
 internal sealed partial class RestClientTestsJsonContext : JsonSerializerContext;
