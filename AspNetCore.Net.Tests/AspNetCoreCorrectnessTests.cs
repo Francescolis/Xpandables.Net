@@ -32,9 +32,19 @@ public sealed class AspNetCoreCorrectnessTests
 			new FixedValidator([new ValidationResult("Start must precede End.")]));
 
 		Assert.False(endpointRan);
-		_ = await ExecuteAsync(outcome, context);
+		string body = await ExecuteAsync(outcome, context);
 		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
-		// The message itself needs System.Net to keep member-less validation errors (ObjectLevelKey): A2 backlog.
+		Assert.Contains("\"$\":[\"Start must precede End.\"]", body, StringComparison.Ordinal);
+	}
+
+	[Fact] // archive e118430e
+	public void ValidationResultWithoutMembers_IsKeptInTheErrors()
+	{
+		Result result = new[] { new ValidationResult("Start must precede End.") }.ToResult();
+
+		System.Collections.ElementEntry entry = Assert.Single(result.Errors);
+		Assert.Equal(System.Collections.ValidationResultExtensions.ObjectLevelKey, entry.Key);
+		Assert.Equal("Start must precede End.", entry.Values.ToString());
 	}
 
 	[Fact]

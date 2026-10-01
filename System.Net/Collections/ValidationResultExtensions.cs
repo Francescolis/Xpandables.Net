@@ -28,24 +28,16 @@ public static class ValidationResultExtensions
 	/// Creates an <see cref="ElementCollection"/> containing entries for each member name associated with the
 	/// current validation result error.
 	/// </summary>
-	/// <remarks>Member names that are null, empty, or consist only of whitespace are excluded from
-	/// the returned collection.</remarks>
-	/// <returns>An <see cref="ElementCollection"/> containing one entry for each non-empty member name with the associated
-	/// error message. Returns an empty collection if there are no member names or the error
-	/// message is null.</returns>
+	/// <remarks>An error that names no member (an <see cref="IValidatableObject"/> rule across several
+	/// properties, for instance) is kept under <see cref="ObjectLevelKey"/>; it used to be dropped.</remarks>
+	/// <returns>An <see cref="ElementCollection"/> containing one entry for each member name with the associated
+	/// error message, or one entry under <see cref="ObjectLevelKey"/> when no member is named. Returns an empty
+	/// collection if the error message is null.</returns>
 	public static ElementCollection ToElementCollection(this ValidationResult validationResult)
 	{
 		ArgumentNullException.ThrowIfNull(validationResult);
 
-		if (validationResult.ErrorMessage is null || !validationResult.MemberNames.Any())
-		{
-			return [];
-		}
-
-		ElementEntry[] entries = [.. validationResult
-				.MemberNames
-				.Where(s => !string.IsNullOrWhiteSpace(s))
-				.Select(s => new ElementEntry(s, validationResult.ErrorMessage))];
+		ElementEntry[] entries = [.. ToEntries(validationResult)];
 
 		return entries.Length == 0
 			? []
@@ -55,6 +47,7 @@ public static class ValidationResultExtensions
 	/// <summary>
 	/// Converts a sequence of <see cref="ValidationResult"/> instances to an <see cref="ElementCollection"/>.
 	/// </summary>
+	/// <remarks>Errors that name no member are kept under <see cref="ObjectLevelKey"/>.</remarks>
 	/// <returns>An <see cref="ElementCollection"/> containing entries for all member names and error messages from the
 	/// source validation results. Returns an empty collection if the source is empty or contains no
 	/// valid entries.</returns>
@@ -63,13 +56,40 @@ public static class ValidationResultExtensions
 		ArgumentNullException.ThrowIfNull(source);
 
 		ElementEntry[] entries = [.. source
-				.Where(s => s is not null && s.ErrorMessage is not null && s.MemberNames is not null)
-				.SelectMany(s => s.MemberNames!
-					.Where(m => !string.IsNullOrWhiteSpace(m))
-					.Select(m => new ElementEntry(m, s.ErrorMessage!)))];
+				.Where(s => s is not null)
+				.SelectMany(ToEntries)];
 
 		return entries.Length == 0
 			? []
 			: ElementCollection.With(entries);
+	}
+
+	/// <summary>
+	/// The key under which an error that names no member is kept: <c>$</c>, the root of the validated object, as
+	/// System.Text.Json and ASP.NET Core name it in their own errors.
+	/// </summary>
+	public const string ObjectLevelKey = "$";
+
+	private static IEnumerable<ElementEntry> ToEntries(ValidationResult validationResult)
+	{
+		if (validationResult.ErrorMessage is not { } message)
+		{
+			yield break;
+		}
+
+		bool named = false;
+		foreach (string member in validationResult.MemberNames ?? [])
+		{
+			if (!string.IsNullOrWhiteSpace(member))
+			{
+				named = true;
+				yield return new ElementEntry(member, message);
+			}
+		}
+
+		if (!named)
+		{
+			yield return new ElementEntry(ObjectLevelKey, message);
+		}
 	}
 }

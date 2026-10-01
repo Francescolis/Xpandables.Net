@@ -1,7 +1,6 @@
 ﻿using System.Collections;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
-using System.Reflection;
 using System.Results;
 
 namespace System.Net.Tests;
@@ -303,7 +302,8 @@ public sealed class ResultExtensionsTests
 
         Assert.True(result.IsFailure);
         Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
-        Assert.True(result.Errors.IsEmpty);
+        // A2: the error is kept at the object level (it used to be dropped).
+        Assert.Equal("Global error", ValuesOf(result.Errors, ValidationResultExtensions.ObjectLevelKey));
     }
 
     [Fact]
@@ -421,22 +421,12 @@ public sealed class ResultExtensionsTests
             ? string.Join("|", entry.Values.ToArray())
             : "<missing>";
 
-    // The decision is read once into a static field, so it is tested through the helper that computes it
-    // rather than through ToResult(Exception), which would depend on the test machine's environment.
-    [Theory]
-    [InlineData(null, null, false)]
-    [InlineData("Development", null, true)]
-    [InlineData(null, "Development", true)]
-    [InlineData("development", null, true)]
-    [InlineData("Production", null, false)]
-    [InlineData(null, "Staging", false)]
-    [InlineData("Production", "Development", false)]
-    public void IsDevelopmentEnvironment_DefaultsToProductionWhenUnset(string? dotnet, string? aspnetcore, bool expected)
+    [Fact] // A2: the title no longer depends on environment variables; a message is shown only when the caller passes it
+    public void ToResult_Exception_TitleIsTheStatusTitleUnlessAReasonIsGiven()
     {
-        MethodInfo method = typeof(ResultExtensions).GetMethod(
-            "IsDevelopmentEnvironment", BindingFlags.NonPublic | BindingFlags.Static)!;
-        Assert.NotNull(method);
+        InvalidOperationException exception = new("Password=hunter2");
 
-        Assert.Equal(expected, (bool)method.Invoke(null, [dotnet, aspnetcore])!);
+        Assert.Equal(HttpStatusCode.InternalServerError.Title, exception.ToResult().Title);
+        Assert.Equal("shown", exception.ToResult(reason: "shown").Title);
     }
 }

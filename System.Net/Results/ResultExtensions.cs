@@ -27,15 +27,6 @@ namespace System.Results;
 /// </summary>
 public static partial class ResultExtensions
 {
-	private static readonly bool s_isDevelopment = IsDevelopmentEnvironment(
-		Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT"),
-		Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"));
-
-	// Exception messages reach HTTP clients only in Development. Like ASP.NET Core, an unset environment is
-	// Production and the name is compared case-insensitively.
-	internal static bool IsDevelopmentEnvironment(string? dotnetEnvironment, string? aspnetcoreEnvironment) =>
-		string.Equals(dotnetEnvironment ?? aspnetcoreEnvironment, "Development", StringComparison.OrdinalIgnoreCase);
-
 	private static readonly HashSet<string> s_problemDetailsFields = new(StringComparer.OrdinalIgnoreCase)
 	{
 		"type", "title", "status", "detail", "instance", "errors"
@@ -99,14 +90,13 @@ public static partial class ResultExtensions
 	/// Creates an <see cref="Result"/> representing the outcome of the current exception, optionally using
 	/// a specified HTTP status code and reason phrase.
 	/// </summary>
-	/// <remarks>In development environments, the operation result includes detailed exception
-	/// information for easier debugging. In other environments, only generic error details are provided to avoid
-	/// exposing sensitive information.</remarks>
+	/// <remarks>The exception message never reaches the result by itself: pass it as <paramref name="reason"/> when the
+	/// audience may see it (Xpandables.AspNetCore.Net does so in development only). The exception is kept on the
+	/// result.</remarks>
 	/// <param name="exception">The exception to convert into a result. Cannot be null.</param>
 	/// <param name="statusCode">The HTTP status code to associate with the operation result. If <see langword="null"/>, the status code is
 	/// determined from the exception.</param>
-	/// <param name="reason">An optional reason phrase to include in the operation result. If <see langword="null"/>, the exception
-	/// message or status code title is used depending on the environment.</param>
+	/// <param name="reason">The title of the result. If <see langword="null"/>, the title of the status code is used.</param>
 	/// <returns>A <see cref="Result"/> describing the failure, including status code, error details, and exception
 	/// information.</returns>
 	public static Result ToResult(
@@ -143,7 +133,7 @@ public static partial class ResultExtensions
 
 		return Result
 			.Failure(statusCode.Value)
-			.WithTitle(s_isDevelopment ? reason ?? exception.Message : statusCode.Value.Title)
+			.WithTitle(reason ?? statusCode.Value.Title)
 			.WithDetail(statusCode.Value.Detail)
 			.WithException(exception)
 			.WithErrors(exception.GetElementEntries());
