@@ -89,7 +89,7 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 				await composer.ComposeAsync(context, cancellationToken).ConfigureAwait(false);
 			}
 
-			if (!composed && HasParts(context.Request))
+			if (!composed && RestLocationValidation.HasParts(context.Request))
 			{
 				throw new RestConfigurationException(
 					$"No request composer handles the request '{context.Request.GetType().Name}', which has values to send: " +
@@ -106,11 +106,6 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			throw;
 		}
 	}
-
-	/// <summary>Whether the request carries a part a composer writes into the message.</summary>
-	private static bool HasParts(IRestRequest request) =>
-		request is IRestPathString or IRestQueryString or IRestHeader or IRestCookie or IRestBasicAuthentication
-			or IRestString or IRestByteArray or IRestFormUrlEncoded or IRestMultipart or IRestStream or IRestPatch;
 
 	private static void Configure(HttpRequestMessage message, RestAttribute attribute)
 	{

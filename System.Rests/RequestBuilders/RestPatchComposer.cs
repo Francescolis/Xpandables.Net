@@ -82,10 +82,7 @@ public sealed class RestPatchComposer : IRestRequestComposer
 		ArgumentNullException.ThrowIfNull(context);
 		cancellationToken.ThrowIfCancellationRequested();
 
-		if (!CanCompose(context))
-		{
-			throw new InvalidOperationException("The current composer cannot compose the given request context.");
-		}
+		RestComposition.EnsureCanCompose(this, context);
 
 		Collection<PatchOperation> operations = [];
 		foreach (IPatchOperation operation in ((IRestPatch)context.Request).PatchOperations)
@@ -98,14 +95,7 @@ public sealed class RestPatchComposer : IRestRequestComposer
 			Encoding.UTF8,
 			context.Attribute.ContentType);
 
-		if (context.Message.Content is MultipartFormDataContent multipart)
-		{
-			multipart.Add(content);
-		}
-		else
-		{
-			context.Message.Content = content;
-		}
+		RestComposition.SetBody(context, content);
 		return ValueTask.CompletedTask;
 	}
 }

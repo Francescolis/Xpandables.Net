@@ -44,10 +44,7 @@ public sealed class RestCookieComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-        {
-            throw new InvalidOperationException("The current composer cannot compose the given request context.");
-        }
+        RestComposition.EnsureCanCompose(this, context);
 
         IDictionary<string, object?> cookieSource
              = ((IRestCookie)context.Request).GetCookieHeaderValue();

@@ -34,7 +34,7 @@ public sealed class RestHeaderComposer : IRestRequestComposer
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Request is IRestHeader
-            && context.Attribute.Location.HasFlag(Location.Header);
+            && (context.Attribute.Location & Location.Header) == Location.Header;
     }
 
     /// <inheritdoc/>
@@ -43,10 +43,7 @@ public sealed class RestHeaderComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-        {
-            throw new InvalidOperationException("The current composer cannot compose the given request context.");
-        }
+        RestComposition.EnsureCanCompose(this, context);
 
         ElementCollection headerSource = ((IRestHeader)context.Request).GetHeaders();
 

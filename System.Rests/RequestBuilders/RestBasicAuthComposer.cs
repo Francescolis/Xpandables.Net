@@ -43,10 +43,7 @@ public sealed class RestBasicAuthComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-		{
-			throw new InvalidOperationException("The current composer cannot compose the given request context.");
-		}
+        RestComposition.EnsureCanCompose(this, context);
 
 		AuthenticationHeaderValue value = ((IRestBasicAuthentication)context.Request).GetAuthenticationHeaderValue();
 

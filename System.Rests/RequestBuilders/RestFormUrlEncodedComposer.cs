@@ -42,21 +42,11 @@ public sealed class RestFormUrlEncodedComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-        {
-            throw new InvalidOperationException("The current composer cannot compose the given request context.");
-        }
+        RestComposition.EnsureCanCompose(this, context);
 
         FormUrlEncodedContent content = ((IRestFormUrlEncoded)context.Request).GetFormUrlEncodedContent();
 
-        if (context.Message.Content is MultipartFormDataContent multipart)
-        {
-            multipart.Add(content);
-        }
-        else
-        {
-            context.Message.Content = content;
-        }
+        RestComposition.SetBody(context, content);
         return ValueTask.CompletedTask;
     }
 }

@@ -44,10 +44,7 @@ public sealed class RestQueryStringComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-        {
-            throw new InvalidOperationException("The current composer cannot compose the given request context.");
-        }
+        RestComposition.EnsureCanCompose(this, context);
 
         IDictionary<string, string?>? queryString = ((IRestQueryString)context.Request).GetQueryString();
 
@@ -55,9 +52,7 @@ public sealed class RestQueryStringComposer : IRestRequestComposer
         // null, so reading it first made the fallbacks dead code and discarded the substitution
         // performed by RestPathStringComposer, which runs earlier: a request implementing both
         // IRestPathString and IRestQueryString sent its placeholders literally.
-        string basePath = context.Message.RequestUri?.OriginalString
-            ?? context.Attribute.Path
-            ?? "/";
+        string basePath = RestComposition.RunningPath(context);
 
         string queryStringPath = basePath.AddQueryString(queryString);
 

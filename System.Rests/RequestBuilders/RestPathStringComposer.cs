@@ -43,10 +43,7 @@ public sealed class RestPathStringComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-        {
-            throw new InvalidOperationException("The current composer cannot compose the given request context.");
-        }
+        RestComposition.EnsureCanCompose(this, context);
 
         IDictionary<string, string> pathString = ((IRestPathString)context.Request).GetPathString();
 
@@ -55,9 +52,7 @@ public sealed class RestPathStringComposer : IRestRequestComposer
             // The running URI, not the attribute template. The factory seeds RequestUri from
             // Attribute.Path, and reading the template instead would discard anything an
             // earlier composer had already applied.
-            string basePath = context.Message.RequestUri?.OriginalString
-                ?? context.Attribute.Path
-                ?? "/";
+            string basePath = RestComposition.RunningPath(context);
 
             string path = AddPathString(basePath, pathString);
 

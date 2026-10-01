@@ -104,6 +104,11 @@ internal static class RestLocationValidation
 		}
 	}
 
+	/// <summary>Whether the request carries a part a composer writes into the message.</summary>
+	internal static bool HasParts(IRestRequest request) =>
+		request is IRestPathString or IRestQueryString or IRestHeader or IRestCookie or IRestBasicAuthentication
+			or IRestString or IRestByteArray or IRestFormUrlEncoded or IRestMultipart or IRestStream or IRestPatch;
+
 	private static void Require(bool implemented, Location location, Location flag, string interfaceName, IRestRequest request)
 	{
 		if (implemented && (location & flag) != flag)

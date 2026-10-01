@@ -42,21 +42,11 @@ public sealed class RestStreamComposer : IRestRequestComposer
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!CanCompose(context))
-        {
-            throw new InvalidOperationException("The current composer cannot compose the given request context.");
-        }
+        RestComposition.EnsureCanCompose(this, context);
 
         StreamContent streamContent = ((IRestStream)context.Request).GetStreamContent();
 
-        if (context.Message.Content is MultipartFormDataContent multipart)
-        {
-            multipart.Add(streamContent);
-        }
-        else
-        {
-            context.Message.Content = streamContent;
-        }
+        RestComposition.SetBody(context, streamContent);
         return ValueTask.CompletedTask;
     }
 }

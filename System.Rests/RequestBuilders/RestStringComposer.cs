@@ -15,7 +15,7 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -42,43 +42,26 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 	}
 	/// <inheritdoc/>
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
-		Justification = "Ownership of the StringContent transfers to the HttpRequestMessage or to the MultipartFormDataContent; disposing it here would empty the body before it is sent.")]
+		Justification = "Ownership of the content passes to the HttpRequestMessage or to the MultipartFormDataContent, which disposes it with the message.")]
 	public ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		cancellationToken.ThrowIfCancellationRequested();
 
-		if (!CanCompose(context))
-		{
-			throw new InvalidOperationException("The current composer cannot compose the given request context.");
-		}
+		RestComposition.EnsureCanCompose(this, context);
 
 		object contentObject = ((IRestString)context.Request).GetStringContent();
-		Type contentType = contentObject.GetType();
 
-		// Both shapes — body object identical to the request, and body object distinct from it — go
-		// through the same resolved metadata. The second used to fall back to
-		// JsonSerializer.Serialize(object, JsonSerializerOptions), a reflection-based overload whose
-		// IL2026/IL3050 requirements were suppressed unconditionally with Justification = "<Pending>".
-		// That is what made the package's IsAotCompatible claim false: a published app hit the fallback
-		// and failed at run time with no metadata for the body type.
-		JsonTypeInfo jsonTypeInfo = ResolveBodyTypeInfo(contentType);
+		// Resolved metadata only: the reflection-based overload is not AOT-safe. UTF-8 bytes straight from the
+		// serializer: no UTF-16 string encoded again, and a Content-Length a retry can resend.
+		byte[] json = JsonSerializer.SerializeToUtf8Bytes(contentObject, ResolveBodyTypeInfo(contentObject.GetType()));
 
-		string serializedContent = JsonSerializer.Serialize(contentObject, jsonTypeInfo);
+		ByteArrayContent content = new(json);
+		MediaTypeHeaderValue mediaType = RestComposition.MediaType(context.Attribute.ContentType);
+		mediaType.CharSet ??= "utf-8";
+		content.Headers.ContentType = mediaType;
 
-		StringContent content = new(
-			serializedContent,
-			Encoding.UTF8,
-			context.Attribute.ContentType);
-
-		if (context.Message.Content is MultipartFormDataContent multipart)
-		{
-			multipart.Add(content);
-		}
-		else
-		{
-			context.Message.Content = content;
-		}
+		RestComposition.SetBody(context, content);
 		return ValueTask.CompletedTask;
 	}
 
