@@ -72,7 +72,9 @@ public sealed class RestResponseFactory : IRestResponseFactory
 		catch (Exception exception)
 			when (exception is not ArgumentNullException
 					  and not OperationCanceledException
-					  and not RestConfigurationException)
+					  and not RestConfigurationException
+					  and not HttpRequestException
+					  and not IOException)
 		{
 			throw new InvalidOperationException(
 				"The response builder failed to build the response.",

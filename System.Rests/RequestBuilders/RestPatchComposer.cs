@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 
 using static System.Rests.RestSettings;
@@ -25,7 +26,8 @@ namespace System.Rests.RequestBuilders;
 /// Composes the JSON Patch (RFC 6902) body of a PATCH request from <see cref="IRestPatch.PatchOperations"/>.
 /// </summary>
 /// <remarks>The operations are written with <see cref="Utf8JsonWriter"/>: <c>op</c>, <c>from</c> and <c>path</c> as
-/// strings, <c>value</c> as JSON - primitives directly, any other type through the metadata the application registers
+/// strings, <c>value</c> as JSON - primitives (numbers, <see cref="bool"/>, <see cref="string"/>, <see cref="char"/>,
+/// <see cref="Guid"/>, dates and times) directly, any other type through the metadata the application registers
 /// (<see cref="IJsonSerializerContext"/>), as for bodies. Values used to go through a context that only knew
 /// <see cref="string"/>, so an <see cref="int"/>, a <see cref="bool"/> or an array failed the request.
 /// <see cref="IPatchOperation"/> exposes no serializable members; <c>GetOperation()</c> reaches the
@@ -100,10 +102,20 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			case double number: writer.WriteNumberValue(number); break;
 			case float number: writer.WriteNumberValue(number); break;
 			case decimal number: writer.WriteNumberValue(number); break;
+			case short number: writer.WriteNumberValue(number); break;
+			case ushort number: writer.WriteNumberValue(number); break;
+			case byte number: writer.WriteNumberValue(number); break;
+			case sbyte number: writer.WriteNumberValue(number); break;
+			case uint number: writer.WriteNumberValue(number); break;
+			case ulong number: writer.WriteNumberValue(number); break;
+			case char character: writer.WriteStringValue(character.ToString()); break;
 			case Guid guid: writer.WriteStringValue(guid); break;
 			case DateTime date: writer.WriteStringValue(date); break;
 			case DateTimeOffset date: writer.WriteStringValue(date); break;
+			case DateOnly date: writer.WriteStringValue(date.ToString("O", CultureInfo.InvariantCulture)); break;
+			case TimeOnly time: writer.WriteStringValue(time.ToString("O", CultureInfo.InvariantCulture)); break;
 			default:
+				// Enums and every other type go through the application's metadata, which carries its naming policy.
 				JsonSerializer.Serialize(writer, value,
 					RestJsonMetadata.Resolve(jsonSerializerContext, value.GetType(), "patch operation value"));
 				break;

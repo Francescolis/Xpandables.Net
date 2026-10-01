@@ -396,6 +396,72 @@ public sealed class JsonPagedChunkedReadTests
         Assert.Contains("\"items\"", exception.Message, StringComparison.Ordinal);
     }
 
+    private const string MalformedItemPayload =
+        """{"items":[{"Id":1,"Name":"Alice"},{"Id":"x","Name":"Bob"}],"pagination":""" + PaginationJson + "}";
+
+    [Fact] // R2 final review 2: a parse failure is recorded; the next consumer reports it, not an InvalidOperationException
+    public async Task MalformedItem_PaginationFirst_ThenItems_BothReportTheJsonException()
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes(MalformedItemPayload)), s_typeInfo);
+
+        await Assert.ThrowsAsync<JsonException>(() => sut.GetPaginationAsync());
+        await Assert.ThrowsAsync<JsonException>(async () =>
+        {
+            await foreach (JsonExtensionsTests.TestItem? _ in sut)
+            {
+            }
+        });
+    }
+
+    [Fact] // R2 final review 2: the iterator's failure is not turned into an empty pagination
+    public async Task MalformedItem_ItemsFirst_ThenPagination_BothReportTheJsonException()
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes(MalformedItemPayload)), s_typeInfo);
+
+        await Assert.ThrowsAsync<JsonException>(async () =>
+        {
+            await foreach (JsonExtensionsTests.TestItem? _ in sut)
+            {
+            }
+        });
+        await Assert.ThrowsAsync<JsonException>(() => sut.GetPaginationAsync());
+    }
+
+    [Fact] // R2 final review 4: an empty body is an empty page, not a JsonException
+    public async Task EmptyBody_IsAnEmptySequence()
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream([]), s_typeInfo);
+
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        await foreach (JsonExtensionsTests.TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        Assert.Empty(items);
+        Assert.Equal(Pagination.Empty, await sut.GetPaginationAsync());
+    }
+
+    [Theory] // R2 final review: a root that is not an object is not a paged body
+    [InlineData("42")]
+    [InlineData("null")]
+    [InlineData("\"text\"")]
+    public async Task PrimitiveRoot_Throws(string body)
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes(body)), s_typeInfo);
+
+        await Assert.ThrowsAsync<JsonException>(async () =>
+        {
+            await foreach (JsonExtensionsTests.TestItem? _ in sut)
+            {
+            }
+        });
+    }
+
     /// <summary>
     /// The pagination factory used to scan for a "pagination" property name at any depth, so a "meta" object
     /// preceding the real one — carrying its own nested "pagination" for whatever reason — was matched first

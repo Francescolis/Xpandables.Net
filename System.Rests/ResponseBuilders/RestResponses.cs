@@ -38,6 +38,23 @@ internal static class RestResponses
 		|| message.Content is null
 		|| message.Content.Headers.ContentLength == 0;
 
+	/// <summary>Whether the body is binary (octet stream, image, audio, video, PDF, archives, Office documents): it is
+	/// handed out as a stream, never buffered nor logged as text.</summary>
+	internal static bool HasBinaryContent(HttpResponseMessage message) =>
+		message.Content?.Headers.ContentType?.MediaType is { } mediaType && IsBinaryContentType(mediaType);
+
+	private static bool IsBinaryContentType(string contentType) =>
+		contentType.Contains("application/octet-stream", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("image/", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("audio/", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("video/", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("application/pdf", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("application/zip", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("application/x-7z-compressed", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("application/x-msdownload", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("application/vnd.ms-", StringComparison.OrdinalIgnoreCase) ||
+		contentType.Contains("application/vnd.openxmlformats-", StringComparison.OrdinalIgnoreCase);
+
 	/// <summary>Throws when <paramref name="composer"/> cannot compose the response of <paramref name="context"/>.</summary>
 	internal static void EnsureCanCompose(IRestResponseComposer composer, RestResponseContext context)
 	{

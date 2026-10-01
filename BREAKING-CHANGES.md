@@ -1119,8 +1119,9 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - Statuses: an interceptor abort is 499 with an `OperationCanceledException` (was 408) and stops the interceptor loop;
   a 2xx whose body is not the declared result is 502 with the `JsonException` (was the 2xx, `IsSuccess` true without a
   value); a per-attempt timeout of the resilience pipeline is 504 and an open circuit 503 (both were 500).
-- A 204 or an empty body has no value on every request kind (a plain request got `""`, a stream request threw on
-  enumeration).
+- A 204 or a body declared empty (`Content-Length: 0`) has no value on every request kind (a plain request got `""`, a
+  stream request threw on enumeration). An empty body of unknown length has no value on a plain or result request and is
+  an empty page on a paged request; a stream request still throws `JsonException` on enumeration (the BCL reader).
 - An `Accept` list with qualities and a content type with parameters are sent (they failed as a 400); a malformed one
   throws `RestConfigurationException`. Cookie values are percent-encoded.
 - The header composer runs after the body composers (`Order` 110, was 30): a content header given through `IRestHeader`
@@ -1129,12 +1130,15 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - `AddXRestAttributeProvider()`, `AddXRestRequestFactory()` and `AddXRestResponseFactory()` register only when nothing
   is registered, and every `AddXRestClient*` overload adds all three: a custom one is never shadowed.
 - `ToRestResponseValidated<T>()` takes the response over (its HTTP response and timeout source) and keeps the headers.
-- Every response is read with `ResponseHeadersRead`: a binary download is not buffered before the caller reads it.
+- Every response is read with `ResponseHeadersRead`: a binary download is not buffered before the caller reads it (nor
+  logged). Text, JSON and error bodies are buffered once by the client, within `HttpClient.MaxResponseContentBufferSize`.
 - Xpandables.AsyncPaged: a paged JSON body whose root is an array throws `JsonException` unless read with
-  `topLevelValues: true` (it yielded nothing); the items and the pagination come from one parser, whatever is asked
-  first.
+  `topLevelValues: true`, and one whose root is a string, a number, `true`, `false` or `null` throws it too (both yielded
+  nothing); an empty body is an empty page (it threw). The items and the pagination come from one parser, whatever is
+  asked first; a parse failure is reported to the items and to the pagination alike (the pagination returned `Empty`).
 - Xpandables.Net: `HttpHeaders.ToElementCollection()` copies the values as received (`NonValidated`), without the parse
-  that normalised them.
+  that normalised them: a list header keeps each received line whole (`Vary: Accept, Origin` is one value
+  `"Accept, Origin"`, it was two values `"Accept"` and `"Origin"`).
 
 **Migration.** See MIGRATION.
 

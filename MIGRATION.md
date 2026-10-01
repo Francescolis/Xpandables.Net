@@ -300,6 +300,8 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | A 500 for a Polly attempt timeout or an open circuit | Expect 504 / 503 |
 | `""` as the value of an empty 200 | Expect no value (`GetObjectValue()` is null) |
 | A paged JSON body that is a root array | Wrap it as `{"items":[…]}`, or read it with `topLevelValues: true` |
+| Testing one value of a list response header (`headers.GetStringValues("Vary").Contains("Origin")`) | Split the received value: `ToElementCollection()` keeps each header line as received |
+| An enum value in a PATCH operation | Register the enum in your `JsonSerializerContext` (its naming policy applies) |
 
 ## Migrating to Xpandables.Data 10.1.0
 

@@ -126,6 +126,69 @@ public sealed class RestTransportTests
 		Assert.True(typed.Result.Headers.ContainsKey("X-Probe"));
 	}
 
+	[Fact] // R2 final review 1: a transport failure while reading the body is a 502, as before ResponseHeadersRead
+	public async Task ResultRequest_BodyReadFailure_Is502()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((_, _) =>
+			Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StreamContent(new FailingStream()) { Headers = { ContentType = new("application/json") } }
+			})));
+
+		RestResponse response = await client.SendAsync(new GetRowRequest());
+
+		Assert.Equal(HttpStatusCode.BadGateway, response.Result.StatusCode);
+	}
+
+	[Fact] // R2 final review 5: a binary download is neither buffered nor logged as text
+	public async Task ResponseBodyLogging_SkipsBinaryBodies()
+	{
+		var logger = new CapturingLogger();
+		RestResponseCompositionTests.UnknownLengthStream body = new([1, 2, 3]);
+		IRestClient client = RestClientBehaviourTests.Client(
+			new RestClientBehaviourTests.StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StreamContent(body) { Headers = { ContentType = new("application/pdf") } }
+			})),
+			configure: services => services
+				.AddSingleton<ILogger<RestClient>>(logger)
+				.Configure<RestClientOptions>(options => options.LogResponseBody = true));
+
+		using RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.Equal(0, body.Reads);
+		Assert.DoesNotContain(logger.Messages, message => message.StartsWith("Response body", StringComparison.Ordinal));
+	}
+
+	[Fact] // R2 final review 6: HttpClient.MaxResponseContentBufferSize still bounds what is buffered
+	public async Task MaxResponseContentBufferSize_StillApplies()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK, Encoding.UTF8.GetBytes(new string('x', 100)), "text/plain"),
+			configure: services => services.ConfigureHttpClientDefaults(http =>
+				http.ConfigureHttpClient(client => client.MaxResponseContentBufferSize = 10)));
+
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.False(response.Result.IsSuccess);
+	}
+
+	private sealed class FailingStream : Stream
+	{
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => throw new NotSupportedException();
+		public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+		public override void Flush() { }
+		public override int Read(byte[] buffer, int offset, int count) => throw new IOException("connection reset");
+		public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+			ValueTask.FromException<int>(new IOException("connection reset"));
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+		public override void SetLength(long value) => throw new NotSupportedException();
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+	}
+
 	private sealed class CapturingLogger : ILogger<RestClient>
 	{
 		public List<string> Messages { get; } = [];

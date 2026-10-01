@@ -125,9 +125,6 @@ public static class IRestsExtensions
 		return builder;
 	}
 
-	/// <summary>
-	/// Computes the un-jittered delay for a retry attempt.
-	/// </summary>
 	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), capped at
 	/// <paramref name="maxDelay"/>; null when it asked for none.</summary>
 	private static TimeSpan? RetryAfter(HttpResponseMessage? response, TimeSpan maxDelay)
@@ -144,6 +141,9 @@ public static class IRestsExtensions
 			: null;
 	}
 
+	/// <summary>
+	/// Computes the un-jittered delay for a retry attempt.
+	/// </summary>
 	private static TimeSpan ComputeBaseDelay(RestRetryOptions retry, int attemptNumber)
 	{
 		if (!retry.UseExponentialBackoff)

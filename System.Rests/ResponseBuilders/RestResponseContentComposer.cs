@@ -43,9 +43,7 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 		RestResponses.EnsureCanCompose(this, context);
 		HttpResponseMessage response = context.Message;
 
-		string contentType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
-
-		if (IsBinaryContentType(contentType))
+		if (RestResponses.HasBinaryContent(response))
 		{
 			Stream stream = await response.Content
 				.ReadAsStreamAsync(cancellationToken)
@@ -67,16 +65,4 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 			response,
 			text.Length == 0 ? Result.Success(response.StatusCode) : Result.Success(text, response.StatusCode));
 	}
-
-	private static bool IsBinaryContentType(string contentType) =>
-		contentType.Contains("application/octet-stream", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("image/", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("audio/", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("video/", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/pdf", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/zip", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/x-7z-compressed", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/x-msdownload", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/vnd.ms-", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/vnd.openxmlformats-", StringComparison.OrdinalIgnoreCase);
 }

@@ -245,6 +245,7 @@ public static class JsonDeserializerExtensions
 		private bool _insideItemsArray;
 		private bool _rootIsArray;
 		private bool _completed;
+		private bool _started;
 		private bool _readerReleased;
 		private Exception? _failure;
 
@@ -298,8 +299,17 @@ public static class JsonDeserializerExtensions
 			finally
 			{
 				// The iterator is the reader's consumer: when it stops, early or not, an owned reader is completed. A
-				// pagination request after that returns what was read, or Empty.
-				await ReleaseReaderAsync().ConfigureAwait(false);
+				// pagination request after that returns what was read, or Empty. Under the gate: a pagination pump in
+				// progress on another thread must not see the reader completed under it.
+				await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+				try
+				{
+					await ReleaseReaderAsync().ConfigureAwait(false);
+				}
+				finally
+				{
+					_ = _gate.Release();
+				}
 			}
 		}
 
@@ -318,6 +328,12 @@ public static class JsonDeserializerExtensions
 					if (_pagination is { } found)
 					{
 						return found.Value;
+					}
+
+					// A parse failure is reported to whichever consumer asks next, not turned into an empty pagination.
+					if (_failure is not null)
+					{
+						ExceptionDispatchInfo.Throw(_failure);
 					}
 
 					if (_rootIsArray || _completed || _readerReleased)
@@ -345,7 +361,55 @@ public static class JsonDeserializerExtensions
 
 			ReadResult result = await utf8Json.ReadAsync(cancellationToken).ConfigureAwait(false);
 			ReadOnlySequence<byte> buffer = result.Buffer;
-			var reader = new Utf8JsonReader(buffer, result.IsCompleted, _state);
+			bool needMoreData = false;
+
+			// An empty body is an empty page: no items, no pagination (a 200 with an empty chunked body).
+			if (result.IsCompleted && buffer.IsEmpty && !_started)
+			{
+				utf8Json.AdvanceTo(buffer.End);
+				_completed = true;
+				await ReleaseReaderAsync().ConfigureAwait(false);
+				return;
+			}
+
+			// A parse failure is recorded and the input marked consumed, so the next consumer reports it rather than
+			// reading a pipe that was never advanced.
+			try
+			{
+				needMoreData = Parse(buffer, result.IsCompleted);
+			}
+			catch (JsonException exception)
+			{
+				_failure = exception;
+				_completed = true;
+				utf8Json.AdvanceTo(buffer.End);
+				await ReleaseReaderAsync().ConfigureAwait(false);
+				throw;
+			}
+
+			if (_completed)
+			{
+				await ReleaseReaderAsync().ConfigureAwait(false);
+				return;
+			}
+
+			if (result.IsCompleted)
+			{
+				if (needMoreData)
+				{
+					_failure = new JsonException("Incomplete JSON data encountered while deserializing paged items.");
+				}
+
+				_completed = true;
+				await ReleaseReaderAsync().ConfigureAwait(false);
+			}
+		}
+
+		/// <summary>Parses <paramref name="buffer"/>, advances the pipe to what was consumed; true when a value is cut
+		/// by the end of the buffer. Called under the gate.</summary>
+		private bool Parse(ReadOnlySequence<byte> buffer, bool isFinalBlock)
+		{
+			var reader = new Utf8JsonReader(buffer, isFinalBlock, _state);
 			bool needMoreData = false;
 
 			if (_insideItemsArray)
@@ -368,6 +432,8 @@ public static class JsonDeserializerExtensions
 				{
 					break;
 				}
+
+				_started = true;
 
 				if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1)
 				{
@@ -436,27 +502,20 @@ public static class JsonDeserializerExtensions
 						break;
 					}
 				}
+				else if (reader.CurrentDepth == 0
+					&& reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.EndObject))
+				{
+					// A string, a number, true, false or null: not a paged body (it used to give zero items silently).
+					_failure = new JsonException(
+						$"A paged JSON body must be an object with an \"items\" array; its root is a {reader.TokenType} value.");
+					_completed = true;
+					break;
+				}
 			}
 
 			_state = reader.CurrentState;
 			utf8Json.AdvanceTo(buffer.GetPosition(reader.BytesConsumed), buffer.End);
-
-			if (_completed)
-			{
-				await ReleaseReaderAsync().ConfigureAwait(false);
-				return;
-			}
-
-			if (result.IsCompleted)
-			{
-				if (needMoreData)
-				{
-					_failure = new JsonException("Incomplete JSON data encountered while deserializing paged items.");
-				}
-
-				_completed = true;
-				await ReleaseReaderAsync().ConfigureAwait(false);
-			}
+			return needMoreData;
 		}
 
 		private async ValueTask ReleaseReaderAsync()

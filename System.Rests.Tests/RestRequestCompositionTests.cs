@@ -125,6 +125,24 @@ public sealed class RestRequestCompositionTests
 			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
 		});
 
+	[Fact] // R2 final review 9: every number, char, DateOnly and TimeOnly is written directly
+	public async Task Patch_WritesEveryPrimitiveDirectly()
+	{
+		string body = string.Empty;
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler(async (request, _) =>
+		{
+			body = await request.Content!.ReadAsStringAsync();
+			return new HttpResponseMessage(HttpStatusCode.NoContent);
+		}));
+
+		RestResponse response = await client.SendAsync(new PatchPrimitivesRequest());
+
+		Assert.True(response.Result.IsSuccess, response.Result.Exception?.ToString());
+		Assert.Equal(
+			"""[{"op":"replace","path":"/s","value":3},{"op":"replace","path":"/b","value":4},{"op":"replace","path":"/ul","value":5},{"op":"replace","path":"/c","value":"z"},{"op":"replace","path":"/d","value":"2026-10-01"},{"op":"replace","path":"/t","value":"10:30:00.0000000"}]""",
+			body);
+	}
+
 	public sealed record Unregistered(int X);
 }
 
@@ -183,4 +201,18 @@ public sealed partial class MalformedAcceptRequest : IRestRequest;
 public sealed partial class CookieRequest : IRestCookie
 {
 	public IDictionary<string, object?> GetCookieHeaderValue() => new Dictionary<string, object?> { ["s"] = "a;b=c" };
+}
+
+[RestPatch("/primitives")]
+public sealed partial class PatchPrimitivesRequest : IRestPatch
+{
+	public Collection<IPatchOperation> PatchOperations { get; } =
+	[
+		RestSettings.Patch.Replace("/s", (short)3),
+		RestSettings.Patch.Replace("/b", (byte)4),
+		RestSettings.Patch.Replace("/ul", 5UL),
+		RestSettings.Patch.Replace("/c", 'z'),
+		RestSettings.Patch.Replace("/d", new DateOnly(2026, 10, 1)),
+		RestSettings.Patch.Replace("/t", new TimeOnly(10, 30))
+	];
 }

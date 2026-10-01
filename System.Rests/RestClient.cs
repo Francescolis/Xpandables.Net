@@ -17,6 +17,7 @@
 using System.Buffers;
 using System.Collections;
 using System.Net;
+using System.Rests.ResponseBuilders;
 using System.Results;
 using System.Text;
 
@@ -159,16 +160,25 @@ public partial class RestClient(
 			bool disposeResponse = true;
 			try
 			{
-				// Logged before composing, from the buffered body the composer then reads in full. Never for a
-				// streaming response: reading the body would consume the very stream the caller is about to enumerate.
-				if (logResponseBody)
+				// A body its composer reads whole (text, JSON result, failure) is buffered here, once, within
+				// HttpClient.MaxResponseContentBufferSize, as ResponseContentRead did; a transport failure while reading
+				// it is an HttpRequestException of the send (502/503). A stream or a binary success body is not buffered:
+				// the caller reads it from the network.
+				bool buffered = !isStreaming && (!response.IsSuccessStatusCode || !RestResponses.HasBinaryContent(response));
+				if (buffered)
 				{
-					await response.Content.LoadIntoBufferAsync(timeoutCts.Token).ConfigureAwait(false);
-					if (await ReadBodyForLoggingAsync(response.Content, _options.MaxLoggedBodyLength, timeoutCts.Token)
+					await response.Content
+						.LoadIntoBufferAsync(httpClient.MaxResponseContentBufferSize, timeoutCts.Token)
+						.ConfigureAwait(false);
+				}
+
+				// Logged before composing, from the buffered body the composer then reads in full. Never for a
+				// streaming or binary response: reading it would consume the stream the caller is about to read.
+				if (logResponseBody && buffered
+					&& await ReadBodyForLoggingAsync(response.Content, _options.MaxLoggedBodyLength, timeoutCts.Token)
 						.ConfigureAwait(false) is { } responseBody)
-					{
-						LogResponseBody(_logger, logLevel, request.Name, responseBody);
-					}
+				{
+					LogResponseBody(_logger, logLevel, request.Name, responseBody);
 				}
 
 				RestResponseContext responseContext = new()

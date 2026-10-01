@@ -166,11 +166,12 @@ A conversion hands over what the response owns — its result value and, for a s
 the HTTP response behind it — to the converted response. Dispose the converted response; the original no
 longer releases anything. A binary body (`application/octet-stream`, images, PDF…) is returned as a
 `Stream` that stays readable until the response is disposed. Every response is read with
-`HttpCompletionOption.ResponseHeadersRead`: a download is not held in memory before you read it.
+`HttpCompletionOption.ResponseHeadersRead`: a binary download is not held in memory before you read it. A text, JSON or
+error body, which its composer reads whole, is buffered once within `HttpClient.MaxResponseContentBufferSize`.
 
 | Situation | Result |
 |---|---|
-| `204 No Content`, or an empty body | Success without a value (`GetObjectValue()` is `null`), whatever the request kind |
+| `204 No Content`, or an empty body | Success without a value (`GetObjectValue()` is `null`); a paged request whose body is empty enumerates nothing; a stream request whose empty body has no `Content-Length` throws `JsonException` on enumeration |
 | A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | `502 Bad Gateway`, with the `JsonException` |
 | A request interceptor sets `IsAborted` | `499` with an `OperationCanceledException`; nothing is sent, later interceptors do not run |
 | A per-attempt timeout of the resilience pipeline / an open circuit | `504` / `503` |
@@ -221,7 +222,10 @@ Response composers handle deserialization:
 ## 📝 JSON Patch (RFC 6902)
 
 ```csharp
+using System.Collections.ObjectModel;
 using System.Rests;
+
+using static System.Rests.RestSettings;
 
 // Define a patch request: the operations are a property
 [RestPatch("/api/users/{userId}", Location = RestSettings.Location.Path | RestSettings.Location.Body)]
@@ -248,8 +252,8 @@ public sealed partial record RenameUser(Guid UserId, string Name) : RestContentP
 var rename = new RenameUser(userId, "Jane") { PatchOperationsBuilder = r => [Patch.Replace("/name", r.Name)] };
 ```
 
-The body is sent as `application/json-patch+json`. A value of any type is written: primitives (`string`, `bool`, numbers,
-`Guid`, dates) directly, any other type through the metadata of your `IJsonSerializerContext` (register it with
+The body is sent as `application/json-patch+json`. A value of any type is written: primitives (`string`, `char`, `bool`,
+every number, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`) directly, enums and any other type through the metadata of your `IJsonSerializerContext` (register it with
 `[JsonSerializable]`, as for bodies; `RestConfigurationException` otherwise).
 
 ### Available operations
@@ -295,7 +299,8 @@ await foreach (Event? evt in items)
 ```
 
 A paged body is an object: `{"items":[…],"pagination":{…}}`, in either order. A body whose root is an array is not a
-paged body: its enumeration throws `JsonException`. A `204` or an empty body has no value: test for `null` before casting.
+paged body: its enumeration throws `JsonException`, as for a string, a number or `null` at the root; an empty body is an empty
+page. A `204` or a body declared empty has no value at all: test for `null` before casting.
 
 ---
 
@@ -338,7 +343,8 @@ server. Add a method to `RetryableMethods` only for endpoints known to be idempo
 
 Logging uses `RestClientOptions.LogLevel` (a `Microsoft.Extensions.Logging.LogLevel`, `Information` by default). Bodies are
 logged only with `LogRequestBody` / `LogResponseBody`, only when the logger is enabled at that level, truncated to
-`MaxLoggedBodyLength`; a request body of unknown length (a stream) is never read for a log.
+`MaxLoggedBodyLength`; a request body of unknown length (a stream), a streamed response and a binary response are never
+read for a log.
 
 ---
 
