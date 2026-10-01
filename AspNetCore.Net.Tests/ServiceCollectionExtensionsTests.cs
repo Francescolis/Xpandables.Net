@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -76,6 +77,28 @@ public sealed class ServiceCollectionExtensionsTests
 		using ServiceProvider provider = services.BuildServiceProvider();
 
 		Assert.Contains(provider.GetServices<IMinimalEndpointRoute>(), route => route is GeneratedRegistrationRoute);
+	}
+
+	[Fact] // A2: the inferred metadata described Result<T>'s members as the response body
+	public void WithXResultSupport_DescribesTheValueNotTheResult()
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		using WebApplication app = builder.Build();
+		app.MapGet("/number", () => Result.Success(42)).WithXResultSupport();
+		app.MapGet("/text", () => Result.Success("hello")).WithXResultSupport();
+		app.MapGet("/nothing", () => Result.Success()).WithXResultSupport();
+
+		Endpoint[] endpoints = [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)];
+		IProducesResponseTypeMetadata Produced(string route) => Assert.Single(
+			endpoints.Single(endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: { } raw } && raw == route)
+				.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>(),
+			metadata => metadata.StatusCode == StatusCodes.Status200OK);
+
+		Assert.Equal(typeof(int), Produced("/number").Type);
+		Assert.Contains("application/json", Produced("/number").ContentTypes);
+		Assert.Equal(typeof(string), Produced("/text").Type);
+		Assert.Equal(["text/plain"], Produced("/text").ContentTypes);
+		Assert.Null(Produced("/nothing").Type);
 	}
 
 	[Fact] // final review: the route was resolved but never mapped in a test; a second call mapped every route twice

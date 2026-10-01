@@ -379,12 +379,19 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Configures the builder to use the Result pattern API features.
+	/// Configures the builder to use the Result pattern API features: the result filter, and response metadata that
+	/// describes the result's value rather than the result (OpenAPI).
 	/// </summary>
 	/// <returns>The builder instance configured with Result pattern API support.</returns>
 	public static TBuilder WithXResultSupport<TBuilder>(this TBuilder builder)
-		where TBuilder : IEndpointConventionBuilder =>
+		where TBuilder : IEndpointConventionBuilder
+	{
+		ArgumentNullException.ThrowIfNull(builder);
+
 		builder.AddEndpointFilter<TBuilder, ResultEndpointFilter>();
+		builder.Finally(ResultResponseMetadata.Unwrap);
+		return builder;
+	}
 
 	/// <summary>
 	/// Adds result pattern validation for endpoint results to the current builder.
