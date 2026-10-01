@@ -1227,11 +1227,62 @@ public sealed class ServiceRegistrationGeneratorTests
 		string generated = GetSource(result, EndpointRoutesHint);
 
 		Assert.Contains("AddXMinimalEndpointRoutesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)", generated, StringComparison.Ordinal);
-		Assert.Contains("AddTransient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.OrdersRoute>(services);", generated, StringComparison.Ordinal);
-		Assert.Contains("AddTransient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.AdminRoute>(services);", generated, StringComparison.Ordinal);
+		// TryAddEnumerable: calling the method twice does not map every route twice (final review).
+		Assert.Contains("TryAddEnumerable(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.OrdersRoute>());", generated, StringComparison.Ordinal);
+		Assert.Contains("TryAddEnumerable(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.AdminRoute>());", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("BaseRoute", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain("GenericRoute", generated, StringComparison.Ordinal);
 		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "XSR001");
+		AssertCompiles(result, output);
+	}
+
+	[Fact] // final review: these routes were skipped silently (or failed at run time)
+	public void EndpointRoutes_ThatCannotBeRegistered_ReportXSR002()
+	{
+		const string source = """
+			using System;
+			using Microsoft.AspNetCore.Routing;
+
+			namespace App;
+
+			public static class Program { public static void Main() { } }
+
+			public static class Outer
+			{
+				private sealed class PrivateRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+			}
+
+			public struct StructRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+
+			public sealed class HiddenConstructorRoute : IMinimalEndpointRoute
+			{
+				private HiddenConstructorRoute() { }
+				public void AddRoutes(IEndpointRouteBuilder app) { }
+			}
+
+			[Obsolete("old")]
+			public sealed class ObsoleteRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+
+			[Obsolete("gone", true)]
+			public sealed class RemovedRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+
+			public sealed class GoodRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+			""";
+
+		CSharpCompilation compilation = CreateCompilation("App", [RouteStubs, source]);
+		(GeneratorDriverRunResult result, Compilation output) = Run(compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication)));
+		string generated = GetSource(result, EndpointRoutesHint);
+
+		string[] reported = [.. result.Diagnostics.Where(d => d.Id == "XSR002").Select(d => d.GetMessage()).Order()];
+		Assert.Equal(5, reported.Length);
+		Assert.Contains(reported, message => message.Contains("PrivateRoute", StringComparison.Ordinal));
+		Assert.Contains(reported, message => message.Contains("StructRoute", StringComparison.Ordinal));
+		Assert.Contains(reported, message => message.Contains("HiddenConstructorRoute", StringComparison.Ordinal));
+		Assert.Contains(reported, message => message.Contains("ObsoleteRoute", StringComparison.Ordinal));
+		Assert.Contains(reported, message => message.Contains("RemovedRoute", StringComparison.Ordinal));
+		Assert.Contains("global::App.GoodRoute", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("ObsoleteRoute", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("HiddenConstructorRoute", generated, StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
 

@@ -74,8 +74,10 @@ public sealed class ControllerResultTests
 	[Fact]
 	public void AddXControllerResultMvcOptions_ThrowsArgumentNullException_WhenServicesIsNull()
 	{
+		// Called through its class: ASP.NET Core MVC already declares Microsoft.Extensions.DependencyInjection.
+		// MvcServiceCollectionExtensions, so a class of that name made such a call ambiguous (CS0433).
 		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((IServiceCollection)null!).AddXControllerResultMvcOptions());
+			ControllerResultServiceCollectionExtensions.AddXControllerResultMvcOptions(null!));
 		Assert.Equal("services", exception.ParamName);
 	}
 

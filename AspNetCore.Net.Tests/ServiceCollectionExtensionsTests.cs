@@ -77,6 +77,21 @@ public sealed class ServiceCollectionExtensionsTests
 
 		Assert.Contains(provider.GetServices<IMinimalEndpointRoute>(), route => route is GeneratedRegistrationRoute);
 	}
+
+	[Fact] // final review: the route was resolved but never mapped in a test; a second call mapped every route twice
+	public void AddXMinimalEndpointRoutesGenerated_CalledTwice_MapsEachRouteOnce()
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		builder.Services.AddSingleton<RouteDependency>();
+		builder.Services.AddXMinimalEndpointRoutesGenerated().AddXMinimalEndpointRoutesGenerated();
+		using WebApplication app = builder.Build();
+
+		app.UseXMinimalEndpointRoutes();
+
+		Endpoint endpoint = Assert.Single(((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints),
+			endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/generated" });
+		Assert.NotNull(endpoint);
+	}
 	[Fact]
 	public void AddXLazyResolved_ThrowsArgumentNullException_WhenServicesIsNull()
 	{
@@ -327,5 +342,9 @@ public sealed class RouteDependency;
 /// <summary>A route with a constructor dependency: registered by the generated AddXMinimalEndpointRoutesGenerated.</summary>
 public sealed class GeneratedRegistrationRoute(RouteDependency dependency) : IMinimalEndpointRoute
 {
-	public void AddRoutes(IEndpointRouteBuilder app) => _ = dependency;
+	public void AddRoutes(IEndpointRouteBuilder app)
+	{
+		ArgumentNullException.ThrowIfNull(dependency);
+		app.MapGet("/generated", () => "generated");
+	}
 }

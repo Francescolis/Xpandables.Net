@@ -47,6 +47,14 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
 
+	private static readonly DiagnosticDescriptor _unregistrableRoute = new(
+		"XSR002",
+		"Endpoint route cannot be registered",
+		"'{0}' implements IMinimalEndpointRoute but is not registered: {1}",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
 	private static readonly DiagnosticDescriptor _duplicateCacheName = new(
 		"XCT001",
 		"Duplicate cache type name",
@@ -120,6 +128,24 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		List<ServiceTypeInfo> types,
 		List<Diagnostic> diagnostics)
 	{
+		// Endpoint routes are built by the container (constructor injection). One the application declares but that
+		// cannot be registered is reported; an abstract or generic route is a base, silently skipped.
+		if (known.EndpointRoute is { } endpointRoute
+			&& !type.IsAbstract
+			&& !type.IsStatic
+			&& !HasTypeParameters(type)
+			&& Implements(type, endpointRoute))
+		{
+			if (RouteProblem(type, compilation) is not { } problem)
+			{
+				types.Add(new ServiceTypeInfo(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), type.Name, ServiceKind.EndpointRoute));
+			}
+			else if (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly))
+			{
+				diagnostics.Add(Diagnostic.Create(_unregistrableRoute, location, type.ToDisplayString(), problem));
+			}
+		}
+
 		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
 			|| type.IsAbstract
 			|| type.IsStatic
@@ -151,13 +177,6 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			{
 				diagnostics.Add(Diagnostic.Create(_noParameterlessConstructor, location, fullName, contract.Name));
 			}
-		}
-
-		// Endpoint routes are built by the container (constructor injection): no parameterless constructor needed, but
-		// a class, since the generated AddTransient<TService, TImplementation> requires one.
-		if (known.EndpointRoute is { } endpointRoute && type.TypeKind == TypeKind.Class && Implements(type, endpointRoute))
-		{
-			types.Add(new ServiceTypeInfo(fullName, type.Name, ServiceKind.EndpointRoute));
 		}
 
 		if (known.CacheTypeAttribute is null)
@@ -193,6 +212,30 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		types.Add(new ServiceTypeInfo(fullName, name, ServiceKind.CacheType));
+	}
+
+	/// <summary>Why the generated code cannot register <paramref name="type"/> as an endpoint route, or null.</summary>
+	private static string? RouteProblem(INamedTypeSymbol type, Compilation compilation)
+	{
+		if (System.Generators.Reachability.IsFileLocal(type) || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+		{
+			return "it is not accessible from generated code; make it internal or public";
+		}
+
+		if (type.TypeKind != TypeKind.Class)
+		{
+			return "the container builds classes only; make it a class";
+		}
+
+		if (IsObsolete(type))
+		{
+			return "it is [Obsolete]";
+		}
+
+		return type.InstanceConstructors.Any(static constructor =>
+				constructor.DeclaredAccessibility == Accessibility.Public && !HasAttribute(constructor, ObsoleteAttributeMetadataName))
+			? null
+			: "the container needs a public constructor";
 	}
 
 	private static AttributeData? FindAttribute(INamedTypeSymbol type, INamedTypeSymbol? attributeClass) =>
@@ -542,7 +585,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>Registers the <c>IMinimalEndpointRoute</c> implementations discovered at compile time.</summary>
 internal static class GeneratedEndpointRouteExtensions
 {
-    /// <summary>Registers every discovered <c>IMinimalEndpointRoute</c> as a transient service, built by the container; <c>UseXMinimalEndpointRoutes</c> maps them.</summary>
+    /// <summary>Registers every discovered <c>IMinimalEndpointRoute</c> once (TryAddEnumerable) as a transient service, built by the container; <c>UseXMinimalEndpointRoutes</c> maps them.</summary>
     public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXMinimalEndpointRoutesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)
     {
         global::System.ArgumentNullException.ThrowIfNull(services);
@@ -551,8 +594,8 @@ internal static class GeneratedEndpointRouteExtensions
 """);
 		foreach (ServiceTypeInfo route in all.Where(static t => t.Kind == ServiceKind.EndpointRoute))
 		{
-			sb.Append("        global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, ")
-				.Append(route.FullyQualifiedName).AppendLine(">(services);");
+			sb.Append("        global::Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddEnumerable(services, global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor.Transient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, ")
+				.Append(route.FullyQualifiedName).AppendLine(">());");
 		}
 
 		sb.Append("""

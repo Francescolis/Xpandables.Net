@@ -20,6 +20,7 @@ XHG001 | Usage | Warning | Handler type not accessible from generated code
 XHG002 | Usage | Warning | Open-generic behavior matches no request
 XHG003 | Usage | Info | Request has no handler in this assembly
 XHG004 | Usage | Warning | Request marker that no behavior serves
+XSR002 | Usage | Warning | Endpoint route cannot be registered
 XDR001 | Usage | Error | Data record has no usable constructor
 XDR002 | Usage | Error | Data record column type not supported
 XDR003 | Usage | Error | Data record type not supported

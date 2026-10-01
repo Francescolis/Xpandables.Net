@@ -22,7 +22,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <summary>
 /// Registers the MVC integration of Xpandables results (Xpandables.AspNetCore.Mvc).
 /// </summary>
-public static class MvcServiceCollectionExtensions
+public static class ControllerResultServiceCollectionExtensions
 {
 	/// <summary>
 	/// Adds Result MVC options configuration for Controller to the service collection.
