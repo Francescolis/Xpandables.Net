@@ -107,10 +107,10 @@ public sealed class IRestRequestComposerTests
     }
 
     [Fact]
-    public void RestHeaderComposer_Order_ShouldBe30()
+    public void RestHeaderComposer_Order_ShouldBe110()
     {
         var composer = new RestHeaderComposer();
-        Assert.Equal(30, composer.Order);
+        Assert.Equal(110, composer.Order);
     }
 
     [Fact]

@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Diagnostics.CodeAnalysis;
 
 using static System.Rests.RestSettings;
 
@@ -67,7 +66,6 @@ public sealed class RestPathStringComposer : IRestRequestComposer
     /// <param name="path">The base path.</param>
     /// <param name="pathString">The path string parameters to add.</param>
     /// <returns>The path with the added parameters.</returns>
-    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types", Justification = "<Pending>")]
     public static string AddPathString(
         string path,
         IDictionary<string, string> pathString)
@@ -85,9 +83,9 @@ public sealed class RestPathStringComposer : IRestRequestComposer
             // Values must be percent-encoded. Substituting them raw let a value containing '/',
             // '?', '#' or ".." rewrite the route rather than fill a segment of it.
             path = path.Replace(
-                $"{{{parameter.Key}}}",
+                string.Concat("{", parameter.Key, "}"),
                 Uri.EscapeDataString(parameter.Value ?? string.Empty),
-                StringComparison.InvariantCultureIgnoreCase);
+                StringComparison.OrdinalIgnoreCase);
         }
 
         return path;

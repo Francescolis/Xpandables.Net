@@ -49,6 +49,10 @@ internal static class RestComposition
 	internal static string RunningPath(RestRequestContext context) =>
 		context.Message.RequestUri?.OriginalString ?? context.Attribute.Path ?? "/";
 
-	/// <summary>The content type of a body.</summary>
-	internal static MediaTypeHeaderValue MediaType(string value) => new(value);
+	/// <summary>Parses a content type, parameters included (<c>application/json; charset=utf-8</c>).</summary>
+	/// <exception cref="RestConfigurationException"><paramref name="value"/> is not a media type.</exception>
+	internal static MediaTypeHeaderValue MediaType(string value) =>
+		MediaTypeHeaderValue.TryParse(value, out MediaTypeHeaderValue? parsed)
+			? parsed
+			: throw new RestConfigurationException($"The content type '{value}' is not a valid media type.");
 }

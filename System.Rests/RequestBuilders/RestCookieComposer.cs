@@ -23,7 +23,8 @@ namespace System.Rests.RequestBuilders;
 
 /// <summary>
 /// Composes cookies from the request context if the location is set to Cookie.
-/// It emits them as a single <c>Cookie</c> request header.
+/// It emits them as a single <c>Cookie</c> request header. Values are percent-encoded: a ';' or '=' in a value would
+/// otherwise start another cookie.
 /// </summary>
 public sealed class RestCookieComposer : IRestRequestComposer
 {
@@ -76,7 +77,7 @@ public sealed class RestCookieComposer : IRestRequestComposer
 
             _ = builder.Append(parameter.Key)
                 .Append('=')
-                .Append(Convert.ToString(parameter.Value, CultureInfo.InvariantCulture));
+                .Append(Uri.EscapeDataString(Convert.ToString(parameter.Value, CultureInfo.InvariantCulture) ?? string.Empty));
         }
 
         if (builder.Length > 0)

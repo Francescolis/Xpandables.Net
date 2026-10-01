@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Net;
 
@@ -52,6 +53,78 @@ public sealed class RestRequestCompositionTests
 			RestClientBehaviourTests.Client(RestResponseCompositionTests.Respond(HttpStatusCode.NoContent))
 				.SendAsync(new PatchUnregisteredRequest()));
 
+
+	[Fact]
+	public async Task ContentHeader_GivenThroughIRestHeader_ReachesTheBody()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		await client.SendAsync(new NoteRequest());
+
+		Assert.Contains("fr", sent!.Content!.Headers.ContentLanguage);
+	}
+
+	[Fact] // Review Focus 4
+	public async Task ContentHeader_WithoutBody_IsIgnored()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		RestResponse response = await client.SendAsync(new HeaderOnlyRequest());
+
+		Assert.True(response.Result.IsSuccess, response.Result.Exception?.ToString());
+		Assert.Equal("1", sent!.Headers.GetValues("X-Trace").Single());
+	}
+
+	[Fact]
+	public async Task Accept_WithAListAndQualities_IsSent()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		RestResponse response = await client.SendAsync(new NegotiatingRequest());
+
+		Assert.True(response.Result.IsSuccess, response.Result.Exception?.ToString());
+		Assert.Equal(2, sent!.Headers.Accept.Count);
+	}
+
+	[Fact]
+	public async Task ContentType_WithParameters_IsSent()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		RestResponse response = await client.SendAsync(new CharsetRequest());
+
+		Assert.True(response.Result.IsSuccess, response.Result.Exception?.ToString());
+		Assert.Equal("application/json", sent!.Content!.Headers.ContentType!.MediaType);
+		Assert.Equal("utf-16", sent.Content.Headers.ContentType.CharSet);
+	}
+
+	[Fact]
+	public async Task MalformedAccept_IsAConfigurationError() =>
+		await Assert.ThrowsAsync<RestConfigurationException>(() =>
+			RestClientBehaviourTests.Client(Capture(_ => { })).SendAsync(new MalformedAcceptRequest()));
+
+	[Fact]
+	public async Task CookieValues_AreEscaped()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(Capture(request => sent = request));
+
+		await client.SendAsync(new CookieRequest());
+
+		Assert.Equal("s=a%3Bb%3Dc", sent!.Headers.GetValues("Cookie").Single());
+	}
+
+	private static RestClientBehaviourTests.StubHandler Capture(Action<HttpRequestMessage> capture) =>
+		new((request, _) =>
+		{
+			capture(request);
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+		});
+
 	public sealed record Unregistered(int X);
 }
 
@@ -79,4 +152,35 @@ public sealed partial class PatchUnregisteredRequest : IRestPatch
 {
 	public Collection<IPatchOperation> PatchOperations { get; } =
 		[RestSettings.Patch.Replace("/thing", new RestRequestCompositionTests.Unregistered(1))];
+}
+
+[RestPost("/notes", Location = RestSettings.Location.Body | RestSettings.Location.Header)]
+public sealed partial class NoteRequest : IRestString, IRestHeader
+{
+	public object GetStringContent() => new Row(1);
+	public ElementCollection GetHeaders() => ElementCollection.With("Content-Language", "fr");
+}
+
+[RestGet("/trace", Location = RestSettings.Location.Header)]
+public sealed partial class HeaderOnlyRequest : IRestHeader
+{
+	public ElementCollection GetHeaders() => ElementCollection.With([new ElementEntry("X-Trace", "1"), new ElementEntry("Content-Language", "fr")]);
+}
+
+[RestGet("/negotiate", Accept = "application/json, text/plain;q=0.5")]
+public sealed partial class NegotiatingRequest : IRestRequest;
+
+[RestPost("/charset", ContentType = "application/json; charset=utf-16")]
+public sealed partial class CharsetRequest : IRestString
+{
+	public object GetStringContent() => new Row(2);
+}
+
+[RestGet("/bad", Accept = "not a media type")]
+public sealed partial class MalformedAcceptRequest : IRestRequest;
+
+[RestGet("/cookie", Location = RestSettings.Location.Cookie)]
+public sealed partial class CookieRequest : IRestCookie
+{
+	public IDictionary<string, object?> GetCookieHeaderValue() => new Dictionary<string, object?> { ["s"] = "a;b=c" };
 }

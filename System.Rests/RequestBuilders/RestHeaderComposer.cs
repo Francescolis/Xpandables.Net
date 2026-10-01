@@ -15,6 +15,8 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Net.Http.Headers;
+using System.Text;
 
 using static System.Rests.RestSettings;
 
@@ -24,10 +26,14 @@ namespace System.Rests.RequestBuilders;
 /// Composes HTTP request headers from a given RestRequestContext. It adds headers based on the request's model name or
 /// directly from the header source.
 /// </summary>
+/// <remarks>A content header (Content-Language, Content-Disposition...) goes to the body's headers; without a body it is
+/// ignored.</remarks>
 public sealed class RestHeaderComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
-    public int Order => 30;
+    /// <remarks>After the body composers (100): a content header is applied to the content, which exists by then. It
+    /// used to run first (30), when there was no content yet, and content headers were dropped.</remarks>
+    public int Order => 110;
 
     /// <inheritdoc/>
     public bool CanCompose(RestRequestContext context)
@@ -49,39 +55,50 @@ public sealed class RestHeaderComposer : IRestRequestComposer
 
         if (((IRestHeader)context.Request).GetHeaderModelName() is string modelName)
         {
-            // StringValues.ToString() already joins its entries with ',', so wrapping it in another
-            // string.Join(',', ...) was redundant rather than wrong: overload resolution picks the
-            // non-generic params string[] overload for a single string argument, which returns it
-            // unchanged. Stated directly here so the intent is not mistaken for character-joining.
-            string headerValue = string.Join(
-                ';',
-                headerSource.Select(entry => $"{entry.Key},{entry.Values}"));
+            var headerValue = new StringBuilder();
+            foreach (ElementEntry entry in headerSource)
+            {
+                if (headerValue.Length > 0)
+                {
+                    _ = headerValue.Append(';');
+                }
 
-            _ = context.Message
-                .Headers
-                .TryAddWithoutValidation(modelName, headerValue);
+                _ = headerValue.Append(entry.Key).Append(',').Append(entry.Values.ToString());
+            }
+
+            _ = context.Message.Headers.TryAddWithoutValidation(modelName, headerValue.ToString());
         }
         else
         {
             foreach (ElementEntry parameter in headerSource)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                _ = context.Message
-                        .Headers
-                        .Remove(parameter.Key);
 
-                // Add throws for content-scoped names such as Content-Type, which belong to
-                // HttpContent.Headers rather than the request's. Fall back rather than fail the
-                // whole request over a header placement the caller cannot control from here.
-                IEnumerable<string?> values = parameter.Values.AsEnumerable();
-
-                if (!context.Message.Headers.TryAddWithoutValidation(parameter.Key, values))
+                // A content-scoped name (Content-Type, Content-Language...) is refused by the request's headers, without
+                // throwing: it goes to the body's headers, when there is a body.
+                if (!Replace(context.Message.Headers, parameter) && context.Message.Content is { } content)
                 {
-                    _ = context.Message.Content?.Headers
-                        .TryAddWithoutValidation(parameter.Key, values);
+                    _ = Replace(content.Headers, parameter);
                 }
             }
         }
+
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Replaces the values of <paramref name="header"/> in <paramref name="headers"/>; false when the name does not
+    /// belong there.</summary>
+    /// <remarks>Remove throws for a name of the wrong scope, NonValidated.Contains does not. Values are added without
+    /// boxing the <see cref="Microsoft.Extensions.Primitives.StringValues"/>.</remarks>
+    private static bool Replace(HttpHeaders headers, ElementEntry header)
+    {
+        if (headers.NonValidated.Contains(header.Key))
+        {
+            _ = headers.Remove(header.Key);
+        }
+
+        return header.Values.Count == 1
+            ? headers.TryAddWithoutValidation(header.Key, header.Values.ToString())
+            : headers.TryAddWithoutValidation(header.Key, header.Values.ToArray());
     }
 }

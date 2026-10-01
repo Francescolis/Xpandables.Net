@@ -33,6 +33,8 @@ namespace System.Rests;
 /// <param name="logger">An optional logger; a no-op logger when not specified.</param>
 public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logger = null) : IRestRequestFactory
 {
+	private static readonly object s_secured = true;
+
 	private readonly ILogger<RestRequestFactory> _logger = logger ?? NullLogger<RestRequestFactory>.Instance;
 
 	/// <inheritdoc />
@@ -123,15 +125,19 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 		// No Accept-Language by default: the culture of the calling thread is rarely what a request should
 		// negotiate. AddXRestAcceptLanguage() opts in, with the UI culture.
-		message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(attribute.Accept));
+		// A list with qualities ("application/json, text/plain;q=0.5") is parsed; a single-value constructor threw on it,
+		// and the FormatException came back as a 400 although nothing was sent.
+		if (!message.Headers.Accept.TryParseAdd(attribute.Accept))
+		{
+			throw new RestConfigurationException($"The Accept value '{attribute.Accept}' is not a valid list of media types.");
+		}
 	}
 
 	private static HttpRequestMessage FinalizeHttpRequestMessage(RestRequestContext context)
 	{
 		if (context.Message.Content is not null && context.Message.Content.Headers.ContentType is null)
 		{
-			context.Message.Content.Headers.ContentType
-				= new MediaTypeHeaderValue(context.Attribute.ContentType);
+			context.Message.Content.Headers.ContentType = RequestBuilders.RestComposition.MediaType(context.Attribute.ContentType);
 		}
 
 		if (!context.Attribute.IsSecured)
@@ -139,8 +145,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			return context.Message;
 		}
 
-		context.Message.Options
-			.Set(new HttpRequestOptionsKey<bool>(nameof(RestAttribute.IsSecured)), context.Attribute.IsSecured);
+		// One boxed value for every secured request, read back by RestAuthorizationHandler as a bool.
+		((IDictionary<string, object?>)context.Message.Options)[nameof(RestAttribute.IsSecured)] = s_secured;
 
 		context.Message.Headers.Authorization ??= new AuthenticationHeaderValue(context.Attribute.Scheme);
 
@@ -158,7 +164,7 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			RestSettings.Method.PATCH => HttpMethod.Patch,
 			RestSettings.Method.OPTIONS => HttpMethod.Options,
 			RestSettings.Method.TRACE => HttpMethod.Trace,
-			RestSettings.Method.CONNECT => new HttpMethod(nameof(RestSettings.Method.CONNECT)),
+			RestSettings.Method.CONNECT => HttpMethod.Connect,
 			_ => throw new ArgumentOutOfRangeException(nameof(method), method, "Unsupported HTTP method.")
 		};
 
