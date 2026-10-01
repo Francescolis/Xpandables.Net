@@ -49,8 +49,16 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 			return;
 		}
 
-		context.Response.ContentType ??= context.GetContentType("application/json; charset=utf-8");
 		context.Response.StatusCode = (int)info.StatusCode;
+
+		// Only for a success with a body, and only as the endpoint declares it for this status. A failure's
+		// body is problem details, whose writer sets its own content type; a bodiless success has none. The
+		// JSON default used to be applied to every response, and the content type chosen regardless of the
+		// status sent successes as application/problem+json.
+		if (result.IsSuccess && result.GetObjectValue() is not null && context.GetContentType() is { } contentType)
+		{
+			context.Response.ContentType ??= contentType;
+		}
 
 		if (info.Location is not null)
 		{

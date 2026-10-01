@@ -14,10 +14,13 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Net;
 using System.Reflection;
 using System.Results;
 
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
@@ -82,24 +85,27 @@ public sealed class ResultMiddleware : IMiddleware
 			{
 				BadHttpRequestException badHttpRequestException => badHttpRequestException.ToResult(context),
 				ResultException resultException => resultException.Result,
-				_ => exception.ToResult()
+				_ => ToResult(exception, context)
 			};
 
-			IResultHeaderWriter headerWriter = context.RequestServices
-				.GetRequiredService<IResultHeaderWriter>();
-
-			await headerWriter
-				.WriteAsync(context, result)
-				.ConfigureAwait(false);
-
-			await _problemDetailsService
-				.WriteAsync(new ProblemDetailsContext
-				{
-					HttpContext = context,
-					ProblemDetails = result.ToProblemDetails(context),
-					Exception = exception
-				})
+			await ResultFailureWriter
+				.WriteAsync(context, result, exception, _problemDetailsService)
 				.ConfigureAwait(false);
 		}
+	}
+
+	/// <summary>
+	/// Converts an unhandled exception into its failure result, with the exception message only in development.
+	/// </summary>
+	/// <remarks>The environment is the host's (<see cref="IWebHostEnvironment"/>), not a guess from environment
+	/// variables: the variable-based check treated a process without <c>DOTNET_ENVIRONMENT</c> or
+	/// <c>ASPNETCORE_ENVIRONMENT</c> — a container, by default — as development, and sent raw exception messages
+	/// (connection strings, file paths) to clients in the problem title.</remarks>
+	private static Result ToResult(Exception exception, HttpContext context)
+	{
+		bool isDevelopment = context.RequestServices.GetService<IWebHostEnvironment>()?.IsDevelopment() ?? false;
+		HttpStatusCode statusCode = exception.GetHttpStatusCode();
+
+		return exception.ToResult(statusCode, isDevelopment ? exception.Message : statusCode.Title);
 	}
 }

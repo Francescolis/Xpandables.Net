@@ -111,5 +111,5 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 		|| !string.IsNullOrEmpty(problemDetails.Title)
 		|| !string.IsNullOrEmpty(problemDetails.Detail)
 		|| problemDetails.Extensions.Count > 0
-		|| problemDetails is Mvc.ValidationProblemDetails { Errors.Count: > 0 };
+		|| problemDetails is HttpValidationProblemDetails { Errors.Count: > 0 };
 }

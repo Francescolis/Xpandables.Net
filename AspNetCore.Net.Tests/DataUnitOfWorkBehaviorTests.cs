@@ -89,7 +89,7 @@ public sealed class DataUnitOfWorkBehaviorTests
                 CancellationToken.None).AsTask());
 
         Assert.Equal("fail", exception.Message);
-        Assert.True(transaction.RolledBack);
+        Assert.True(transaction.Disposed);
         Assert.False(transaction.Committed);
     }
 
@@ -132,8 +132,9 @@ public sealed class DataUnitOfWorkBehaviorTests
         private readonly TestTransaction _transaction;
         public bool BeginTransactionCalled { get; private set; }
         public IDataConnectionScope ConnectionScope => throw new NotImplementedException();
-        public IDataTransaction? CurrentTransaction => _transaction;
-        public bool HasActiveTransaction => true;
+        // Active only once begun and until completed, as a real unit of work reports it.
+        public IDataTransaction? CurrentTransaction => BeginTransactionCalled && !_transaction.IsCompleted ? _transaction : null;
+        public bool HasActiveTransaction => CurrentTransaction is not null;
 
         public TestUnitOfWork(TestTransaction transaction) => _transaction = transaction;
 

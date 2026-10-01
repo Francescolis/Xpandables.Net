@@ -48,7 +48,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 	}
 
 	/// <inheritdoc/>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "<Pending>")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Warning), the level LogResultFailure declares; the analyzer does not read the level of a source-generated log method.")]
 	public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 	{
 		ArgumentNullException.ThrowIfNull(context);
@@ -58,34 +58,32 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 
 		if (objectResult is Result result)
 		{
-			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices
-				.GetRequiredService<IResultHeaderWriter>();
+			if (!result.IsSuccess)
+			{
+				// The message renders the exception or every error: built only when it will be written.
+				if (_logger.IsEnabled(LogLevel.Warning))
+				{
+					ResultLog.LogResultFailure(
+						_logger,
+						context.HttpContext.Request.Method,
+						context.HttpContext.Request.Path,
+						result.StatusCode,
+						result.Exception?.ToString() ?? result.Errors.ToString());
+				}
+
+				await ResultFailureWriter
+					.WriteAsync(context.HttpContext, result, result.Exception, _problemDetailsService)
+					.ConfigureAwait(false);
+
+				return Results.Empty;
+			}
+
+			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
+				?? new ResultHeaderWriter();
 
 			await headerWriter
 				.WriteAsync(context.HttpContext, result)
 				.ConfigureAwait(false);
-
-			if (!result.IsSuccess)
-			{
-				ResultLog.LogResultFailure(
-					_logger,
-					context.HttpContext.Request.Method,
-					context.HttpContext.Request.Path,
-					result.StatusCode,
-					result.Exception?.ToString() ?? result.Errors.ToString());
-
-				// TryWriteAsync, not WriteAsync: the latter throws when no writer matches — which
-				// includes the case where the response has already started — turning a handled
-				// failure result into an unhandled exception on top of it.
-				_ = await _problemDetailsService.TryWriteAsync(new ProblemDetailsContext
-				{
-					HttpContext = context.HttpContext,
-					ProblemDetails = result.ToProblemDetails(context.HttpContext),
-					Exception = result.Exception
-				}).ConfigureAwait(false);
-
-				return Results.Empty;
-			}
 
 			ResultLog.LogResultCompleted(
 				_logger,

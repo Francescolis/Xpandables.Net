@@ -9,6 +9,8 @@ public sealed class NoReflectionTests
 	[InlineData("ExportOptions")]
 	[InlineData("IUseServiceExport")]
 	[InlineData("UseXServices(")]
+	[InlineData("JsonSerializerOptions.Default")]
+	[InlineData("Justification = \"<Pending>\"")]
 	public void LibrarySources_DoNotContain(string token)
 	{
 		string library = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "AspNetCore.Net"));

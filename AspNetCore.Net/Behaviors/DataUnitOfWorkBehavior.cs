@@ -23,8 +23,14 @@ namespace System.Handlers;
 /// <summary>
 /// Pipeline behavior that wraps request handling in a data unit of work transaction.
 /// </summary>
-/// <remarks>When a unit of work is provided, the request is executed within a transaction that is committed on
-/// success or rolled back on exception.</remarks>
+/// <remarks>
+/// <para>When a unit of work is provided, the request is executed within a transaction that is committed on
+/// success. A failed <see cref="System.Results.Result"/> or an exception leaves it uncommitted, and its disposal rolls
+/// it back: a handler that wrote, then reported a failure, used to have its writes committed. A commit that throws is
+/// not followed by a rollback that could replace its exception.</para>
+/// <para>Inside a transaction that is already active, System.Data joins it: this rollback then vetoes the outer
+/// commit.</para>
+/// </remarks>
 /// <typeparam name="TRequest">The request type that requires a data unit of work.</typeparam>
 /// <typeparam name="TResponse">The response type returned by the request.</typeparam>
 /// <param name="unitOfWork">The data unit of work for transaction management. If <see langword="null"/>, no transaction is used.</param>
@@ -51,23 +57,15 @@ public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork?
 
 		await using (transaction.ConfigureAwait(false))
 		{
-			try
+			TResponse response = await nextHandler().ConfigureAwait(false);
+
+			if (response is System.Results.Result { IsSuccess: false })
 			{
-				TResponse response = await nextHandler().ConfigureAwait(false);
-
-				await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-
 				return response;
 			}
-			catch
-			{
-				// CancellationToken.None: a rollback is a compensating action and must still run when
-				// the failure was the cancellation itself. Passing the caller's token made
-				// RollbackAsync throw straight away, leaving the transaction to be undone only by
-				// disposal — later, and without the failure being attributable to a rollback.
-				await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
-				throw;
-			}
+
+			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+			return response;
 		}
 	}
 }

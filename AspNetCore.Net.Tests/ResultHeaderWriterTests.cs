@@ -41,15 +41,16 @@ public sealed class ResultHeaderWriterTests
     }
 
     [Fact]
-    public async Task WriteAsync_SetsContentType_WhenNotAlreadySet()
+    public async Task WriteAsync_BodilessSuccess_SetsNoContentType()
     {
+        // A response without a body has no content type; the JSON default was applied to every response.
         var sut = new ResultHeaderWriter();
         var context = new DefaultHttpContext();
         var result = Result.Success();
 
         await sut.WriteAsync(context, result);
 
-        Assert.Equal("application/json; charset=utf-8", context.Response.ContentType);
+        Assert.Null(context.Response.ContentType);
     }
 
     [Fact]

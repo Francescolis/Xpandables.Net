@@ -81,7 +81,7 @@ public sealed class BehaviorIntegrationTests
 
         Assert.Equal("Handler failed", exception.Message);
         Assert.True(unitOfWork.BeginTransactionCalled, "Transaction should have been started");
-        Assert.True(transaction.RolledBack, "Transaction should have been rolled back");
+        Assert.True(transaction.Disposed, "The transaction should have been disposed, which rolls it back");
         Assert.False(transaction.Committed, "Transaction should not have been committed");
     }
 
@@ -197,8 +197,9 @@ public sealed class BehaviorIntegrationTests
         private readonly TestTransaction _transaction;
         public bool BeginTransactionCalled { get; private set; }
         public IDataConnectionScope ConnectionScope => throw new NotImplementedException();
-        public IDataTransaction? CurrentTransaction => _transaction;
-        public bool HasActiveTransaction => true;
+        // Active only once begun and until completed, as a real unit of work reports it.
+        public IDataTransaction? CurrentTransaction => BeginTransactionCalled && !_transaction.IsCompleted ? _transaction : null;
+        public bool HasActiveTransaction => CurrentTransaction is not null;
 
         public TestUnitOfWork(TestTransaction transaction) => _transaction = transaction;
 

@@ -53,44 +53,6 @@ public sealed class HttpContextExtensionsTests
 	}
 
 	[Fact]
-	public void GetJsonSerializerOptionsOrDefault_ThrowsArgumentNullException_WhenContextIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((HttpContext)null!).GetJsonSerializerOptionsOrDefault());
-		Assert.Equal("context", exception.ParamName);
-	}
-
-	[Fact]
-	public void GetJsonSerializerOptionsOrDefault_ReturnsDefault_WhenNoOptionsRegistered()
-	{
-		ServiceProvider services = new ServiceCollection().BuildServiceProvider();
-		var context = new DefaultHttpContext { RequestServices = services };
-
-		JsonSerializerOptions options = context.GetJsonSerializerOptionsOrDefault();
-
-		Assert.NotNull(options);
-	}
-
-	[Fact]
-	public void GetMvcJsonSerializerOptionsOrDefault_ThrowsArgumentNullException_WhenContextIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((HttpContext)null!).GetMvcJsonSerializerOptionsOrDefault());
-		Assert.Equal("context", exception.ParamName);
-	}
-
-	[Fact]
-	public void GetMvcJsonSerializerOptionsOrDefault_ReturnsDefault_WhenNoOptionsRegistered()
-	{
-		ServiceProvider services = new ServiceCollection().BuildServiceProvider();
-		var context = new DefaultHttpContext { RequestServices = services };
-
-		JsonSerializerOptions options = context.GetMvcJsonSerializerOptionsOrDefault();
-
-		Assert.NotNull(options);
-	}
-
-	[Fact]
 	public void GetContentType_ThrowsArgumentNullException_WhenContextIsNull()
 	{
 		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>

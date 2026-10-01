@@ -472,7 +472,13 @@ public static class ServiceCollectionExtensions
 	/// inclusion of execution result information in HTTP response headers.</remarks>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with the X-Execution-Result header writer registered.</returns>
 	public static IServiceCollection AddXResultHeaderWriter(this IServiceCollection services)
-		=> services.AddXResultHeaderWriter<ResultHeaderWriter>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		// The default never replaces a writer the application registered, whatever the call order.
+		services.TryAddScoped<IResultHeaderWriter, ResultHeaderWriter>();
+		return services;
+	}
 
 	/// <summary>
 	/// Registers a scoped implementation of <see cref="IResultHeaderWriter"/> using the specified type in
@@ -488,7 +494,7 @@ public static class ServiceCollectionExtensions
 		where TResultHeaderWriter : class, IResultHeaderWriter
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IResultHeaderWriter, TResultHeaderWriter>();
+		services.Replace(ServiceDescriptor.Scoped<IResultHeaderWriter, TResultHeaderWriter>());
 		return services;
 	}
 
@@ -519,11 +525,40 @@ public static class ServiceCollectionExtensions
 	/// endpoint validation.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the minimal result endpoint validator registered.</returns>
 	public static IServiceCollection AddXResultEndpointValidator(this IServiceCollection services)
-		=> services
-			.AddXResultEndpointValidator<ResultEndpointValidator>()
-			.AddXValidatorProvider()
-			.AddXValidatorFactory()
-			.AddXResultHeaderWriter();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		// Defaults only: a validator, provider, factory or header writer registered before or after is kept.
+		services.TryAddScoped<IResultEndpointValidator, ResultEndpointValidator>();
+		services.TryAddScoped<System.ComponentModel.DataAnnotations.IValidatorProvider, System.ComponentModel.DataAnnotations.ValidatorProvider>();
+		services.TryAddSingleton<System.ComponentModel.DataAnnotations.IValidatorFactory, System.ComponentModel.DataAnnotations.ValidatorFactory>();
+		return services.AddXResultHeaderWriter();
+	}
+
+	/// <summary>Registers <see cref="System.Handlers.HttpContextPrincipalAccessor"/> as the pipeline's principal
+	/// accessor (the authorization behaviors read <c>HttpContext.User</c>), unless one is registered.</summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection AddXHttpContextPrincipalAccessor(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.AddHttpContextAccessor();
+		services.TryAddSingleton<System.Handlers.IPipelinePrincipalAccessor, System.Handlers.HttpContextPrincipalAccessor>();
+		return services;
+	}
+
+	/// <summary>Registers <see cref="System.Handlers.AuthorizationServicePolicyEvaluator"/> (ASP.NET Core authorization
+	/// policies) as the pipeline's policy evaluator, unless one is registered.</summary>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection AddXAuthorizationPolicyEvaluator(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddScoped<System.Handlers.IPipelinePolicyEvaluator, System.Handlers.AuthorizationServicePolicyEvaluator>();
+		return services;
+	}
 
 	/// <summary>
 	/// Registers a scoped implementation of <see cref="IResultEndpointValidator"/> using the specified
@@ -537,5 +572,5 @@ public static class ServiceCollectionExtensions
 	/// additional service registrations.</returns>
 	public static IServiceCollection AddXResultEndpointValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TResultEndpointValidator>(this IServiceCollection services)
 		where TResultEndpointValidator : class, IResultEndpointValidator
-		=> services.AddScoped<IResultEndpointValidator, TResultEndpointValidator>();
+		=> services.Replace(ServiceDescriptor.Scoped<IResultEndpointValidator, TResultEndpointValidator>());
 }
