@@ -319,6 +319,83 @@ public sealed class JsonPagedChunkedReadTests
     private const string PayloadWithNestedPaginationBeforeTheRealOne =
         """{"meta":{"pagination":{"TotalCount":999,"PageSize":999,"CurrentPage":999,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":999,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}},"pagination":{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1},"items":[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}]}""";
 
+    private const string PaginationJson =
+        """{"TotalCount":3,"PageSize":3,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":3,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}""";
+
+    private const string ItemsFirstPayload =
+        """{"items":[{"Id":1,"Name":"Alice"},{"Id":2,"Name":"Bob"},{"Id":3,"Name":"Carol"}],"pagination":""" + PaginationJson + "}";
+
+    [Fact] // R2 F1 scenario A: the pagination scan used to walk over the items and drop them
+    public async Task ItemsFirst_PaginationRequestedFirst_KeepsEveryItem()
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes(ItemsFirstPayload)), s_typeInfo);
+
+        Pagination pagination = await sut.GetPaginationAsync();
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        await foreach (JsonExtensionsTests.TestItem? item in sut)
+        {
+            items.Add(item);
+        }
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
+    }
+
+    public static TheoryData<int> EverySplitPointForItemsFirst
+    {
+        get
+        {
+            TheoryData<int> data = [];
+            for (int split = 1; split < Encoding.UTF8.GetByteCount(ItemsFirstPayload); split++)
+            {
+                data.Add(split);
+            }
+
+            return data;
+        }
+    }
+
+    [Theory] // R2 F1 scenario B: pagination requested after the first item, wherever the body is split
+    [MemberData(nameof(EverySplitPointForItemsFirst))]
+    public async Task PaginationRequestedMidEnumeration_KeepsEveryItem(int firstReadLength)
+    {
+        PipeReader reader = PipeReader.Create(new SplitStream(Encoding.UTF8.GetBytes(ItemsFirstPayload), firstReadLength));
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(reader, s_typeInfo);
+
+        var items = new List<JsonExtensionsTests.TestItem?>();
+        Pagination pagination;
+        await using (IAsyncPagedEnumerator<JsonExtensionsTests.TestItem?> enumerator = sut.GetAsyncEnumerator())
+        {
+            Assert.True(await enumerator.MoveNextAsync());
+            items.Add(enumerator.Current);
+            pagination = await sut.GetPaginationAsync();
+            while (await enumerator.MoveNextAsync())
+            {
+                items.Add(enumerator.Current);
+            }
+        }
+
+        Assert.Equal(3, pagination.TotalCount);
+        Assert.Equal([1, 2, 3], items.ConvertAll(item => item!.Id));
+    }
+
+    [Fact] // R2 owner: a root array is not a paged body unless topLevelValues is set
+    public async Task RootArray_WithoutTopLevelValues_Throws()
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream("""[{"Id":1,"Name":"Alice"}]"""u8.ToArray()), s_typeInfo);
+
+        JsonException exception = await Assert.ThrowsAsync<JsonException>(async () =>
+        {
+            await foreach (JsonExtensionsTests.TestItem? _ in sut)
+            {
+            }
+        });
+
+        Assert.Contains("\"items\"", exception.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The pagination factory used to scan for a "pagination" property name at any depth, so a "meta" object
     /// preceding the real one — carrying its own nested "pagination" for whatever reason — was matched first
