@@ -105,7 +105,7 @@ namespace System.Handlers.Generated
   `Authorization` for `IAuthorizedRequest`, `Caching` for void and response `ICacheableRequest`.
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly.
 - The class and method carry the assembly name, so several assemblies using the generator coexist in one application.
-  The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are still emitted, `internal` and `[Obsolete]`.
+  The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are no longer emitted.
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|

@@ -205,26 +205,14 @@ public sealed class HandlerSourceGeneratorTests
 	}
 
 	[Fact]
-	public void LegacyNames_AreInternalAndObsolete()
+	public void LegacyNames_AreNotEmitted()
 	{
-		string source = EveryShape + """
+		// No [Obsolete] member (owner rule): the 10.0 names AddXHandlersGenerated() and AddMediator() are gone.
+		GeneratorRun run = Run(EveryShape, "Shapes");
 
-			public static class Startup
-			{
-				public static void Configure(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
-				{
-					System.Handlers.Generated.ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated(services);
-					System.Handlers.Generated.GeneratedMediatorRegistration.AddMediator(services);
-				}
-			}
-			""";
-
-		GeneratorRun run = Run(source, "Shapes");
-
-		Assert.Empty(run.Errors);
-		Assert.Contains("internal static class ServiceCollectionGeneratedHandlerExtensions", run.Output);
-		Assert.Contains("internal static class GeneratedMediatorRegistration", run.Output);
-		Assert.Equal(2, run.Diagnostics.Count(diagnostic => diagnostic.Id == "CS0618"));
+		Assert.DoesNotContain("AddXHandlersGenerated", run.Output);
+		Assert.DoesNotContain("GeneratedMediatorRegistration", run.Output);
+		Assert.DoesNotContain("Obsolete", run.Output);
 	}
 
 	[Fact]

@@ -362,8 +362,8 @@ namespace System.Handlers.Generated
 | `XHG002` | Warning | A generic behavior matches no request of the assembly (shape or constraints) and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered, the handler must be registered by its own assembly. |
 
-The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are still generated, `internal` and `[Obsolete]`, and
-forward to `AddX{Assembly}Handlers()` and `AddXMediator()`.
+The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are no longer generated: call `AddX{Assembly}Handlers()`
+and `AddXMediator()`.
 
 ---
 

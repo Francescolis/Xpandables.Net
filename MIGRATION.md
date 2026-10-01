@@ -233,7 +233,7 @@ or hard-delete the stream first. A custom `ISnapshotEvent`/`IDataEventSnapshot` 
 
 | Changed | Do instead |
 |---|---|
-| `services.AddXHandlersGenerated()` / `services.AddMediator()` and the generated `GeneratedMediator` (Xpandables.Generators) | `services.AddXMediator()` then `services.AddX{Assembly}Handlers(HandlerBehaviors…)` from `System.Handlers.Generated`; the old names still compile inside the assembly, `[Obsolete]` |
+| `services.AddXHandlersGenerated()` / `services.AddMediator()` and the generated `GeneratedMediator` (Xpandables.Generators) | `services.AddXMediator()` then `services.AddX{Assembly}Handlers(HandlerBehaviors…)` from `System.Handlers.Generated`; the old names are no longer generated |
 | The parameterless (open-generic) `AddXExceptionBehavior()` / `AddXAuthorizationBehavior()` / `AddXCachingBehavior()` (removed) | Pass `HandlerBehaviors.Exception \| Authorization \| Caching` to the generated method, or use the closed overloads `AddXExceptionBehavior<TRequest, TResponse>()`, `AddXStreamExceptionBehavior<,>()`, … per request |
 | Code compiled against a 10.0 generator output that called `RequestPipelineCache<…>` / `StreamPipelineCache<…>` / `StreamPagedPipelineCache<…>` | Recompile with Xpandables.Generators 10.1.0: those types are internal |
 | A custom `HandlerOptions` relying on caching running before authorization | Default order is exception 0, authorization 10, `ValidationBehavior` 20, caching 30, `DataUnitOfWorkBehavior` 40; order behaviors with `PipelineOrder.BehaviorType` |

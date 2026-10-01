@@ -146,7 +146,7 @@ public sealed partial class HandlerSourceGenerator
 			}
 
 			WriteBuiltIns(source, requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal), availability);
-			WriteFooter(source, name);
+			WriteFooter(source);
 
 			context.AddSource($"{name}HandlerRegistrations.g.cs", source.ToString());
 		}
@@ -334,30 +334,12 @@ public sealed partial class HandlerSourceGenerator
 			source.Line("global::System.ArgumentNullException.ThrowIfNull(services);");
 		}
 
-		private static void WriteFooter(Source source, string name)
+		private static void WriteFooter(Source source)
 		{
 			source.Line();
 			source.Line("return services;");
 			source.Indent--;
 			source.Line("}");
-			source.Indent--;
-			source.Line("}");
-			source.Line();
-			source.Line("internal static class ServiceCollectionGeneratedHandlerExtensions");
-			source.Line("{");
-			source.Indent++;
-			source.Line($"[global::System.Obsolete(\"Use {name}HandlerRegistrations.AddX{name}Handlers(HandlerBehaviors).\")]");
-			source.Line($"internal static {ServiceCollection} AddXHandlersGenerated(this {ServiceCollection} services) =>");
-			source.Line($"    {name}HandlerRegistrations.AddX{name}Handlers(services);");
-			source.Indent--;
-			source.Line("}");
-			source.Line();
-			source.Line("internal static class GeneratedMediatorRegistration");
-			source.Line("{");
-			source.Indent++;
-			source.Line("[global::System.Obsolete(\"Use AddXMediator(); the generated mediator is no longer emitted.\")]");
-			source.Line($"internal static {ServiceCollection} AddMediator(this {ServiceCollection} services) =>");
-			source.Line($"    {Extensions}.AddXMediator(services);");
 			source.Indent--;
 			source.Line("}");
 			source.Indent--;

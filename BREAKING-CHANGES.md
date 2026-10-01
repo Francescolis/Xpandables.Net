@@ -1185,6 +1185,9 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   commit failure surfaces as is (the rollback in the `catch` could replace it).
 - MVC support moves to Xpandables.AspNetCore.Mvc (see the next entry); Xpandables.AspNetCore.Net no longer depends on
   ASP.NET Core MVC.
+- (Xpandables.Generators) The handler generator no longer emits the internal `[Obsolete]` forwarders
+  `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` and `GeneratedMediatorRegistration.AddMediator()`:
+  call `AddX{Assembly}Handlers(behaviors)` and `AddXMediator()`.
 
 ### MVC support moves to a new package (Xpandables.AspNetCore.Mvc (new))
 
@@ -1428,7 +1431,7 @@ exclude it from the scanned assemblies if it must not be registered.
 |---|---|
 | `System.Handlers.Generated.ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` (public, same name in every assembly) | `System.Handlers.Generated.{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(this IServiceCollection, HandlerBehaviors behaviors = HandlerBehaviors.None)`; `{Assembly}` is the assembly name as an identifier (`My.App-2` → `MyApp2`) |
 | `GeneratedMediator` and `GeneratedMediatorRegistration.AddMediator()` (public) | Not generated: register the runtime mediator with `AddXMediator()` (Native AOT compatible) |
-| `AddXHandlersGenerated()` / `AddMediator()` callable from other assemblies | Still generated, `internal` and `[Obsolete]`, forwarding to the new method and to `AddXMediator()` |
+| `AddXHandlersGenerated()` / `AddMediator()` | Not generated (no `[Obsolete]` forwarders): `AddX{Assembly}Handlers()` and `AddXMediator()` |
 | Built-in behaviors registered only when their type was declared in the consumer's source, as open generics | Selected by the `HandlerBehaviors` flags and registered closed per request: exception for every request, authorization for `IAuthorizedRequest`, caching for void/response `ICacheableRequest` |
 | Open-generic behaviors, records, stream/paged exception handlers and pre-behaviors of streams dropped; private nested handlers emitted (CS0122) | Open-generic behaviors closed per matching request; records handled; every shape registered; inaccessible types skipped with `XHG001` |
 | `RequestPipelineCache<>`, `RequestPipelineCache<,>`, `StreamPipelineCache<,>`, `StreamPagedPipelineCache<,>` public (called by the generated mediator) | `internal` |

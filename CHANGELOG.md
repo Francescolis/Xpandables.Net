@@ -152,7 +152,8 @@
   messages in Development only; a failed `Result` rolled back by the unit of work, a commit failure kept.
 - **Removed** MEF exports (`UseXServiceExports*`, `IUseServiceExport`, `UseServiceExport`), assembly scanning
   (`UseXServices(assemblies)`, `AddXMinimalEndpointRoutes(assemblies)`), `IMinimalEndpointRoute.AddServices` /
-  `UseServices`, `Get…JsonSerializerOptionsOrDefault`.
+  `UseServices`, `Get…JsonSerializerOptionsOrDefault`; (Xpandables.Generators) the `[Obsolete]` generated forwarders
+  `AddXHandlersGenerated()` and `AddMediator()`.
 - **Changed** CI: the AOT gate fails on every trim (IL2xxx), AOT (IL3xxx) and Xpandables generator warning.
 
 ### Xpandables.AspNetCore.Mvc (new)
