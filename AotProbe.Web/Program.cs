@@ -22,9 +22,7 @@ builder.Services
 	.AddXResultMiddleware()
 	.AddXResultProblemDetails()
 	.AddXResultEndpointValidator()
-	.AddXValidator<Order, OrderValidator>()
-	.AddXValidator<Quote, QuoteValidator>()
-	.AddXValidator<Ship, ShipValidator>()
+	.AddXAotProbeWebValidators()
 	.AddSingleton<Greeter>()
 	.AddSingleton<CommitLog>()
 	.AddScoped<IDataUnitOfWork, ProbeUnitOfWork>()
@@ -59,6 +57,17 @@ using (HttpResponseMessage created = await http.PostAsJsonAsync("/orders", new O
 	Expect(created, HttpStatusCode.Created, "application/json", "created order");
 	Order? order = await created.Content.ReadFromJsonAsync(ProbeJsonContext.Default.Order).ConfigureAwait(false);
 	Check(order?.Name == "Ada", "created order body");
+}
+
+// A type validated by its attributes only, through the generated validator.
+using (HttpResponseMessage badSignup = await http.PostAsJsonAsync("/signups", new Signup { Email = "nope" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
+{
+	Expect(badSignup, HttpStatusCode.BadRequest, "application/problem+json", "invalid signup");
+}
+
+using (HttpResponseMessage signup = await http.PostAsJsonAsync("/signups", new Signup { Email = "ada@example.org" }, ProbeJsonContext.Default.Signup).ConfigureAwait(false))
+{
+	Expect(signup, HttpStatusCode.Created, "application/json", "signup");
 }
 
 using (HttpResponseMessage missing = await http.GetAsync(new Uri("/missing/42", UriKind.Relative)).ConfigureAwait(false))
@@ -124,6 +133,7 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 	{
 		app.MapGet("/hello/{name}", (string name) => Result.Success(greeter.Greet(name))).WithXResultSupport();
 		app.MapPost("/orders", (Order order) => Result.Created(order)).WithXValidationSupport().WithXResultSupport();
+		app.MapPost("/signups", (Signup signup) => Result.Created(signup)).WithXValidationSupport().WithXResultSupport();
 		app.MapGet("/missing/{id}", (int id) => Result.Failure(HttpStatusCode.NotFound)).WithXResultSupport();
 		app.MapGet("/quote/{id}", async (int id, IMediator mediator, CancellationToken cancellationToken) =>
 			Result.Success(await mediator.SendAsync<Quote, int>(new Quote(id), cancellationToken).ConfigureAwait(false))).WithXResultSupport();
@@ -136,6 +146,11 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 }
 
 internal sealed record Order(string Name) : IRequiresValidation;
+
+internal sealed record Signup : IRequiresValidation
+{
+	[Required, EmailAddress] public string? Email { get; init; }
+}
 
 internal sealed class OrderValidator : Validator<Order>
 {
@@ -235,4 +250,6 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(Order))]
 [JsonSerializable(typeof(Result<Order>))]
+[JsonSerializable(typeof(Signup))]
+[JsonSerializable(typeof(Result<Signup>))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;

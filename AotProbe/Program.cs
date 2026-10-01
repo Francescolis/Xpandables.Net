@@ -427,12 +427,13 @@ internal static class Program
 	private static void ExerciseValidations()
 	{
 		ServiceCollection services = new();
-		_ = services.AddXValidator<ProbeOrder, ProbeOrderValidator>();
+		// Generated: ProbeOrder is validated by its attributes, without reflection.
+		_ = services.AddXAotProbeValidators();
 
 		using ServiceProvider provider = services.BuildServiceProvider();
 		using IServiceScope scope = provider.CreateScope();
 		IValidator validator = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(ProbeOrder));
-		Require(validator.Validate(new ProbeOrder()).Count == 2, "validator reports both errors");
+		Require(validator.Validate(new ProbeOrder()).Count == 2, "generated attribute validator reports both errors");
 		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 3 }).Count == 0, "valid order");
 
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
@@ -732,17 +733,8 @@ internal sealed record ProbeValidatedArgument : IRequiresValidation;
 
 internal sealed record ProbeOrder : IRequiresValidation
 {
-	public string? Name { get; init; }
-	public int Quantity { get; init; }
-}
-
-internal sealed class ProbeOrderValidator : Validator<ProbeOrder>
-{
-	public override IReadOnlyCollection<ValidationResult> Validate(ProbeOrder instance) =>
-	[
-		.. string.IsNullOrEmpty(instance.Name) ? [new ValidationResult("Name is required.", [nameof(ProbeOrder.Name)])] : Array.Empty<ValidationResult>(),
-		.. instance.Quantity is >= 1 and <= 10 ? Array.Empty<ValidationResult>() : [new ValidationResult("Quantity is out of range.", [nameof(ProbeOrder.Quantity)])],
-	];
+	[Required] public string? Name { get; init; }
+	[Range(1, 10)] public int Quantity { get; init; }
 }
 
 /// <summary>Always finds the one validator of the ASP.NET Core stage, which rejects the argument.</summary>
