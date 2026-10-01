@@ -15,6 +15,14 @@ public sealed class NoReflectionTests
 	[InlineData("IActionResult")]
 	[InlineData("MvcOptions")]
 	[InlineData("Mvc.JsonOptions")]
+	[InlineData("GetTypes()")]
+	[InlineData("Assembly.GetCallingAssembly")]
+	[InlineData("Activator.CreateInstance")]
+	[InlineData("RequiresUnreferencedCode")]
+	[InlineData("RequiresDynamicCode")]
+	[InlineData("RequiresAssemblyFiles")]
+	[InlineData("MakeGenericType")]
+	[InlineData("[Obsolete")]
 	public void LibrarySources_DoNotContain(string token)
 	{
 		string library = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "AspNetCore.Net"));

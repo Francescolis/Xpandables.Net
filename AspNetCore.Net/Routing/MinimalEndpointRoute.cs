@@ -14,26 +14,15 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Microsoft.AspNetCore.Routing;
 
 /// <summary>
 /// Provides an abstract base class for defining minimal endpoint routes in a web application.
 /// </summary>
-/// <remarks>Derived classes must implement the AddRoutes method to specify routing behavior. This class also
-/// provides virtual methods for adding services to the dependency injection container and configuring application
-/// services, allowing for customization of service registration and usage.</remarks>
+/// <remarks>Derived classes implement <see cref="AddRoutes"/>; they are registered by the generated
+/// <c>AddXMinimalEndpointRoutesGenerated()</c> and mapped by <c>UseXMinimalEndpointRoutes()</c>.</remarks>
 public abstract class MinimalEndpointRoute : IMinimalEndpointRoute
 {
 	/// <inheritdoc/>
 	public abstract void AddRoutes(IEndpointRouteBuilder app);
-	/// <inheritdoc/>
-	public virtual void AddServices(IServiceCollection services) { }
-	/// <inheritdoc/>
-	public virtual void AddServices(IServiceCollection services, IConfiguration configuration) => AddServices(services);
-	/// <inheritdoc/>
-	public virtual void UseServices(WebApplication application) { }
 }

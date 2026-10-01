@@ -50,27 +50,17 @@ public sealed class ServiceCollectionExtensionsTests
 		Assert.Same(JsonNamingPolicy.SnakeCaseLower, options.PropertyNamingPolicy);
 	}
 
-	[Fact]
-	public void AddXMinimalEndpointRoutes_ThrowsArgumentNullException_WhenServicesIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((IServiceCollection)null!).AddXMinimalEndpointRoutes());
-		Assert.Equal("services", exception.ParamName);
-	}
-
-	[Fact]
-	public void AddXMinimalEndpointRoutes_ScansAssemblies_AndRegistersTypes()
+	[Fact] // A1: the generated registration replaces the assembly scan; the container builds the route
+	public void AddXMinimalEndpointRoutesGenerated_RegistersTheRoutes_WithConstructorInjection()
 	{
 		var services = new ServiceCollection();
-		Assembly assembly = typeof(ServiceCollectionExtensionsTests).Assembly;
+		services.AddSingleton<RouteDependency>();
 
-		services.AddXMinimalEndpointRoutes(assembly);
-		ServiceProvider provider = services.BuildServiceProvider();
+		services.AddXMinimalEndpointRoutesGenerated();
+		using ServiceProvider provider = services.BuildServiceProvider();
 
-		var routes = provider.GetServices<IMinimalEndpointRoute>().ToList();
-		Assert.Contains(routes, r => r is TestMinimalEndpointRouteForScanning);
+		Assert.Contains(provider.GetServices<IMinimalEndpointRoute>(), route => route is GeneratedRegistrationRoute);
 	}
-
 	[Fact]
 	public void AddXLazyResolved_ThrowsArgumentNullException_WhenServicesIsNull()
 	{
@@ -281,14 +271,6 @@ public sealed class ServiceCollectionExtensionsTests
 		public Task WriteAsync(HttpContext context, Result result) => Task.CompletedTask;
 	}
 
-	private sealed class TestMinimalEndpointRouteForScanning : IMinimalEndpointRoute
-	{
-		public void AddRoutes(IEndpointRouteBuilder app) { }
-		public void AddServices(IServiceCollection services) { }
-		public void AddServices(IServiceCollection services, IConfiguration configuration) { }
-		public void UseServices(WebApplication application) { }
-	}
-
 	private sealed class TestCorrelationContextAccessor : ICorrelationContextAccessor
 	{
 		public CorrelationContext Current => new() { CorrelationId = "test", CausationId = "test-cause" };
@@ -322,4 +304,12 @@ public sealed class ServiceCollectionExtensionsTests
 		public ValueTask WriteAsync(ProblemDetailsContext context) => ValueTask.CompletedTask;
 		public ValueTask<bool> TryWriteAsync(ProblemDetailsContext context) => new(true);
 	}
+}
+
+public sealed class RouteDependency;
+
+/// <summary>A route with a constructor dependency: registered by the generated AddXMinimalEndpointRoutesGenerated.</summary>
+public sealed class GeneratedRegistrationRoute(RouteDependency dependency) : IMinimalEndpointRoute
+{
+	public void AddRoutes(IEndpointRouteBuilder app) => _ = dependency;
 }

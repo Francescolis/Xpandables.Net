@@ -81,6 +81,20 @@ public sealed class ServiceRegistrationGeneratorTests
 		}
 		""";
 
+	/// <summary>The AspNetCore.Net route contract the generated registration binds to.</summary>
+	private const string RouteStubs = """
+		namespace Microsoft.AspNetCore.Routing
+		{
+			public interface IEndpointRouteBuilder { }
+
+			public interface IMinimalEndpointRoute
+			{
+				void AddRoutes(IEndpointRouteBuilder app);
+			}
+		}
+		""";
+
+	private const string EndpointRoutesHint = "Services.EndpointRoutes.g.cs";
 	private const string RegistrationHint = "Services.Registration.g.cs";
 	private const string PipelineHint = "Services.Pipeline.g.cs";
 	private const string CacheTypesHint = "Services.CacheTypes.g.cs";
@@ -1173,6 +1187,60 @@ public sealed class ServiceRegistrationGeneratorTests
 			EmitToImageReference(library))).Output;
 
 		Assert.Empty(tests.GetDiagnostics().Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning));
+	}
+
+	[Fact] // A1: endpoint routes registered by generated code, with constructor injection
+	public void EndpointRoutes_AreRegistered_WithConstructorInjection_InExecutables()
+	{
+		const string source = """
+			using Microsoft.AspNetCore.Routing;
+
+			namespace App;
+
+			public static class Program { public static void Main() { } }
+
+			public sealed class Clock { }
+
+			public sealed class OrdersRoute(Clock clock) : IMinimalEndpointRoute
+			{
+				public void AddRoutes(IEndpointRouteBuilder app) => _ = clock;
+			}
+
+			internal sealed class AdminRoute : IMinimalEndpointRoute
+			{
+				public void AddRoutes(IEndpointRouteBuilder app) { }
+			}
+
+			public abstract class BaseRoute : IMinimalEndpointRoute
+			{
+				public abstract void AddRoutes(IEndpointRouteBuilder app);
+			}
+
+			public sealed class GenericRoute<T> : IMinimalEndpointRoute
+			{
+				public void AddRoutes(IEndpointRouteBuilder app) { }
+			}
+			""";
+
+		CSharpCompilation compilation = CreateCompilation("App", [RouteStubs, source]);
+		(GeneratorDriverRunResult result, Compilation output) = Run(compilation.WithOptions(compilation.Options.WithOutputKind(OutputKind.ConsoleApplication)));
+		string generated = GetSource(result, EndpointRoutesHint);
+
+		Assert.Contains("AddXMinimalEndpointRoutesGenerated(this global::Microsoft.Extensions.DependencyInjection.IServiceCollection services)", generated, StringComparison.Ordinal);
+		Assert.Contains("AddTransient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.OrdersRoute>(services);", generated, StringComparison.Ordinal);
+		Assert.Contains("AddTransient<global::Microsoft.AspNetCore.Routing.IMinimalEndpointRoute, global::App.AdminRoute>(services);", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("BaseRoute", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain("GenericRoute", generated, StringComparison.Ordinal);
+		Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Id == "XSR001");
+		AssertCompiles(result, output);
+	}
+
+	[Fact]
+	public void EndpointRoutes_LibraryWithoutRoutes_EmitsNothing()
+	{
+		(GeneratorDriverRunResult result, _) = Run(RouteStubs, "namespace Lib { public sealed class Nothing { } }");
+
+		Assert.Equal(string.Empty, GetSource(result, EndpointRoutesHint));
 	}
 
 	[Fact]

@@ -14,21 +14,16 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Microsoft.AspNetCore.Routing;
 
 /// <summary>
-/// Defines a contract for configuring minimal application routes, registering services, and setting up middleware for
-/// endpoint-based routing in a web application.
+/// Defines a contract for adding a group of minimal API routes to a web application.
 /// </summary>
-/// <remarks>Implementations of this interface enable modular configuration of routing, dependency injection, and
-/// middleware setup for ASP.NET Core applications. Methods provide extension points for adding custom routes,
-/// registering services with the application's service collection, and configuring middleware in the application's
-/// request pipeline. This interface is typically used to organize application startup logic and promote separation of
-/// concerns in web projects.</remarks>
+/// <remarks>Implementations are registered by the generated <c>AddXMinimalEndpointRoutesGenerated()</c>
+/// (Xpandables.Generators) as transient services built by the container, so constructor injection works, and mapped by
+/// <c>UseXMinimalEndpointRoutes()</c>. A route that needs its own services or middleware also implements
+/// <c>System.Composition.IAddService</c> / <c>Microsoft.AspNetCore.Builder.IUseService</c>, run by the generated
+/// <c>AddXServicesGenerated</c> / <c>UseXServicesGenerated</c>.</remarks>
 public interface IMinimalEndpointRoute
 {
 	/// <summary>
@@ -47,24 +42,4 @@ public interface IMinimalEndpointRoute
 	/// <param name="app">The <see cref="IEndpointRouteBuilder"/> used to define and build the application's routing endpoints. Cannot be
 	/// null.</param>
 	void AddRoutes(IEndpointRouteBuilder app);
-
-	/// <summary>
-	/// Adds services to the specified service collection.
-	/// </summary>
-	/// <param name="services">The service collection to add services to.</param>
-	void AddServices(IServiceCollection services);
-
-	/// <summary>
-	/// Adds services to the specified service collection using the provided configuration.
-	/// </summary>
-	/// <param name="services">The service collection to add services to.</param>
-	/// <param name="configuration">The configuration to use for adding services.</param>
-	void AddServices(IServiceCollection services, IConfiguration configuration);
-
-	/// <summary>  
-	/// Configures the middleware for the specified <see cref="WebApplication"/>.  
-	/// </summary>  
-	/// <param name="application">The <see cref="WebApplication"/> 
-	/// to configure.</param>  
-	void UseServices(WebApplication application);
 }

@@ -16,7 +16,6 @@
 ********************************************************************************/
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Text.Json;
 
 using Microsoft.AspNetCore;
@@ -83,54 +82,11 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Registers all sealed classes implementing <see cref="IMinimalEndpointRoute"/> from the specified assemblies as
-	/// transient services in the dependency injection container.
-	/// </summary>
-	/// <remarks>Each discovered sealed class implementing <see cref="IMinimalEndpointRoute"/> is registered
-	/// as a transient service. This enables automatic discovery and registration of minimal endpoint routes for use in
-	/// ASP.NET Core applications.</remarks>
-	/// <param name="services">The <see cref="IServiceCollection"/> to which the endpoint route services will be added. Cannot be null.</param>
-	/// <param name="assemblies">An array of assemblies to scan for sealed classes implementing <see cref="IMinimalEndpointRoute"/>. If not
-	/// specified or empty, the calling assembly is used.</param>
-	/// <returns>The <see cref="IServiceCollection"/> instance with the endpoint route services registered.</returns>
-	[RequiresUnreferencedCode("This method may be trimmed.")]
-	public static IServiceCollection AddXMinimalEndpointRoutes(
-		this IServiceCollection services,
-		params IEnumerable<Assembly> assemblies)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		List<Type> endpointTypes = [.. assembliesArray
-			.SelectMany(assembly => assembly.GetTypes())
-			.Where(type => type is
-			{
-				IsInterface: false,
-				IsGenericType: false,
-				IsClass: true,
-				IsSealed: true
-			}
-				&& typeof(IMinimalEndpointRoute).IsAssignableFrom(type))];
-
-		foreach (Type endpointType in endpointTypes)
-		{
-			services.Add(new ServiceDescriptor(
-				typeof(IMinimalEndpointRoute),
-				endpointType,
-				ServiceLifetime.Transient));
-		}
-
-		return services;
-	}
-
-	/// <summary>
 	/// Configures the application to use all registered minimal endpoint routes.
 	/// </summary>
-	/// <remarks>This method discovers all services implementing <see cref="IMinimalEndpointRoute"/> and adds
-	/// their routes to the application. Call this method during
-	/// application startup to ensure all minimal endpoints are registered before the app runs.</remarks>
+	/// <remarks>Maps the routes of every <see cref="IMinimalEndpointRoute"/> registered in the container, which the
+	/// generated <c>AddXMinimalEndpointRoutesGenerated()</c> (Xpandables.Generators) does for the routes of the application
+	/// and of the Xpandables libraries it references. Call it during startup, before the app runs.</remarks>
 	/// <param name="application">The <see cref="WebApplication"/> instance to configure. Cannot be null.</param>
 	/// <returns>The same <see cref="WebApplication"/> instance, enabling method chaining.</returns>
 	public static WebApplication UseXMinimalEndpointRoutes(this WebApplication application)
