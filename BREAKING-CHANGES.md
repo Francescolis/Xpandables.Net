@@ -1272,6 +1272,38 @@ No member is `[Obsolete]`: a replaced member is removed.
   expression's; the combining constructors throw `ArgumentNullException` for a `null` operand (was
   `NullReferenceException`).
 
+### Failure rendering, headers, event context and paged streams (Xpandables.AspNetCore.Net A2, Xpandables.AspNetCore.AsyncPaged, Xpandables.Net)
+
+- `Exception.ToResult(statusCode, reason)` (Xpandables.Net) no longer reads `DOTNET_ENVIRONMENT` /
+  `ASPNETCORE_ENVIRONMENT`: the title is `reason`, else the status title. `Try`/`TryAsync` failures no longer carry the
+  exception message as title in a development process; pass it as `reason` where it may be shown.
+- A `ValidationResult` that names no member (Xpandables.Net) is kept under `ValidationResultExtensions.ObjectLevelKey`
+  (`$`) instead of being dropped: `ToElementCollection`, `ToResult` and the problem details `errors` carry it.
+- `ResultHeaderWriter` writes no `WWW-Authenticate` header on a 401 (it echoed the request `Host` as realm); drops a
+  header value that is not visible ASCII (`\t` and `' '`–`'~'`), as it dropped CR/LF; writes `Location` escaped
+  (`AbsoluteUri` with the host in IDN form; a relative URI percent-encoded as UTF-8). `WriteAsync` completes
+  synchronously.
+- `ResultProblemDetailsService`: a supplied problem details object with only a `Status` is no longer kept — with an
+  exception, it is replaced by the exception's mapping (ASP.NET Core's exception handler supplies 500 for every
+  exception, so every handled exception was answered 500). The service unwraps `TargetInvocationException` and maps
+  `BadHttpRequestException` as the middleware does.
+- `ResultMiddleware`: an `OperationCanceledException` is rethrown only when the request was aborted; any other is
+  answered 504 (it wraps a `TimeoutException`) or 500. `ResultMiddleware` and `ResultEndpointFilter` take an optional
+  `IProblemDetailsService`.
+- `BadHttpRequestException`: outside development the per-parameter error is the status's generic detail, not the
+  framework's message.
+- Endpoint validation: when several validators fail, the first status other than 400 wins (a validator's 403 or 404
+  is no longer hidden by an earlier 400); errors still accumulate.
+- `EventContextMiddleware` no longer derives from `Disposable` (it subscribed to option changes on every request; it
+  reads `IOptionsMonitor.CurrentValue` per request). A correlation or causation identifier longer than 100 characters
+  or outside visible ASCII is ignored. `EventContextOptions` properties are settable (they were init-only, so
+  `Configure<EventContextOptions>(…)` could not set them).
+- `WithXResultSupport()` rewrites the endpoint's response metadata: `Result<T>` is described as `T` (`text/plain` for a
+  string), `Result` as no body.
+- Xpandables.AspNetCore.AsyncPaged 10.0.15 → 10.1.0. `AsyncPagedResult<T>`: a failure after the response started
+  aborts the connection (the client used to receive a truncated page that looked complete); a cancellation the
+  request did not cause is answered 500 before the response starts.
+
 ### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
 
 - SQL Server table-valued parameters need `DataSqlBuilderOptions.ConfigureTableValuedParameter` (or

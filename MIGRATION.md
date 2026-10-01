@@ -338,6 +338,12 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | A route warning `XSR002` | Make it a public or internal class with a public constructor, not `[Obsolete]` |
 | `MvcServiceCollectionExtensions.AddXControllerResultMvcOptions(services)` / `ResultExtensions.ToActionResult(result)` (static calls) | `ControllerResultServiceCollectionExtensions.AddXControllerResultMvcOptions(services)` / `MvcResultExtensions.ToActionResult(result)` |
 | `DateOnlyJsonConverter` / `TimeOnlyJsonConverter` added to the HTTP JSON options (old README sample) | Delete them: System.Text.Json reads `DateOnly` and `TimeOnly` natively |
+| A client relying on the `WWW-Authenticate` header of a 401 returned as a `Result` | Let the authentication handler challenge (`Results.Challenge()`, or the handler's `OnChallenge` event) |
+| Reading the `errors` of a validation error that names no member | It is under the key `$` (it used to be absent) |
+| An exception message expected in `Result.Title` from `Try`/`TryAsync`/`exception.ToResult()` | Pass it: `exception.ToResult(reason: exception.Message)`, where the audience may see it |
+| `using` / `Dispose()` on an `EventContextMiddleware` | Remove it: the middleware holds nothing to dispose |
+| A correlation header longer than 100 characters (now ignored) | Send a W3C `traceparent` (55 characters) or an identifier of at most 100 visible ASCII characters |
+| A paged endpoint (`WithXAsyncPagedSupport<T>()`) under Native AOT failing every endpoint with "JsonTypeInfo metadata for type 'IAsyncPagedEnumerable`1[…]' was not provided" | Add `[JsonSerializable(typeof(IAsyncPagedEnumerable<T>))]` to your context: the Request Delegate Generator resolves every declared return type |
 
 ## Migrating to Xpandables.Validations 10.1.0
 

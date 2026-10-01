@@ -27,7 +27,7 @@ namespace Microsoft.AspNetCore;
 /// distributed tracing and event tracking.
 /// </summary>
 /// <remarks>EventContextMiddleware reads correlation and causation IDs from incoming HTTP headers or the current
-/// activity, and makes them available via IEventContextAccessor for the duration of the request. It also ensures the
+/// activity, and makes them available via ICorrelationContextAccessor for the duration of the request. It also ensures the
 /// correlation ID is included in the response headers if present. This middleware is typically used to enable
 /// end-to-end tracing and event correlation across distributed systems. Thread safety is ensured for per-request
 /// context. Register this middleware early in the pipeline to ensure downstream components have access to the event

@@ -45,9 +45,9 @@ public static class IEventExtensions
 	/// <code>
 	/// If you want to set correlation/causation for a scope
 	///
-	///     var accessor = app.Services.GetRequiredService&lt;IEventContextAccessor&gt;();
+	///     var accessor = app.Services.GetRequiredService&lt;ICorrelationContextAccessor&gt;();
 	///
-	///     using var _ = accessor.BeginScope(new EventContext
+	///     using var _ = accessor.BeginScope(new CorrelationContext
 	///     {
 	///         CorrelationId = Guid.CreateVersion7().ToString("N"),
 	///         CausationId = Guid.CreateVersion7().ToString("N")

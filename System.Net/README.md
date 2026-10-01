@@ -203,6 +203,9 @@ Result validationResult = results.ToResult();
 // HTTP 400 with errors: { email → "Email is required", age → "Age must be 18+" }
 ```
 
+An error that names no member (an `IValidatableObject` rule across properties) is kept under
+`ValidationResultExtensions.ObjectLevelKey`, `$`, as System.Text.Json and ASP.NET Core name the root object.
+
 ### Exception-to-Result Conversion
 
 ```csharp
@@ -220,6 +223,9 @@ catch (Exception ex)
     Result result = ex.ToResult();
 }
 ```
+
+The title is the status title, or the `reason` you pass (`ex.ToResult(reason: ex.Message)`): the exception message
+never reaches a result by itself, and no environment variable is read. The exception stays on the result.
 
 ### Merge Results
 

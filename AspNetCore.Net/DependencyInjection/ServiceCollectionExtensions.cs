@@ -82,7 +82,10 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <remarks>Maps the routes of every <see cref="IMinimalEndpointRoute"/> registered in the container, which the
 	/// generated <c>AddXMinimalEndpointRoutesGenerated()</c> (Xpandables.Generators) does for the routes of the application
-	/// and of the Xpandables libraries it references. Call it during startup, before the app runs.</remarks>
+	/// and of the Xpandables libraries it references. Call it during startup, before the app runs.
+	/// The routes are resolved in a scope that is disposed once they are mapped: a route takes singletons in its
+	/// constructor, and a handler receives its scoped services as parameters, per request — never a scoped service
+	/// captured from the route.</remarks>
 	/// <param name="application">The <see cref="WebApplication"/> instance to configure. Cannot be null.</param>
 	/// <returns>The same <see cref="WebApplication"/> instance, enabling method chaining.</returns>
 	public static WebApplication UseXMinimalEndpointRoutes(this WebApplication application)

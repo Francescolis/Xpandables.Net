@@ -95,8 +95,14 @@ A failure is written the same way from the middleware, the endpoint filter and t
 3. when no writer accepts the request, `TypedResults.Problem` writes them as `application/problem+json`.
 
 An exception caught by `ResultMiddleware` becomes a result with the mapped status (403 for
-`UnauthorizedAccessException`, 499 for a cancelled request…); its message reaches the problem title only when
-`IWebHostEnvironment.IsDevelopment()`.
+`UnauthorizedAccessException`, 404 for `KeyNotFoundException`…). A request the client aborted is not answered (the
+exception goes back to the host); any other cancellation is 504 when it wraps a `TimeoutException`, 500 otherwise. The
+exception message reaches the problem title — and a `BadHttpRequestException`'s message its error — only when the
+host's `IWebHostEnvironment.IsDevelopment()`; a host without one is production.
+
+`ResultMiddleware` and `ResultEndpointFilter` work without `AddXResultProblemDetails()`: the problem details are then
+written as JSON. With it, `UseExceptionHandler` is answered with the exception's mapped status too (ASP.NET Core
+supplies a bare 500, which the service replaces), while problem details the application fills itself are kept.
 
 ### Result Endpoint Filter
 
@@ -105,12 +111,21 @@ a failure as above. A content type is set only for a success with a value: the o
 status (`Produces…`), else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`,
 unless a non-JSON type is declared), as minimal APIs write strings.
 
+It also rewrites the response metadata (OpenAPI): a `Result<T>` endpoint is described as returning `T` (`text/plain`
+for a string), a `Result` endpoint as returning no body. The failure statuses depend on the endpoint: declare them
+with `Produces400BadRequest()`, `Produces404NotFound()`…
+
 ### Result Header Writer
 
 ```csharp
 builder.Services.AddXResultHeaderWriter();                     // TryAdd: keeps one registered earlier
 builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // replaces it
 ```
+
+`ResultHeaderWriter` writes the status, the `Location` of a success (escaped: non-ASCII characters percent-encoded, the
+host in IDN form) and the result's headers; a header whose name or value is not visible ASCII is dropped (Kestrel
+rejects it). It writes no `WWW-Authenticate` challenge: a 401 from a result carries none, the authentication handler
+owns the challenge (`Results.Challenge()`).
 
 ### Result to Problem Details
 
@@ -209,7 +224,7 @@ builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
 var app = builder.Build();
 app.UseXEventContextMiddleware();
 
-// Configure header names
+// Configure header names (read on each request)
 builder.Services.Configure<EventContextOptions>(options =>
 {
     options.CorrelationIdHeaderName = "traceparent"; // default
@@ -217,12 +232,16 @@ builder.Services.Configure<EventContextOptions>(options =>
 });
 
 // Access in endpoints
-app.MapPost("/api/orders", async (IEventContextAccessor context) =>
+app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
 {
-    var correlationId = context.Current.CorrelationId;
-    // Automatically populated from traceparent header or Activity.Current.Id
+    string? correlationId = context.Current.CorrelationId;
+    // Populated from the traceparent header, else Activity.Current.Id
 });
 ```
+
+The identifiers are written to the event tables, whose columns hold 100 characters: a header longer than that, or with
+characters outside visible ASCII, is ignored (the correlation falls back to `Activity.Current.Id`, the causation is
+empty) and not echoed back.
 
 ---
 

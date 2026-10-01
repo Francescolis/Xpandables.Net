@@ -161,6 +161,33 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.AspNetCore.Net — A2, Xpandables.AspNetCore.AsyncPaged 10.1.0
+
+- **Fixed** an exception handled by `UseExceptionHandler` was answered 500: `ResultProblemDetailsService` counted the
+  handler's bare `Status` as populated details; it now maps the exception (unwrapping `TargetInvocationException`,
+  binding errors included) through the one mapping the middleware uses.
+- **Fixed** `ResultMiddleware` and `ResultEndpointFilter` could not be resolved without `AddXResultProblemDetails()`;
+  `ToProblemDetails` threw without an `IWebHostEnvironment`.
+- **Fixed** every `OperationCanceledException` escaped the middleware: one the request did not cause is answered 504
+  (timeout) or 500; an aborted request is still not answered.
+- **Fixed** `BadHttpRequestException` messages were sent to clients outside development.
+- **Fixed** a validator's 403/404 was hidden by an earlier validator's 400.
+- **Fixed** (Xpandables.Net) a validation error that names no member was dropped; it is kept under `$`
+  (`ValidationResultExtensions.ObjectLevelKey`).
+- **Changed** (Xpandables.Net) `Exception.ToResult` reads no environment variable; the message reaches the title only
+  through `reason`.
+- **Fixed** `ResultHeaderWriter` let non-ASCII and control characters through (Kestrel threw), wrote `Location`
+  unescaped, and echoed the request `Host` in a `WWW-Authenticate` realm (removed: the challenge is the authentication
+  handler's).
+- **Fixed** `EventContextMiddleware` subscribed to option changes on every request and copied unbounded headers into
+  the events (100-character columns, so every append failed); `EventContextOptions` could not be configured.
+- **Changed** `WithXResultSupport()` describes the value of a `Result<T>` in the endpoint metadata (OpenAPI).
+- **Changed** Xpandables.AspNetCore.AsyncPaged 10.1.0: a late failure aborts the connection instead of ending a
+  truncated page; a non-request cancellation before the response starts is answered 500; docs corrected (no
+  pagination headers; the serializer context is required; the Native AOT return-type metadata).
+- **Changed** AotProbe.Web publishes a paged endpoint and checks the unwrapped response metadata; the probes no longer
+  pack on Release builds (Native AOT refuses `GeneratePackageOnBuild`).
+
 ### Xpandables.AspNetCore.Net — A1
 
 - **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators; no reflection and no
