@@ -28,6 +28,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- Directory.Build.props packs every Release build; Native AOT publishing refuses GeneratePackageOnBuild. -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
 
     <PublishAot>true</PublishAot>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>

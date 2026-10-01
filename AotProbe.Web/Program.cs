@@ -9,6 +9,7 @@ using System.Results;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 
 // A minimal API application published Native AOT. Each request below is answered by the published binary itself;
@@ -96,6 +97,20 @@ using (HttpResponseMessage shipped = await http.PostAsync(new Uri("/ship/ada", U
 CommitLog log = app.Services.GetRequiredService<CommitLog>();
 Check(log.Commits == 2, $"commits {log.Commits} (a quote and a shipment; the rejected quote never reaches the unit of work)");
 
+// A paged stream (Xpandables.AspNetCore.AsyncPaged), serialized with the source-generated metadata.
+using (HttpResponseMessage paged = await http.GetAsync(new Uri("/paged-orders", UriKind.Relative)).ConfigureAwait(false))
+{
+	string body = await paged.Content.ReadAsStringAsync().ConfigureAwait(false);
+	Expect(paged, HttpStatusCode.OK, "application/json", "paged orders");
+	Check(body.Contains("\"Ada\"", StringComparison.Ordinal) && body.Contains("\"Grace\"", StringComparison.Ordinal), $"paged body '{body}'");
+}
+
+// The response metadata describes the result's value (WithXResultSupport), not Result<T>.
+Endpoint helloEndpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+	.First(endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/hello/{name}" });
+Check(helloEndpoint.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Any(metadata => metadata.StatusCode == 200 && metadata.Type == typeof(string)),
+	"hello metadata describes string");
+
 await app.StopAsync().ConfigureAwait(false);
 
 foreach (string failure in failures)
@@ -142,6 +157,14 @@ internal sealed class ProbeRoutes(Greeter greeter) : IMinimalEndpointRoute
 			await mediator.SendAsync(new Ship(name), cancellationToken).ConfigureAwait(false);
 			return Result.Success();
 		}).WithXResultSupport();
+		app.MapGet("/paged-orders", () => Orders().ToAsyncPagedEnumerable()).WithXAsyncPagedSupport<Order>();
+	}
+
+	private static async IAsyncEnumerable<Order> Orders()
+	{
+		yield return new Order("Ada");
+		await Task.Yield();
+		yield return new Order("Grace");
 	}
 }
 
@@ -252,4 +275,7 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 [JsonSerializable(typeof(Result<Order>))]
 [JsonSerializable(typeof(Signup))]
 [JsonSerializable(typeof(Result<Signup>))]
+// The Request Delegate Generator resolves the metadata of every declared return type when it builds the endpoints,
+// even one the paged filter replaces: without it, every endpoint fails.
+[JsonSerializable(typeof(IAsyncPagedEnumerable<Order>))]
 internal sealed partial class ProbeJsonContext : JsonSerializerContext;

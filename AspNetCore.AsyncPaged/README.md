@@ -40,7 +40,7 @@ app.MapGet("/api/events", (IEventStore store, IJsonSerializerContext json, Cance
     // Wrap in streaming IResult; the context resolves the item type's metadata
     return events.ToResult(json);
 });
-// Response: JSON array streamed asynchronously with Transfer-Encoding: chunked
+// Response: { "pagination": { … }, "items": [ … ] } streamed asynchronously with Transfer-Encoding: chunked
 ```
 
 ### AsyncPagedResult
@@ -104,6 +104,16 @@ app.MapGet("/api/events", handler)
 ```csharp
 builder.Services.AddXJsonSerializerOptions(options =>
     options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
+```
+
+The context declares the item type and, for an endpoint that returns the sequence to the filter, the declared return
+type too: the Request Delegate Generator resolves the metadata of every declared return type when it builds the
+endpoints, and a missing one fails every endpoint of the application.
+
+```csharp
+[JsonSerializable(typeof(Event))]
+[JsonSerializable(typeof(IAsyncPagedEnumerable<Event>))]
+internal sealed partial class AppJsonContext : JsonSerializerContext;
 ```
 
 ---

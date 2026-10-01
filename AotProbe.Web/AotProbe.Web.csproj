@@ -18,6 +18,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
+    <!-- Directory.Build.props packs every Release build; Native AOT publishing refuses GeneratePackageOnBuild. -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
 
     <PublishAot>true</PublishAot>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
@@ -30,6 +32,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\AspNetCore.AsyncPaged\AspNetCore.AsyncPaged.csproj" />
     <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
     <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
