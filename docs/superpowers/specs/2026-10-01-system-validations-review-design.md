@@ -34,7 +34,8 @@ public instance property with a getter, or on the type) or implements `IValidata
 internal sealed class deriving from the new public `AttributeValidator<T>` (§2). It validates without reflection, with
 the semantics of `Validator.TryValidateObject(instance, context, results, validateAllProperties: true)`:
 
-1. Properties, in declaration order (base types' properties included, as the BCL does through `TypeDescriptor`):
+1. Properties (base types' included), in the order the BCL enumerates them through `TypeDescriptor` — the parity
+   test of §5 is the authority on that order:
    `[Required]` first; when it fails, the property's other attributes are skipped; otherwise every other attribute of
    the property, each through `attribute.GetValidationResult(value, context)`.
 2. Only when step 1 produced no error: the type's attributes, with the instance as value.
