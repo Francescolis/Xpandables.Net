@@ -515,6 +515,19 @@ internal static class Program
 		}
 
 		Require(count == 2, "rest generated stream request");
+
+		// R2: the pagination is asked for before the items, with "pagination" after "items" in the body: one parser
+		// reads both, so no item is lost.
+		using RestResponse paged = await client.SendAsync(new ProbePagedItemsRequest()).ConfigureAwait(false);
+		var pagedItems = (IAsyncPagedEnumerable<ProbeItem?>)paged.Result.GetObjectValue()!;
+		Pagination pagination = await pagedItems.GetPaginationAsync().ConfigureAwait(false);
+		int pagedCount = 0;
+		await foreach (ProbeItem? _ in pagedItems.WithCancellation(default).ConfigureAwait(false))
+		{
+			pagedCount++;
+		}
+
+		Require(pagination.TotalCount == 2 && pagedCount == 2, "rest generated paged request");
 	}
 
 	private static void Require(bool condition, string what)
@@ -631,15 +644,22 @@ internal sealed partial class ProbeGetItemRequest : IRestRequestResult<ProbeItem
 [RestGet("/items")]
 internal sealed partial class ProbeStreamItemsRequest : IRestRequestStream<ProbeItem>;
 
+[RestGet("/paged")]
+internal sealed partial class ProbePagedItemsRequest : IRestRequestStreamPaged<ProbeItem>;
+
 internal sealed class ProbeRestHandler : HttpMessageHandler
 {
 	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
 		Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
 		{
 			Content = new StringContent(
-				request.RequestUri!.AbsolutePath.EndsWith("/items", StringComparison.Ordinal)
-					? """[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]"""
-					: """{"Id":1,"Name":"first"}""",
+				request.RequestUri!.AbsolutePath switch
+				{
+					var path when path.EndsWith("/items", StringComparison.Ordinal) => """[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]""",
+					var path when path.EndsWith("/paged", StringComparison.Ordinal) =>
+						"""{"items":[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}],"pagination":{"TotalCount":2,"PageSize":2,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":2,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}}""",
+					_ => """{"Id":1,"Name":"first"}"""
+				},
 				System.Text.Encoding.UTF8,
 				"application/json"),
 		});

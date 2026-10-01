@@ -150,13 +150,11 @@ RestResponse<User> typed = response.ToRestResponse<User>();
 // Access result (only available for typed responses)
 User? user = typed.Result.Value;
 
-// Check success/failure
-bool ok = response.IsSuccess;
-bool failed = response.IsFailure;
-
-// Access HTTP details
-HttpStatusCode status = response.StatusCode;
-var headers = response.Headers;
+// Check success/failure: the outcome is the Result
+bool ok = response.Result.IsSuccess;
+HttpStatusCode status = response.Result.StatusCode;
+ElementCollection headers = response.Result.Headers;
+Exception? error = response.Result.Exception;
 string? reason = response.ReasonPhrase;
 
 // Convert between generic and non-generic
@@ -167,7 +165,19 @@ RestResponse<User> back = nonGeneric.ToRestResponse<User>();
 A conversion hands over what the response owns — its result value and, for a streaming or binary response,
 the HTTP response behind it — to the converted response. Dispose the converted response; the original no
 longer releases anything. A binary body (`application/octet-stream`, images, PDF…) is returned as a
-`Stream` that stays readable until the response is disposed.
+`Stream` that stays readable until the response is disposed. Every response is read with
+`HttpCompletionOption.ResponseHeadersRead`: a download is not held in memory before you read it.
+
+| Situation | Result |
+|---|---|
+| `204 No Content`, or an empty body | Success without a value (`GetObjectValue()` is `null`), whatever the request kind |
+| A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | `502 Bad Gateway`, with the `JsonException` |
+| A request interceptor sets `IsAborted` | `499` with an `OperationCanceledException`; nothing is sent, later interceptors do not run |
+| A per-attempt timeout of the resilience pipeline / an open circuit | `504` / `503` |
+| The server could not be reached / the exchange failed | `503` / `502`, with the `HttpRequestException` |
+| The client timeout (`RestClientOptions.Timeout`) | `408`, with a `TimeoutException` |
+| Your own token is cancelled | `OperationCanceledException` is thrown |
+| A misconfigured request (no JSON metadata, a `Location` that disagrees with the request, an invalid path, `Accept` or content type) | `RestConfigurationException` is thrown |
 
 ---
 
@@ -179,7 +189,6 @@ The request is built by a pipeline of composers, each handling a specific aspect
 |----------|-------|---------|
 | `RestPathStringComposer` | 10 | URL path `{key}` replacement |
 | `RestQueryStringComposer` | 20 | Query string parameters |
-| `RestHeaderComposer` | 30 | Custom HTTP headers |
 | `RestCookieComposer` | 40 | Cookies |
 | `RestBasicAuthComposer` | 50 | Basic authentication |
 | `RestStringComposer` | 100 | JSON body content |
@@ -188,15 +197,22 @@ The request is built by a pipeline of composers, each handling a specific aspect
 | `RestFormUrlEncodedComposer` | 100 | Form URL-encoded body |
 | `RestMultipartComposer` | 100 | Multipart form data |
 | `RestPatchComposer` | 100 | JSON Patch content |
+| `RestHeaderComposer` | 110 | Custom HTTP headers; a content header (`Content-Language`…) goes to the body |
+
+Composers and interceptors run in ascending `Order`, in registration order among equals. JSON bodies are sent as UTF-8
+bytes with their `Content-Length`; cookie values are percent-encoded; an `Accept` list with qualities and a content
+type with parameters (`application/json; charset=utf-8`) are accepted. Media types come from
+`System.Net.Mime.MediaTypeNames`; `RestSettings.ContentType` only adds `Apng` and the `JsonHeader` / `XmlHeader` lists.
+`IRestHeader.GetHeaders()` returns an `IReadOnlyCollection<ElementEntry>` (an `ElementCollection` is one).
 
 Response composers handle deserialization:
 
 | Composer | Handles |
 |----------|---------|
-| `RestResponseNoContentComposer` | 204 No Content, empty responses |
+| `RestResponseNoContentComposer` | 204 No Content, empty responses (no value) |
 | `RestResponseContentComposer` | Success with content (no typed result) |
-| `RestResponseResultComposer` | Typed JSON deserialization |
-| `RestResponseFailureComposer` | Non-success status codes |
+| `RestResponseResultComposer` | Typed JSON deserialization from the body bytes (502 when unreadable) |
+| `RestResponseFailureComposer` | Non-success status codes (the exception message carries at most `MaxLoggedBodyLength` characters of the body) |
 | `RestResponseStreamComposer` | Streaming responses |
 | `RestResponseStreamPagedComposer` | Paged streaming responses |
 
@@ -207,23 +223,34 @@ Response composers handle deserialization:
 ```csharp
 using System.Rests;
 
-// Define a patch request
+// Define a patch request: the operations are a property
 [RestPatch("/api/users/{userId}", Location = RestSettings.Location.Path | RestSettings.Location.Body)]
-public sealed partial record PatchUserRequest(Guid UserId)
-    : RestContentPatch<PatchUserRequest>, IRestRequestResult<User>, IRestPathString
+public sealed partial class PatchUserRequest(Guid userId) : IRestPatch, IRestRequestResult<User>, IRestPathString
 {
-    protected override Collection<IPatchOperation> BuildPatchOperations() =>
+    public Collection<IPatchOperation> PatchOperations { get; } =
     [
         Patch.Replace("/name", "Jane"),
         Patch.Test("/version", 2),
-        Patch.Add("/roles", "admin"),
+        Patch.Add("/roles", new[] { "admin" }),
+        Patch.Remove("/email"),
     ];
+
+    public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["userId"] = userId.ToString() };
 }
 
-// Or build operations inline
-var request = new PatchUserRequest(userId);
-request.PatchOperations.Add(Patch.Remove("/email"));
+// Or derive from RestContentPatch<T>, which builds them from the record
+[RestPatch("/api/users/{userId}", Location = RestSettings.Location.Path | RestSettings.Location.Body)]
+public sealed partial record RenameUser(Guid UserId, string Name) : RestContentPatch<RenameUser>, IRestPathString
+{
+    public IDictionary<string, string> GetPathString() => new Dictionary<string, string> { ["userId"] = UserId.ToString() };
+}
+
+var rename = new RenameUser(userId, "Jane") { PatchOperationsBuilder = r => [Patch.Replace("/name", r.Name)] };
 ```
+
+The body is sent as `application/json-patch+json`. A value of any type is written: primitives (`string`, `bool`, numbers,
+`Guid`, dates) directly, any other type through the metadata of your `IJsonSerializerContext` (register it with
+`[JsonSerializable]`, as for bodies; `RestConfigurationException` otherwise).
 
 ### Available operations
 
@@ -246,7 +273,9 @@ Patch.Test(path, value)      // {"op": "test", "path": "...", "value": ...}
 public sealed partial record StreamEventsRequest(DateTime? From = null)
     : IRestRequestStream<Event>;
 
-await foreach (var evt in response.StreamAsync())
+using RestResponse response = await client.SendAsync(new StreamEventsRequest());
+var events = (IAsyncEnumerable<Event?>)response.Result.GetObjectValue()!;
+await foreach (Event? evt in events)
 {
     ProcessEvent(evt);
 }
@@ -256,12 +285,17 @@ await foreach (var evt in response.StreamAsync())
 public sealed partial record PagedEventsRequest(int? PageSize = null)
     : IRestRequestStreamPaged<Event>;
 
-await foreach (var page in response.StreamPagedAsync())
+using RestResponse paged = await client.SendAsync(new PagedEventsRequest());
+var items = (IAsyncPagedEnumerable<Event?>)paged.Result.GetObjectValue()!;
+Pagination pagination = await items.GetPaginationAsync(); // before, during or after the enumeration
+await foreach (Event? evt in items)
 {
-    foreach (var evt in page)
-        ProcessEvent(evt);
+    ProcessEvent(evt);
 }
 ```
+
+A paged body is an object: `{"items":[…],"pagination":{…}}`, in either order. A body whose root is an array is not a
+paged body: its enumeration throws `JsonException`. A `204` or an empty body has no value: test for `null` before casting.
 
 ---
 
@@ -299,7 +333,12 @@ builder.Services.ConfigureXRestClientOptions(options =>
 
 Only idempotent methods are retried by default (`RestRetryOptions.RetryableMethods`): a POST or PATCH
 retried after a timeout or a `503` could be applied twice, since the first attempt may have reached the
-server. Add a method to `RetryableMethods` only for endpoints known to be idempotent.
+server. Add a method to `RetryableMethods` only for endpoints known to be idempotent. A server's `Retry-After` is honoured
+(capped at `MaxDelay`); the jitter applies to the computed back-off only.
+
+Logging uses `RestClientOptions.LogLevel` (a `Microsoft.Extensions.Logging.LogLevel`, `Information` by default). Bodies are
+logged only with `LogRequestBody` / `LogResponseBody`, only when the logger is enabled at that level, truncated to
+`MaxLoggedBodyLength`; a request body of unknown length (a stream) is never read for a log.
 
 ---
 
@@ -319,7 +358,8 @@ builder.Services.AddXRestResponseComposers();
 // Register attribute provider
 builder.Services.AddXRestAttributeProvider();
 
-// Register request/response builders
+// Register the request/response factories (only when none is registered: a custom
+// AddXRestRequestFactory<MyFactory>() wins whatever the order; every AddXRestClient* adds the defaults)
 builder.Services.AddXRestRequestFactory();
 builder.Services.AddXRestResponseFactory();
 
@@ -350,7 +390,8 @@ Nothing is read by reflection. Xpandables.Rests flows the Xpandables.Generators 
 completes each request of your assembly in a generated `partial` declaration:
 
 - a request declaring a `[Rest…]` attribute implements `IRestAttributeBuilder`: `Build` returns the attribute rebuilt as
-  code. Requests deriving from it inherit that builder; one declaring its own attribute re-implements it (the most
+  code, once: `RestAttribute` is immutable and the generated `Build` returns one shared instance. Requests deriving from
+  it inherit that builder; one declaring its own attribute re-implements it (the most
   derived attribute wins, also over a `Build` its base implements). A request that implements `Build` itself, or
   overrides its base's, keeps it.
 - an `IRestRequestStream<T>` / `IRestRequestStreamPaged<T>` implements `IRestStreamDeserializer<T>` /
@@ -383,7 +424,7 @@ public sealed partial class GetUser : IRestRequestResult<User>, IRestPathString
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Rests` | `IRestClient`, `RestClient`, `RestResponse`, `RestResponse<TResult>`, `IRestRequest`, `IRestRequestResult<T>`, `IRestRequestStream<T>`, `IRestRequestStreamPaged<T>`, `RestAttribute`, `RestPostAttribute`, `RestGetAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `IPatchOperation`, `PatchOperation`, `RestSettings`, `RestAuthorizationHandler`, `RestClientOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException`, `RestAcceptLanguageInterceptor` |
+| `System.Rests` | `IRestClient`, `RestClient`, `RestUriExtensions`, `RestResponse`, `RestResponse<TResult>`, `IRestRequest`, `IRestRequestResult<T>`, `IRestRequestStream<T>`, `IRestRequestStreamPaged<T>`, `RestAttribute`, `RestPostAttribute`, `RestGetAttribute`, `RestPutAttribute`, `RestDeleteAttribute`, `RestPatchAttribute`, `IPatchOperation`, `PatchOperation`, `RestSettings`, `RestAuthorizationHandler`, `RestClientOptions`, `RestRetryOptions`, `RestCircuitBreakerOptions`, `RestConfigurationException`, `RestAcceptLanguageInterceptor` |
 | `System.Rests.RequestBuilders` | `RestPathStringComposer`, `RestQueryStringComposer`, `RestHeaderComposer`, `RestCookieComposer`, `RestBasicAuthComposer`, `RestStringComposer`, `RestByteArrayComposer`, `RestStreamComposer`, `RestFormUrlEncodedComposer`, `RestMultipartComposer`, `RestPatchComposer` |
 | `System.Rests.ResponseBuilders` | `RestResponseNoContentComposer`, `RestResponseContentComposer`, `RestResponseResultComposer`, `RestResponseFailureComposer`, `RestResponseStreamComposer`, `RestResponseStreamPagedComposer` |
 | `Microsoft.Extensions.DependencyInjection` | `IRestsExtensions` |
@@ -400,6 +441,6 @@ Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
 
 **Built with ❤️ using .NET 10**
 
-[⬆ back to top](#-xpandablesnet)
+[⬆ back to top](#-systemrests)
 
 </div>

@@ -1078,7 +1078,7 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - `IRestAttributeProvider.GetRestAttribute(request, serviceProvider)` replaces `GetRestAttribute(request)`;
   `RestAttributeProvider` has no constructor parameter. `RestRequestContext` and `RestResponseContext` have
   `Services`, which `RestClient` sets and the factories require (`ArgumentException` without them).
-- `RestRequestFactory` and `RestResponseFactory` take only an optional logger: they resolve composers and interceptors
+- `RestRequestFactory` and `RestResponseFactory` take only an optional logger (R2: `RestResponseFactory` none): they resolve composers and interceptors
   from the context's `Services` for each call (composers and interceptors passed to their constructors used to be
   ignored once a client set the services). `AddXRestRequestFactory<T>()` / `AddXRestResponseFactory<T>()` register a
   singleton. The request factory configures the context's `Message` in place (method, URI, Accept) instead of replacing
@@ -1086,12 +1086,55 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - A request with values to send (a part interface) that no registered composer handles throws
   `RestConfigurationException` naming `AddXRestRequestComposers()`; "No composer found" for a response throws it too.
 - The built-in composers are registered as singletons (stateless).
-- `RestRequest.Empty` and `RestResponse.Empty` are removed: shared disposable instances; an aborted response is a new
-  `RestResponse` each time. Converting a disposed `RestResponse` throws `ObjectDisposedException`.
+- `RestRequest.Empty` and `RestResponse.Empty` are removed: shared disposable instances. Converting a disposed `RestResponse` throws `ObjectDisposedException`.
 - `IRestClient.SendAsync<TRestRequest>` no longer requires a class: a struct request can be sent.
 - A stream or paged request built with `RestRequestBuilder` is its own deserializer.
 - Xpandables.Net: `DefaultJsonSerializerContext.ResolveJsonTypeInfo` throws the documented `InvalidOperationException`
   for a type without metadata (the `NotSupportedException` of `GetTypeInfo` escaped).
+
+**Migration.** See MIGRATION.
+
+### Correctness, performance and API cleanup (Xpandables.Rests, R2)
+
+- `RestSettings.DataFormat`, `RestSettings.ContentType.DataFormats` and `RestAttribute.DataFormat` are removed: the
+  setting never changed what was sent (an `Xml` request still sent JSON).
+- `RestSettings.ContentType` keeps `Apng`, `JsonHeader` and `XmlHeader`; its twenty constants that repeated
+  `System.Net.Mime.MediaTypeNames` (`Json`, `JsonPatch`, `JsonProblem`, `Xml`, `Pdf`, `Zip`, `FormUrlEncoded`,
+  `OctetStream`, images, texts, multiparts) are removed.
+- `RestLogLevel` is removed: `RestClientOptions.LogLevel` is a `Microsoft.Extensions.Logging.LogLevel`.
+- `RestRequestBuilder` verbs take `path` / `pathFactory` (were `url` / `urlFactory`): a break for named arguments only.
+- `RestAttribute` is immutable: `Location`, `BodyFormat`, `ContentType`, `Accept`, `IsSecured` and `Scheme` are `init`.
+  The generated `IRestAttributeBuilder.Build` returns one shared instance per request type, and an interceptor can no
+  longer change `context.Attribute`.
+- `IRestHeader.GetHeaders()` returns `IReadOnlyCollection<ElementEntry>` (was `ElementCollection`); an implementation
+  may still return an `ElementCollection`. A built request hands out a read-only snapshot.
+- `RestResponseContext` is sealed and has no `IsAborted` (it was init-only and always false in the factory);
+  `RestResponseFactory` has no constructor parameter (its only log was that dead branch).
+- `IRestStreamDeserializer(<T>)` and `IRestStreamPagedDeserializer(<T>)` have no `ResultType`: it repeated
+  `IRestRequestStream<T>.ResultType` on the same request.
+- `RestPatchComposer` takes `IJsonSerializerContext`: an operation value of any type is written (an `int`, a `bool` or
+  an array used to fail the request); `[RestPatch]` sends `application/json-patch+json`.
+- `HttpClientRequestQueryStringExtensions` and `RestPathStringComposer.AddPathString` move to `RestUriExtensions`
+  (`AddQueryString`, `AddPathString`, both extensions of `string`).
+- Statuses: an interceptor abort is 499 with an `OperationCanceledException` (was 408) and stops the interceptor loop;
+  a 2xx whose body is not the declared result is 502 with the `JsonException` (was the 2xx, `IsSuccess` true without a
+  value); a per-attempt timeout of the resilience pipeline is 504 and an open circuit 503 (both were 500).
+- A 204 or an empty body has no value on every request kind (a plain request got `""`, a stream request threw on
+  enumeration).
+- An `Accept` list with qualities and a content type with parameters are sent (they failed as a 400); a malformed one
+  throws `RestConfigurationException`. Cookie values are percent-encoded.
+- The header composer runs after the body composers (`Order` 110, was 30): a content header given through `IRestHeader`
+  reaches the body; an `Authorization` or `Cookie` header given that way now wins over the basic-auth and cookie
+  composers.
+- `AddXRestAttributeProvider()`, `AddXRestRequestFactory()` and `AddXRestResponseFactory()` register only when nothing
+  is registered, and every `AddXRestClient*` overload adds all three: a custom one is never shadowed.
+- `ToRestResponseValidated<T>()` takes the response over (its HTTP response and timeout source) and keeps the headers.
+- Every response is read with `ResponseHeadersRead`: a binary download is not buffered before the caller reads it.
+- Xpandables.AsyncPaged: a paged JSON body whose root is an array throws `JsonException` unless read with
+  `topLevelValues: true` (it yielded nothing); the items and the pagination come from one parser, whatever is asked
+  first.
+- Xpandables.Net: `HttpHeaders.ToElementCollection()` copies the values as received (`NonValidated`), without the parse
+  that normalised them.
 
 **Migration.** See MIGRATION.
 

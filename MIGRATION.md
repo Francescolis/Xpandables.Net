@@ -280,9 +280,26 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | `provider.GetRestAttribute(request)` / `new RestAttributeProvider(serviceProvider)` | `provider.GetRestAttribute(request, serviceProvider)` / `new RestAttributeProvider()` |
 | `new RestClient(requestFactory, responseFactory, httpClient, attributeProvider, options, logger)` | Pass the caller's `IServiceProvider` after `attributeProvider` (the container does it) |
 | Disposing the original `RestResponse` after `ToRestResponse<T>()` | Dispose the converted response: it owns the result and the HTTP response now |
-| `new RestRequestFactory(composers, logger, interceptors)` / `new RestResponseFactory(composers, interceptors, logger)` | `new RestRequestFactory(logger)` / `new RestResponseFactory(logger)`; register composers and interceptors in the container, and set `Services` on a context you build yourself |
+| `new RestRequestFactory(composers, logger, interceptors)` / `new RestResponseFactory(composers, interceptors, logger)` | `new RestRequestFactory(logger)` / `new RestResponseFactory()`; register composers and interceptors in the container, and set `Services` on a context you build yourself |
 | `RestRequest.Empty` / `RestResponse.Empty` | Create a new instance |
 | A request with a body or parameters sent without `AddXRestRequestComposers()` (sent empty) | Call `AddXRestRequestComposers()` (`RestConfigurationException` otherwise) |
+| `RestSettings.DataFormat` / `RestAttribute.DataFormat` | Delete it: it never changed the body; JSON is what is sent |
+| `RestSettings.ContentType.Json` (and the other constants that repeated the BCL) | `System.Net.Mime.MediaTypeNames.Application.Json` (and its siblings); `Apng`, `JsonHeader`, `XmlHeader` stay |
+| `options.LogLevel = RestLogLevel.Debug` | `options.LogLevel = LogLevel.Debug` (`Microsoft.Extensions.Logging`) |
+| `.Get(url: "/items")` (named argument) | `.Get(path: "/items")`; `urlFactory:` becomes `pathFactory:` |
+| `attribute.IsSecured = true;` after construction, or an interceptor changing `context.Attribute` | Set it in the object initializer; a per-request change is an `IRestAttributeBuilder` on the request |
+| `ElementCollection GetHeaders()` in an `IRestHeader` | `IReadOnlyCollection<ElementEntry> GetHeaders()` (returning an `ElementCollection` still works) |
+| `new RestResponseContext { …, IsAborted = … }` / `new RestResponseFactory(logger)` | Drop `IsAborted` / `new RestResponseFactory()` |
+| A class deriving from `RestResponseContext` | Compose: it is sealed |
+| `deserializer.ResultType` on a stream deserializer | `request.ResultType` (`IRestRequestStream<T>`) |
+| `new RestPatchComposer()` | `new RestPatchComposer(jsonSerializerContext)`, or `AddXRestRequestComposers()` |
+| A PATCH endpoint expecting `application/json` | `[RestPatch("…", ContentType = MediaTypeNames.Application.Json)]` |
+| `HttpClientRequestQueryStringExtensions.AddQueryString` / `RestPathStringComposer.AddPathString` | `RestUriExtensions.AddQueryString` / `path.AddPathString(values)` |
+| Testing an interceptor abort for 408 | Expect 499 and an `OperationCanceledException` |
+| A 2xx result request whose body did not deserialize, read as a success | Expect 502 with the `JsonException` on the result |
+| A 500 for a Polly attempt timeout or an open circuit | Expect 504 / 503 |
+| `""` as the value of an empty 200 | Expect no value (`GetObjectValue()` is null) |
+| A paged JSON body that is a root array | Wrap it as `{"items":[…]}`, or read it with `topLevelValues: true` |
 
 ## Migrating to Xpandables.Data 10.1.0
 

@@ -129,6 +129,17 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Rests — R2
+
+- **Fixed** paged JSON (Xpandables.AsyncPaged): one parser reads the items and the pagination (archive 99f1a3e3), so asking for the pagination first or mid-enumeration no longer loses items; a root array needs `topLevelValues`.
+- **Fixed** a 2xx with an unreadable result is 502, not a success without a value; a 204 or empty body has no value on every request kind.
+- **Fixed** PATCH writes values of any type and sends `application/json-patch+json`.
+- **Fixed** custom factories and attribute providers are no longer shadowed by `AddXRestClient*`; every overload registers the defaults.
+- **Fixed** an interceptor abort is 499 and stops the pipeline; Polly attempt timeouts and open circuits are 504 and 503; `Retry-After` is honoured.
+- **Fixed** content headers given through `IRestHeader` reach the body (and no longer fail the send without one); `Accept` lists and content types with parameters are sent; cookie values are encoded; `ToRestResponseValidated` takes the response over.
+- **Changed** (performance) every response streams from the transport; results deserialize from the body bytes; JSON bodies are UTF-8 bytes; body logging reads only what it logs; built requests without factories and generated requests reuse one immutable attribute; composers and interceptors are ordered without LINQ; response headers are copied without parsing (Xpandables.Net).
+- **Removed** `DataFormat`, the `RestSettings.ContentType` duplicates of `MediaTypeNames`, `RestLogLevel`, the deserializers' `ResultType`, `RestResponseContext.IsAborted`; builder parameters are `path`; URI helpers are `RestUriExtensions`; every suppression is justified.
+
 ### Xpandables.Rests — R1
 
 - **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators.

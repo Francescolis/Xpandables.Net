@@ -163,8 +163,8 @@ public sealed partial class RestRequestGeneratorTests
 
 		Assembly assembly = Load(run);
 		Type row = assembly.GetType("App.Row", throwOnError: true)!;
-		Assert.Equal(row, Assert.IsAssignableFrom<IRestStreamDeserializer>(Activator.CreateInstance(assembly.GetType("App.Rows")!)).ResultType);
-		Assert.Equal(row, Assert.IsAssignableFrom<IRestStreamPagedDeserializer>(Activator.CreateInstance(assembly.GetType("App.Pages")!)).ResultType);
+		Assert.IsAssignableFrom(typeof(IRestStreamDeserializer<>).MakeGenericType(row), Activator.CreateInstance(assembly.GetType("App.Rows")!));
+		Assert.IsAssignableFrom(typeof(IRestStreamPagedDeserializer<>).MakeGenericType(row), Activator.CreateInstance(assembly.GetType("App.Pages")!));
 		Assert.Equal("/pages", Build(run, "App.Pages").Path);
 	}
 
@@ -219,7 +219,7 @@ public sealed partial class RestRequestGeneratorTests
 		Type row = assembly.GetType("App.Row", throwOnError: true)!;
 		object page = Activator.CreateInstance(assembly.GetType("App.Page`1", throwOnError: true)!.MakeGenericType(row))!;
 
-		Assert.Equal(row, Assert.IsAssignableFrom<IRestStreamDeserializer>(page).ResultType);
+		Assert.IsAssignableFrom(typeof(IRestStreamDeserializer<>).MakeGenericType(row), page);
 		Assert.Equal("/page", ((IRestAttributeBuilder)page).Build(Services).Path);
 	}
 
@@ -244,7 +244,7 @@ public sealed partial class RestRequestGeneratorTests
 		object stream = Activator.CreateInstance(assembly.GetType("App.Api`1+Stream", throwOnError: true)!.MakeGenericType(typeof(string)))!;
 
 		Assert.Equal("/x", ((IRestAttributeBuilder)get).Build(Services).Path);
-		Assert.Equal(typeof(string), Assert.IsAssignableFrom<IRestStreamDeserializer>(stream).ResultType);
+		Assert.IsAssignableFrom(typeof(IRestStreamDeserializer<>).MakeGenericType(typeof(string)), stream);
 	}
 
 	[Fact]
