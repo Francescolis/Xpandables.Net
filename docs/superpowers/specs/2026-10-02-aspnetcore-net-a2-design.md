@@ -19,11 +19,11 @@ and CHANGELOG. No `[Obsolete]`. The AotProbe Data and handler-behavior rows stay
 
 ### 1. One exception → `Result` mapping (AspNetCore.Net)
 
-A new internal static class, `HttpResults` in `Http/HttpResults.cs`, holds what the middleware and the problem-details
+A new internal static class, `HttpResultContext` in `Http/HttpResultContext.cs` (`HttpResults` would clash with the framework's `Microsoft.AspNetCore.Http.HttpResults` namespace), holds what the middleware and the problem-details
 service share:
 
 - `bool IsDevelopment(HttpContext)`: `RequestServices.GetService<IWebHostEnvironment>()?.IsDevelopment() ?? false`.
-- `IHttpStatusCodeExtension StatusCodes(HttpContext)`: the registered extension, or one static shared
+- `IHttpStatusCodeExtension StatusCodeExtension(HttpContext)`: the registered extension, or one static shared
   `HttpStatusCodeExtension`. Nothing is allocated per request.
 - `Result ToResult(Exception, HttpContext)`:
   - A `TargetInvocationException` is unwrapped.
@@ -46,7 +46,7 @@ so an exception message reaches a result only when the caller passes it. The `Tr
 ### 3. `ResultProblemDetailsService`
 
 `IsPopulated` no longer counts `Status`. ASP.NET Core's exception handler supplies `Status = 500` with the exception,
-and that used to be kept. Now, an exception with a bare problem details is mapped through `HttpResults.ToResult`. That
+and that used to be kept. Now, an exception with a bare problem details is mapped through `HttpResultContext.ToResult`. That
 gives 404 for `KeyNotFoundException`, 403 for `UnauthorizedAccessException` and the `ResultException`'s own result.
 `TargetInvocationException` and `BadHttpRequestException` are handled the same way as in the middleware.
 
