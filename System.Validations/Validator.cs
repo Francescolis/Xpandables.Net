@@ -22,10 +22,8 @@ namespace System.ComponentModel.DataAnnotations;
 /// Provides a base implementation for validating objects that require validation using the specified argument type.
 /// </summary>
 /// <remarks>This class can be used as a base for custom validators that operate on objects implementing <see
-/// cref="IRequiresValidation"/>. It supports both synchronous and asynchronous validation methods. The validator can be
-/// constructed with an <see cref="IServiceProvider"/> to enable dependency injection during validation. Thread safety
-/// is not guaranteed; if multiple threads access the same instance concurrently, external synchronization is
-/// required.</remarks>
+/// cref="IRequiresValidation"/>. It supports both synchronous and asynchronous validation methods. A validator that
+/// needs services takes them in its constructor (it is built by the container, in the caller's scope).</remarks>
 /// <typeparam name="TArgument">The type of object to validate. Must be a reference type that implements <see cref="IRequiresValidation"/>.</typeparam>
 public abstract class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument> : IValidator<TArgument>
 	where TArgument : class, IRequiresValidation
@@ -34,22 +32,6 @@ public abstract class Validator<[DynamicallyAccessedMembers(DynamicallyAccessedM
 	/// Gets the order of the validator. Validators with lower order values are executed first.
 	/// </summary>
 	public virtual int Order => 0;
-
-	/// <summary>
-	/// Contains the service provider.
-	/// </summary>
-	protected IServiceProvider? ServiceProvider { get; set; }
-
-	/// <summary>
-	/// Creates a default instance of the validator.
-	/// </summary>
-	protected Validator() { }
-
-	/// <summary>
-	/// Creates a new instance of the validator with the specified service provider.
-	/// </summary>
-	/// <param name="serviceProvider">The service provider to use.</param>
-	protected Validator(IServiceProvider serviceProvider) => ServiceProvider = serviceProvider;
 
 	/// <inheritdoc/>
 	public abstract IReadOnlyCollection<ValidationResult> Validate(TArgument instance);

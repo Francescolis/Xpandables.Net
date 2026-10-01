@@ -19,33 +19,30 @@ using System.Diagnostics.CodeAnalysis;
 namespace System.ComponentModel.DataAnnotations;
 
 /// <summary>
-/// Provides a mechanism for retrieving validators for types that require validation.
+/// Finds the validator of a type that requires validation: every validator registered for it, composed in a
+/// <see cref="CompositeValidator{TArgument}"/> when there are several, resolved from the caller's scope.
 /// </summary>
-/// <remarks>This class is typically used to obtain an appropriate validator for a given type that implements the
-/// IRequiresValidation interface. If a service provider is supplied, it is used to resolve validators from the
-/// dependency injection container; otherwise, default validator instances are created at runtime. This class is sealed
-/// and cannot be inherited.</remarks>
-public sealed class ValidatorProvider(IValidatorFactory validatorFactory) : IValidatorProvider
+/// <remarks>Registered scoped by <c>AddXValidatorProvider()</c>: the validators and their dependencies come from the
+/// request scope. The lookup by type goes through the registered <see cref="IValidatorResolver"/>s, indexed once.</remarks>
+/// <param name="services">The caller's (scoped) service provider.</param>
+/// <param name="resolvers">The registered resolvers, by validated type.</param>
+internal sealed class ValidatorProvider(IServiceProvider services, ValidatorResolverMap resolvers) : IValidatorProvider
 {
-	private readonly IValidatorFactory _validatorFactory = validatorFactory;
-
 	/// <inheritdoc/>
 	public IValidator? TryGetValidator(Type type)
 	{
-		ArgumentNullException.ThrowIfNull(type, nameof(type));
+		ArgumentNullException.ThrowIfNull(type);
 
 		if (!typeof(IRequiresValidation).IsAssignableFrom(type))
 		{
 			throw new ArgumentException($"The type '{type.FullName}' must implement '{nameof(IRequiresValidation)}'.", nameof(type));
 		}
 
-		return _validatorFactory.CreateValidator(type);
+		return resolvers.TryGet(type, out IValidatorResolver? resolver) ? resolver.Resolve(services) : null;
 	}
 
 	/// <inheritdoc/>
 	public IValidator? TryGetValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
-		where TArgument : class, IRequiresValidation
-	{
-		return _validatorFactory.CreateValidator<TArgument>();
-	}
+		where TArgument : class, IRequiresValidation =>
+		new ValidatorResolver<TArgument>().Resolve(services);
 }

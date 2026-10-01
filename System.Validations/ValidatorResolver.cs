@@ -39,15 +39,9 @@ public sealed class ValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAcc
 	{
 		ArgumentNullException.ThrowIfNull(serviceProvider);
 
-		List<IValidator<TArgument>> validators = [.. serviceProvider.GetServices<IValidator<TArgument>>()];
-		if (validators.Count > 1)
-		{
-			// The built-in validator is dropped when a specific validator is registered.
-			validators.RemoveAll(static validator => validator is DefaultValidator<TArgument>);
-		}
-
-		// Every registered validator runs: several are composed.
-		return validators.Count switch
+		// Every registered validator runs — the generated attribute validator and the custom ones alike (archive 808dba44).
+		IValidator<TArgument>[] validators = [.. serviceProvider.GetServices<IValidator<TArgument>>()];
+		return validators.Length switch
 		{
 			0 => null,
 			1 => validators[0],

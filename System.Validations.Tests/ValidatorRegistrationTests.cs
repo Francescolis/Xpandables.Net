@@ -12,8 +12,7 @@ public sealed class ValidatorRegistrationTests
 		// The endpoint validator only knows the argument's Type: the closed registration has to make that lookup work
 		// without the assembly-scanning AddXValidators (not available under Native AOT).
 		using ServiceProvider services = new ServiceCollection()
-			.AddXValidatorFactory()
-			.AddXValidatorProvider()
+						.AddXValidatorProvider()
 			.AddXValidator<RegisteredEntity, RegisteredEntityValidator>()
 			.BuildServiceProvider();
 		using IServiceScope scope = services.CreateScope();
@@ -30,7 +29,7 @@ public sealed class ValidatorRegistrationTests
 		// provider, which refuses a scoped dependency (ValidateScopes) or keeps it alive across requests.
 		ServiceCollection services = new();
 		services.AddScoped<ScopedDependency>();
-		services.AddXValidatorFactory().AddXValidatorProvider().AddXValidator<RegisteredEntity, ScopedEntityValidator>();
+		services.AddXValidator<RegisteredEntity, ScopedEntityValidator>();
 		using ServiceProvider root = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
 		using IServiceScope first = root.CreateScope();
 		using IServiceScope second = root.CreateScope();
@@ -47,8 +46,7 @@ public sealed class ValidatorRegistrationTests
 	public void TryGetValidatorGeneric_WithTwoValidators_RunsBoth()
 	{
 		using ServiceProvider services = new ServiceCollection()
-			.AddXValidatorFactory()
-			.AddXValidatorProvider()
+						.AddXValidatorProvider()
 			.AddXValidator<RegisteredEntity, FirstFailingValidator>()
 			.AddXValidator<RegisteredEntity, SecondFailingValidator>()
 			.BuildServiceProvider();
@@ -69,6 +67,8 @@ public sealed class ValidatorRegistrationTests
 
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IValidatorResolver));
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IValidator<RegisteredEntity>));
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(ICompositeValidator<RegisteredEntity>));
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IValidatorProvider));
 	}
 
 	private sealed class RegisteredEntity : IRequiresValidation;

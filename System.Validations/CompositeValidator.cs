@@ -39,15 +39,20 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	Validator<TArgument>, ICompositeValidator<TArgument>
 	where TArgument : class, IRequiresValidation
 {
-	private readonly IEnumerable<IValidator<TArgument>> _validators = validators
-		?? throw new ArgumentNullException(nameof(validators));
+	// Materialized once, in Order: neither the empty check nor the loops re-enumerate the registrations.
+	private readonly IValidator<TArgument>[] _validators = validators is null
+		? throw new ArgumentNullException(nameof(validators))
+		: [.. validators.OrderBy(validator => validator.Order)];
 	private readonly bool _enableParallelValidation = enableParallelValidation;
 
 	/// <inheritdoc/>
 	public override IReadOnlyCollection<ValidationResult> Validate(TArgument instance)
 	{
+		ArgumentNullException.ThrowIfNull(instance);
+		ThrowIfNoValidator();
+
 		var failureResult = new List<ValidationResult>();
-		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
+		foreach (IValidator<TArgument> validator in _validators)
 		{
 			IReadOnlyCollection<ValidationResult> result = validator.Validate(instance);
 			if (result.Count > 0)
@@ -66,6 +71,9 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		TArgument instance,
 		CancellationToken cancellationToken = default)
 	{
+		ArgumentNullException.ThrowIfNull(instance);
+		ThrowIfNoValidator();
+
 		if (_enableParallelValidation)
 		{
 			return await ValidateParallelAsync(instance, cancellationToken).ConfigureAwait(false);
@@ -73,7 +81,7 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 
 		var failureResult = new List<ValidationResult>();
 
-		foreach (IValidator<TArgument> validator in _validators.OrderBy(v => v.Order))
+		foreach (IValidator<TArgument> validator in _validators)
 		{
 			// Checked between validators as well as inside them: a sequential chain should stop at
 			// the next boundary rather than run every remaining validator after cancellation.
@@ -117,5 +125,16 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 		}
 
 		return failure;
+	}
+
+	/// <summary>A type that requires validation and has no validator is a configuration error, reported as such.</summary>
+	/// <remarks>It used to validate as successful: every request then went through unvalidated without any sign
+	/// (archive 808dba44).</remarks>
+	private void ThrowIfNoValidator()
+	{
+		if (_validators.Length == 0)
+		{
+			throw new InvalidOperationException(ValidatorMessages.Missing(typeof(TArgument)));
+		}
 	}
 }

@@ -157,8 +157,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			// An argument that requires validation and has no validator is a configuration error. It used to be
 			// skipped, so the endpoint ran unvalidated — the usual outcome in a trimmed or AOT application, where
 			// the DataAnnotations validator cannot be registered by scanning.
-			IValidator validator = provider.TryGetValidator(argument.ParameterType)
-				?? throw new InvalidOperationException(ValidatorRegistration.Missing(argument.ParameterType));
+			IValidator validator = provider.GetRequiredValidator(argument.ParameterType);
 
 			validators.Add(new ValidatorDescriptor
 			{

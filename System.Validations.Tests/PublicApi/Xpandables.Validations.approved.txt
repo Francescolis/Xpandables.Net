@@ -1,22 +1,16 @@
 ﻿namespace Microsoft.Extensions.DependencyInjection
 {
-    public static class IValiadatorExtensions
+    public static class ValidatorServiceCollectionExtensions
     {
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCompositeValidator(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCompositeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidator>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
             where TValidator :  class, System.ComponentModel.DataAnnotations.IValidator<TArgument> { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.ComponentModel.DataAnnotations.IValidatorFactory factory) { }
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidatorFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
-            where TValidatorFactory :  class, System.ComponentModel.DataAnnotations.IValidatorFactory { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.ComponentModel.DataAnnotations.IValidatorProvider provider) { }
         public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorProvider<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidatorProvider>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
             where TValidatorProvider :  class, System.ComponentModel.DataAnnotations.IValidatorProvider { }
-        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Dynamic code generation is required for this method.")]
-        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Calls MakeGenericMethod which may require unreferenced code.")]
-        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidators(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
     }
 }
 namespace System.ComponentModel.DataAnnotations
@@ -27,15 +21,6 @@ namespace System.ComponentModel.DataAnnotations
         public CompositeValidator(System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.IValidator<TArgument>> validators, bool enableParallelValidation = false) { }
         public override System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance) { }
         public override System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default) { }
-    }
-    public sealed class DefaultValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.Validator<TArgument>
-        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
-    {
-        public DefaultValidator() { }
-        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with \'RequiresUnreferencedCodeAttribute\' require dynamic" +
-            " access otherwise can break functionality when trimming application code", Justification="TArgument is annotated DynamicallyAccessedMemberTypes.AllProperties, which preser" +
-            "ves the properties TryValidateObject reflects over.")]
-        public override System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance) { }
     }
     public interface ICompositeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  in TArgument> : System.ComponentModel.DataAnnotations.IValidator, System.ComponentModel.DataAnnotations.IValidator<TArgument>
         where in TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
@@ -50,12 +35,6 @@ namespace System.ComponentModel.DataAnnotations
         int Order { get; }
         System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(object instance);
         System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(object instance, System.Threading.CancellationToken cancellationToken = default);
-    }
-    public interface IValidatorFactory
-    {
-        System.ComponentModel.DataAnnotations.IValidator? CreateValidator(System.Type type);
-        System.ComponentModel.DataAnnotations.IValidator<TArgument>? CreateValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>()
-            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation;
     }
     public interface IValidatorProvider
     {
@@ -151,17 +130,9 @@ namespace System.ComponentModel.DataAnnotations
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> operator &(System.ComponentModel.DataAnnotations.Specification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> operator |(System.ComponentModel.DataAnnotations.Specification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
     }
-    public sealed class ValidatorFactory : System.ComponentModel.DataAnnotations.IValidatorFactory
+    public static class ValidatorProviderExtensions
     {
-        public ValidatorFactory(System.IServiceProvider serviceProvider, System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.IValidatorResolver> validatorResolvers) { }
-        public System.ComponentModel.DataAnnotations.IValidator? CreateValidator(System.Type type) { }
-    }
-    public sealed class ValidatorProvider : System.ComponentModel.DataAnnotations.IValidatorProvider
-    {
-        public ValidatorProvider(System.ComponentModel.DataAnnotations.IValidatorFactory validatorFactory) { }
-        public System.ComponentModel.DataAnnotations.IValidator? TryGetValidator(System.Type type) { }
-        public System.ComponentModel.DataAnnotations.IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>()
-            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
+        public static System.ComponentModel.DataAnnotations.IValidator GetRequiredValidator(this System.ComponentModel.DataAnnotations.IValidatorProvider provider, System.Type type) { }
     }
     public sealed class ValidatorResolver<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.IValidatorResolver, System.ComponentModel.DataAnnotations.IValidatorResolver<TArgument>
         where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
@@ -174,9 +145,7 @@ namespace System.ComponentModel.DataAnnotations
         where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
     {
         protected Validator() { }
-        protected Validator(System.IServiceProvider serviceProvider) { }
         public virtual int Order { get; }
-        protected System.IServiceProvider? ServiceProvider { get; set; }
         public abstract System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance);
         public virtual System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default) { }
     }

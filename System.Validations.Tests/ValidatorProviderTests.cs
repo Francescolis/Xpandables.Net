@@ -2,87 +2,80 @@
 
 using System.ComponentModel.DataAnnotations;
 
+using Microsoft.Extensions.DependencyInjection;
+
 public sealed class ValidatorProviderTests
 {
-    [Fact]
-    public void TryGetValidator_ByType_WithValidType_ReturnsValidator()
-    {
-        var factory = new TestValidatorFactory(new TestValidator());
-        var provider = new ValidatorProvider(factory);
-		IValidator? result = provider.TryGetValidator(typeof(TestEntity));
+	[Fact]
+	public void TryGetValidator_ByType_WithValidType_ReturnsValidator()
+	{
+		using ServiceProvider services = Build(withValidator: true);
+		using IServiceScope scope = services.CreateScope();
 
-        Assert.IsType<TestValidator>(result);
-    }
+		Assert.IsType<TestValidator>(Provider(scope).TryGetValidator(typeof(TestEntity)));
+	}
 
-    [Fact]
-    public void TryGetValidator_ByType_WithNoValidator_ReturnsNull()
-    {
-        var factory = new TestValidatorFactory(validator: null);
-        var provider = new ValidatorProvider(factory);
-		IValidator? result = provider.TryGetValidator(typeof(TestEntity));
+	[Fact]
+	public void TryGetValidator_ByType_WithNoValidator_ReturnsNull()
+	{
+		using ServiceProvider services = Build(withValidator: false);
+		using IServiceScope scope = services.CreateScope();
 
-        Assert.Null(result);
-    }
+		Assert.Null(Provider(scope).TryGetValidator(typeof(TestEntity)));
+	}
 
-    [Fact]
-    public void TryGetValidator_ByType_WithNonIRequiresValidationType_ThrowsArgumentException()
-    {
-        var factory = new TestValidatorFactory(validator: null);
-        var provider = new ValidatorProvider(factory);
+	[Fact]
+	public void TryGetValidator_ByType_WithNonIRequiresValidationType_ThrowsArgumentException()
+	{
+		using ServiceProvider services = Build(withValidator: false);
+		using IServiceScope scope = services.CreateScope();
 
-        Assert.Throws<ArgumentException>(() => provider.TryGetValidator(typeof(string)));
-    }
+		Assert.Throws<ArgumentException>(() => Provider(scope).TryGetValidator(typeof(string)));
+	}
 
-    [Fact]
-    public void TryGetValidator_ByType_WithNullType_ThrowsArgumentNullException()
-    {
-        var factory = new TestValidatorFactory(validator: null);
-        var provider = new ValidatorProvider(factory);
+	[Fact]
+	public void TryGetValidator_ByType_WithNullType_ThrowsArgumentNullException()
+	{
+		using ServiceProvider services = Build(withValidator: false);
+		using IServiceScope scope = services.CreateScope();
 
-        Assert.Throws<ArgumentNullException>(() => provider.TryGetValidator(null!));
-    }
+		Assert.Throws<ArgumentNullException>(() => Provider(scope).TryGetValidator(null!));
+	}
 
-    [Fact]
-    public void TryGetValidator_Generic_WithValidator_ReturnsValidator()
-    {
-        var factory = new TestValidatorFactory(new TestValidator());
-        var provider = new ValidatorProvider(factory);
-		IValidator? result = provider.TryGetValidator<TestEntity>();
+	[Fact]
+	public void TryGetValidator_Generic_WithValidator_ReturnsValidator()
+	{
+		using ServiceProvider services = Build(withValidator: true);
+		using IServiceScope scope = services.CreateScope();
 
-        Assert.IsType<TestValidator>(result);
-    }
+		Assert.IsType<TestValidator>(Provider(scope).TryGetValidator<TestEntity>());
+	}
 
-    [Fact]
-    public void TryGetValidator_Generic_WithNoValidator_ReturnsNull()
-    {
-        var factory = new TestValidatorFactory(validator: null);
-        var provider = new ValidatorProvider(factory);
-		IValidator? result = provider.TryGetValidator<TestEntity>();
+	[Fact]
+	public void TryGetValidator_Generic_WithNoValidator_ReturnsNull()
+	{
+		using ServiceProvider services = Build(withValidator: false);
+		using IServiceScope scope = services.CreateScope();
 
-        Assert.Null(result);
-    }
+		Assert.Null(Provider(scope).TryGetValidator<TestEntity>());
+	}
 
-    private sealed record TestEntity : IRequiresValidation
-    {
-        public string Name { get; init; } = string.Empty;
-    }
+	private static ServiceProvider Build(bool withValidator)
+	{
+		ServiceCollection services = new();
+		_ = withValidator ? services.AddXValidator<TestEntity, TestValidator>() : services.AddXValidatorProvider();
+		return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
 
-    private sealed class TestValidator : Validator<TestEntity>
-    {
-        public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
-            [];
-    }
+	private static IValidatorProvider Provider(IServiceScope scope) => scope.ServiceProvider.GetRequiredService<IValidatorProvider>();
 
-    private sealed class TestValidatorFactory : IValidatorFactory
-    {
-        private readonly IValidator? _validator;
+	public sealed record TestEntity : IRequiresValidation
+	{
+		public string Name { get; init; } = string.Empty;
+	}
 
-        public TestValidatorFactory(IValidator? validator) => _validator = validator;
-
-        public IValidator? CreateValidator(Type type) => _validator;
-
-        public IValidator<TArgument>? CreateValidator<TArgument>()
-            where TArgument : class, IRequiresValidation =>
-            (IValidator<TArgument>?)_validator;
-    }
+	public sealed class TestValidator : Validator<TestEntity>
+	{
+		public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) => [];
+	}
 }

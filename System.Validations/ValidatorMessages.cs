@@ -14,18 +14,18 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.ComponentModel.DataAnnotations;
 using System.Text;
 
-namespace Microsoft.AspNetCore.Http;
+namespace System.ComponentModel.DataAnnotations;
 
 /// <summary>The configuration error raised when an <see cref="IRequiresValidation"/> type has no validator.</summary>
-internal static class ValidatorRegistration
+internal static class ValidatorMessages
 {
-	/// <summary>The message naming the registration to add, with the type written as in C# (<c>Order&lt;Int32&gt;</c>).</summary>
+	/// <summary>The message naming the registration to add, the type written as in C# (<c>Order&lt;Int32&gt;</c>).</summary>
 	internal static string Missing(Type type) =>
 		$"No validator is registered for '{type.FullName}', which implements {nameof(IRequiresValidation)}: register a validator " +
-		$"for it, for example services.AddXValidator<{CSharpName(type)}, {BaseName(type)}Validator>().";
+		$"for it, for example services.AddXValidator<{CSharpName(type)}, {BaseName(type)}Validator>(), or the generated " +
+		"services.AddX{Assembly}Validators().";
 
 	private static string BaseName(Type type) =>
 		type.Name.IndexOf('`', StringComparison.Ordinal) is var tick and >= 0 ? type.Name[..tick] : type.Name;
@@ -38,11 +38,11 @@ internal static class ValidatorRegistration
 		}
 
 		StringBuilder name = new(BaseName(type));
-		name.Append('<');
+		_ = name.Append('<');
 		Type[] arguments = type.GetGenericArguments();
 		for (int i = 0; i < arguments.Length; i++)
 		{
-			name.Append(i == 0 ? string.Empty : ", ").Append(CSharpName(arguments[i]));
+			_ = name.Append(i == 0 ? string.Empty : ", ").Append(CSharpName(arguments[i]));
 		}
 
 		return name.Append('>').ToString();

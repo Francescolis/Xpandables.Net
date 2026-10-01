@@ -427,13 +427,13 @@ internal static class Program
 	private static void ExerciseValidations()
 	{
 		ServiceCollection services = new();
-		_ = services.AddXCompositeValidator();
-		// ValidatorProvider takes IValidatorFactory, so the factory has to be registered alongside it.
-		_ = services.AddXValidatorFactory();
-		_ = services.AddXValidatorProvider();
+		_ = services.AddXValidator<ProbeOrder, ProbeOrderValidator>();
 
 		using ServiceProvider provider = services.BuildServiceProvider();
-		Require(provider.GetService<IValidatorProvider>() is not null, "validator provider resolved");
+		using IServiceScope scope = provider.CreateScope();
+		IValidator validator = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(ProbeOrder));
+		Require(validator.Validate(new ProbeOrder()).Count == 2, "validator reports both errors");
+		Require(validator.Validate(new ProbeOrder { Name = "probe", Quantity = 3 }).Count == 0, "valid order");
 
 		Specification<ProbeRow> positive = new(row => row.Id > 0);
 		Require(positive.IsSatisfiedBy(new ProbeRow { Id = 1, Name = "probe" }), "query satisfied");
@@ -729,6 +729,21 @@ internal sealed class ProbeSerializerContext : IJsonSerializerContext
 }
 
 internal sealed record ProbeValidatedArgument : IRequiresValidation;
+
+internal sealed record ProbeOrder : IRequiresValidation
+{
+	public string? Name { get; init; }
+	public int Quantity { get; init; }
+}
+
+internal sealed class ProbeOrderValidator : Validator<ProbeOrder>
+{
+	public override IReadOnlyCollection<ValidationResult> Validate(ProbeOrder instance) =>
+	[
+		.. string.IsNullOrEmpty(instance.Name) ? [new ValidationResult("Name is required.", [nameof(ProbeOrder.Name)])] : Array.Empty<ValidationResult>(),
+		.. instance.Quantity is >= 1 and <= 10 ? Array.Empty<ValidationResult>() : [new ValidationResult("Quantity is out of range.", [nameof(ProbeOrder.Quantity)])],
+	];
+}
 
 /// <summary>Always finds the one validator of the ASP.NET Core stage, which rejects the argument.</summary>
 internal sealed class ProbeValidatorProvider : IValidatorProvider

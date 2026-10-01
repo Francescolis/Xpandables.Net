@@ -61,55 +61,6 @@ public sealed class ValidatorTests
     }
 
     [Fact]
-    public void DefaultValidator_WithValidEntity_ReturnsEmpty()
-    {
-        var validator = new DefaultValidator<ValidatableEntity>();
-        var entity = new ValidatableEntity { Name = "test", Age = 25 };
-		IReadOnlyCollection<ValidationResult> results = validator.Validate(entity);
-
-        Assert.Empty(results);
-    }
-
-    [Fact]
-    public void DefaultValidator_WithInvalidEntity_ReturnsErrors()
-    {
-        var validator = new DefaultValidator<ValidatableEntity>();
-        var entity = new ValidatableEntity { Name = null!, Age = 200 };
-		IReadOnlyCollection<ValidationResult> results = validator.Validate(entity);
-
-        Assert.NotEmpty(results);
-    }
-
-    [Fact]
-    public async Task DefaultValidator_ValidateAsync_WithValidEntity_ReturnsEmpty()
-    {
-        var validator = new DefaultValidator<ValidatableEntity>();
-        var entity = new ValidatableEntity { Name = "test", Age = 25 };
-		IReadOnlyCollection<ValidationResult> results = await validator.ValidateAsync(entity);
-
-        Assert.Empty(results);
-    }
-
-    [Fact]
-    public async Task DefaultValidator_ValidateAsync_WithInvalidEntity_ReturnsErrors()
-    {
-        var validator = new DefaultValidator<ValidatableEntity>();
-        var entity = new ValidatableEntity { Name = null!, Age = 200 };
-		IReadOnlyCollection<ValidationResult> results = await validator.ValidateAsync(entity);
-
-        Assert.NotEmpty(results);
-    }
-
-    [Fact]
-    public void ServiceProvider_CanBeSetViaConstructor()
-    {
-        var serviceProvider = new TestServiceProvider();
-        var validator = new ServiceProviderValidator(serviceProvider);
-
-        Assert.Same(serviceProvider, validator.GetServiceProvider());
-    }
-
-    [Fact]
     public async Task ValidateAsync_Default_CallsValidate()
     {
         var validator = new TrackingValidator();
@@ -157,23 +108,5 @@ public sealed class ValidatorTests
             ValidateCalled = true;
             return [];
         }
-    }
-
-    private sealed class ServiceProviderValidator : Validator<TestEntity>
-    {
-        public ServiceProviderValidator(IServiceProvider serviceProvider)
-            : base(serviceProvider)
-        {
-        }
-
-        public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
-            [];
-
-        public IServiceProvider? GetServiceProvider() => ServiceProvider;
-    }
-
-    private sealed class TestServiceProvider : IServiceProvider
-    {
-        public object? GetService(Type serviceType) => null;
     }
 }

@@ -29,31 +29,6 @@ public sealed class ValidatorResolverTests
     }
 
     [Fact]
-    public void Resolve_WithOnlyDefaultValidator_ReturnsDefaultValidator()
-    {
-        var services = new ServiceCollection();
-        services.AddTransient<IValidator<TestEntity>, DefaultValidator<TestEntity>>();
-        using ServiceProvider provider = services.BuildServiceProvider();
-        var resolver = new ValidatorResolver<TestEntity>();
-		IValidator? result = resolver.Resolve(provider);
-
-        Assert.IsType<DefaultValidator<TestEntity>>(result);
-    }
-
-    [Fact]
-    public void Resolve_WithDefaultAndSpecific_FiltersDefault()
-    {
-        var services = new ServiceCollection();
-        services.AddTransient<IValidator<TestEntity>, DefaultValidator<TestEntity>>();
-        services.AddTransient<IValidator<TestEntity>, TestValidator>();
-        using ServiceProvider provider = services.BuildServiceProvider();
-        var resolver = new ValidatorResolver<TestEntity>();
-		IValidator? result = resolver.Resolve(provider);
-
-        Assert.IsType<TestValidator>(result);
-    }
-
-    [Fact]
     public void Resolve_WithMultipleSpecific_RunsEveryValidator()
     {
         var services = new ServiceCollection();

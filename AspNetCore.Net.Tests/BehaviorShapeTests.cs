@@ -141,17 +141,18 @@ public sealed class BehaviorShapeTests
 	}
 
 	[Fact]
-	public void ValidationBehavior_WithoutAValidator_ThrowsNamingTheRegistration()
+	public async Task ValidationBehavior_WithoutAValidator_ThrowsNamingTheRegistration()
 	{
 		// As the endpoint validator: a request that requires validation and has no validator is a configuration error,
-		// not a request that passes unvalidated.
+		// not a request that passes unvalidated. The empty composite reports it when the request is validated.
 		ServiceCollection services = new();
 		services.AddXValidationBehavior<VoidCommand>();
 		using ServiceProvider provider = services.BuildServiceProvider();
 		using IServiceScope scope = provider.CreateScope();
+		IPipelineBehavior<VoidCommand> behavior = Assert.Single(scope.ServiceProvider.GetServices<IPipelineBehavior<VoidCommand>>());
 
-		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
-			scope.ServiceProvider.GetServices<IPipelineBehavior<VoidCommand>>().ToList());
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+			behavior.HandleAsync(new VoidCommand(), () => ValueTask.CompletedTask, CancellationToken.None).AsTask());
 
 		Assert.Contains("services.AddXValidator<VoidCommand, VoidCommandValidator>()", exception.Message, StringComparison.Ordinal);
 	}
