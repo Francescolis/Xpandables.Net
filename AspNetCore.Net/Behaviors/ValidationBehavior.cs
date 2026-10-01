@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
@@ -27,7 +28,7 @@ namespace System.Handlers;
 /// <typeparam name="TRequest">The request type to validate.</typeparam>
 /// <typeparam name="TResponse">The response type returned by the request handler.</typeparam>
 /// <param name="validator">The composite validator used to validate requests.</param>
-public sealed class ValidationBehavior<TRequest, TResponse>(ICompositeValidator<TRequest> validator) : IPipelineBehavior<TRequest, TResponse>
+public sealed class ValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest, TResponse>(ICompositeValidator<TRequest> validator) : IPipelineBehavior<TRequest, TResponse>
 		where TRequest : class, IRequest<TResponse>, IRequiresValidation
 {
 	/// <inheritdoc/>
@@ -49,7 +50,7 @@ public sealed class ValidationBehavior<TRequest, TResponse>(ICompositeValidator<
 /// </summary>
 /// <typeparam name="TRequest">The request type to validate.</typeparam>
 /// <param name="validator">The composite validator used to validate requests.</param>
-public sealed class ValidationBehavior<TRequest>(ICompositeValidator<TRequest> validator) : IPipelineBehavior<TRequest>
+public sealed class ValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest>(ICompositeValidator<TRequest> validator) : IPipelineBehavior<TRequest>
 	where TRequest : class, IRequest, IRequiresValidation
 {
 	/// <inheritdoc/>
@@ -72,7 +73,7 @@ public sealed class ValidationBehavior<TRequest>(ICompositeValidator<TRequest> v
 /// <typeparam name="TRequest">The request type to validate.</typeparam>
 /// <typeparam name="TResponse">The stream item type.</typeparam>
 /// <param name="validator">The composite validator used to validate requests.</param>
-public sealed class StreamValidationBehavior<TRequest, TResponse>(ICompositeValidator<TRequest> validator) : IStreamPipelineBehavior<TRequest, TResponse>
+public sealed class StreamValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest, TResponse>(ICompositeValidator<TRequest> validator) : IStreamPipelineBehavior<TRequest, TResponse>
 	where TRequest : class, IStreamRequest<TResponse>, IRequiresValidation
 {
 	/// <inheritdoc/>
@@ -107,7 +108,7 @@ public sealed class StreamValidationBehavior<TRequest, TResponse>(ICompositeVali
 /// <typeparam name="TRequest">The request type to validate.</typeparam>
 /// <typeparam name="TResponse">The item type.</typeparam>
 /// <param name="validator">The composite validator used to validate requests.</param>
-public sealed class PagedValidationBehavior<TRequest, TResponse>(ICompositeValidator<TRequest> validator) : IStreamPagedPipelineBehavior<TRequest, TResponse>
+public sealed class PagedValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest, TResponse>(ICompositeValidator<TRequest> validator) : IStreamPagedPipelineBehavior<TRequest, TResponse>
 	where TRequest : class, IStreamPagedRequest<TResponse>, IRequiresValidation
 {
 	/// <inheritdoc/>
@@ -135,7 +136,7 @@ public sealed class PagedValidationBehavior<TRequest, TResponse>(ICompositeValid
 /// <summary>The validation step shared by the validation behaviors.</summary>
 internal static class ValidationGuard
 {
-	internal static async ValueTask ValidateAsync<TRequest>(
+	internal static async ValueTask ValidateAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest>(
 		ICompositeValidator<TRequest> validator,
 		TRequest request,
 		CancellationToken cancellationToken)

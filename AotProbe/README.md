@@ -73,6 +73,20 @@ dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release `
 
 This catches `IL2026`/`IL2055`/`IL2067`/`IL2075` but **not** `IL3050`, so it is a weaker gate.
 
+## The web probe (AotProbe.Web)
+
+`AotProbe.Web` is the same gate for a web application: a minimal API app built on Xpandables.AspNetCore.Net, which
+this console probe cannot be (the Request Delegate Generator only runs in a Web SDK project). It maps its routes
+through the generated `AddXMinimalEndpointRoutesGenerated()` (constructor injection), answers through
+`WithXResultSupport()` / `WithXValidationSupport()` (text, JSON, 201, 400 and 404 problem details), and sends
+requests through the mediator with the `Validation` and `DataUnitOfWork` behaviors closed by the generated
+`AddXAotProbeWebHandlers(...)`. CI publishes it next to this probe, gates both logs on the same warnings and runs
+both binaries; it exits with 0 only when every answer is the expected one.
+
+```bash
+dotnet publish AotProbe.Web/AotProbe.Web.csproj -r win-x64 -c Release -p:TrimmerSingleWarn=false
+```
+
 ## Two limits worth knowing
 
 **Coverage of this probe is the coverage of the gate.** The trimmer removes code the probe never

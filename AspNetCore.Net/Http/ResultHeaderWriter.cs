@@ -55,10 +55,15 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		// body is problem details, whose writer sets its own content type; a bodiless success has none. The
 		// JSON default used to be applied to every response, and the content type chosen regardless of the
 		// status sent successes as application/problem+json.
-		// A string is written by ASP.NET Core as text (text/plain), never as JSON: a declared JSON type would mislabel it.
-		if (result.IsSuccess && result.GetObjectValue() is { } value and not string && context.GetContentType() is { } contentType)
+		if (result.IsSuccess && result.GetObjectValue() is { } value)
 		{
-			context.Response.ContentType ??= contentType;
+			string? declared = context.GetContentType();
+
+			// A string is written as is, never serialized: a declared JSON type would mislabel it, and the Request
+			// Delegate Generator sets no content type for it.
+			context.Response.ContentType ??= value is string && (declared is null || IsJson(declared))
+				? "text/plain; charset=utf-8"
+				: declared;
 		}
 
 		if (info.Location is not null)
@@ -119,6 +124,11 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 			}
 		}
 	}
+
+	private static bool IsJson(string contentType) =>
+		MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? mediaType)
+		&& (mediaType.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+			|| mediaType.Suffix.Equals("json", StringComparison.OrdinalIgnoreCase));
 
 	private static bool IsValidHeaderName(string? name) =>
 		!string.IsNullOrEmpty(name)

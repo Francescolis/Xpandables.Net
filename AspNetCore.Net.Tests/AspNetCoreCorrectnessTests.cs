@@ -97,15 +97,16 @@ public sealed class AspNetCoreCorrectnessTests
 	}
 
 	[Fact]
-	public async Task HeaderWriter_StringValue_LeavesTheContentTypeToTheFramework()
+	public async Task HeaderWriter_StringValue_IsLabelledAsText()
 	{
-		// A string returned by an endpoint is written as text by ASP.NET Core: labelling it with the declared JSON
-		// content type sent "hello ada" as application/json, which no JSON reader accepts.
+		// A string returned by an endpoint is written as is (the Request Delegate Generator sets no content type for it):
+		// labelling it with the declared JSON content type sent "hello ada" as application/json, which no JSON reader
+		// accepts.
 		HttpContext context = CreateContext(withDocumentedEndpoint: true);
 
 		await new ResultHeaderWriter().WriteAsync(context, Result.Success("value"));
 
-		Assert.Null(context.Response.ContentType);
+		Assert.Equal("text/plain; charset=utf-8", context.Response.ContentType);
 	}
 
 	[Fact]
@@ -123,7 +124,7 @@ public sealed class AspNetCoreCorrectnessTests
 	{
 		HttpContext context = CreateContext(withDocumentedEndpoint: true);
 
-		await new ResultHeaderWriter().WriteAsync(context, Result.Success("value", HttpStatusCode.Accepted));
+		await new ResultHeaderWriter().WriteAsync(context, Result.Success(42, HttpStatusCode.Accepted));
 
 		Assert.Null(context.Response.ContentType);
 	}

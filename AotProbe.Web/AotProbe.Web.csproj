@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The AOT acceptance gate for a web application: a minimal API app built on Xpandables.AspNetCore.Net, published
+    with PublishAot so the Request Delegate Generator, ILLink and ILCompiler see the whole program, then run.
+
+    It covers what AotProbe (a console app, no Request Delegate Generator) cannot: generated route registration with
+    constructor injection, the result and validation filters on real endpoints, problem details, and the mediator
+    pipeline with the Validation and DataUnitOfWork behaviors closed by the generated handler registration.
+
+    Acceptance: zero trim (IL2xxx), AOT (IL3xxx) and generator warnings, and the published binary exits with 0.
+    Not part of Xpandables.Net.slnx, like AotProbe: it is published for a specific RID, not built with the solution.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+
+    <PublishAot>true</PublishAot>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+
+    <!-- The whole point is to see the warnings, so they must not be errors that stop the run early. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
+    <ProjectReference Include="..\System.Data\System.Data.csproj" />
+    <ProjectReference Include="..\System.Handlers\System.Handlers.csproj" />
+    <ProjectReference Include="..\System.Validations\System.Validations.csproj" />
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

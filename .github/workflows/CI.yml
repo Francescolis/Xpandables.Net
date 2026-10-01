@@ -63,6 +63,18 @@ jobs:
             exit 1
           }
 
+      # The web probe: a minimal API app (Request Delegate Generator, generated routes, result and validation
+      # filters, the mediator with the Validation and DataUnitOfWork behaviors), which the console probe cannot be.
+      - name: Publish web AOT probe
+        shell: pwsh
+        run: |
+          dotnet publish AotProbe.Web/AotProbe.Web.csproj -r win-x64 -c Release `
+            -p:TrimmerSingleWarn=false 2>&1 | Tee-Object -FilePath aot-web-publish.log
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Web AOT publish failed with exit code $LASTEXITCODE - no analysis was produced."
+            exit 1
+          }
+
       # Every trim (IL2xxx) and AOT (IL3xxx) warning fails the gate, not a hand-picked list: a list only
       # catches the codes someone thought of, and IL2072, IL2091 or IL3000 are as real as IL2026. The
       # Xpandables generators' own diagnostics fail it too when they surface as warnings.
@@ -70,7 +82,7 @@ jobs:
         shell: pwsh
         run: |
           $pattern = 'warning (IL[23]\d{3}|X[A-Z]{2}\d{3}|HNR\d{3})\b'
-          $hits = Select-String -Path aot-publish.log -Pattern $pattern | Sort-Object -Property Line -Unique
+          $hits = Select-String -Path aot-publish.log, aot-web-publish.log -Pattern $pattern | Sort-Object -Property Line -Unique
           if ($hits) {
             $hits | ForEach-Object { Write-Host $_.Line.Trim() }
             Write-Error "Found $($hits.Count) trim/AOT/generator warning(s). See AotProbe/README.md."
@@ -86,5 +98,10 @@ jobs:
           ./AotProbe/bin/Release/net10.0/win-x64/publish/AotProbe.exe
           if ($LASTEXITCODE -ne 0) {
             Write-Error "AOT probe exited with $LASTEXITCODE."
+            exit 1
+          }
+          ./AotProbe.Web/bin/Release/net10.0/win-x64/publish/AotProbe.Web.exe
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Web AOT probe exited with $LASTEXITCODE."
             exit 1
           }
