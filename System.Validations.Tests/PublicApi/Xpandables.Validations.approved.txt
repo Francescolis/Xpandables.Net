@@ -127,14 +127,15 @@ namespace System.ComponentModel.DataAnnotations
     {
         public Specification() { }
         public Specification(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
-        public Specification([System.ComponentModel.DataAnnotations.Required] System.ComponentModel.DataAnnotations.ISpecification<TSource> left, [System.ComponentModel.DataAnnotations.Required] System.ComponentModel.DataAnnotations.ISpecification<TSource> right, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.ExpressionType expressionType) { }
-        public Specification([System.ComponentModel.DataAnnotations.Required] System.ComponentModel.DataAnnotations.ISpecification<TSource> left, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.Expression<System.Func<TSource, bool>> right, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.ExpressionType expressionType) { }
-        public Specification([System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.Expression<System.Func<TSource, bool>> left, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.Expression<System.Func<TSource, bool>> right, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.ExpressionType expressionType) { }
+        public Specification(System.ComponentModel.DataAnnotations.ISpecification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right, System.Linq.Expressions.ExpressionType expressionType) { }
+        public Specification(System.ComponentModel.DataAnnotations.ISpecification<TSource> left, System.Linq.Expressions.Expression<System.Func<TSource, bool>> right, System.Linq.Expressions.ExpressionType expressionType) { }
+        public Specification(System.Linq.Expressions.Expression<System.Func<TSource, bool>> left, System.Linq.Expressions.Expression<System.Func<TSource, bool>> right, System.Linq.Expressions.ExpressionType expressionType) { }
         public System.Linq.Expressions.Expression<System.Func<TSource, bool>> Expression { get; }
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> And(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> And(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> AndAlso(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> AndAlso(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public virtual bool Equals(System.ComponentModel.DataAnnotations.Specification<TSource>? other) { }
         public override int GetHashCode() { }
         public bool IsSatisfiedBy(TSource source) { }
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> Not() { }
@@ -143,7 +144,7 @@ namespace System.ComponentModel.DataAnnotations
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
         public static System.Linq.Expressions.Expression<System.Func<TSource, bool>> op_Explicit(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
-        public static System.Func<TSource, bool> op_Implicit(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
+        public static System.Func<TSource, bool> op_Explicit(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
         public static System.ComponentModel.DataAnnotations.Specification<TSource> op_Implicit(System.Func<TSource, bool> func) { }
         public static System.ComponentModel.DataAnnotations.Specification<TSource> op_Implicit(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> operator !(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }

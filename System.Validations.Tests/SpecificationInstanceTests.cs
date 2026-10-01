@@ -253,7 +253,7 @@ public sealed class SpecificationInstanceTests
     public void ImplicitConversion_ToFunc_CreatesFunc()
     {
         var spec = (Specification<Person>)Specification.FromExpression<Person>(p => p.Age > 10);
-        Func<Person, bool> func = spec;
+        var func = (Func<Person, bool>)spec;
 
         Assert.True(func(new Person { Age = 20 }));
     }

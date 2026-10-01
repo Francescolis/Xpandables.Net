@@ -107,7 +107,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.Where(specification.Expression.Compile());
+		return enumerable.Where(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -120,7 +120,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.Any(specification.Expression.Compile());
+		return enumerable.Any(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -133,7 +133,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.All(specification.Expression.Compile());
+		return enumerable.All(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -147,7 +147,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.First(specification.Expression.Compile());
+		return enumerable.First(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -160,7 +160,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.FirstOrDefault(specification.Expression.Compile());
+		return enumerable.FirstOrDefault(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -170,12 +170,12 @@ public static class SpecificationExtensions
 	/// <param name="specification">The specification to test.</param>
 	/// <returns>The single element that satisfies the specification.</returns>
 	/// <exception cref="InvalidOperationException">No element or more than one element satisfies the specification.</exception>
-	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "<Pending>")]
+	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Named after the LINQ operator it mirrors (Enumerable.Single); renaming it would hide the correspondence.")]
 	public static TSource Single<TSource>(this IEnumerable<TSource> enumerable, ISpecification<TSource> specification)
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.Single(specification.Expression.Compile());
+		return enumerable.Single(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -189,7 +189,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.SingleOrDefault(specification.Expression.Compile());
+		return enumerable.SingleOrDefault(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -202,7 +202,7 @@ public static class SpecificationExtensions
 	{
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
-		return enumerable.Count(specification.Expression.Compile());
+		return enumerable.Count(specification.ToPredicate());
 	}
 
 	/// <summary>
@@ -226,4 +226,11 @@ public static class SpecificationExtensions
 		ISpecification<TSource>[] specArray = [.. specifications];
 		return Specification.Any(specArray);
 	}
+
+	/// <summary>
+	/// The predicate of <paramref name="specification"/>: compiled once for a <see cref="Specification{TSource}"/>,
+	/// compiled on demand for any other implementation.
+	/// </summary>
+	private static Func<TSource, bool> ToPredicate<TSource>(this ISpecification<TSource> specification) =>
+		specification is Specification<TSource> known ? known.Predicate : specification.Expression.Compile();
 }

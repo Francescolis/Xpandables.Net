@@ -426,16 +426,25 @@ public abstract record Specification
 /// <typeparam name="TSource">The type of object to which the specification is applied.</typeparam>
 public record Specification<TSource> : Specification, ISpecification<TSource>
 {
-	private readonly Lazy<Expression<Func<TSource, bool>>> _expression;
+	private readonly Expression<Func<TSource, bool>> _expression;
+	private Func<TSource, bool>? _predicate;
 
 	/// <inheritdoc/>
-	public Expression<Func<TSource, bool>> Expression => _expression.Value;
+	public Expression<Func<TSource, bool>> Expression => _expression;
+
+	/// <summary>The compiled predicate, compiled once per specification.</summary>
+	/// <remarks>Evaluating a specification used to compile its expression on every call — under Native AOT, a fresh
+	/// interpreted delegate each time. A race compiles it twice at worst; one result is kept.</remarks>
+	internal Func<TSource, bool> Predicate =>
+		Volatile.Read(ref _predicate)
+			?? Interlocked.CompareExchange(ref _predicate, _expression.Compile(), null)
+			?? _predicate!;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="Specification{TSource}"/> class
 	/// with a default expression that always returns true.
 	/// </summary>
-	public Specification() => _expression = new Lazy<Expression<Func<TSource, bool>>>(_ => true);
+	public Specification() => _expression = _ => true;
 
 	/// <summary>
 	/// Initializes a new instance of the Specification class with the specified predicate expression.
@@ -444,7 +453,14 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public Specification(Expression<Func<TSource, bool>> expression)
 	{
 		ArgumentNullException.ThrowIfNull(expression);
-		_expression = new Lazy<Expression<Func<TSource, bool>>>(expression);
+		_expression = expression;
+	}
+
+	/// <summary>A specification over a delegate: the delegate is its predicate, never compiled.</summary>
+	private Specification(Expression<Func<TSource, bool>> expression, Func<TSource, bool> predicate)
+	{
+		_expression = expression;
+		_predicate = predicate;
 	}
 
 	/// <summary>
@@ -455,11 +471,12 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// <param name="right">The right specification to be combined. Cannot be null.</param>
 	/// <param name="expressionType">The logical expression type used to combine the specifications. Typically ExpressionType.AndAlso or
 	/// ExpressionType.OrElse.</param>
-	[SuppressMessage("Design", "CA1062:Validate arguments of public methods", Justification = "<Pending>")]
-	public Specification(
-		 [Required] ISpecification<TSource> left,
-		 [Required] ISpecification<TSource> right,
-		 [Required] ExpressionType expressionType) : this(left.Expression, right.Expression, expressionType) { }
+	public Specification(ISpecification<TSource> left, ISpecification<TSource> right, ExpressionType expressionType)
+	{
+		ArgumentNullException.ThrowIfNull(left);
+		ArgumentNullException.ThrowIfNull(right);
+		_expression = Combine(left.Expression, right.Expression, expressionType);
+	}
 
 	/// <summary>
 	/// Initializes a new instance of the Specification class that combines two predicate expressions using the
@@ -470,18 +487,12 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// <param name="expressionType">The logical operator to use when combining the expressions. Must be one of ExpressionType.AndAlso,
 	/// ExpressionType.OrElse, ExpressionType.And, or ExpressionType.Or.</param>
 	/// <exception cref="InvalidOperationException">Thrown if expressionType is not a supported logical operator (AndAlso, OrElse, And, or Or).</exception>
-	public Specification(
-		[Required] Expression<Func<TSource, bool>> left,
-		[Required] Expression<Func<TSource, bool>> right,
-		[Required] ExpressionType expressionType) =>
-		_expression = expressionType switch
-		{
-			ExpressionType.AndAlso => new Lazy<Expression<Func<TSource, bool>>>(AndAlsoExpression(left, right)),
-			ExpressionType.OrElse => new Lazy<Expression<Func<TSource, bool>>>(OrElseExpression(left, right)),
-			ExpressionType.And => new Lazy<Expression<Func<TSource, bool>>>(AndExpression(left, right)),
-			ExpressionType.Or => new Lazy<Expression<Func<TSource, bool>>>(OrExpression(left, right)),
-			_ => throw new InvalidOperationException($"Unsupported expression type : {expressionType}")
-		};
+	public Specification(Expression<Func<TSource, bool>> left, Expression<Func<TSource, bool>> right, ExpressionType expressionType)
+	{
+		ArgumentNullException.ThrowIfNull(left);
+		ArgumentNullException.ThrowIfNull(right);
+		_expression = Combine(left, right, expressionType);
+	}
 
 	/// <summary>
 	/// Initializes a new instance of the Specification class by combining an existing specification with an additional
@@ -491,22 +502,41 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// <param name="right">An expression representing the predicate to combine with the specification. Cannot be null.</param>
 	/// <param name="expressionType">The logical operator to use when combining the specification and the predicate. Must be a valid ExpressionType
 	/// representing a logical operation, such as AndAlso or OrElse.</param>
-	[SuppressMessage("Design", "CA1062:Validate arguments of public methods", Justification = "<Pending>")]
-	public Specification(
-		[Required] ISpecification<TSource> left,
-		[Required] Expression<Func<TSource, bool>> right,
-		[Required] ExpressionType expressionType) : this(left.Expression, right, expressionType)
-	{ }
+	public Specification(ISpecification<TSource> left, Expression<Func<TSource, bool>> right, ExpressionType expressionType)
+	{
+		ArgumentNullException.ThrowIfNull(left);
+		ArgumentNullException.ThrowIfNull(right);
+		_expression = Combine(left.Expression, right, expressionType);
+	}
+
+	private static Expression<Func<TSource, bool>> Combine(
+		Expression<Func<TSource, bool>> left,
+		Expression<Func<TSource, bool>> right,
+		ExpressionType expressionType) =>
+		expressionType switch
+		{
+			ExpressionType.AndAlso => AndAlsoExpression(left, right),
+			ExpressionType.OrElse => OrElseExpression(left, right),
+			ExpressionType.And => AndExpression(left, right),
+			ExpressionType.Or => OrExpression(left, right),
+			_ => throw new InvalidOperationException($"Unsupported expression type : {expressionType}")
+		};
 
 	/// <inheritdoc/>
 	public bool IsSatisfiedBy(TSource source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
-		return Expression.Compile().Invoke(source);
+		return Predicate(source);
 	}
 
+	/// <summary>Two specifications are equal when they hold the same expression (the compiled cache takes no part).</summary>
+	/// <param name="other">The specification to compare with.</param>
+	/// <returns><see langword="true"/> when both hold the same expression.</returns>
+	public virtual bool Equals(Specification<TSource>? other) =>
+		other is not null && EqualityContract == other.EqualityContract && _expression.Equals(other._expression);
+
 	/// <inheritdoc/>
-	public override int GetHashCode() => Expression.GetHashCode();
+	public override int GetHashCode() => _expression.GetHashCode();
 
 	/// <summary>
 	/// Combines this specification with another using logical AND.
@@ -621,13 +651,15 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	}
 
 	/// <summary>
-	/// Explicitly converts a specification to a function.
+	/// Explicitly converts a specification to its compiled predicate (compiled once).
 	/// </summary>
+	/// <remarks>Explicit: an implicit conversion made every <c>IEnumerable</c> extension call with a specification
+	/// ambiguous (CS0121) between <c>Enumerable.Where(Func)</c> and <c>SpecificationExtensions.Where(ISpecification)</c>.</remarks>
 	/// <param name="specification">The specification to convert.</param>
-	public static implicit operator Func<TSource, bool>(Specification<TSource> specification)
+	public static explicit operator Func<TSource, bool>(Specification<TSource> specification)
 	{
 		ArgumentNullException.ThrowIfNull(specification);
-		return specification.Expression.Compile();
+		return specification.Predicate;
 	}
 
 	/// <summary>
@@ -647,7 +679,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public static implicit operator Specification<TSource>(Func<TSource, bool> func)
 	{
 		ArgumentNullException.ThrowIfNull(func);
-		return new(x => func(x));
+		return new(x => func(x), func);
 	}
 
 	/// <summary>
