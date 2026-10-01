@@ -139,6 +139,28 @@ public static class IValiadatorExtensions
 		services.AddXValidatorProvider<ValidatorProvider>();
 
 	/// <summary>
+	/// Registers <typeparamref name="TValidator"/> as an <see cref="IValidator{TArgument}"/> (transient) and the resolver
+	/// that lets <see cref="IValidatorProvider.TryGetValidator(Type)"/> find it, the Native AOT safe alternative to the
+	/// assembly-scanning <c>AddXValidators</c>. Calling it again with the same types registers nothing more.
+	/// </summary>
+	/// <typeparam name="TArgument">The validated type.</typeparam>
+	/// <typeparam name="TValidator">The validator type.</typeparam>
+	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
+	/// <returns>The updated <see cref="IServiceCollection"/> instance.</returns>
+	public static IServiceCollection AddXValidator<
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument,
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TValidator>(this IServiceCollection services)
+		where TArgument : class, IRequiresValidation
+		where TValidator : class, IValidator<TArgument>
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddEnumerable(ServiceDescriptor.Transient<IValidator<TArgument>, TValidator>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidatorResolver, ValidatorResolver<TArgument>>());
+		return services;
+	}
+
+	/// <summary>
 	/// Registers validators and their resolvers for types found in the specified assemblies, enabling validation support
 	/// within the service collection.
 	/// </summary>

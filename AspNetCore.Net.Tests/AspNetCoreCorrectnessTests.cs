@@ -80,7 +80,8 @@ public sealed class AspNetCoreCorrectnessTests
 				}));
 
 		Assert.False(endpointRan);
-		Assert.Contains(nameof(ValidatedArgument), exception.Message, StringComparison.Ordinal);
+		// The registration it names is the one the provider finds by type (a bare IValidator<T> registration is not).
+		Assert.Contains($"services.AddXValidator<{nameof(ValidatedArgument)}, {nameof(ValidatedArgument)}Validator>()", exception.Message, StringComparison.Ordinal);
 	}
 
 	// ---------------------------------------------------------------- content type

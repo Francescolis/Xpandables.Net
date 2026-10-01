@@ -160,8 +160,8 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			IValidator validator = provider.TryGetValidator(argument.ParameterType)
 				?? throw new InvalidOperationException(
 					$"No validator is registered for '{argument.ParameterType.FullName}', which implements " +
-					$"{nameof(IRequiresValidation)}: register an IValidator<{argument.ParameterType.Name}> for it, for example " +
-					$"services.AddScoped<IValidator<{argument.ParameterType.Name}>, {argument.ParameterType.Name}Validator>().");
+					$"{nameof(IRequiresValidation)}: register a validator for it, for example " +
+					$"services.AddXValidator<{argument.ParameterType.Name}, {argument.ParameterType.Name}Validator>().");
 
 			validators.Add(new ValidatorDescriptor
 			{
