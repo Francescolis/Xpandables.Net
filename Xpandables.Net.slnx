@@ -15,6 +15,12 @@
   <Project Path="AspNetCore.Net/AspNetCore.Net.csproj" Id="338cf911-499a-4639-8e46-c2804546203e">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="AspNetCore.Mvc.Tests/AspNetCore.Mvc.Tests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
+  <Project Path="AspNetCore.Mvc/AspNetCore.Mvc.csproj" Id="0df74c05-079d-451f-b8bb-88a9c97e79cf">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.AsyncPaged.Tests/System.AsyncPaged.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>

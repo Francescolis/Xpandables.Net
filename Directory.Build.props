@@ -29,6 +29,8 @@
                                published application.
       System.EntityFramework - depends on EF Core, which compiles queries at run time. See that project's
                                README; the exclusion is the honest position, not an oversight.
+      AspNetCore.Mvc         - ASP.NET Core MVC is not supported with Native AOT; minimal APIs with
+                               AspNetCore.Net are.
     -->
     <IsAotCompatible Condition="
       '$(IsAotCompatible)' == ''
@@ -36,7 +38,8 @@
       And !$(MSBuildProjectName.EndsWith('.UnitTests'))
       And '$(MSBuildProjectName)' != 'System.Generators'
       And '$(MSBuildProjectName)' != 'System.Generators.CodeFixes'
-      And '$(MSBuildProjectName)' != 'System.EntityFramework'">true</IsAotCompatible>
+      And '$(MSBuildProjectName)' != 'System.EntityFramework'
+      And '$(MSBuildProjectName)' != 'AspNetCore.Mvc'">true</IsAotCompatible>
 
     <!--
       Pack on Release builds only. Each shipped .csproj used to set GeneratePackageOnBuild=true

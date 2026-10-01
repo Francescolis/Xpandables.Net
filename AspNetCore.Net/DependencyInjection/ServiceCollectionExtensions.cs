@@ -22,7 +22,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -383,21 +382,6 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(app);
 		return app.UseXEventContextMiddleware<EventContextMiddleware>();
-	}
-
-	/// <summary>
-	/// Adds Result MVC options configuration for Controller to the service collection.
-	/// </summary>
-	/// <remarks>Call this method during application startup to enable custom MVC options for
-	/// XController. This method registers the necessary configuration as a singleton service.</remarks>
-	/// <returns>The service collection with Controller MVC options configured. The same instance as the input is returned
-	/// for chaining.</returns>
-	public static IServiceCollection AddXControllerResultMvcOptions(this IServiceCollection services)
-	{
-		ArgumentNullException.ThrowIfNull(services);
-		services.AddSingleton<IConfigureOptions<MvcOptions>, ControllerResultMvcOptions>();
-
-		return services;
 	}
 
 	/// <summary>

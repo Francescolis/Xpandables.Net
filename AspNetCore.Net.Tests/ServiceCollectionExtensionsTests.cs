@@ -135,26 +135,6 @@ public sealed class ServiceCollectionExtensionsTests
 	}
 
 	[Fact]
-	public void AddXControllerResultMvcOptions_ThrowsArgumentNullException_WhenServicesIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((IServiceCollection)null!).AddXControllerResultMvcOptions());
-		Assert.Equal("services", exception.ParamName);
-	}
-
-	[Fact]
-	public void AddXControllerResultMvcOptions_RegistersConfigureOptions()
-	{
-		var services = new ServiceCollection();
-
-		services.AddXControllerResultMvcOptions();
-		ServiceProvider provider = services.BuildServiceProvider();
-
-		IConfigureOptions<MvcOptions>? configureOptions = provider.GetService<IConfigureOptions<MvcOptions>>();
-		Assert.NotNull(configureOptions);
-	}
-
-	[Fact]
 	public void AddXResultMiddleware_ThrowsArgumentNullException_WhenServicesIsNull()
 	{
 		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>

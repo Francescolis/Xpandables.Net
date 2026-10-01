@@ -1,0 +1,20 @@
+# Xpandables.AspNetCore.Mvc
+
+ASP.NET Core MVC integration of the Xpandables results, split from Xpandables.AspNetCore.Net in 10.1.0.
+
+**Not Native AOT compatible**: ASP.NET Core MVC is not supported with Native AOT. Minimal APIs with
+Xpandables.AspNetCore.Net are.
+
+```csharp
+builder.Services.AddControllers();
+builder.Services.AddXControllerResultMvcOptions();
+```
+
+| Type | Role |
+|---|---|
+| `ControllerResultMvcOptions` | Adds the result filters to `MvcOptions` (endpoint routing stays on). |
+| `ControllerResultFilter` | Writes a `Result` returned by an action: a failure as problem details with its status, a success with a value as its value, a success without a value as its status alone. |
+| `ControllerResultValidationFilterAttribute` | Turns an invalid model state into a failure result. |
+| `MvcResultExtensions` | `ModelStateDictionary.ToResult()`, `Result.ToModelStateDictionary()`, `Result.ToActionResult()`, `HttpContext.GetMvcJsonSerializerOptions()`. |
+
+The namespaces are unchanged from Xpandables.AspNetCore.Net: add the package and keep your `using`s.

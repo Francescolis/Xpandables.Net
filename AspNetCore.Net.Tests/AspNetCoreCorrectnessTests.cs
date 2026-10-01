@@ -12,8 +12,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Abstractions;
-using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -266,44 +264,6 @@ public sealed class AspNetCoreCorrectnessTests
 		Assert.Equal(typeof(NullValidatorProvider), descriptor.ImplementationType);
 	}
 
-	// ---------------------------------------------------------------- MVC
-
-	[Fact]
-	public void ControllerResultMvcOptions_LeavesEndpointRoutingOn()
-	{
-		MvcOptions options = new();
-
-		new ControllerResultMvcOptions().Configure(options);
-
-		Assert.True(options.EnableEndpointRouting);
-	}
-
-	[Fact]
-	public async Task ControllerResultFilter_Failure_IsAProblemDetails()
-	{
-		HttpContext context = CreateContext();
-		ResultExecutingContext executing = CreateResultContext(context, Result.Failure(HttpStatusCode.NotFound).WithDetail("No order 42."));
-
-		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
-
-		ObjectResult objectResult = Assert.IsAssignableFrom<ObjectResult>(executing.Result);
-		ProblemDetails problem = Assert.IsAssignableFrom<ProblemDetails>(objectResult.Value);
-		Assert.Equal(StatusCodes.Status404NotFound, objectResult.StatusCode);
-		Assert.Equal(StatusCodes.Status404NotFound, problem.Status);
-	}
-
-	[Fact]
-	public async Task ControllerResultFilter_SuccessWithoutValue_SendsNoEnvelope()
-	{
-		HttpContext context = CreateContext();
-		ResultExecutingContext executing = CreateResultContext(context, Result.Success(HttpStatusCode.NoContent));
-
-		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
-
-		Assert.IsNotType<ObjectResult>(executing.Result, exactMatch: false);
-		Assert.Equal(StatusCodes.Status204NoContent, Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.Infrastructure.IStatusCodeActionResult>(executing.Result).StatusCode);
-	}
-
 	// ---------------------------------------------------------------- helpers
 
 	/// <summary>
@@ -378,13 +338,6 @@ public sealed class AspNetCoreCorrectnessTests
 
 		return context;
 	}
-
-	private static ResultExecutingContext CreateResultContext(HttpContext context, Result result) =>
-		new(
-			new ActionContext(context, new RouteData(), new ActionDescriptor()),
-			[],
-			new ObjectResult(result),
-			controller: new object());
 
 	public sealed record ValidatedArgument : IRequiresValidation;
 

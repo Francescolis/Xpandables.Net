@@ -21,7 +21,6 @@ using System.Results;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -33,34 +32,6 @@ namespace Microsoft.AspNetCore.Http;
 /// </summary>
 public static class ResultExtensions
 {
-	/// <summary>
-	/// Converts the specified model state to a result containing validation errors and an HTTP status code.
-	/// </summary>
-	/// <remarks>Only model state entries with one or more errors are included in the result. This
-	/// method is typically used to translate model validation errors into a standardized error response.</remarks>
-	/// <param name="modelState">The model state dictionary containing validation errors to include in the result. Cannot be null.</param>
-	/// <param name="statusCode">The HTTP status code to associate with the result. The default is BadRequest (400).</param>
-	/// <returns>A result representing a failure, populated with validation errors from the model state and the
-	/// specified HTTP status code.</returns>
-	public static Result ToResult(
-		this ModelStateDictionary modelState,
-		HttpStatusCode statusCode = HttpStatusCode.BadRequest)
-	{
-		ArgumentNullException.ThrowIfNull(modelState);
-
-		return Result
-			.Failure()
-			.WithStatusCode(statusCode)
-			.WithErrors(ElementCollection.With(
-				[.. modelState
-					.Keys
-					.Where(key => modelState[key]!.Errors.Count > 0)
-					.Select(key =>
-						new ElementEntry(
-							key,
-							modelState[key]!.Errors.Select(error => error.ErrorMessage).ToArray()))]));
-	}
-
 	/// <summary>
 	/// Converts a BadHttpRequestException to a <see cref="Result"/> representing a standardized HTTP bad request error
 	/// response.
@@ -156,73 +127,28 @@ public static class ResultExtensions
 	}
 
 	/// <summary>
-	/// The errors of <paramref name="result"/> as the problem details <c>errors</c> member: the messages of each
-	/// key, in order, as <see cref="ValidationProblemDetails"/> builds them from a model state.
+	/// The errors of <paramref name="result"/> as the problem details <c>errors</c> member: the non-blank messages of
+	/// each key, in order, and in development the exception under <c>exception</c>.
 	/// </summary>
 	private static Dictionary<string, string[]> ToValidationErrors(this Result result, bool isDevelopment)
 	{
 		Dictionary<string, string[]> errors = new(StringComparer.Ordinal);
 
-		foreach (KeyValuePair<string, ModelStateEntry> entry in result.ToModelStateDictionary(isDevelopment))
-		{
-			if (entry.Value is { Errors.Count: > 0 } state)
-			{
-				errors[entry.Key] = [.. state.Errors.Select(static error => error.ErrorMessage)];
-			}
-		}
-
-		return errors;
-	}
-
-	/// <summary>
-	/// Converts the current operation result's errors to a new ModelStateDictionary instance.
-	/// </summary>
-	/// <param name="result"></param>
-	/// <param name="isDevelopment">Indicates whether the application is running in a development environment.</param>
-	/// <remarks>Use this method to integrate operation result errors with ASP.NET Core model
-	/// validation workflows, such as displaying validation messages in views or APIs.</remarks>
-	/// <returns>A ModelStateDictionary containing all errors from the operation result. Each error is added under its
-	/// associated key. The dictionary will be empty if there are no errors.</returns>
-	public static ModelStateDictionary ToModelStateDictionary(this Result result, bool isDevelopment = false)
-	{
-		ArgumentNullException.ThrowIfNull(result);
-		ModelStateDictionary modelStateDictionary = new();
-
 		foreach (ElementEntry entry in result.Errors)
 		{
-			foreach (string? value in entry.Values)
+			string[] messages = [.. entry.Values.Where(static value => !string.IsNullOrWhiteSpace(value))!];
+			if (messages.Length > 0)
 			{
-				if (string.IsNullOrWhiteSpace(value))
-				{
-					continue;
-				}
-
-				modelStateDictionary.AddModelError(entry.Key, value);
+				errors[entry.Key] = errors.TryGetValue(entry.Key, out string[]? existing) ? [.. existing, .. messages] : messages;
 			}
 		}
 
 		if (isDevelopment && result.Exception is not null)
 		{
-			modelStateDictionary.AddModelError("exception", result.Exception.ToString());
+			errors["exception"] = [result.Exception.ToString()];
 		}
 
-		return modelStateDictionary;
-	}
-
-	/// <summary>
-	/// Creates an <see cref="IActionResult"/> that represents the current operation result, including its status
-	/// code and content.
-	/// </summary>
-	/// <returns>An <see cref="ObjectResult"/> containing the operation result and its associated status code.</returns>
-	public static IActionResult ToActionResult(this Result result)
-	{
-		ArgumentNullException.ThrowIfNull(result);
-		// The switch this replaces had two identical arms and a first pattern that always matched,
-		// since the parameter is already typed as Result.
-		return new ObjectResult(result)
-		{
-			StatusCode = (int)result.StatusCode
-		};
+		return errors;
 	}
 
 	/// <summary>

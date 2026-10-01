@@ -31,28 +31,6 @@ public sealed class HttpContextExtensionsTests
 	}
 
 	[Fact]
-	public void GetMvcJsonSerializerOptions_ThrowsArgumentNullException_WhenContextIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((HttpContext)null!).GetMvcJsonSerializerOptions());
-		Assert.Equal("context", exception.ParamName);
-	}
-
-	[Fact]
-	public void GetMvcJsonSerializerOptions_ReturnsOptions_FromServices()
-	{
-		var services = new ServiceCollection();
-		services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(options =>
-			options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase);
-		ServiceProvider provider = services.BuildServiceProvider();
-		var context = new DefaultHttpContext { RequestServices = provider };
-
-		JsonSerializerOptions options = context.GetMvcJsonSerializerOptions();
-
-		Assert.Same(JsonNamingPolicy.CamelCase, options.PropertyNamingPolicy);
-	}
-
-	[Fact]
 	public void GetContentType_ThrowsArgumentNullException_WhenContextIsNull()
 	{
 		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>

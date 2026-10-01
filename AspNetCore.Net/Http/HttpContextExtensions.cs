@@ -52,21 +52,6 @@ public static class HttpContextExtensions
 	}
 
 	/// <summary>
-	/// Retrieves the configured Mvc <see cref="JsonSerializerOptions"/> for the current request context.
-	/// </summary>
-	/// <param name="context">The current HTTP context.</param>
-	/// <remarks>Use this method to obtain the serialization options applied to JSON operations within
-	/// the current request scope. The returned options reflect any customizations made via dependency injection or
-	/// application configuration.</remarks>
-	/// <returns>The Mvc <see cref="JsonSerializerOptions"/> instance associated with the current request.</returns>
-	public static JsonSerializerOptions GetMvcJsonSerializerOptions(this HttpContext context)
-	{
-		ArgumentNullException.ThrowIfNull(context);
-		IOptions<Mvc.JsonOptions> optionsProvider = context.RequestServices.GetRequiredService<IOptions<Mvc.JsonOptions>>();
-		return optionsProvider.Value.JsonSerializerOptions;
-	}
-
-	/// <summary>
 	/// Retrieves the content type associated with the current HTTP request endpoint or response.
 	/// </summary>
 	/// <param name="context">The current HTTP context.</param>
