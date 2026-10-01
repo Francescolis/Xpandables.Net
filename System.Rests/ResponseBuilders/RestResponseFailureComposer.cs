@@ -16,13 +16,21 @@
  ********************************************************************************/
 using System.Results;
 
+using Microsoft.Extensions.Options;
+
 namespace System.Rests.ResponseBuilders;
 
 /// <summary>
 /// Composes a failure RestResponse asynchronously using the provided RestResponseContext.
 /// </summary>
-public sealed class RestResponseFailureComposer : IRestResponseComposer
+/// <remarks>The body becomes the failure result (problem details are read); the exception message carries at most
+/// <see cref="RestClientOptions.MaxLoggedBodyLength"/> characters of it.</remarks>
+/// <param name="options">The client options; <see cref="RestClientOptions.MaxLoggedBodyLength"/> caps the body copied
+/// into the exception message.</param>
+public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? options = null) : IRestResponseComposer
 {
+	private readonly int _maxBodyLength = (options?.Value ?? new RestClientOptions()).MaxLoggedBodyLength;
+
 	/// <inheritdoc/>
 	public bool CanCompose(RestResponseContext context)
 	{
@@ -55,7 +63,10 @@ public sealed class RestResponseFailureComposer : IRestResponseComposer
 			$"{(int)response.StatusCode} ({response.ReasonPhrase}).";
 		if (!string.IsNullOrEmpty(errorContent))
 		{
-			exceptionMessage += $" {errorContent}";
+			// Capped: an unbounded error body used to be copied whole into the message.
+			exceptionMessage += errorContent.Length <= _maxBodyLength
+				? " " + errorContent
+				: string.Concat(" ", errorContent.AsSpan(0, _maxBodyLength), "…[truncated]");
 		}
 
 		var exception = new HttpRequestException(exceptionMessage, inner: null, statusCode: response.StatusCode);

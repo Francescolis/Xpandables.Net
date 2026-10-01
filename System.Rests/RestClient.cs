@@ -14,9 +14,11 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Buffers;
 using System.Collections;
 using System.Net;
 using System.Results;
+using System.Text;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -123,38 +125,52 @@ public partial class RestClient(
 			LogSendingRequest(_logger, logLevel, restRequest.HttpRequestMessage.Method,
 				restRequest.HttpRequestMessage.RequestUri, request.Name);
 
-			if (_options.LogRequestBody)
-			{
-				if (await ReadBodyForLoggingAsync(
-					restRequest.HttpRequestMessage.Content,
-					_options.MaxLoggedBodyLength,
-					timeoutCts.Token).ConfigureAwait(false) is { } requestBody)
-				{
-					LogRequestBody(_logger, logLevel, request.Name, requestBody);
-				}
-			}
-
 			bool isStreaming = sendRequest is IRestRequestStream or IRestRequestStreamPaged;
+
+			// Bodies are read for a log only when it will be written: with logging disabled (a null logger) or the level
+			// off, the body used to be read anyway.
+			bool logRequestBody = _options.LogRequestBody && _logger.IsEnabled(logLevel);
+			bool logResponseBody = _options.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
+
+			// A body of unknown length (a stream, chunked) is never read for a log: that would load the whole upload.
+			if (logRequestBody
+				&& restRequest.HttpRequestMessage.Content is { Headers.ContentLength: not null } requestContent
+				&& await ReadBodyForLoggingAsync(requestContent, _options.MaxLoggedBodyLength, timeoutCts.Token)
+					.ConfigureAwait(false) is { } requestBody)
+			{
+				LogRequestBody(_logger, logLevel, request.Name, requestBody);
+			}
 
 			// Do not use 'using' here: streaming requests (IRestRequestStream,
 			// IRestRequestStreamPaged) return lazy enumerables that read from the
 			// response content stream. Disposing the HttpResponseMessage eagerly
 			// would close the stream before the caller can consume the data.
 			//
-			// ResponseHeadersRead is what makes streaming actually stream. The default
-			// (ResponseContentRead) buffers the entire body before SendAsync returns, so a
-			// "streaming" request was fully materialised in memory at the transport layer
-			// before the first element ever reached the caller.
+			// ResponseHeadersRead for every send: the default (ResponseContentRead) buffers the entire body before
+			// SendAsync returns, so a stream or a binary download was fully held in memory at the transport layer
+			// before the caller read a byte. The composers read the body under the send's token.
 			HttpResponseMessage response = await httpClient
 				.SendAsync(
 					restRequest.HttpRequestMessage,
-					isStreaming ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead,
+					HttpCompletionOption.ResponseHeadersRead,
 					timeoutCts.Token)
 				.ConfigureAwait(false);
 
 			bool disposeResponse = true;
 			try
 			{
+				// Logged before composing, from the buffered body the composer then reads in full. Never for a
+				// streaming response: reading the body would consume the very stream the caller is about to enumerate.
+				if (logResponseBody)
+				{
+					await response.Content.LoadIntoBufferAsync(timeoutCts.Token).ConfigureAwait(false);
+					if (await ReadBodyForLoggingAsync(response.Content, _options.MaxLoggedBodyLength, timeoutCts.Token)
+						.ConfigureAwait(false) is { } responseBody)
+					{
+						LogResponseBody(_logger, logLevel, request.Name, responseBody);
+					}
+				}
+
 				RestResponseContext responseContext = new()
 				{
 					Message = response,
@@ -167,19 +183,6 @@ public partial class RestClient(
 					.ConfigureAwait(false);
 
 				LogReceivedResponse(_logger, logLevel, restResponse.Result.StatusCode, request.Name);
-
-				// Never for a streaming response: reading the body to log it would consume the very
-				// stream the caller is about to enumerate.
-				if (_options.LogResponseBody && !isStreaming)
-				{
-					if (await ReadBodyForLoggingAsync(
-						response.Content,
-						_options.MaxLoggedBodyLength,
-						timeoutCts.Token).ConfigureAwait(false) is { } responseBody)
-					{
-						LogResponseBody(_logger, logLevel, request.Name, responseBody);
-					}
-				}
 
 				// For streaming requests the response and its timeout source must outlive this
 				// method, so they are transferred to the returned RestResponse, which disposes
@@ -298,24 +301,38 @@ public partial class RestClient(
 	/// <summary>
 	/// Reads a body for logging, truncated to <see cref="RestClientOptions.MaxLoggedBodyLength"/>.
 	/// </summary>
-	/// <remarks>Returns null when there is nothing to read or the content cannot be buffered. Callers must
-	/// not use this for a streaming response: reading the body would consume the stream the caller is
-	/// about to enumerate.</remarks>
+	/// <remarks>Reads at most <paramref name="maxLength"/> + 1 characters of a seekable (buffered) body and rewinds it,
+	/// so the body is still sent or composed in full. Returns null when the body cannot be rewound or read. Callers must
+	/// not use this for a streaming response: reading the body would consume the stream the caller is about to
+	/// enumerate.</remarks>
 	private static async Task<string?> ReadBodyForLoggingAsync(
-		HttpContent? content,
+		HttpContent content,
 		int maxLength,
 		CancellationToken cancellationToken)
 	{
-		if (content is null)
-		{
-			return null;
-		}
-
 		try
 		{
-			string body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+			Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			if (!stream.CanSeek)
+			{
+				return null;
+			}
 
-			return body.Length <= maxLength ? body : string.Concat(body.AsSpan(0, maxLength), "…[truncated]");
+			long start = stream.Position;
+			char[] buffer = ArrayPool<char>.Shared.Rent(maxLength + 1);
+			try
+			{
+				using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
+				int read = await reader.ReadBlockAsync(buffer.AsMemory(0, maxLength + 1), cancellationToken).ConfigureAwait(false);
+				return read <= maxLength
+					? new string(buffer, 0, read)
+					: string.Concat(buffer.AsSpan(0, maxLength), "…[truncated]");
+			}
+			finally
+			{
+				ArrayPool<char>.Shared.Return(buffer);
+				stream.Position = start;
+			}
 		}
 #pragma warning disable CA1031 // Diagnostics must never break the request they describe.
 		catch (Exception)

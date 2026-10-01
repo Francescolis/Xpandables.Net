@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Net;
 using System.Results;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -43,11 +44,10 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		RestResponses.EnsureCanCompose(this, context);
 		HttpResponseMessage response = context.Message;
 
-		string stringContent = await response.Content
-			.ReadAsStringAsync(cancellationToken)
-			.ConfigureAwait(false);
-
-		if (string.IsNullOrEmpty(stringContent))
+		// Bytes only, once: a chunked body has no length until it is buffered, and an empty one has no value. The body
+		// used to be read as a string (twice its size) and transcoded back to UTF-8 to deserialize it.
+		await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
+		if (response.Content.Headers.ContentLength == 0)
 		{
 			return RestResponses.Create(response, Result.Success(response.StatusCode));
 		}
@@ -58,13 +58,16 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 
 		try
 		{
-			object? typedResult = JsonSerializer.Deserialize(stringContent, jsonTypeInfo);
+			Stream body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+			object? value = await JsonSerializer.DeserializeAsync(body, jsonTypeInfo, cancellationToken).ConfigureAwait(false);
 
-			return RestResponses.Create(response, Result.Success(typedResult, response.StatusCode));
+			return RestResponses.Create(response, Result.Success(value, response.StatusCode));
 		}
-		catch (JsonException ex)
+		catch (JsonException exception)
 		{
-			return RestResponses.Create(response, Result.Failure(response.StatusCode).WithException(ex));
+			// A 2xx whose body is not the declared result is not a success: the upstream answered with something the
+			// caller cannot use (502). It used to keep the 2xx, so IsSuccess was true with no value.
+			return RestResponses.Create(response, Result.Failure(HttpStatusCode.BadGateway).WithException(exception));
 		}
 	}
 }

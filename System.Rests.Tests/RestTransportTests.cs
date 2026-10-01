@@ -1,0 +1,122 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace System.Rests.Tests;
+
+/// <summary>R2: responses stream from the transport; results deserialize from the body; logging reads only what it logs.</summary>
+public sealed class RestTransportTests
+{
+	[Fact]
+	public async Task BinaryResponse_IsNotBufferedBeforeTheCallerReads()
+	{
+		byte[] bytes = [1, 2, 3, 4];
+		RestResponseCompositionTests.UnknownLengthStream body = new(bytes);
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((_, _) =>
+			Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StreamContent(body) { Headers = { ContentType = new("application/octet-stream") } }
+			})));
+
+		using RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.Equal(0, body.Reads);
+		Stream stream = Assert.IsAssignableFrom<Stream>(response.Result.GetObjectValue());
+		using var copy = new MemoryStream();
+		await stream.CopyToAsync(copy);
+		Assert.Equal(bytes, copy.ToArray());
+	}
+
+	[Fact]
+	public async Task ResultRequest_UnreadableJsonOn200_Is502()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK, "<html>"u8.ToArray(), "text/html"));
+
+		RestResponse response = await client.SendAsync(new GetRowRequest());
+
+		Assert.False(response.Result.IsSuccess);
+		Assert.Equal(HttpStatusCode.BadGateway, response.Result.StatusCode);
+		Assert.IsAssignableFrom<JsonException>(response.Result.Exception);
+	}
+
+	[Fact] // Review Focus 2
+	public async Task ResultRequest_EmptyBodyOfUnknownLength_HasNoValue()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(RestResponseCompositionTests.Respond(HttpStatusCode.OK));
+
+		RestResponse response = await client.SendAsync(new GetRowRequest());
+
+		Assert.True(response.Result.IsSuccess);
+		Assert.Null(response.Result.GetObjectValue());
+	}
+
+	[Fact]
+	public async Task FailureBody_IsCappedInTheExceptionMessage()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.BadRequest, Encoding.UTF8.GetBytes(new string('x', 1000)), "text/plain"),
+			configure: services => services.Configure<RestClientOptions>(options => options.MaxLoggedBodyLength = 10));
+
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.DoesNotContain(new string('x', 11), response.Result.Exception!.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task RequestBodyLogging_WithLoggingDisabled_DoesNotReadTheBody()
+	{
+		RestResponseCompositionTests.UnknownLengthStream upload = new([1, 2, 3]);
+		IRestClient client = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK),
+			configure: services => services.Configure<RestClientOptions>(options =>
+			{
+				options.EnableLogging = false;
+				options.LogRequestBody = true;
+			}));
+
+		await client.SendAsync(new UploadRequest(upload));
+
+		Assert.Equal(0, upload.Reads);
+	}
+
+	[Fact] // Review Focus 3
+	public async Task ResponseBodyLogging_LogsAndStillComposes()
+	{
+		var logger = new CapturingLogger();
+		IRestClient client = RestClientBehaviourTests.Client(
+			RestResponseCompositionTests.Respond(HttpStatusCode.OK, """{"Id":7}"""u8.ToArray(), "application/json"),
+			configure: services => services
+				.AddSingleton<ILogger<RestClient>>(logger)
+				.Configure<RestClientOptions>(options => options.LogResponseBody = true));
+
+		RestResponse response = await client.SendAsync(new GetRowRequest());
+
+		Assert.Equal(new Row(7), response.Result.GetObjectValue());
+		Assert.Contains(logger.Messages, message => message.Contains("{\"Id\":7}", StringComparison.Ordinal));
+	}
+
+	private sealed class CapturingLogger : ILogger<RestClient>
+	{
+		public List<string> Messages { get; } = [];
+
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+			Messages.Add(formatter(state, exception));
+	}
+}
+
+[RestGet("/row")]
+public sealed partial class GetRowRequest : IRestRequestResult<Row>;
+
+[RestPost("/upload", BodyFormat = RestSettings.BodyFormat.Stream)]
+public sealed partial class UploadRequest(Stream body) : IRestStream
+{
+	public StreamContent GetStreamContent() => new(body);
+}
