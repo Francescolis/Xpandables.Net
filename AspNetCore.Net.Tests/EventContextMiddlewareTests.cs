@@ -1,0 +1,100 @@
+﻿namespace AspNetCore.Net.Tests;
+
+using System.Diagnostics;
+
+using Microsoft.AspNetCore;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
+
+/// <summary>A2: the identifiers end up in the event tables' 100-character columns (Xpandables.Events E2a).</summary>
+public sealed class EventContextMiddlewareTests
+{
+	[Theory] // a longer header failed every event append
+	[InlineData(100, true)]
+	[InlineData(101, false)]
+	public async Task CorrelationHeader_LongerThanTheEventColumns_IsRejected(int length, bool kept)
+	{
+		string value = new('a', length);
+
+		(CorrelationContext seen, HttpContext context) = await InvokeAsync(new() { ["traceparent"] = value });
+
+		Assert.Equal(kept ? value : null, seen.CorrelationId);
+		Assert.Equal(kept, context.Response.Headers.ContainsKey("traceparent"));
+	}
+
+	[Fact]
+	public async Task CausationHeader_WithAControlCharacter_IsRejected()
+	{
+		(CorrelationContext seen, _) = await InvokeAsync(new() { ["X-Causation-Id"] = "abc\u0001" });
+
+		Assert.Null(seen.CausationId);
+	}
+
+	[Fact]
+	public async Task RejectedCorrelationHeader_FallsBackToTheActivity()
+	{
+		using Activity activity = new Activity("a2").SetIdFormat(ActivityIdFormat.W3C).Start();
+
+		(CorrelationContext seen, _) = await InvokeAsync(new() { ["traceparent"] = new string('a', 101) });
+
+		Assert.Equal(activity.Id, seen.CorrelationId);
+	}
+
+	[Fact] // the middleware is transient: it subscribed to OnChange on every request, and missed the changes it did not see
+	public async Task Options_AreReadPerRequest_WithoutSubscribing()
+	{
+		AsyncLocalCorrelationContextAccessor accessor = new();
+		CountingOptionsMonitor monitor = new(new EventContextOptions { CorrelationIdHeaderName = "X-First" });
+		EventContextMiddleware sut = new(accessor, monitor);
+		monitor.Value = new EventContextOptions { CorrelationIdHeaderName = "X-Second" };
+		DefaultHttpContext context = new();
+		context.Request.Headers["X-Second"] = "abc";
+		CorrelationContext seen = default;
+
+		await sut.InvokeAsync(context, _ =>
+		{
+			seen = accessor.Current;
+			return Task.CompletedTask;
+		});
+
+		Assert.Equal("abc", seen.CorrelationId);
+		Assert.Equal(0, monitor.Subscriptions);
+	}
+
+	private static async Task<(CorrelationContext Seen, HttpContext Context)> InvokeAsync(Dictionary<string, string> headers)
+	{
+		AsyncLocalCorrelationContextAccessor accessor = new();
+		EventContextMiddleware sut = new(accessor, new CountingOptionsMonitor(new EventContextOptions()));
+		DefaultHttpContext context = new();
+		foreach ((string name, string value) in headers)
+		{
+			context.Request.Headers[name] = value;
+		}
+
+		CorrelationContext seen = default;
+		await sut.InvokeAsync(context, _ =>
+		{
+			seen = accessor.Current;
+			return Task.CompletedTask;
+		});
+
+		return (seen, context);
+	}
+
+	private sealed class CountingOptionsMonitor(EventContextOptions value) : IOptionsMonitor<EventContextOptions>
+	{
+		public EventContextOptions Value { get; set; } = value;
+
+		public int Subscriptions { get; private set; }
+
+		public EventContextOptions CurrentValue => Value;
+
+		public EventContextOptions Get(string? name) => Value;
+
+		public IDisposable? OnChange(Action<EventContextOptions, string?> listener)
+		{
+			Subscriptions++;
+			return null;
+		}
+	}
+}

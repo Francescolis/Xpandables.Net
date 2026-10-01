@@ -31,30 +31,29 @@ namespace Microsoft.AspNetCore;
 /// correlation ID is included in the response headers if present. This middleware is typically used to enable
 /// end-to-end tracing and event correlation across distributed systems. Thread safety is ensured for per-request
 /// context. Register this middleware early in the pipeline to ensure downstream components have access to the event
-/// context.</remarks>
-public sealed class EventContextMiddleware : Disposable, IMiddleware
+/// context. Identifiers longer than 100 characters (the width of the event tables' columns) or with characters outside
+/// visible ASCII are ignored: the correlation falls back to the current activity's id.</remarks>
+public sealed class EventContextMiddleware : IMiddleware
 {
-	private readonly IDisposable? _disposable;
+	/// <summary>The width of the event tables' <c>CorrelationId</c> and <c>CausationId</c> columns (Xpandables.Events).</summary>
+	private const int MaxIdentifierLength = 100;
+
 	private readonly ICorrelationContextAccessor _contextAccessor;
-	private EventContextOptions _options;
+	private readonly IOptionsMonitor<EventContextOptions> _options;
 
 	/// <summary>
 	/// Initializes a new instance of the EventContextMiddleware class with the specified event context accessor and
 	/// options.
 	/// </summary>
-	/// <remarks>The middleware subscribes to changes in the provided options and updates its configuration
-	/// automatically when options are changed at runtime.</remarks>
 	/// <param name="contextAccessor">The accessor used to retrieve and manage the current event context.</param>
-	/// <param name="options">The options monitor that provides configuration settings for event context behavior. The current value is used
-	/// at construction, and updates are applied automatically when options change.</param>
+	/// <param name="options">The options monitor; its current value is read on each request.</param>
 	/// <exception cref="ArgumentNullException">Thrown if contextAccessor or options is null.</exception>
 	public EventContextMiddleware(
 		ICorrelationContextAccessor contextAccessor,
 		IOptionsMonitor<EventContextOptions> options)
 	{
 		_contextAccessor = contextAccessor ?? throw new ArgumentNullException(nameof(contextAccessor));
-		_options = options?.CurrentValue ?? throw new ArgumentNullException(nameof(options));
-		_disposable = options.OnChange(updatedOptions => _options = updatedOptions);
+		_options = options ?? throw new ArgumentNullException(nameof(options));
 	}
 
 	/// <inheritdoc/>
@@ -63,11 +62,15 @@ public sealed class EventContextMiddleware : Disposable, IMiddleware
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		string? correlationValue =
-			ReadHeaderValue(context, _options.CorrelationIdHeaderName) ??
-			GetTraceParentFromActivity(Activity.Current);
+		// Read per request: the middleware is transient, so a subscription to changes was made on every request.
+		EventContextOptions options = _options.CurrentValue;
 
-		string? causationValue = ReadHeaderValue(context, _options.CausationIdHeaderName);
+		// activity.Id is the W3C "traceparent" when the id format is W3C.
+		string? correlationValue =
+			Identifier(ReadHeaderValue(context, options.CorrelationIdHeaderName)) ??
+			Identifier(Activity.Current?.Id);
+
+		string? causationValue = Identifier(ReadHeaderValue(context, options.CausationIdHeaderName));
 
 		var eventContext = new CorrelationContext
 		{
@@ -77,45 +80,23 @@ public sealed class EventContextMiddleware : Disposable, IMiddleware
 
 		using IDisposable _ = _contextAccessor.BeginScope(eventContext);
 
-		if (!string.IsNullOrWhiteSpace(correlationValue))
+		if (correlationValue is not null)
 		{
-			context.Response.Headers[_options.CorrelationIdHeaderName] = correlationValue;
+			context.Response.Headers[options.CorrelationIdHeaderName] = correlationValue;
 		}
 
 		await next(context).ConfigureAwait(false);
 	}
 
-	/// <inheritdoc/>
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing)
-		{
-			_disposable?.Dispose();
-		}
+	private static string? ReadHeaderValue(HttpContext httpContext, string headerName) =>
+		httpContext.Request.Headers.TryGetValue(headerName, out StringValues values) && values.Count > 0 ? values[0] : null;
 
-		base.Dispose(disposing);
-	}
-
-	private static string? ReadHeaderValue(HttpContext httpContext, string headerName)
-	{
-		if (!httpContext.Request.Headers.TryGetValue(headerName, out StringValues values))
-		{
-			return null;
-		}
-
-		string? value = values.Count > 0 ? values[0] : null;
-		return string.IsNullOrWhiteSpace(value) ? null : value;
-	}
-
-	private static string? GetTraceParentFromActivity(Activity? activity)
-	{
-		if (activity is null)
-		{
-			return null;
-		}
-
-		// Keep aligned with W3C: activity.Id is the W3C "traceparent" when IdFormat is W3C.
-		string? id = activity.Id;
-		return string.IsNullOrWhiteSpace(id) ? null : id;
-	}
+	/// <summary>
+	/// <paramref name="value"/> when the event tables can hold it — 1 to 100 visible ASCII characters — otherwise
+	/// <see langword="null"/>: a longer header failed every event append, and is not echoed back either.
+	/// </summary>
+	private static string? Identifier(string? value) =>
+		value is { Length: > 0 and <= MaxIdentifierLength } && value.All(static c => c is > ' ' and <= '~')
+			? value
+			: null;
 }
