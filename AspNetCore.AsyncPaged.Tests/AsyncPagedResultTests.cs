@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace AspNetCore.AsyncPaged.Tests;
 
@@ -140,14 +141,88 @@ public sealed class AsyncPagedResultTests
 
         Assert.False(httpContext.Response.HasStarted);
     }
+
+    [Fact] // A2: the serializer flushes each batch, so a late failure found the response started and ended it normally — a truncated body that looked complete
+    public async Task ExecuteAsync_FailureAfterTheResponseStarted_AbortsTheConnection()
+    {
+        var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(), new FakeJsonSerializerContext());
+        (DefaultHttpContext httpContext, TrackingLifetimeFeature lifetime) = CreateContext(started: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.True(lifetime.Aborted);
+    }
+
+    [Fact] // A2
+    public async Task ExecuteAsync_FailureBeforeTheResponseStarted_Answers500()
+    {
+        var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(), new FakeJsonSerializerContext());
+        (DefaultHttpContext httpContext, TrackingLifetimeFeature lifetime) = CreateContext(started: false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+        Assert.False(lifetime.Aborted);
+    }
+
+    [Fact] // A2: every OperationCanceledException was rethrown untouched, even one the request did not cause
+    public async Task ExecuteAsync_CancellationNotCausedByTheRequest_Answers500()
+    {
+        var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(new OperationCanceledException()), new FakeJsonSerializerContext());
+        (DefaultHttpContext httpContext, _) = CreateContext(started: false);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+    }
+
+    [Fact] // A2 review focus: the client is gone; nothing is answered and the host handles the abort
+    public async Task ExecuteAsync_RequestAborted_RethrowsWithoutAnswering()
+    {
+        var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(new OperationCanceledException()), new FakeJsonSerializerContext());
+        (DefaultHttpContext httpContext, TrackingLifetimeFeature lifetime) = CreateContext(started: true);
+        lifetime.RequestAborted = new CancellationToken(canceled: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.False(lifetime.Aborted);
+    }
+
+    private static (DefaultHttpContext Context, TrackingLifetimeFeature Lifetime) CreateContext(bool started)
+    {
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = new MemoryStream();
+        if (started)
+        {
+            httpContext.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
+        }
+
+        TrackingLifetimeFeature lifetime = new();
+        httpContext.Features.Set<IHttpRequestLifetimeFeature>(lifetime);
+        return (httpContext, lifetime);
+    }
+
+    private sealed class StartedResponseFeature : HttpResponseFeature
+    {
+        public override bool HasStarted => true;
+    }
+
+    private sealed class TrackingLifetimeFeature : IHttpRequestLifetimeFeature
+    {
+        public bool Aborted { get; private set; }
+
+        public CancellationToken RequestAborted { get; set; }
+
+        public void Abort() => Aborted = true;
+    }
 }
 
-file sealed class FaultingAsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>
+file sealed class FaultingAsyncPagedEnumerable<T>(Exception? exception = null) : IAsyncPagedEnumerable<T>
 {
     public bool Disposed { get; private set; }
 
     public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-        => new FaultingAsyncPagedEnumerator<T>();
+        => new FaultingAsyncPagedEnumerator<T>(exception);
 
     public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
         => Task.FromResult(Pagination.FromTotalCount(10));
@@ -161,7 +236,7 @@ file sealed class FaultingAsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>
     }
 }
 
-file sealed class FaultingAsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
+file sealed class FaultingAsyncPagedEnumerator<T>(Exception? exception) : IAsyncPagedEnumerator<T>
 {
     private static readonly Pagination s_empty = new()
     {
@@ -178,7 +253,7 @@ file sealed class FaultingAsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
     public PaginationStrategy Strategy => PaginationStrategy.Manual;
 
     public ValueTask<bool> MoveNextAsync()
-        => new(Task.FromException<bool>(new InvalidOperationException("Enumeration failed")));
+        => new(Task.FromException<bool>(exception ?? new InvalidOperationException("Enumeration failed")));
 
     public ValueTask DisposeAsync() => default;
 }

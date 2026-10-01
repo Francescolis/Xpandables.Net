@@ -27,7 +27,9 @@ namespace Microsoft.AspNetCore.Http;
 /// <remarks>This result is intended for use in ASP.NET Core endpoints that return large or paged datasets,
 /// enabling efficient streaming of JSON data to the client. The serialization can be customized using optional JSON
 /// serializer options or type information. The response content type is set to "application/json; charset=utf-8" unless
-/// otherwise specified by endpoint metadata. Thread safety is ensured for serializer options caching.</remarks>
+/// otherwise specified by endpoint metadata. Thread safety is ensured for serializer options caching. A failure before
+/// the first flush is answered 500 (and rethrown for the result middleware); after it, the connection is
+/// aborted.</remarks>
 /// <typeparam name="TResult">The type of elements contained in the paged enumerable to be serialized and streamed.</typeparam>
 /// <remarks>
 /// Initializes a new instance of the AsyncPagedEnumerableResult class to provide asynchronous, paged access to a
@@ -67,15 +69,17 @@ public sealed class AsyncPagedResult<TResult>(
 				.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
 				.ConfigureAwait(false);
 		}
-		catch (OperationCanceledException)
+		catch (Exception)
+			when (!cancellationToken.IsCancellationRequested)
 		{
-			throw;
-		}
-		catch
-		{
-			// Only reachable before the first flush; once serialization has written anything the
-			// response has started and the status is already on the wire.
-			if (!httpContext.Response.HasStarted)
+			// A cancellation of the request passes through untouched: the client is gone.
+			if (httpContext.Response.HasStarted)
+			{
+				// The serializer flushes each batch, so the status and part of the page are on the wire. Ending the
+				// response normally would hand the client a truncated body that looks complete: abort the connection.
+				httpContext.Abort();
+			}
+			else
 			{
 				httpContext.Response.Clear();
 				httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;

@@ -33,12 +33,12 @@ dotnet add package Xpandables.AspNetCore.AsyncPaged
 using Microsoft.AspNetCore.Http;
 using System.Collections.Generic;
 
-app.MapGet("/api/events", async (IEventStore store, CancellationToken ct) =>
+app.MapGet("/api/events", (IEventStore store, IJsonSerializerContext json, CancellationToken ct) =>
 {
     IAsyncPagedEnumerable<Event> events = store.ReadAllAsync(ct);
 
-    // Wrap in streaming IResult
-    return events.ToResult(ResultJsonContext.Default.Event);
+    // Wrap in streaming IResult; the context resolves the item type's metadata
+    return events.ToResult(json);
 });
 // Response: JSON array streamed asynchronously with Transfer-Encoding: chunked
 ```
@@ -48,7 +48,7 @@ app.MapGet("/api/events", async (IEventStore store, CancellationToken ct) =>
 ```csharp
 // Manual creation
 IAsyncPagedEnumerable<Event> events = store.ReadAllAsync(ct);
-var result = new AsyncPagedResult<Event>(events, ResultJsonContext.Default);
+var result = new AsyncPagedResult<Event>(events, httpContext.RequestServices.GetRequiredService<IJsonSerializerContext>());
 await result.ExecuteAsync(httpContext);
 ```
 
@@ -82,9 +82,9 @@ And converts them to `AsyncPagedResult<TResult>` using the `IJsonSerializerConte
 app.MapGet("/api/events", handler)
    .WithXAsyncPagedSupport<Event>();
 
-// Generic builder
-app.MapGet("/api/events", handler)
-   .WithXAsyncPagedSupport(builder => ...);
+// Any endpoint convention builder (a route group, for instance)
+app.MapGroup("/api/events")
+   .WithXAsyncPagedSupport<RouteGroupBuilder, Event>();
 ```
 
 ---
@@ -99,7 +99,22 @@ app.MapGet("/api/events", handler)
    .WithXAsyncPagedSupport<Event>();
 ```
 
-`AsyncPagedResult<TResult>` serializes through the application's configured `System.Text.Json` options. Configure source-generated type metadata in the host application when publishing with Native AOT.
+`AsyncPagedResult<TResult>` serializes through the `IJsonSerializerContext` that `AddXJsonSerializerOptions()` (Xpandables.AspNetCore.Net) registers. For Native AOT, insert the application's source-generated context into its resolver chain:
+
+```csharp
+builder.Services.AddXJsonSerializerOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
+```
+
+---
+
+## ⚠️ Failures while streaming
+
+The serializer flushes the page in batches, so the response starts before the sequence is fully read:
+
+- a failure before the first flush is answered 500, and the exception reaches `ResultMiddleware`, which writes the problem details;
+- a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks complete;
+- a request the client aborted is not answered.
 
 ---
 

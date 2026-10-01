@@ -29,8 +29,9 @@ public static class AsyncPagedExtensions
 	/// Converts the current enumerable sequence to an asynchronous paged result.
 	/// </summary>
 	/// <param name="enumerable">The asynchronous paged enumerable sequence to convert.</param>
-	/// <param name="jsonSerializerContext">The JSON serializer context to use for serialization. This parameter is optional and can be null.</param>
+	/// <param name="jsonSerializerContext">The JSON serializer context that provides the item type's metadata. Cannot be null.</param>
 	/// <returns>An <see cref="IResult"/> instance that represents the asynchronous paged result of the sequence.</returns>
+	/// <exception cref="ArgumentNullException">Thrown if <paramref name="enumerable"/> or <paramref name="jsonSerializerContext"/> is null.</exception>
 	public static IResult ToResult<TResult>(
 		this IAsyncPagedEnumerable<TResult> enumerable,
 		IJsonSerializerContext jsonSerializerContext) =>

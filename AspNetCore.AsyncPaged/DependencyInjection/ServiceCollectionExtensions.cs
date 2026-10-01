@@ -30,7 +30,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class ServiceCollectionExtensions
 {
 	/// <summary>
-	/// Adds a typed asynchronous paged endpoint filter to the builder configuration.
+	/// Adds the asynchronous paged result filter to the endpoint: an <see cref="IAsyncPagedEnumerable{T}"/> the endpoint
+	/// returns is streamed as JSON, its pagination in the body.
 	/// </summary>
 	/// <typeparam name="TBuilder">The type of the endpoint convention builder.</typeparam>
 	/// <typeparam name="TResult">The item type produced by the paged enumerable returned by the endpoint.</typeparam>
@@ -41,7 +42,8 @@ public static class ServiceCollectionExtensions
 		builder.AddEndpointFilter<TBuilder, AsyncPagedEndpointFilter<TResult>>();
 
 	/// <summary>
-	/// Adds asynchronous paged result support with Pagination headers to the route handler.
+	/// Adds the asynchronous paged result filter to the route handler: an <see cref="IAsyncPagedEnumerable{T}"/> the
+	/// endpoint returns is streamed as JSON, its pagination in the body.
 	/// </summary>
 	/// <typeparam name="TResult">The type of items in the paged result.</typeparam>
 	/// <param name="builder">The route handler builder to configure.</param>
