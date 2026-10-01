@@ -228,6 +228,8 @@ public sealed class ValidatorGeneratorTests
 		Diagnostic diagnostic = Assert.Single(run.Result.Diagnostics, d => d.Id == "XVA001");
 		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
 		Assert.Contains("Hidden", diagnostic.GetMessage(), StringComparison.Ordinal);
+		// A #pragma warning disable suppresses a generator warning only when its location is in a syntax tree of the compilation.
+		Assert.Contains(diagnostic.Location.SourceTree, run.Compilation.SyntaxTrees);
 		Assert.DoesNotContain("Hidden>", run.Output, StringComparison.Ordinal);
 	}
 

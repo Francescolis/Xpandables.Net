@@ -189,6 +189,8 @@ public sealed class OptionalJsonConverterGeneratorTests
 		Diagnostic warning = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XOJ001");
 		Assert.Equal(DiagnosticSeverity.Warning, warning.Severity);
 		Assert.Contains("App.Holder.Secret", warning.GetMessage(), StringComparison.Ordinal);
+		// A #pragma warning disable suppresses a generator warning only when its location is in a syntax tree of the compilation.
+		Assert.NotNull(warning.Location.SourceTree);
 		Assert.Empty(run.Sources);
 	}
 

@@ -128,6 +128,9 @@ public sealed class EventConsumerRegistrationGeneratorTests
 			""", "Shop.Orders");
 
 		Assert.Contains(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC001");
+		// A #pragma warning disable suppresses a generator warning only when its location is in a syntax tree of the compilation.
+		Assert.All(run.Result.Diagnostics.Where(diagnostic => diagnostic.Id == "XEC001"),
+			diagnostic => Assert.Contains(diagnostic.Location.SourceTree, run.Compilation.SyntaxTrees));
 		Assert.DoesNotContain("Hidden", run.Output);
 	}
 

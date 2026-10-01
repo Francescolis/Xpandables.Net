@@ -620,6 +620,8 @@ public sealed class HandlerSourceGeneratorTests
 		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
 		Assert.Equal(DiagnosticSeverity.Warning, skipped.Severity);
 		Assert.NotEqual(Location.None, skipped.Location);
+		// A #pragma warning disable suppresses a generator warning only when its location is in a syntax tree of the compilation.
+		Assert.Contains(skipped.Location.SourceTree, run.Compilation.SyntaxTrees);
 	}
 
 	[Fact]

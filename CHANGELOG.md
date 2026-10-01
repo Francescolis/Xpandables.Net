@@ -129,6 +129,13 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Generators — generator warnings honour `#pragma`
+
+- **Fixed** a warning of a source generator (XHG…, XEC…, XOJ…, XVA…, the data and REST generators) could not be
+  suppressed by `#pragma warning disable`: its location was re-created from the file path, outside every syntax tree.
+  It is now reported in the document's syntax tree (kept by reference, so incremental caching is unchanged); NoWarn and
+  `.editorconfig` worked and still do.
+
 ### Xpandables.Validations — System.Validations review
 
 - **Changed** version 10.1.0; flows Xpandables.Generators; no reflection (assembly scanning and

@@ -251,6 +251,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
 		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
 		Assert.Contains("global::App.NeedsName", diagnostic.GetMessage(), StringComparison.Ordinal);
+		// A #pragma warning disable suppresses a generator warning only when its location is in a syntax tree of the compilation.
+		Assert.Contains(diagnostic.Location.SourceTree, output.SyntaxTrees);
 		Assert.True(diagnostic.Location.IsInSource);
 		Assert.DoesNotContain("NeedsName", GetSource(result, RegistrationHint), StringComparison.Ordinal);
 		AssertCompiles(result, output);
