@@ -50,6 +50,22 @@ public sealed class ServiceCollectionExtensionsTests
 		Assert.Same(JsonNamingPolicy.SnakeCaseLower, options.PropertyNamingPolicy);
 	}
 
+	[Fact] // A1: the library's own contracts are serializable under AOT without the app listing them
+	public void AddXJsonSerializerOptions_InsertsTheLibraryContexts_AndRegistersTheSerializerContext()
+	{
+		var services = new ServiceCollection();
+		services.AddXJsonSerializerOptions();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		JsonSerializerOptions options = provider.GetRequiredService<IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
+
+		Assert.Contains(System.Results.ResultJsonContext.Default, options.TypeInfoResolverChain);
+		Assert.Contains(System.Collections.ElementCollectionContext.Default, options.TypeInfoResolverChain);
+		Assert.Contains(System.Collections.ElementEntryContext.Default, options.TypeInfoResolverChain);
+		Assert.Same(options, provider.GetRequiredService<IJsonSerializerContext>().SerializerOptions);
+		Assert.Same(options, provider.GetRequiredService<JsonSerializerOptions>());
+	}
+
 	[Fact] // A1: the generated registration replaces the assembly scan; the container builds the route
 	public void AddXMinimalEndpointRoutesGenerated_RegistersTheRoutes_WithConstructorInjection()
 	{

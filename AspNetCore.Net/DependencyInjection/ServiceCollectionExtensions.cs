@@ -17,6 +17,7 @@
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Builder;
@@ -34,51 +35,46 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class ServiceCollectionExtensions
 {
 	/// <summary>
-	/// Adds the configured <see cref="System.Text.Json.JsonSerializerOptions"/> to the service collection as a
-	/// singleton service.
+	/// Configures the HTTP JSON options with the source-generated metadata of the library's own contracts
+	/// (<see cref="System.Results.ResultJsonContext"/>, <see cref="System.Collections.ElementCollectionContext"/>,
+	/// <see cref="System.Collections.ElementEntryContext"/>), then <paramref name="configureOptions"/>, and registers those
+	/// options as <see cref="JsonSerializerOptions"/> and as an <see cref="IJsonSerializerContext"/>.
 	/// </summary>
-	/// <remarks>This method retrieves the <see cref="System.Text.Json.JsonSerializerOptions"/> from
-	/// the application's <see cref="Microsoft.Extensions.Options.IOptions{JsonOptions}"/> and makes it available
-	/// for dependency injection. Use this method to ensure consistent JSON serialization settings throughout the
-	/// application. Configure options like specified in the example :
-	/// <code>
-	///		services.AddXJsonSerializerOptions(options =>
-	///		{
-	///			// AOT source-generated metadata
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, PrimitiveJsonContext.Default);
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, PaginationJsonContext.Default);
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, OptionalJsonContext.Default);
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, ElementCollectionContext.Default);
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, ElementEntryContext.Default);
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, PatchOperationJsonContext.Default);
-	///			options.SerializerOptions.TypeInfoResolverChain.Insert(0, ResultJsonContext.Default);
-	///			//...
-	///			
-	///			// Culture-aware converters
-	///			options.SerializerOptions.Converters.Add(new DateOnlyJsonConverter());
-	///			options.SerializerOptions.Converters.Add(new NullableDateOnlyJsonConverter());
-	///			options.SerializerOptions.Converters.Add(new TimeOnlyJsonConverter());
-	///			options.SerializerOptions.Converters.Add(new NullableTimeOnlyJsonConverter());
-	///			// ...
-	///		});
-	/// </code>
-	/// </remarks>
-	/// <returns>The <see cref="IServiceCollection"/> with the <see cref="System.Text.Json.JsonSerializerOptions"/>
-	/// registered as a singleton.</returns>
+	/// <remarks>Native AOT has no reflection-based JSON: add your own source-generated context for your payload types,
+	/// <c>services.AddXJsonSerializerOptions(o =&gt; o.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default))</c>.
+	/// System.Text.Json reads <see cref="DateOnly"/> and <see cref="TimeOnly"/> natively.</remarks>
+	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
+	/// <param name="configureOptions">Configures the HTTP JSON options after the library's metadata is added.</param>
+	/// <returns>The <see cref="IServiceCollection"/> instance.</returns>
 	public static IServiceCollection AddXJsonSerializerOptions(this IServiceCollection services, Action<AspNetCore.Http.Json.JsonOptions>? configureOptions = null)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+
+		services.ConfigureHttpJsonOptions(static options =>
+		{
+			IList<IJsonTypeInfoResolver> chain = options.SerializerOptions.TypeInfoResolverChain;
+			foreach (IJsonTypeInfoResolver resolver in (IJsonTypeInfoResolver[])[
+				System.Results.ResultJsonContext.Default,
+				System.Collections.ElementCollectionContext.Default,
+				System.Collections.ElementEntryContext.Default])
+			{
+				if (!chain.Contains(resolver))
+				{
+					chain.Add(resolver);
+				}
+			}
+		});
 
 		if (configureOptions is not null)
 		{
 			services.ConfigureHttpJsonOptions(configureOptions);
 		}
 
-		return services.AddSingleton(provider =>
-		{
-			JsonSerializerOptions options = provider.GetRequiredService<IOptions<AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions;
-			return options;
-		});
+		services.TryAddSingleton(static provider =>
+			provider.GetRequiredService<IOptions<AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions);
+		services.TryAddSingleton<IJsonSerializerContext>(static provider =>
+			new DefaultJsonSerializerContext(provider.GetRequiredService<JsonSerializerOptions>()));
+		return services;
 	}
 
 	/// <summary>
