@@ -14,7 +14,6 @@
  * limitations under the License.
  *
  ********************************************************************************/
-using System.Collections;
 using System.Results;
 
 namespace System.Rests.ResponseBuilders;
@@ -35,16 +34,8 @@ public sealed class RestResponseFailureComposer : IRestResponseComposer
 	public async ValueTask<RestResponse> ComposeAsync(
 		RestResponseContext context, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(context);
-
+		RestResponses.EnsureCanCompose(this, context);
 		HttpResponseMessage response = context.Message;
-
-		if (!CanCompose(context))
-		{
-			throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: The response is not a failure. " +
-				$"Status code: {response.StatusCode} ({response.ReasonPhrase}).");
-		}
 
 		string? errorContent = default;
 		if (response.Content is not null)
@@ -56,11 +47,8 @@ public sealed class RestResponseFailureComposer : IRestResponseComposer
 
 		Result result = errorContent switch
 		{
-			null or "" => Result.Failure(response.StatusCode)
-				.WithHeaders(response.Headers.ToElementCollection()),
-			_ => errorContent.ToResult()
-				.WithStatusCode(response.StatusCode)
-				.WithHeaders(response.Headers.ToElementCollection())
+			null or "" => Result.Failure(response.StatusCode),
+			_ => errorContent.ToResult().WithStatusCode(response.StatusCode)
 		};
 
 		var exceptionMessage = $"Response status code does not indicate success: " +
@@ -72,11 +60,6 @@ public sealed class RestResponseFailureComposer : IRestResponseComposer
 
 		var exception = new HttpRequestException(exceptionMessage, inner: null, statusCode: response.StatusCode);
 
-		return new RestResponse
-		{
-			ReasonPhrase = response.ReasonPhrase,
-			Result = result.WithException(exception),
-			Version = response.Version
-		};
+		return RestResponses.Create(response, result.WithException(exception));
 	}
 }

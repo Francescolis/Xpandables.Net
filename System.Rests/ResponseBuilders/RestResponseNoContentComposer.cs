@@ -14,13 +14,14 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Results;
 
 namespace System.Rests.ResponseBuilders;
 
 /// <summary>
-/// Composes a a NoContent RestResponse asynchronously using the provided RestResponseContext.
+/// Composes the response of a success without a body: a 204, or a body of length zero. It has no value, whatever the
+/// kind of request (a stream request included: there is nothing to enumerate).
 /// </summary>
 public sealed class RestResponseNoContentComposer : IRestResponseComposer
 {
@@ -28,31 +29,16 @@ public sealed class RestResponseNoContentComposer : IRestResponseComposer
 	public bool CanCompose(RestResponseContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
-
-		return context.Message.IsSuccessStatusCode
-		&& (context.Message.Content is null || context.Message.Content.Headers.ContentLength == 0);
+		return context.Message.IsSuccessStatusCode && RestResponses.HasNoContent(context.Message);
 	}
 
 	/// <inheritdoc/>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope", Justification = "<Pending>")]
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "The response is returned to the caller, which owns and disposes it.")]
 	public ValueTask<RestResponse> ComposeAsync(
 		RestResponseContext context, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(context);
-
-		if (!CanCompose(context))
-		{
-			throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: The response is not a success. " +
-				$"Status code: {context.Message.StatusCode} ({context.Message.ReasonPhrase}).");
-		}
-
-		return new(new RestResponse
-		{
-			ReasonPhrase = context.Message.ReasonPhrase,
-			Result = Result.Success(context.Message.StatusCode)
-				.WithHeaders(context.Message.Headers.ToElementCollection()),
-			Version = context.Message.Version
-		});
+		RestResponses.EnsureCanCompose(this, context);
+		return new(RestResponses.Create(context.Message, Result.Success(context.Message.StatusCode)));
 	}
 }

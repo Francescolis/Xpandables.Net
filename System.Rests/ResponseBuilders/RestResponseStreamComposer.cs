@@ -14,7 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Results;
 
 namespace System.Rests.ResponseBuilders;
@@ -34,41 +34,28 @@ public sealed class RestResponseStreamComposer(
 	public bool CanCompose(RestResponseContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
-
 		return context.Message.IsSuccessStatusCode
-		&& context.Request.ResultType is not null
-		&& context.Request is IRestRequestStream;
+			&& !RestResponses.HasNoContent(context.Message)
+			&& context.Request.ResultType is not null
+			&& context.Request is IRestRequestStream;
 	}
 
 	/// <inheritdoc/>
-	public async ValueTask<RestResponse> ComposeAsync(
+	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "The response is returned to the caller, which owns and disposes it.")]
+	public ValueTask<RestResponse> ComposeAsync(
 		RestResponseContext context, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(context);
-
+		RestResponses.EnsureCanCompose(this, context);
 		HttpResponseMessage response = context.Message;
-
-		if (!CanCompose(context))
-		{
-			throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: The response is not a success. " +
-				$"Status code: {response.StatusCode} ({response.ReasonPhrase}).");
-		}
-
-		await Task.Yield();
 
 		IRestStreamDeserializer deserializer = context.Request as IRestStreamDeserializer
 			?? throw new RestConfigurationException(
 				$"{nameof(ComposeAsync)}: The stream request '{context.Request.GetType().Name}' does not implement " +
 				$"{nameof(IRestStreamDeserializer)}<T>: declare it partial so that the RestRequestGenerator adds it (XRR005), or implement it.");
-		object? asyncResult = deserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
 
-		return new RestResponse
-		{
-			ReasonPhrase = response.ReasonPhrase,
-			Version = response.Version,
-			Result = Result.Success(asyncResult, response.StatusCode)
-				.WithHeaders(response.Headers.ToElementCollection())
-		};
+		object sequence = deserializer.DeserializeAsAsyncEnumerable(response.Content, jsonSerializerContext.SerializerOptions, cancellationToken);
+
+		return new(RestResponses.Create(response, Result.Success(sequence, response.StatusCode)));
 	}
 }

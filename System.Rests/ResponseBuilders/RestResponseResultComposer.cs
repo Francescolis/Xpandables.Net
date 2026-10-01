@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Collections;
 using System.Results;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
@@ -32,8 +31,8 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		ArgumentNullException.ThrowIfNull(context);
 
 		return context.Message.IsSuccessStatusCode
+			&& !RestResponses.HasNoContent(context.Message)
 			&& context.Request.ResultType is not null
-			&& context.Message.Content is not null
 			&& context.Request is IRestRequestResult;
 	}
 
@@ -41,16 +40,8 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 	public async ValueTask<RestResponse> ComposeAsync(
 		RestResponseContext context, CancellationToken cancellationToken = default)
 	{
-		ArgumentNullException.ThrowIfNull(context);
-
+		RestResponses.EnsureCanCompose(this, context);
 		HttpResponseMessage response = context.Message;
-
-		if (!CanCompose(context))
-		{
-			throw new InvalidOperationException(
-				$"{nameof(ComposeAsync)}: The response is not a success. " +
-				$"Status code: {response.StatusCode} ({response.ReasonPhrase}).");
-		}
 
 		string stringContent = await response.Content
 			.ReadAsStringAsync(cancellationToken)
@@ -58,13 +49,7 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 
 		if (string.IsNullOrEmpty(stringContent))
 		{
-			return new RestResponse
-			{
-				ReasonPhrase = response.ReasonPhrase,
-				Result = Result.Success(response.StatusCode)
-					.WithHeaders(response.Headers.ToElementCollection()),
-				Version = response.Version
-			};
+			return RestResponses.Create(response, Result.Success(response.StatusCode));
 		}
 
 		Type type = ((IRestRequestResult)context.Request).ResultType;
@@ -75,24 +60,11 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		{
 			object? typedResult = JsonSerializer.Deserialize(stringContent, jsonTypeInfo);
 
-			return new RestResponse
-			{
-				ReasonPhrase = response.ReasonPhrase,
-				Version = response.Version,
-				Result = Result.Success(typedResult, response.StatusCode)
-					.WithHeaders(response.Headers.ToElementCollection())
-			};
+			return RestResponses.Create(response, Result.Success(typedResult, response.StatusCode));
 		}
 		catch (JsonException ex)
 		{
-			return new RestResponse
-			{
-				ReasonPhrase = response.ReasonPhrase,
-				Result = Result.Failure(response.StatusCode)
-					.WithException(ex)
-					.WithHeaders(response.Headers.ToElementCollection()),
-				Version = response.Version,
-			};
+			return RestResponses.Create(response, Result.Failure(response.StatusCode).WithException(ex));
 		}
 	}
 }
