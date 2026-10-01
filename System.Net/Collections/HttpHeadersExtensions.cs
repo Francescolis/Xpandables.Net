@@ -35,14 +35,16 @@ public static class HttpHeadersExtensions
         /// Converts the current headers to an ElementCollection containing all header names and their associated
         /// values.
         /// </summary>
-        /// <returns>An ElementCollection containing each header name as a key and its corresponding values as a collection. The
+        /// <returns>An ElementCollection containing each header name as a key and its values as received (not parsed). The
         /// collection is empty if there are no headers.</returns>
         public ElementCollection ToElementCollection()
         {
             ArgumentNullException.ThrowIfNull(headers);
 
+            // NonValidated: the values as received, through a struct enumerator. The validated view parses every
+            // header of every response (and normalises its value) only to copy it.
             ElementCollection collection = [];
-            foreach (KeyValuePair<string, IEnumerable<string>> header in headers)
+            foreach (KeyValuePair<string, HeaderStringValues> header in headers.NonValidated)
             {
                 collection.Add(header.Key, [.. header.Value]);
             }
