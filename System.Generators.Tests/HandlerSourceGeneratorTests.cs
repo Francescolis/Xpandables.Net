@@ -475,8 +475,9 @@ public sealed class HandlerSourceGeneratorTests
 	[Fact] // final review: handlers in a library without ASP.NET Core got no behavior from the flags
 	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
 	{
+		// The real IRequiresValidation (Xpandables.Validations is referenced): a stub in the library would clash with it in
+		// the host (CS0433).
 		const string library = Usings + """
-			namespace System.ComponentModel.DataAnnotations { public interface IRequiresValidation { } }
 			namespace AppLib
 			{
 				public sealed record CreateOrder : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;

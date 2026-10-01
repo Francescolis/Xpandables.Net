@@ -30,6 +30,7 @@
     <ProjectReference Include="..\System.Data\System.Data.csproj" />
     <ProjectReference Include="..\System.Events\System.Events.csproj" />
     <ProjectReference Include="..\System.Rests\System.Rests.csproj" />
+    <ProjectReference Include="..\System.Validations\System.Validations.csproj" />
   </ItemGroup>
 
   <ItemGroup>

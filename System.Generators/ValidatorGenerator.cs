@@ -1,0 +1,66 @@
+/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace System.ComponentModel.DataAnnotations;
+
+/// <summary>
+/// Generates, for every type of an assembly that implements <c>IRequiresValidation</c> and declares DataAnnotations
+/// rules (validation attributes on its public properties or on the type, or <c>IValidatableObject</c>), a validator
+/// with the semantics of <c>Validator.TryValidateObject(…, validateAllProperties: true)</c> and no reflection.
+/// </summary>
+/// <remarks>The attributes are rebuilt from the compilation (constructor arguments and named arguments) and checked
+/// through <c>GeneratedValidation</c> (Xpandables.Validations). Nothing is generated without the contracts, nor in the
+/// assembly that declares them.</remarks>
+[Generator]
+public sealed partial class ValidatorGenerator : IIncrementalGenerator
+{
+	/// <summary>The tracking name of the step that turns one type declaration into its model.</summary>
+	internal const string TypesStep = "ValidatorTypes";
+
+	private static readonly DiagnosticDescriptor UnbuildableAttribute = new(
+		"XVA003",
+		"Validation attribute cannot be rebuilt by generated code",
+		"'{0}' on '{1}' cannot be rebuilt by the generated validator (inaccessible constructor or type, or an argument that cannot be written as C#); '{1}' is not validated by attributes",
+		"Usage",
+		DiagnosticSeverity.Error,
+		isEnabledByDefault: true);
+
+	/// <inheritdoc/>
+	public void Initialize(IncrementalGeneratorInitializationContext context)
+	{
+		IncrementalValuesProvider<TypeModel> types = context.SyntaxProvider
+			.CreateSyntaxProvider(
+				static (node, _) => IsCandidate(node),
+				static (syntax, cancellationToken) => Parser.Parse(syntax, cancellationToken))
+			.Where(static model => model is not null)
+			.Select(static (model, _) => model!)
+			.WithTrackingName(TypesStep);
+
+		context.RegisterSourceOutput(types, static (sourceContext, type) => Emitter.EmitValidator(sourceContext, type));
+	}
+
+	private static bool IsCandidate(SyntaxNode node) =>
+		node switch
+		{
+			ClassDeclarationSyntax { BaseList: not null } => true,
+			RecordDeclarationSyntax { BaseList: not null } record => !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword),
+			_ => false,
+		};
+}
