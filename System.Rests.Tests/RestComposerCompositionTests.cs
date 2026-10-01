@@ -182,7 +182,7 @@ public sealed class RestComposerCompositionTests
 
     private sealed class ModelHeaderRequest : IRestHeader
     {
-        public ElementCollection GetHeaders()
+        public IReadOnlyCollection<ElementEntry> GetHeaders()
         {
             var collection = new ElementCollection();
             collection.Add("Authorization", ["token"]);
@@ -194,7 +194,7 @@ public sealed class RestComposerCompositionTests
 
     private sealed class MultiValueHeaderRequest : IRestHeader
     {
-        public ElementCollection GetHeaders()
+        public IReadOnlyCollection<ElementEntry> GetHeaders()
         {
             var collection = new ElementCollection();
             collection.Add("X-Multi", ["one", "two"]);

@@ -51,7 +51,7 @@ public sealed class RestHeaderComposer : IRestRequestComposer
 
         RestComposition.EnsureCanCompose(this, context);
 
-        ElementCollection headerSource = ((IRestHeader)context.Request).GetHeaders();
+        IReadOnlyCollection<ElementEntry> headerSource = ((IRestHeader)context.Request).GetHeaders();
 
         if (((IRestHeader)context.Request).GetHeaderModelName() is string modelName)
         {

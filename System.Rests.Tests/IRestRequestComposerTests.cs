@@ -528,7 +528,7 @@ internal sealed class TestQueryRequest : IRestQueryString
 
 internal sealed class TestHeaderRequestType : IRestHeader
 {
-    public ElementCollection GetHeaders()
+    public IReadOnlyCollection<ElementEntry> GetHeaders()
     {
         var collection = new ElementCollection();
         collection.Add("X-Custom", ["value1"]);

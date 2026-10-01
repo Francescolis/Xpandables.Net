@@ -158,13 +158,13 @@ public sealed partial class PatchUnregisteredRequest : IRestPatch
 public sealed partial class NoteRequest : IRestString, IRestHeader
 {
 	public object GetStringContent() => new Row(1);
-	public ElementCollection GetHeaders() => ElementCollection.With("Content-Language", "fr");
+	public IReadOnlyCollection<ElementEntry> GetHeaders() => ElementCollection.With("Content-Language", "fr");
 }
 
 [RestGet("/trace", Location = RestSettings.Location.Header)]
 public sealed partial class HeaderOnlyRequest : IRestHeader
 {
-	public ElementCollection GetHeaders() => ElementCollection.With([new ElementEntry("X-Trace", "1"), new ElementEntry("Content-Language", "fr")]);
+	public IReadOnlyCollection<ElementEntry> GetHeaders() => ElementCollection.With([new ElementEntry("X-Trace", "1"), new ElementEntry("Content-Language", "fr")]);
 }
 
 [RestGet("/negotiate", Accept = "application/json, text/plain;q=0.5")]

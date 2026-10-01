@@ -84,10 +84,11 @@ public interface IRestFormUrlEncoded : IRestRequest
 public interface IRestHeader : IRestRequest
 {
 	/// <summary>
-	/// Gets the collection of headers.
+	/// Gets the headers to send.
 	/// </summary>
-	/// <returns>An <see cref="ElementCollection"/> containing the headers.</returns>
-	ElementCollection GetHeaders();
+	/// <returns>The headers; an implementation may return an <see cref="ElementCollection"/>. The composers only read
+	/// them.</returns>
+	IReadOnlyCollection<ElementEntry> GetHeaders();
 
 	/// <summary>
 	/// Gets the name of the header model.

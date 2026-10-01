@@ -209,7 +209,7 @@ public sealed class RestRequestBuilderTests
             .Build();
 
         var headerRequest = (IRestHeader)request;
-        ElementCollection result = headerRequest.GetHeaders();
+        IReadOnlyCollection<ElementEntry> result = headerRequest.GetHeaders();
         Assert.Contains(result, e => e.Key == "X-Custom");
         Assert.Contains(result, e => e.Key == "X-Another");
     }

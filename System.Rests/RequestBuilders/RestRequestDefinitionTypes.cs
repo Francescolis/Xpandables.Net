@@ -47,82 +47,98 @@ internal class RestRequestDefinition :
 {
 	private readonly RestBuilderState _state;
 	private readonly ResolvedValues? _resolved;
+	private readonly RestAttribute? _attribute;
 	private readonly IDictionary<string, string> _pathParameters;
 	private readonly IDictionary<string, string?>? _queryParameters;
 	private readonly IDictionary<string, object?> _cookies;
 
 	internal RestRequestDefinition(RestBuilderState state)
-		: this(state.Snapshot(), resolved: null)
 	{
+		_state = state.Snapshot();
+
+		// Read-only views: the composers only read these, and a shared definition must not be writable through what
+		// it hands out.
+		_pathParameters = _state.PathParameters is null
+			? ReadOnlyDictionary<string, string>.Empty
+			: new ReadOnlyDictionary<string, string>(_state.PathParameters);
+		_queryParameters = _state.QueryParameters is null
+			? null
+			: new ReadOnlyDictionary<string, string?>(_state.QueryParameters);
+		_cookies = _state.Cookies is null
+			? ReadOnlyDictionary<string, object?>.Empty
+			: new ReadOnlyDictionary<string, object?>(_state.Cookies);
+
+		// Without factories nothing depends on the send: the values and the attribute are computed once, and Resolve
+		// returns this definition. A snapshot with three new views used to be built on every send.
+		if (_state.PathFactory is null && _state.AuthenticationFactory is null && _state.HeadersFactory is null)
+		{
+			_resolved = new ResolvedValues(_state.Path ?? "/", _state.AuthenticationHeader, Freeze(_state.Headers));
+			_attribute = BuildAttribute(_resolved);
+		}
 	}
 
 	/// <summary>
-	/// Shares <paramref name="state"/>, which must already be a private snapshot.
+	/// The snapshot of <paramref name="source"/> for one send: it shares the source state and read-only views and
+	/// carries the values its factories computed.
 	/// </summary>
-	private protected RestRequestDefinition(RestBuilderState state, ResolvedValues? resolved)
+	private protected RestRequestDefinition(RestRequestDefinition source, ResolvedValues resolved)
 	{
-		_state = state;
+		_state = source._state;
+		_pathParameters = source._pathParameters;
+		_queryParameters = source._queryParameters;
+		_cookies = source._cookies;
 		_resolved = resolved;
-
-		// Read-only views: the composers only read these, and a shared definition must not be
-		// writable through what it hands out.
-		_pathParameters = state.PathParameters is null
-			? ReadOnlyDictionary<string, string>.Empty
-			: new ReadOnlyDictionary<string, string>(state.PathParameters);
-		_queryParameters = state.QueryParameters is null
-			? null
-			: new ReadOnlyDictionary<string, string?>(state.QueryParameters);
-		_cookies = state.Cookies is null
-			? ReadOnlyDictionary<string, object?>.Empty
-			: new ReadOnlyDictionary<string, object?>(state.Cookies);
+		_attribute = BuildAttribute(resolved);
 	}
 
 	/// <summary>
 	/// The values computed for one send.
 	/// </summary>
-	private protected sealed record ResolvedValues(string Path, AuthenticationHeaderValue? Authentication, ElementCollection? Headers);
+	private protected sealed record ResolvedValues(string Path, AuthenticationHeaderValue? Authentication, IReadOnlyCollection<ElementEntry>? Headers);
 
 	/// <summary>
 	/// Returns the snapshot of this definition for one send, with the path, authentication header
-	/// and headers computed from <paramref name="serviceProvider"/>. Each factory runs exactly once.
+	/// and headers computed from <paramref name="serviceProvider"/>. Each factory runs exactly once. A definition
+	/// without factories, or a snapshot, is its own.
 	/// </summary>
 	/// <param name="serviceProvider">The services of the caller.</param>
 	internal RestRequestDefinition Resolve(IServiceProvider serviceProvider) =>
-		_resolved is not null ? this : CreateResolved(_state, ComputeValues(serviceProvider));
+		_resolved is not null ? this : CreateResolved(ComputeValues(serviceProvider));
 
 	/// <summary>
 	/// Creates the per-send snapshot. Overridden by each derived definition so that the snapshot keeps
 	/// the result interface (<see cref="IRestRequestResult{TResult}"/>, stream, paged stream) the
 	/// client dispatches on.
 	/// </summary>
-	private protected virtual RestRequestDefinition CreateResolved(RestBuilderState state, ResolvedValues resolved) =>
-		new(state, resolved);
+	private protected virtual RestRequestDefinition CreateResolved(ResolvedValues resolved) => new(this, resolved);
 
 	private ResolvedValues ComputeValues(IServiceProvider serviceProvider) =>
 		new(
 			_state.Path ?? _state.PathFactory?.Invoke(serviceProvider) ?? "/",
 			_state.AuthenticationHeader ?? _state.AuthenticationFactory?.Invoke(serviceProvider),
-			_state.Headers ?? _state.HeadersFactory?.Invoke(serviceProvider));
+			Freeze(_state.Headers ?? _state.HeadersFactory?.Invoke(serviceProvider)));
 
-	RestAttribute IRestAttributeBuilder.Build(IServiceProvider serviceProvider)
+	/// <summary>A read-only copy: nothing handed out can change the definition.</summary>
+	private static ReadOnlyCollection<ElementEntry>? Freeze(ElementCollection? headers) =>
+		headers is null ? null : new ReadOnlyCollection<ElementEntry>([.. headers]);
+
+	// A definition called directly rather than through RestClient computes its values for this call only and keeps
+	// nothing.
+	RestAttribute IRestAttributeBuilder.Build(IServiceProvider serviceProvider) =>
+		_attribute ?? BuildAttribute(ComputeValues(serviceProvider));
+
+	private RestAttribute BuildAttribute(ResolvedValues values) => new()
 	{
-		// A snapshot answers with the values computed for its send. An unresolved definition — called
-		// directly rather than through RestClient — computes them for this call only and keeps nothing.
-		ResolvedValues values = _resolved ?? ComputeValues(serviceProvider);
-
-		return new RestAttribute
-		{
-			Method = _state.Method!.Value,
-			Path = values.Path,
-			IsSecured = _state.IsSecured,
-			Scheme = _state.Scheme,
-			ContentType = _state.ContentType,
-			Accept = _state.Accept,
-			DataFormat = _state.DataFormat,
-			BodyFormat = _state.BodyFormat,
-			Location = ComputeLocation(values)
-		};
-	}
+		Method = _state.Method!.Value,
+		Path = values.Path,
+		IsSecured = _state.IsSecured,
+		Scheme = _state.Scheme,
+		ContentType = _state.ContentType,
+		Accept = _state.Accept,
+		DataFormat = _state.DataFormat,
+		BodyFormat = _state.BodyFormat,
+		Location = ComputeLocation(values)
+	};
 
 	private Location ComputeLocation(ResolvedValues values)
 	{
@@ -169,10 +185,8 @@ internal class RestRequestDefinition :
 
 	IDictionary<string, string?>? IRestQueryString.GetQueryString() => _queryParameters;
 
-	// A copy: ElementCollection is a struct over shared storage, and the definition's headers must
-	// not be writable by whoever receives them.
-	ElementCollection IRestHeader.GetHeaders() =>
-		(_resolved?.Headers ?? _state.Headers)?.Copy() ?? new ElementCollection();
+	IReadOnlyCollection<ElementEntry> IRestHeader.GetHeaders() =>
+		_resolved?.Headers ?? Freeze(_state.Headers) ?? (IReadOnlyCollection<ElementEntry>)[];
 
 	string? IRestHeader.GetHeaderModelName() =>
 		_state.HeaderModelName;
@@ -191,10 +205,10 @@ internal sealed class RestRequestResultDefinition<TResult> : RestRequestDefiniti
 {
 	internal RestRequestResultDefinition(RestBuilderState state) : base(state) { }
 
-	private RestRequestResultDefinition(RestBuilderState state, ResolvedValues resolved) : base(state, resolved) { }
+	private RestRequestResultDefinition(RestRequestDefinition source, ResolvedValues resolved) : base(source, resolved) { }
 
-	private protected override RestRequestDefinition CreateResolved(RestBuilderState state, ResolvedValues resolved) =>
-		new RestRequestResultDefinition<TResult>(state, resolved);
+	private protected override RestRequestDefinition CreateResolved(ResolvedValues resolved) =>
+		new RestRequestResultDefinition<TResult>(this, resolved);
 }
 
 internal sealed class RestRequestStreamDefinition<TResult> : RestRequestDefinition, IRestRequestStream<TResult>, IRestStreamDeserializer<TResult>
@@ -202,10 +216,10 @@ internal sealed class RestRequestStreamDefinition<TResult> : RestRequestDefiniti
 {
 	internal RestRequestStreamDefinition(RestBuilderState state) : base(state) { }
 
-	private RestRequestStreamDefinition(RestBuilderState state, ResolvedValues resolved) : base(state, resolved) { }
+	private RestRequestStreamDefinition(RestRequestDefinition source, ResolvedValues resolved) : base(source, resolved) { }
 
-	private protected override RestRequestDefinition CreateResolved(RestBuilderState state, ResolvedValues resolved) =>
-		new RestRequestStreamDefinition<TResult>(state, resolved);
+	private protected override RestRequestDefinition CreateResolved(ResolvedValues resolved) =>
+		new RestRequestStreamDefinition<TResult>(this, resolved);
 }
 
 internal sealed class RestRequestStreamPagedDefinition<TResult> : RestRequestDefinition, IRestRequestStreamPaged<TResult>, IRestStreamPagedDeserializer<TResult>
@@ -213,8 +227,8 @@ internal sealed class RestRequestStreamPagedDefinition<TResult> : RestRequestDef
 {
 	internal RestRequestStreamPagedDefinition(RestBuilderState state) : base(state) { }
 
-	private RestRequestStreamPagedDefinition(RestBuilderState state, ResolvedValues resolved) : base(state, resolved) { }
+	private RestRequestStreamPagedDefinition(RestRequestDefinition source, ResolvedValues resolved) : base(source, resolved) { }
 
-	private protected override RestRequestDefinition CreateResolved(RestBuilderState state, ResolvedValues resolved) =>
-		new RestRequestStreamPagedDefinition<TResult>(state, resolved);
+	private protected override RestRequestDefinition CreateResolved(ResolvedValues resolved) =>
+		new RestRequestStreamPagedDefinition<TResult>(this, resolved);
 }

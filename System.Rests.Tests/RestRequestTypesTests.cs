@@ -100,7 +100,7 @@ public sealed class RestRequestTypesTests
     public void IRestHeader_GetHeaders_ReturnsElementCollection()
     {
         var request = new TestHeaderRequest();
-        ElementCollection headers = request.GetHeaders();
+        IReadOnlyCollection<ElementEntry> headers = request.GetHeaders();
         Assert.Empty(headers);
     }
 
@@ -213,7 +213,7 @@ internal sealed class TestFormUrlEncodedRequest : IRestFormUrlEncoded
 
 internal sealed class TestHeaderRequest : IRestHeader
 {
-    public ElementCollection GetHeaders() => [];
+    public IReadOnlyCollection<ElementEntry> GetHeaders() => [];
 }
 
 internal sealed class TestMultipartRequest : IRestMultipart

@@ -62,7 +62,7 @@ public sealed class RestClientIsolationTests
 		pathParameters["id"] = "2";
 		builder.WithPathParameter("extra", "3");
 
-		Assert.False(((IRestHeader)request).GetHeaders().ContainsKey("X-After"));
+		Assert.DoesNotContain(((IRestHeader)request).GetHeaders(), entry => entry.Key == "X-After");
 		Assert.Equal("1", ((IRestPathString)request).GetPathString()["id"]);
 		Assert.False(((IRestPathString)request).GetPathString().ContainsKey("extra"));
 	}
@@ -76,10 +76,11 @@ public sealed class RestClientIsolationTests
 			.WithPathParameter("id", "1")
 			.Build();
 
-		ElementCollection handedOut = ((IRestHeader)request).GetHeaders();
-		handedOut.Add("X-Injected", "2");
+		IReadOnlyCollection<ElementEntry> handedOut = ((IRestHeader)request).GetHeaders();
 
-		Assert.False(((IRestHeader)request).GetHeaders().ContainsKey("X-Injected"));
+		// R2: what is handed out is a read-only snapshot, not the definition's collection.
+		Assert.False(handedOut is ICollection<ElementEntry> { IsReadOnly: false });
+		Assert.Single(handedOut, entry => entry.Key == "X-Original");
 		Assert.ThrowsAny<NotSupportedException>(() => ((IRestPathString)request).GetPathString()["id"] = "2");
 	}
 
