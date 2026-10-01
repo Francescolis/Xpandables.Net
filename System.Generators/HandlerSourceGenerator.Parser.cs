@@ -241,7 +241,13 @@ public sealed partial class HandlerSourceGenerator
 				shape == RequestShape.Void || responseType is null ? null : Argument(responseType),
 				Implements(requestType, "IAuthorizedRequest"),
 				Implements(requestType, "ICacheableRequest"),
+				ImplementsIn(requestType, "IRequiresValidation", "System.ComponentModel.DataAnnotations"),
+				ImplementsIn(requestType, "IRequiresDataUnitOfWork", "System.Data"),
 				declaration);
+
+		private static bool ImplementsIn(ITypeSymbol type, string metadataName, string containingNamespace) =>
+			type.AllInterfaces.Any(contract => contract.MetadataName == metadataName
+				&& contract.ContainingNamespace.ToDisplayString() == containingNamespace);
 
 		private static bool IsBuiltInBehavior(INamedTypeSymbol type) =>
 			type.MetadataName is "ValidationBehavior`2" or "DataUnitOfWorkBehavior`2"

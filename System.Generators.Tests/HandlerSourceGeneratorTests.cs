@@ -394,6 +394,72 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("DataUnitOfWorkBehavior<global::System.Handlers.Query", run.Output);
 	}
 
+	private const string AspNetCoreBehaviorStubs = """
+		namespace System.ComponentModel.DataAnnotations { public interface IRequiresValidation { } }
+
+		namespace Microsoft.Extensions.DependencyInjection
+		{
+			public static class AspNetCoreBehaviorServiceCollectionExtensions
+			{
+				public static IServiceCollection AddXValidationBehavior<TRequest, TResponse>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IRequest<TResponse>, System.ComponentModel.DataAnnotations.IRequiresValidation => services;
+				public static IServiceCollection AddXDataUnitOfWorkBehavior<TRequest, TResponse>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IRequest<TResponse>, System.Data.IRequiresDataUnitOfWork => services;
+			}
+		}
+
+		""";
+
+	[Fact] // A1: validation and unit of work closed per marker when AspNetCore.Net is referenced
+	public void ValidationAndUnitOfWork_EmittedClosed_WhenAspNetCoreNetIsReferenced()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Marked2
+			{
+				public sealed record Both : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed record Plain : IRequest<int>;
+				public sealed record Numbers : IStreamRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation;
+
+				public sealed class BothHandler : IRequestHandler<Both, int> { public ValueTask<int> HandleAsync(Both request, CancellationToken cancellationToken = default) => new(1); }
+				public sealed class PlainHandler : IRequestHandler<Plain, int> { public ValueTask<int> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new(2); }
+				public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
+				{
+					public async IAsyncEnumerable<int> HandleAsync(Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Marked2", DataReference());
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("if ((behaviors & global::System.Handlers.HandlerBehaviors.Validation) != 0)", run.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::Marked2.Both, int>(services)", run.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::Marked2.Both, int>(services)", run.Output);
+		Assert.DoesNotContain("AddXValidationBehavior<global::Marked2.Plain", run.Output);
+		Assert.DoesNotContain("AddXValidationBehavior<global::Marked2.Numbers", run.Output);
+	}
+
+	[Fact]
+	public void ValidationAndUnitOfWork_NotEmitted_WithoutAspNetCoreNet()
+	{
+		const string source = Usings + """
+			namespace System.ComponentModel.DataAnnotations { public interface IRequiresValidation { } }
+			namespace Marked3
+			{
+				public sealed record Both : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation;
+				public sealed class BothHandler : IRequestHandler<Both, int> { public ValueTask<int> HandleAsync(Both request, CancellationToken cancellationToken = default) => new(1); }
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Marked3");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain("AddXValidationBehavior", run.Output);
+	}
+
+	private static MetadataReference DataReference() =>
+		MetadataReference.CreateFromFile(typeof(System.Data.IRequiresDataUnitOfWork).Assembly.Location);
+
 	[Fact]
 	public void BuiltIns_EmittedClosed_PerMarker()
 	{

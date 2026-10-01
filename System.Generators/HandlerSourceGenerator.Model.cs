@@ -57,6 +57,8 @@ public sealed partial class HandlerSourceGenerator
 	/// <param name="Response">The response or item type; null for a void request.</param>
 	/// <param name="IsAuthorized">Whether the request implements <c>IAuthorizedRequest</c>.</param>
 	/// <param name="IsCacheable">Whether the request implements <c>ICacheableRequest</c>.</param>
+	/// <param name="IsValidated">Whether the request implements <c>System.ComponentModel.DataAnnotations.IRequiresValidation</c>.</param>
+	/// <param name="IsTransactional">Whether the request implements <c>System.Data.IRequiresDataUnitOfWork</c>.</param>
 	/// <param name="Declaration">Where the request is declared, when it is declared in this assembly.</param>
 	private sealed record RequestModel(
 		RequestShape Shape,
@@ -64,10 +66,16 @@ public sealed partial class HandlerSourceGenerator
 		TypeArgument? Response,
 		bool IsAuthorized,
 		bool IsCacheable,
+		bool IsValidated,
+		bool IsTransactional,
 		LocationInfo? Declaration)
 	{
 		public string Key => $"{Request.Name}|{Shape}|{Response?.Name}";
 	}
+
+	/// <summary>The built-in behavior registrations the compilation can call.</summary>
+	/// <param name="AspNetCore">Whether AspNetCore.Net's closed behavior registrations are referenced.</param>
+	private sealed record BuiltInAvailability(bool AspNetCore);
 
 	/// <summary>A closed service a concrete class provides for one request.</summary>
 	private sealed record ServiceModel(ServiceKind Kind, RequestModel Request, string Implementation, LocationInfo? Location);

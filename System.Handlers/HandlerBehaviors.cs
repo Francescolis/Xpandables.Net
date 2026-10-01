@@ -34,4 +34,10 @@ public enum HandlerBehaviors
 
 	/// <summary>The caching behavior, for the void and response requests implementing <see cref="ICacheableRequest"/>.</summary>
 	Caching = 4,
+	/// <summary>The validation behavior (Xpandables.AspNetCore.Net), for the response requests implementing
+	/// <c>IRequiresValidation</c>; registered only when the application references Xpandables.AspNetCore.Net.</summary>
+	Validation = 8,
+	/// <summary>The unit-of-work behavior (Xpandables.AspNetCore.Net), for the response requests implementing
+	/// <c>IRequiresDataUnitOfWork</c>; registered only when the application references Xpandables.AspNetCore.Net.</summary>
+	DataUnitOfWork = 16,
 }

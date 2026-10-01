@@ -56,8 +56,9 @@ public sealed partial class HandlerSourceGenerator
 		private const string Extensions = "global::Microsoft.Extensions.DependencyInjection.HandlerServiceCollectionExtensions";
 		private const string ServiceCollection = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
 		private const string Behaviors = "global::System.Handlers.HandlerBehaviors";
+		private const string AspNetCoreExtensions = "global::Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";
 
-		public static void Emit(SourceProductionContext context, string assemblyName, ImmutableArray<TypeModel> types)
+		public static void Emit(SourceProductionContext context, string assemblyName, ImmutableArray<TypeModel> types, BuiltInAvailability availability)
 		{
 			var requests = new Dictionary<string, RequestModel>(StringComparer.Ordinal);
 			var services = new List<ServiceModel>();
@@ -144,7 +145,7 @@ public sealed partial class HandlerSourceGenerator
 				}
 			}
 
-			WriteBuiltIns(source, requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal));
+			WriteBuiltIns(source, requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal), availability);
 			WriteFooter(source, name);
 
 			context.AddSource($"{name}HandlerRegistrations.g.cs", source.ToString());
@@ -204,7 +205,7 @@ public sealed partial class HandlerSourceGenerator
 				_ => "AddXRequestHandlerException",
 			};
 
-		private static string Call(string method, RequestModel request, string? implementation = null)
+		private static string Call(string method, RequestModel request, string? implementation = null, string extensions = Extensions)
 		{
 			var arguments = new List<string> { request.Request.Name };
 
@@ -219,10 +220,10 @@ public sealed partial class HandlerSourceGenerator
 				arguments.Add(implementation);
 			}
 
-			return $"{Extensions}.{method}<{string.Join(", ", arguments)}>(services);";
+			return $"{extensions}.{method}<{string.Join(", ", arguments)}>(services);";
 		}
 
-		private static void WriteBuiltIns(Source source, IEnumerable<RequestModel> requests)
+		private static void WriteBuiltIns(Source source, IEnumerable<RequestModel> requests, BuiltInAvailability availability)
 		{
 			RequestModel[] all = [.. requests];
 
@@ -246,6 +247,28 @@ public sealed partial class HandlerSourceGenerator
 				all,
 				static request => request.IsCacheable && request.Shape is RequestShape.Void or RequestShape.Response,
 				static _ => "AddXCachingBehavior");
+
+			if (!availability.AspNetCore)
+			{
+				return;
+			}
+
+			// The AspNetCore.Net behaviors take response requests of a reference type (their constraints).
+			WriteBuiltIn(
+				source,
+				"Validation",
+				all,
+				static request => request.IsValidated && request.Shape == RequestShape.Response && !request.Request.IsValueType,
+				static _ => "AddXValidationBehavior",
+				AspNetCoreExtensions);
+
+			WriteBuiltIn(
+				source,
+				"DataUnitOfWork",
+				all,
+				static request => request.IsTransactional && request.Shape == RequestShape.Response && !request.Request.IsValueType,
+				static _ => "AddXDataUnitOfWorkBehavior",
+				AspNetCoreExtensions);
 		}
 
 		private static void WriteBuiltIn(
@@ -253,7 +276,8 @@ public sealed partial class HandlerSourceGenerator
 			string flag,
 			RequestModel[] requests,
 			Func<RequestModel, bool> applies,
-			Func<RequestShape, string> method)
+			Func<RequestShape, string> method,
+			string extensions = Extensions)
 		{
 			RequestModel[] selected = [.. requests.Where(applies)];
 
@@ -269,7 +293,7 @@ public sealed partial class HandlerSourceGenerator
 
 			foreach (RequestModel request in selected)
 			{
-				source.Line(Call(method(request.Shape), request));
+				source.Line(Call(method(request.Shape), request, implementation: null, extensions));
 			}
 
 			source.Indent--;

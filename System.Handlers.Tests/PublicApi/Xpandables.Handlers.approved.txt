@@ -131,6 +131,8 @@ namespace System.Handlers
         Exception = 1,
         Authorization = 2,
         Caching = 4,
+        Validation = 8,
+        DataUnitOfWork = 16,
     }
     public sealed class HandlerOptions : System.IEquatable<System.Handlers.HandlerOptions>
     {

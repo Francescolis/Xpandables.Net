@@ -34,7 +34,8 @@ namespace System.Handlers;
 /// once per request of the assembly whose shape and type arguments satisfy its constraints. The built-in behaviors
 /// selected by <c>HandlerBehaviors</c> are registered per request: exception for every request, authorization for the
 /// requests implementing <c>IAuthorizedRequest</c>, caching for the void and response requests implementing
-/// <c>ICacheableRequest</c>.</para>
+/// <c>ICacheableRequest</c>, and — when the application references Xpandables.AspNetCore.Net — validation and unit of
+/// work for the response requests implementing <c>IRequiresValidation</c> / <c>IRequiresDataUnitOfWork</c>.</para>
 /// <para>The class and method names carry the assembly name, so two assemblies using the generator can be referenced
 /// by one application.</para>
 /// </remarks>
@@ -58,9 +59,15 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
 			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
 
+		// AspNetCore.Net's closed registrations of its Validation and DataUnitOfWork behaviors, when the application
+		// references it: the HandlerBehaviors.Validation / DataUnitOfWork flags call them.
+		IncrementalValueProvider<BuiltInAvailability> availability = context.CompilationProvider
+			.Select(static (compilation, _) => new BuiltInAvailability(
+				compilation.GetTypeByMetadataName("Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions") is not null));
+
 		context.RegisterSourceOutput(
-			types.Collect().Combine(assemblyName),
-			static (sourceContext, input) => Emitter.Emit(sourceContext, input.Right, input.Left));
+			types.Collect().Combine(assemblyName).Combine(availability),
+			static (sourceContext, input) => Emitter.Emit(sourceContext, input.Left.Right, input.Left.Left, input.Right));
 	}
 
 	private static bool IsCandidate(SyntaxNode node) =>
