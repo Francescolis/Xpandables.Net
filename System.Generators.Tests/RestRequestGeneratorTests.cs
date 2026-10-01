@@ -481,6 +481,27 @@ public sealed partial class RestRequestGeneratorTests
 		Assert.Empty(result.GeneratedSources);
 	}
 
+	[Fact] // R2: the generated builder returns one immutable instance; init-only named arguments still bind
+	public void GeneratedBuild_ReturnsOneInstance_WithItsNamedArguments()
+	{
+		GeneratorRun run = Run("""
+			using System.Rests;
+			namespace App;
+			[RestGet("/x", IsSecured = true, Accept = "text/plain", Scheme = "Basic")]
+			public sealed partial class Cached : IRestRequest;
+			""", "App");
+
+		// One load: two loads would give two distinct types (R1).
+		var request = Assert.IsAssignableFrom<IRestAttributeBuilder>(Create(run, "App.Cached"));
+		RestAttribute first = request.Build(Services);
+		RestAttribute second = request.Build(Services);
+
+		Assert.Same(first, second);
+		Assert.True(first.IsSecured);
+		Assert.Equal("text/plain", first.Accept);
+		Assert.Equal("Basic", first.Scheme);
+	}
+
 	private static readonly IServiceProvider Services = new ServiceCollection().BuildServiceProvider();
 
 	private static RestAttribute Build(GeneratorRun run, string typeName, params GeneratorRun[] references) =>

@@ -12,7 +12,7 @@ public sealed partial class RestGeneratedRequestTests
 	private static readonly IServiceProvider Services = new ServiceCollection().BuildServiceProvider();
 
 	[Fact]
-	public void AttributedRequest_BuildsItsAttributeEachTime()
+	public void AttributedRequest_SharesOneImmutableAttribute()
 	{
 		RestAttribute first = Provider.GetRestAttribute(new ItemRequest(), Services);
 		RestAttribute second = Provider.GetRestAttribute(new ItemRequest(), Services);
@@ -20,7 +20,7 @@ public sealed partial class RestGeneratedRequestTests
 		Assert.IsType<RestGetAttribute>(first);
 		Assert.Equal("/items/{id}", first.Path);
 		Assert.True(first.IsSecured);
-		Assert.NotSame(first, second);
+		Assert.Same(first, second);
 	}
 
 	[Fact] // Review Focus 2
@@ -53,6 +53,30 @@ public sealed partial class RestGeneratedRequestTests
 
 	[RestGet("/items/{id}", IsSecured = true)]
 	private sealed partial class ItemRequest : IRestRequest;
+
+	[Fact] // R2 Review Focus 5: only the generated builder caches its attribute
+	public void HandWrittenBuilder_IsCalledPerSend()
+	{
+		var request = new CountingBuilderRequest();
+		using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+		var provider = new RestAttributeProvider();
+
+		_ = provider.GetRestAttribute(request, services);
+		_ = provider.GetRestAttribute(request, services);
+
+		Assert.Equal(2, request.Calls);
+	}
+
+	private sealed class CountingBuilderRequest : IRestRequest, IRestAttributeBuilder
+	{
+		public int Calls { get; private set; }
+
+		public RestAttribute Build(IServiceProvider serviceProvider)
+		{
+			Calls++;
+			return new RestGetAttribute($"/n/{Calls}");
+		}
+	}
 
 	[RestGet("/page")]
 	private sealed partial class PageRequest<T> : IRestRequest;

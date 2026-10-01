@@ -142,10 +142,16 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 			.Append(indent).Append("{\r\n");
 		if (shape.Attribute is { } attribute)
 		{
+			// One immutable instance per request type: Build used to allocate the attribute (and its array arguments) on
+			// every send.
 			_ = text
 				.Append(indent).Append("    ").Append(GeneratedCode).Append("\r\n")
+				.Append(indent).Append("    private static readonly global::System.Rests.RestAttribute __XpandablesRestAttribute =\r\n")
+				.Append(indent).Append("        ").Append(Construction(attribute)).Append(";\r\n")
+				.Append("\r\n")
+				.Append(indent).Append("    ").Append(GeneratedCode).Append("\r\n")
 				.Append(indent).Append("    global::System.Rests.RestAttribute global::System.Rests.IRestAttributeBuilder.Build(global::System.IServiceProvider serviceProvider) =>\r\n")
-				.Append(indent).Append("        ").Append(Construction(attribute)).Append(";\r\n");
+				.Append(indent).Append("        __XpandablesRestAttribute;\r\n");
 		}
 
 		_ = text.Append(indent).Append("}\r\n");

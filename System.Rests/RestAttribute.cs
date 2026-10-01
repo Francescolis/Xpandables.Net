@@ -29,7 +29,8 @@ namespace System.Rests;
 /// The attribute allows configuration of the request path, HTTP method, data and body formats, content types, and
 /// security settings. When the IsSecured property is set to <see langword="true"/>, the request will include an
 /// authorization header using the specified scheme. This attribute is typically used in conjunction with a REST client
-/// or framework that interprets these settings to construct and send HTTP requests.</remarks>
+/// or framework that interprets these settings to construct and send HTTP requests. Immutable: the generated builder
+/// returns one shared instance per request type.</remarks>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = true)]
 [SuppressMessage("Performance", "CA1813:Avoid unsealed attributes", Justification = "<Pending>")]
 public class RestAttribute : Attribute
@@ -43,7 +44,7 @@ public class RestAttribute : Attribute
     /// Gets or sets the location of data.
     /// The default value is <see cref="Location.Body" />.
     /// </summary>
-    public Location Location { get; set; } = Location.Body;
+    public Location Location { get; init; } = Location.Body;
 
     /// <summary>
     /// Gets or sets the method name.
@@ -55,25 +56,25 @@ public class RestAttribute : Attribute
     /// Gets or sets the format of the data.
     /// The default value is <see cref="DataFormat.Json" />.
     /// </summary>
-    public DataFormat DataFormat { get; set; } = DataFormat.Json;
+    public DataFormat DataFormat { get; init; } = DataFormat.Json;
 
     /// <summary>
     /// Gets or sets the body format for data.
     /// The default value is <see cref="BodyFormat.String" />.
     /// </summary>
-    public BodyFormat BodyFormat { get; set; } = BodyFormat.String;
+    public BodyFormat BodyFormat { get; init; } = BodyFormat.String;
 
     /// <summary>
     /// Gets or sets the content type.
     /// The default value is <see cref="ContentType.Json" />.
     /// </summary>
-    public string ContentType { get; set; } = RestSettings.ContentType.Json;
+    public string ContentType { get; init; } = RestSettings.ContentType.Json;
 
     /// <summary>
     /// Gets or sets the accept content.
     /// The default value is <see cref="ContentType.Json" />.
     /// </summary>
-    public string Accept { get; set; } = RestSettings.ContentType.Json;
+    public string Accept { get; init; } = RestSettings.ContentType.Json;
 
     /// <summary>
     /// Gets the value indicating whether the request needs authorization.
@@ -87,13 +88,13 @@ public class RestAttribute : Attribute
     /// Or you can use a custom implementation to
     /// fill the authentication header value.
     /// </summary>
-    public bool IsSecured { get; set; }
+    public bool IsSecured { get; init; }
 
     /// <summary>
     /// Gets or sets the authorization scheme.
     /// The default value is "Bearer".
     /// </summary>
-    public string Scheme { get; set; } = "Bearer";
+    public string Scheme { get; init; } = "Bearer";
 }
 
 /// <summary>
