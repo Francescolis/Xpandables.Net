@@ -1,0 +1,81 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+
+using Microsoft.Extensions.DependencyInjection;
+
+using Polly.CircuitBreaker;
+using Polly.Timeout;
+
+namespace System.Rests.Tests;
+
+/// <summary>R2: resilience rejections are not server answers, and the server's Retry-After is honoured.</summary>
+public sealed class RestResilienceTests
+{
+	[Fact]
+	public async Task AttemptTimeout_Is504()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			new RestClientBehaviourTests.StubHandler((_, _) => throw new TimeoutRejectedException()));
+
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.GatewayTimeout, response.Result.StatusCode);
+	}
+
+	[Fact]
+	public async Task OpenCircuit_Is503()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			new RestClientBehaviourTests.StubHandler((_, _) => throw new BrokenCircuitException()));
+
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.ServiceUnavailable, response.Result.StatusCode);
+	}
+
+	[Theory]
+	[InlineData(0d)]
+	[InlineData(0.2d)]
+	public async Task RetryAfter_OverridesTheBackOff(double jitter)
+	{
+		int calls = 0;
+		var handler = new RestClientBehaviourTests.StubHandler((_, _) =>
+		{
+			calls++;
+			HttpResponseMessage response = calls == 1
+				? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+				: new HttpResponseMessage(HttpStatusCode.OK);
+			if (calls == 1)
+			{
+				response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero);
+			}
+
+			return Task.FromResult(response);
+		});
+
+		var services = new ServiceCollection();
+		services.AddXRestRequestComposers().AddXRestResponseComposers();
+		services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+			new JsonSerializerOptions { TypeInfoResolver = RestClientTestsJsonContext.Default }));
+		services.Configure<RestClientOptions>(options =>
+		{
+			options.Timeout = TimeSpan.FromSeconds(10);
+			options.Retry = new RestRetryOptions
+			{
+				Delay = TimeSpan.FromSeconds(30),
+				MaxDelay = TimeSpan.FromSeconds(30),
+				UseExponentialBackoff = false,
+				JitterFactor = jitter
+			};
+		});
+		services.AddXRestClientWithResilience((_, http) => http.BaseAddress = new Uri("http://stub/"))
+			.ConfigurePrimaryHttpMessageHandler(() => handler);
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		RestResponse response = await provider.GetRequiredService<IRestClient>().SendAsync(new PingByIdRequest());
+
+		Assert.Equal(HttpStatusCode.OK, response.Result.StatusCode);
+		Assert.Equal(2, calls);
+	}
+}

@@ -63,12 +63,14 @@ public static class IRestsExtensions
 					// a configured magnitude. Applying jitter through the delay generator instead is
 					// what makes JitterFactor mean something.
 					UseJitter = false,
-					DelayGenerator = retry.JitterFactor > 0
-						? args => ValueTask.FromResult<TimeSpan?>(ApplyJitter(
-							ComputeBaseDelay(retry, args.AttemptNumber),
-							retry.JitterFactor,
-							retry.MaxDelay))
-						: null,
+					// Always assigned: it honours the server's Retry-After (capped at MaxDelay), which assigning null
+					// here used to drop - the generator HttpRetryStrategyOptions installs for ShouldRetryAfterHeader was
+					// overwritten. Jitter applies to the computed back-off only, never to a delay the server asked for.
+					DelayGenerator = args => ValueTask.FromResult(
+						RetryAfter(args.Outcome.Result, retry.MaxDelay)
+						?? (retry.JitterFactor > 0
+							? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
+							: (TimeSpan?)null)),
 
 					BackoffType = retry.UseExponentialBackoff
 						? DelayBackoffType.Exponential
@@ -126,6 +128,22 @@ public static class IRestsExtensions
 	/// <summary>
 	/// Computes the un-jittered delay for a retry attempt.
 	/// </summary>
+	/// <summary>The delay the server asked for with Retry-After (a delta, or a date from now), capped at
+	/// <paramref name="maxDelay"/>; null when it asked for none.</summary>
+	private static TimeSpan? RetryAfter(HttpResponseMessage? response, TimeSpan maxDelay)
+	{
+		TimeSpan? wait = response?.Headers.RetryAfter switch
+		{
+			{ Delta: { } delta } => delta,
+			{ Date: { } date } => date - DateTimeOffset.UtcNow,
+			_ => null
+		};
+
+		return wait is { } value
+			? TimeSpan.FromTicks(Math.Clamp(value.Ticks, 0, maxDelay.Ticks))
+			: null;
+	}
+
 	private static TimeSpan ComputeBaseDelay(RestRetryOptions retry, int attemptNumber)
 	{
 		if (!retry.UseExponentialBackoff)

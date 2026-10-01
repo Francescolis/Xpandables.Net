@@ -265,7 +265,8 @@ public partial class RestClient(
 	/// answered. It is now mapped from <see cref="HttpRequestException.HttpRequestError"/>: the server could not
 	/// be reached (name resolution, connection, TLS, proxy tunnel) → <c>503 Service Unavailable</c>; it was
 	/// reached but the exchange failed → <c>502 Bad Gateway</c>. An exception that carries a status code
-	/// (<c>EnsureSuccessStatusCode</c>) keeps it.
+	/// (<c>EnsureSuccessStatusCode</c>) keeps it. A per-attempt timeout of the resilience pipeline → <c>504</c>; an
+	/// open circuit → <c>503</c>: neither is an answer from the server.
 	/// </remarks>
 	private static HttpStatusCode GetFailureStatusCode(Exception exception) => exception switch
 	{
@@ -275,6 +276,8 @@ public partial class RestClient(
 			or HttpRequestError.SecureConnectionError
 			or HttpRequestError.ProxyTunnelError } => HttpStatusCode.ServiceUnavailable,
 		HttpRequestException => HttpStatusCode.BadGateway,
+		Polly.Timeout.TimeoutRejectedException => HttpStatusCode.GatewayTimeout,
+		Polly.CircuitBreaker.BrokenCircuitException => HttpStatusCode.ServiceUnavailable,
 		_ => exception.GetHttpStatusCode()
 	};
 
