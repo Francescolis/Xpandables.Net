@@ -1,0 +1,183 @@
+﻿namespace Microsoft.Extensions.DependencyInjection
+{
+    public static class IValiadatorExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXCompositeValidator(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidator>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+            where TValidator :  class, System.ComponentModel.DataAnnotations.IValidator<TArgument> { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorFactory(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.ComponentModel.DataAnnotations.IValidatorFactory factory) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidatorFactory>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TValidatorFactory :  class, System.ComponentModel.DataAnnotations.IValidatorFactory { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorProvider(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.ComponentModel.DataAnnotations.IValidatorProvider provider) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidatorProvider<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TValidatorProvider>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TValidatorProvider :  class, System.ComponentModel.DataAnnotations.IValidatorProvider { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Dynamic code generation is required for this method.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Calls MakeGenericMethod which may require unreferenced code.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXValidators(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
+    }
+}
+namespace System.ComponentModel.DataAnnotations
+{
+    public sealed class CompositeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.Validator<TArgument>, System.ComponentModel.DataAnnotations.ICompositeValidator<TArgument>, System.ComponentModel.DataAnnotations.IValidator, System.ComponentModel.DataAnnotations.IValidator<TArgument>
+        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+    {
+        public CompositeValidator(System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.IValidator<TArgument>> validators, bool enableParallelValidation = false) { }
+        public override System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance) { }
+        public override System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public sealed class DefaultValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.Validator<TArgument>
+        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+    {
+        public DefaultValidator() { }
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with \'RequiresUnreferencedCodeAttribute\' require dynamic" +
+            " access otherwise can break functionality when trimming application code", Justification="TArgument is annotated DynamicallyAccessedMemberTypes.AllProperties, which preser" +
+            "ves the properties TryValidateObject reflects over.")]
+        public override System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance) { }
+    }
+    public interface ICompositeValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  in TArgument> : System.ComponentModel.DataAnnotations.IValidator, System.ComponentModel.DataAnnotations.IValidator<TArgument>
+        where in TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
+    public interface IRequiresValidation { }
+    public interface ISpecification<TSource>
+    {
+        System.Linq.Expressions.Expression<System.Func<TSource, bool>> Expression { get; }
+        bool IsSatisfiedBy(TSource source);
+    }
+    public interface IValidator
+    {
+        int Order { get; }
+        System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(object instance);
+        System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(object instance, System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IValidatorFactory
+    {
+        System.ComponentModel.DataAnnotations.IValidator? CreateValidator(System.Type type);
+        System.ComponentModel.DataAnnotations.IValidator<TArgument>? CreateValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>()
+            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation;
+    }
+    public interface IValidatorProvider
+    {
+        System.ComponentModel.DataAnnotations.IValidator? TryGetValidator(System.Type type);
+        System.ComponentModel.DataAnnotations.IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>()
+            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation;
+    }
+    public interface IValidatorResolver
+    {
+        System.Type TargetType { get; }
+        System.ComponentModel.DataAnnotations.IValidator? Resolve(System.IServiceProvider serviceProvider);
+    }
+    public interface IValidatorResolver<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.IValidatorResolver
+        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
+    public interface IValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  in TArgument> : System.ComponentModel.DataAnnotations.IValidator
+        where in TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+    {
+        System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance);
+        System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default);
+    }
+    public abstract class Specification : System.IEquatable<System.ComponentModel.DataAnnotations.Specification>
+    {
+        protected Specification() { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> All<TSource>(params System.ComponentModel.DataAnnotations.ISpecification<TSource>[] specifications) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> And<TSource>(System.ComponentModel.DataAnnotations.ISpecification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> AndAlso<TSource>(System.ComponentModel.DataAnnotations.ISpecification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Any<TSource>(params System.ComponentModel.DataAnnotations.ISpecification<TSource>[] specifications) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Contains<TSource>(System.Linq.Expressions.Expression<System.Func<TSource, string>> selector, string value, System.StringComparison comparisonType = 4) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> EndsWith<TSource>(System.Linq.Expressions.Expression<System.Func<TSource, string>> selector, string value, System.StringComparison comparisonType = 4) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Equal<TSource, TValue>(System.Linq.Expressions.Expression<System.Func<TSource, TValue>> selector, TValue value) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> False<TSource>() { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> FromExpression<TSource>(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> GreaterThan<TSource, TValue>(System.Linq.Expressions.Expression<System.Func<TSource, TValue>> selector, TValue value)
+            where TValue : System.IComparable<TValue> { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> IsNotNull<TSource, TValue>(System.Linq.Expressions.Expression<System.Func<TSource, TValue?>> selector)
+            where TValue :  class { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> IsNull<TSource, TValue>(System.Linq.Expressions.Expression<System.Func<TSource, TValue?>> selector)
+            where TValue :  class { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> LessThan<TSource, TValue>(System.Linq.Expressions.Expression<System.Func<TSource, TValue>> selector, TValue value)
+            where TValue : System.IComparable<TValue> { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Not<TSource>(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> NotEqual<TSource, TValue>(System.Linq.Expressions.Expression<System.Func<TSource, TValue>> selector, TValue value) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Or<TSource>(System.ComponentModel.DataAnnotations.ISpecification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse<TSource>(System.ComponentModel.DataAnnotations.ISpecification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> StartsWith<TSource>(System.Linq.Expressions.Expression<System.Func<TSource, string>> selector, string value, System.StringComparison comparisonType = 4) { }
+        public static System.Linq.Expressions.Expression<System.Func<TSource, bool>> ToExpression<TSource>(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> True<TSource>() { }
+    }
+    public static class SpecificationExtensions
+    {
+        public static bool All<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> AllOf<TSource>(this System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ISpecification<TSource>> specifications) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> And<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
+        public static bool Any<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> AnyOf<TSource>(this System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ISpecification<TSource>> specifications) { }
+        public static int Count<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource First<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource? FirstOrDefault<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Not<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Or<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
+        public static TSource Single<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource? SingleOrDefault<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> ToSpecification<TSource>(this System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public static System.Collections.Generic.IEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static System.Linq.IQueryable<TSource> Where<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+    }
+    public class Specification<TSource> : System.ComponentModel.DataAnnotations.Specification, System.ComponentModel.DataAnnotations.ISpecification<TSource>, System.IEquatable<System.ComponentModel.DataAnnotations.Specification<TSource>>
+    {
+        public Specification() { }
+        public Specification(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public Specification([System.ComponentModel.DataAnnotations.Required] System.ComponentModel.DataAnnotations.ISpecification<TSource> left, [System.ComponentModel.DataAnnotations.Required] System.ComponentModel.DataAnnotations.ISpecification<TSource> right, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.ExpressionType expressionType) { }
+        public Specification([System.ComponentModel.DataAnnotations.Required] System.ComponentModel.DataAnnotations.ISpecification<TSource> left, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.Expression<System.Func<TSource, bool>> right, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.ExpressionType expressionType) { }
+        public Specification([System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.Expression<System.Func<TSource, bool>> left, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.Expression<System.Func<TSource, bool>> right, [System.ComponentModel.DataAnnotations.Required] System.Linq.Expressions.ExpressionType expressionType) { }
+        public System.Linq.Expressions.Expression<System.Func<TSource, bool>> Expression { get; }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> And(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> And(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> AndAlso(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> AndAlso(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public override int GetHashCode() { }
+        public bool IsSatisfiedBy(TSource source) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> Not() { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> Or(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> Or(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse(System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public static System.Linq.Expressions.Expression<System.Func<TSource, bool>> op_Explicit(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
+        public static System.Func<TSource, bool> op_Implicit(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.Specification<TSource> op_Implicit(System.Func<TSource, bool> func) { }
+        public static System.ComponentModel.DataAnnotations.Specification<TSource> op_Implicit(System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> operator !(System.ComponentModel.DataAnnotations.Specification<TSource> specification) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> operator &(System.ComponentModel.DataAnnotations.Specification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> operator |(System.ComponentModel.DataAnnotations.Specification<TSource> left, System.ComponentModel.DataAnnotations.ISpecification<TSource> right) { }
+    }
+    public sealed class ValidatorFactory : System.ComponentModel.DataAnnotations.IValidatorFactory
+    {
+        public ValidatorFactory(System.IServiceProvider serviceProvider, System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.IValidatorResolver> validatorResolvers) { }
+        public System.ComponentModel.DataAnnotations.IValidator? CreateValidator(System.Type type) { }
+    }
+    public sealed class ValidatorProvider : System.ComponentModel.DataAnnotations.IValidatorProvider
+    {
+        public ValidatorProvider(System.ComponentModel.DataAnnotations.IValidatorFactory validatorFactory) { }
+        public System.ComponentModel.DataAnnotations.IValidator? TryGetValidator(System.Type type) { }
+        public System.ComponentModel.DataAnnotations.IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument>()
+            where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation { }
+    }
+    public sealed class ValidatorResolver<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.IValidatorResolver, System.ComponentModel.DataAnnotations.IValidatorResolver<TArgument>
+        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+    {
+        public ValidatorResolver() { }
+        public System.Type TargetType { get; }
+        public System.ComponentModel.DataAnnotations.IValidator? Resolve(System.IServiceProvider serviceProvider) { }
+    }
+    public abstract class Validator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)]  TArgument> : System.ComponentModel.DataAnnotations.IValidator, System.ComponentModel.DataAnnotations.IValidator<TArgument>
+        where TArgument :  class, System.ComponentModel.DataAnnotations.IRequiresValidation
+    {
+        protected Validator() { }
+        protected Validator(System.IServiceProvider serviceProvider) { }
+        public virtual int Order { get; }
+        protected System.IServiceProvider? ServiceProvider { get; set; }
+        public abstract System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult> Validate(TArgument instance);
+        public virtual System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyCollection<System.ComponentModel.DataAnnotations.ValidationResult>> ValidateAsync(TArgument instance, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+}
+// Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):
