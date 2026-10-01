@@ -7,13 +7,15 @@
 
 **ASP.NET Core integration layer — middleware, filters, pipeline behaviors, routing abstractions, and DI extensions for the Xpandables ecosystem**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Result Middleware](#-result-middleware) • [Minimal API Routing](#-minimal-api-routing) • [Event Context Middleware](#-event-context-middleware) • [MVC Integration](#-mvc-integration) • [Pipeline Behaviors](#-pipeline-behaviors) • [DI Registration](#-di-registration)
+[Getting Started](#-getting-started) • [Native AOT](#-native-aot) • [Result Middleware](#-result-middleware) • [Endpoint Validation](#%EF%B8%8F-endpoint-validation) • [Minimal API Routing](#%EF%B8%8F-minimal-api-routing) • [Event Context Middleware](#-event-context-middleware) • [Pipeline Behaviors](#-pipeline-behaviors) • [IUseService](#-iuseservice) • [DI Methods](#-all-di-methods)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.AspNetCore.Net** bridges the Xpandables ecosystem (Result pattern, Event sourcing, Handlers) into ASP.NET Core minimal APIs and MVC. Provides `ResultMiddleware` for standardized problem-details error handling, `ResultEndpointFilter` for endpoint result processing, `EventContextMiddleware` for W3C trace context propagation, `IMinimalEndpointRoute` for self-registering route modules, `IUseService` for application startup hooks, and MVC filters (`ControllerResultFilter`, `ControllerResultValidationFilterAttribute`).
+**Xpandables.AspNetCore.Net** bridges the Xpandables ecosystem (Result pattern, event sourcing, handlers) into ASP.NET Core minimal APIs: `ResultMiddleware` and `ResultEndpointFilter` turn results and exceptions into responses and problem details, `ResultEndpointValidationFilter` validates `IRequiresValidation` arguments, `EventContextMiddleware` propagates correlation, `IMinimalEndpointRoute` groups routes in modules, `IUseService` runs startup hooks, and the validation, unit-of-work and authorization pieces plug into the Xpandables.Handlers pipeline.
+
+The package is Native AOT compatible: its registrations are generated (Xpandables.Generators flows with it) and nothing in it uses reflection. MVC support lives in [Xpandables.AspNetCore.Mvc](../AspNetCore.Mvc/README.md), which is not Native AOT compatible (ASP.NET Core MVC is not).
 
 ---
 
@@ -23,67 +25,121 @@
 dotnet add package Xpandables.AspNetCore.Net
 ```
 
+Xpandables.Generators comes with the package: no separate install.
+
+```csharp
+var builder = WebApplication.CreateSlimBuilder(args);
+
+builder.Services
+    .AddXJsonSerializerOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default))
+    .AddXResultMiddleware()
+    .AddXResultProblemDetails()
+    .AddXResultEndpointValidator()
+    .AddXValidator<CreateOrder, CreateOrderValidator>()
+    .AddXMinimalEndpointRoutesGenerated()   // generated: every IMinimalEndpointRoute of the application
+    .AddXServicesGenerated();               // generated: every IAddService
+
+var app = builder.Build();
+
+app.UseXResultMiddleware();
+app.UseXServicesGenerated();                // generated: every IUseService, in ascending Order
+app.UseXMinimalEndpointRoutes();
+
+app.Run();
+```
+
+---
+
+## ⚡ Native AOT
+
+- **Registrations are generated.** `AddXMinimalEndpointRoutesGenerated()`, `AddXServicesGenerated()`,
+  `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers(behaviors)` are emitted in
+  your application by Xpandables.Generators; nothing is discovered by scanning assemblies.
+- **JSON metadata.** `AddXJsonSerializerOptions` adds the library's own source-generated metadata
+  (`ResultJsonContext`, `ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options and registers them
+  as `JsonSerializerOptions` and `IJsonSerializerContext`. Add your own context for your payloads, including every
+  `Result<T>` an endpoint returns: the Request Delegate Generator asks for that metadata when it builds the endpoint.
+
+  ```csharp
+  [JsonSerializable(typeof(CreateOrder))]
+  [JsonSerializable(typeof(Order))]
+  [JsonSerializable(typeof(Result<Order>))]
+  internal sealed partial class AppJsonContext : JsonSerializerContext;
+  ```
+
+  System.Text.Json reads `DateOnly` and `TimeOnly` natively: no converter to add.
+- **Validators are registered explicitly** with `AddXValidator<TArgument, TValidator>()` (Xpandables.Validations).
+
 ---
 
 ## ✅ Result Middleware
 
 ```csharp
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
-
-var builder = WebApplication.CreateBuilder(args);
-
-// Register
 builder.Services.AddXResultMiddleware();
 builder.Services.AddXResultProblemDetails();
 
-var app = builder.Build();
-
 app.UseXResultMiddleware();
 
-// Results are automatically converted to Problem Details responses
-app.MapPost("/api/orders", async (CreateOrderRequest request) =>
-{
-    return Result.Created(order).WithLocation($"/api/orders/{order.Id}");
-});
-
-app.Run();
+app.MapPost("/api/orders", (CreateOrder request) =>
+    Result.Created(order).WithLocation($"/api/orders/{order.Id}"))
+   .WithXResultSupport();
 ```
+
+A failure is written the same way from the middleware, the endpoint filter and the validator:
+
+1. the registered `IResultHeaderWriter` (or the default `ResultHeaderWriter`) writes the status and the result's headers;
+2. `IProblemDetailsService.TryWriteAsync` writes the problem details (`AddXResultProblemDetails()` registers one that
+   fills them from the result: `HttpValidationProblemDetails` with the member errors for a 4xx);
+3. when no writer accepts the request, `TypedResults.Problem` writes them as `application/problem+json`.
+
+An exception caught by `ResultMiddleware` becomes a result with the mapped status (403 for
+`UnauthorizedAccessException`, 499 for a cancelled request…); its message reaches the problem title only when
+`IWebHostEnvironment.IsDevelopment()`.
 
 ### Result Endpoint Filter
 
-```csharp
-// Automatically converts Result<T> to IResult:
-// - IsSuccess → 200/201/204 with value
-// - IsFailure → Problem Details with status code
-
-builder.Services.AddXResultMiddleware();
-
-app.MapPost("/api/orders", handler)
-   .WithXResultSupport(); // adds ResultEndpointFilter
-```
+`WithXResultSupport()` adds `ResultEndpointFilter`: a successful `Result` is written with its status, headers and value;
+a failure as above. A content type is set only for a success with a value, and only the one the endpoint declares for
+that status (`Produces…`); otherwise the framework default applies.
 
 ### Result Header Writer
 
 ```csharp
-// Writes Result headers (Location, custom headers) to HTTP response
-builder.Services.AddXResultHeaderWriter();
-
-app.MapPost("/api/orders", async (CreateOrderRequest request) =>
-{
-    return Result.Created(order)
-        .WithLocation($"/api/orders/{order.Id}")
-        .WithHeader("X-Correlation-Id", correlationId);
-}).WithXResultSupport();
+builder.Services.AddXResultHeaderWriter();                     // TryAdd: keeps one registered earlier
+builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // replaces it
 ```
 
 ### Result to Problem Details
 
 ```csharp
-// Convert any Result to RFC 9457 Problem Details
 ProblemDetails problem = result.ToProblemDetails(httpContext);
-IActionResult actionResult = result.ToActionResult(); // for MVC
 ```
+
+---
+
+## 🛡️ Endpoint Validation
+
+```csharp
+public sealed record CreateOrder(string Name) : IRequiresValidation;
+
+public sealed class CreateOrderValidator : Validator<CreateOrder>
+{
+    public override IReadOnlyCollection<ValidationResult> Validate(CreateOrder instance) =>
+        string.IsNullOrEmpty(instance.Name) ? [new ValidationResult("Name is required.", ["Name"])] : [];
+}
+
+builder.Services.AddXResultEndpointValidator();   // TryAdd: keeps a validator or provider registered earlier
+builder.Services.AddXValidator<CreateOrder, CreateOrderValidator>();
+
+app.MapPost("/api/orders", (CreateOrder request) => Result.Created(request))
+   .WithXValidationSupport()
+   .WithXResultSupport();
+```
+
+`ResultEndpointValidator` validates each `IRequiresValidation` argument before the endpoint runs. A failure — with or
+without member errors, or a `ResultException` with its own status — stops the endpoint and is written as problem
+details (400 with the member errors by default), whatever the order of the filters. An `IRequiresValidation` argument
+without a registered validator throws `InvalidOperationException` naming the `AddXValidator<…>` call to add.
 
 ---
 
@@ -94,28 +150,22 @@ IActionResult actionResult = result.ToActionResult(); // for MVC
 ```csharp
 using Microsoft.AspNetCore.Routing;
 
-public sealed class OrderEndpoints : MinimalEndpointRoute
+public sealed class OrderEndpoints(IOrderRepository repository) : MinimalEndpointRoute
 {
     public override void AddRoutes(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/orders/{id}", GetOrderAsync);
-        app.MapPost("/api/orders", CreateOrderAsync);
+        app.MapGet("/api/orders/{id}", (Guid id, CancellationToken ct) => repository.GetByIdAsync(id, ct))
+           .WithXResultSupport();
     }
-
-    public override void AddServices(IServiceCollection services)
-    {
-        services.AddScoped<IOrderRepository, OrderRepository>();
-    }
-
-    private async Task<Order> GetOrderAsync(Guid id, IOrderRepository repo, CancellationToken ct)
-        => await repo.GetByIdAsync(id, ct);
 }
 
 // Program.cs
-builder.Services.AddXMinimalEndpointRoutes(typeof(OrderEndpoints).Assembly);
+builder.Services.AddXMinimalEndpointRoutesGenerated(); // generated; constructor injection supported
 var app = builder.Build();
-app.UseXMinimalEndpointRoutes();
+app.UseXMinimalEndpointRoutes();                       // maps every registered route
 ```
+
+A route that needs services or startup work also implements `IAddService` / `IUseService`.
 
 ### Produces Annotations
 
@@ -133,9 +183,6 @@ app.MapGet("/api/users/{id}", handler)
 ## 🌐 Event Context Middleware
 
 ```csharp
-using Microsoft.AspNetCore.Builder;
-using Microsoft.Extensions.DependencyInjection;
-
 // Register with W3C trace context support (traceparent header)
 builder.Services.AddXEventContextMiddleware();
 builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
@@ -160,63 +207,35 @@ app.MapPost("/api/orders", async (IEventContextAccessor context) =>
 
 ---
 
-## 🎬 MVC Integration
-
-```csharp
-// Register MVC result support
-builder.Services.AddXControllerResultMvcOptions();
-
-// Auto-converts Result<T> to IActionResult in MVC controllers
-public sealed class OrdersController : ControllerBase
-{
-    [HttpPost]
-    public async Task<Result<Order>> Create(CreateOrderRequest request)
-    {
-        var order = await _service.CreateOrderAsync(request);
-        return Result.Created(order).WithLocation($"/api/orders/{order.Id}");
-    }
-    // ControllerResultFilter automatically converts to IActionResult
-}
-```
-
-### Validation Filter
-
-```csharp
-[ControllerResultValidationFilter]
-public sealed class OrdersController : ControllerBase
-{
-    // Automatically validates IRequiresValidation requests before action execution
-}
-```
-
----
-
 ## 🔗 Pipeline Behaviors
 
-### Validation Behavior
+The generated handler registration closes the behaviors for each request that asks for them:
 
 ```csharp
-using System.Handlers;
-
-// Validates requests that implement IRequiresValidation before handler execution
-builder.Services.AddScoped<IPipelineBehavior<CreateOrderCommand, Result>, ValidationBehavior<CreateOrderCommand, Result>>();
+builder.Services.AddXMyAppHandlers(
+    HandlerBehaviors.Validation        // ValidationBehavior for each request implementing IRequiresValidation
+    | HandlerBehaviors.DataUnitOfWork  // DataUnitOfWorkBehavior for each request implementing IRequiresDataUnitOfWork
+    | HandlerBehaviors.Authorization);
 ```
 
-### Data Unit of Work Behavior
+The two flags take effect when the application references Xpandables.AspNetCore.Net, for requests with a response
+(`IRequest<TResponse>`) of a reference type. The closed registrations can also be called directly:
+`AddXValidationBehavior<TRequest, TResponse>()`, `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()`.
 
-```csharp
-// Wraps handler execution in a database transaction
-builder.Services.AddScoped<IPipelineBehavior<CreateOrderCommand, Result>, DataUnitOfWorkBehavior<CreateOrderCommand, Result>>();
-```
+- **Validation**: validates the request with its composite validator; a failure is returned without running the handler.
+- **Data unit of work**: runs the handler in a transaction; a failed `Result` is not committed (the transaction is
+  disposed, which rolls it back), a commit failure surfaces as is. Nested units join the active transaction.
+- **Authorization** (Xpandables.Handlers): `AddXHttpContextPrincipalAccessor()` gives it the request's
+  `HttpContext.User`, and `AddXAuthorizationPolicyEvaluator()` evaluates a request's `PolicyName` with
+  `IAuthorizationService`.
 
 ---
 
-## 🧩 IUseService / IUseServiceExport
+## 🧩 IUseService
 
 ```csharp
 using Microsoft.AspNetCore.Builder;
 
-// Self-registering application startup hooks
 public sealed class SeedDataService : UseService
 {
     public override int Order => 100;
@@ -227,11 +246,8 @@ public sealed class SeedDataService : UseService
     }
 }
 
-// Program.cs — discovers and runs all IUseService implementations
-app.UseXServices(typeof(SeedDataService).Assembly);
-
-// Or use MEF-based export discovery
-app.UseXServiceExports();
+// Program.cs — generated: runs every IUseService of the application in ascending Order
+await app.UseXServicesGeneratedAsync();
 ```
 
 ---
@@ -240,21 +256,25 @@ app.UseXServiceExports();
 
 | Method | Description |
 |--------|-------------|
-| `AddXJsonSerializerOptions()` | Configure JSON serialization options |
-| `AddXMinimalEndpointRoutes(assemblies)` | Discover and register `IMinimalEndpointRoute` implementations |
-| `AddXResultMiddleware()` | Register Result middleware for problem-details handling |
-| `AddXResultProblemDetails()` | Register custom `IProblemDetailsService` |
-| `AddXResultHeaderWriter()` | Register header writer for Result headers |
-| `AddXResultEndpointValidator()` | Register endpoint argument validator |
-| `AddXControllerResultMvcOptions()` | Register MVC result conversion options |
-| `AddXEventContextMiddleware()` | Register W3C trace context middleware |
-| `WithXResultSupport()` | Add Result endpoint filter to route handler |
-| `WithXValidationSupport()` | Add validation endpoint filter |
-| `UseXResultMiddleware()` | Enable Result middleware in pipeline |
-| `UseXEventContextMiddleware()` | Enable event context middleware |
-| `UseXMinimalEndpointRoutes()` | Enable modular endpoint routes |
-| `UseXServices(assemblies)` | Run `IUseService` implementations |
-| `UseXServiceExports()` | Run MEF-exported `IUseServiceExport` implementations |
+| `AddXJsonSerializerOptions(configure)` | Library JSON metadata, then yours; registers `JsonSerializerOptions` and `IJsonSerializerContext` |
+| `AddXMinimalEndpointRoutesGenerated()` | (generated) Registers the application's `IMinimalEndpointRoute` implementations |
+| `AddXServicesGenerated()` | (generated) Runs the application's `IAddService` implementations |
+| `AddXResultMiddleware()` | Registers `ResultMiddleware` |
+| `AddXResultProblemDetails()` | Registers the result-aware `IProblemDetailsService` |
+| `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | Header writer (TryAdd / replace) |
+| `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | Endpoint argument validator, with its provider and factory (TryAdd / replace) |
+| `AddXValidationBehavior<TRequest, TResponse>()` | Closed validation behavior |
+| `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()` | Closed unit-of-work behavior |
+| `AddXHttpContextPrincipalAccessor()` | `IPipelinePrincipalAccessor` over `HttpContext.User` |
+| `AddXAuthorizationPolicyEvaluator()` | `IPipelinePolicyEvaluator` over `IAuthorizationService` |
+| `AddXEventContextMiddleware()` | Registers the event context middleware |
+| `AddXLazyResolved()` | Registers `Lazy<T>` resolution |
+| `WithXResultSupport()` | Adds `ResultEndpointFilter` to an endpoint |
+| `WithXValidationSupport()` | Adds `ResultEndpointValidationFilter` to an endpoint |
+| `UseXResultMiddleware()` | Adds `ResultMiddleware` to the pipeline |
+| `UseXEventContextMiddleware()` | Adds the event context middleware |
+| `UseXMinimalEndpointRoutes()` | Maps the registered routes |
+| `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` | (generated) Runs the application's `IUseService` implementations |
 | `Produces200OK<T>()`, `Produces400BadRequest()`, etc. | OpenAPI metadata annotations |
 
 ---
@@ -266,11 +286,9 @@ app.UseXServiceExports();
 | `Microsoft.AspNetCore` | `EventContextMiddleware`, `EventContextOptions` |
 | `Microsoft.AspNetCore.Http` | `ResultMiddleware`, `ResultEndpointFilter`, `ResultEndpointValidationFilter`, `ResultHeaderWriter`, `ResultEndpointValidator`, `ResultProblemDetailsService`, `ResultExtensions`, `HttpContextExtensions`, `IResultHeaderWriter`, `IResultEndpointValidator` |
 | `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
-| `Microsoft.AspNetCore.Mvc` | `ControllerResultMvcOptions` |
-| `Microsoft.AspNetCore.Mvc.Filters` | `ControllerResultFilter`, `ControllerResultValidationFilterAttribute` |
-| `Microsoft.AspNetCore.Builder` | `IUseService`, `IUseServiceExport`, `UseService`, `UseServiceExport` |
-| `System.Handlers` | `ValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest, TResponse>` |
-| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
+| `Microsoft.AspNetCore.Builder` | `IUseService`, `UseService` |
+| `System.Handlers` | `ValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
+| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
 
 ---
 
@@ -284,6 +302,6 @@ Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
 
 **Built with ❤️ using .NET 10**
 
-[⬆ back to top](#-xpandablesnet)
+[⬆ back to top](#-aspnetcorenet)
 
 </div>

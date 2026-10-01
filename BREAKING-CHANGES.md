@@ -1142,6 +1142,61 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 
 **Migration.** See MIGRATION.
 
+### Native AOT by generation; archived fixes (Xpandables.AspNetCore.Net, A1)
+
+- Version 10.0.15 → 10.1.0. Xpandables.AspNetCore.Net depends on Xpandables.Generators and flows it (analyzer in every
+  project that references the package). No member is annotated `RequiresUnreferencedCode` / `RequiresDynamicCode` any
+  more, and none uses reflection.
+- Removed, MEF: `UseXServiceExports()`, `UseXServiceExports(Action<ExportOptions>)`,
+  `UseXServiceExportsAsync(CancellationToken)`, `UseXServiceExportsAsync(Action<ExportOptions>, CancellationToken)`,
+  `IUseServiceExport`, `UseServiceExport`. Replacement: implement `IUseService` (or derive from `UseService`) and call
+  the generated `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()`.
+- Removed, assembly scanning: `UseXServices(params IEnumerable<Assembly>)` (replacement: `UseXServicesGenerated()`) and
+  `AddXMinimalEndpointRoutes(params Assembly[])` (replacement: the generated `AddXMinimalEndpointRoutesGenerated()`,
+  which registers each `IMinimalEndpointRoute` of the application with constructor injection).
+- `IMinimalEndpointRoute` keeps `AddRoutes(IEndpointRouteBuilder)` only: `AddServices(IServiceCollection)`,
+  `AddServices(IServiceCollection, IConfiguration)` and `UseServices(WebApplication)` are removed from the interface and
+  from `MinimalEndpointRoute` (they were never called). A route that needs them implements `IAddService` /
+  `IUseService`.
+- Removed: `HttpContext.GetJsonSerializerOptionsOrDefault()` and `GetMvcJsonSerializerOptionsOrDefault()` (they fell
+  back to the reflection-based `JsonSerializerOptions.Default`). Replacement: `GetJsonSerializerOptions()` (and
+  `GetMvcJsonSerializerOptions()` in Xpandables.AspNetCore.Mvc).
+- `AddXJsonSerializerOptions` adds `ResultJsonContext`, `ElementCollectionContext` and `ElementEntryContext` to the HTTP
+  JSON options before applying `configureOptions`, and registers `IJsonSerializerContext` (a
+  `DefaultJsonSerializerContext` over those options) besides `JsonSerializerOptions`. Both are TryAdd.
+- `AddXResultHeaderWriter()` and `AddXResultEndpointValidator()` register only what is not registered yet (TryAdd);
+  `AddXResultHeaderWriter<T>()` and `AddXResultEndpointValidator<T>()` replace.
+- Failures are written by one path (middleware, endpoint filter and validator alike): the `IResultHeaderWriter` (a
+  default `ResultHeaderWriter` when none is registered), then `IProblemDetailsService.TryWriteAsync`, then
+  `TypedResults.Problem` as `application/problem+json` when no writer accepts the request. A 4xx is written as
+  `HttpValidationProblemDetails` built from the result's errors (no `ModelStateDictionary`), which also works under
+  Native AOT.
+- `ResultEndpointValidator` returns a complete response for a failure (it returned a `Result`, which the result filter
+  had to be outside of to see): the outcome no longer depends on the filter order. A failure without member errors stops
+  the endpoint, and a `ResultException` keeps its status. An `IRequiresValidation` argument without a validator throws
+  `InvalidOperationException` (it was skipped, so the endpoint ran unvalidated).
+- Content types: `ResultHeaderWriter` sets one only for a success with a value, and only the one the endpoint declares
+  for that status (it set `application/json; charset=utf-8` on every response without one, failures and empty bodies
+  included). `HttpContext.GetContentType()` returns the type declared for the current status, or null (it returned the
+  first declared type, whatever its status). `GetEncoding()` accepts a missing or invalid content type.
+- `ResultMiddleware` puts the exception message in the problem title only in Development
+  (`IWebHostEnvironment.IsDevelopment()`).
+- `DataUnitOfWorkBehavior` does not commit a failed `Result`: the transaction is disposed, which rolls it back. A
+  commit failure surfaces as is (the rollback in the `catch` could replace it).
+- MVC support moves to Xpandables.AspNetCore.Mvc (see the next entry); Xpandables.AspNetCore.Net no longer depends on
+  ASP.NET Core MVC.
+
+### MVC support moves to a new package (Xpandables.AspNetCore.Mvc (new))
+
+- `ControllerResultMvcOptions`, `ControllerResultFilter`, `ControllerResultValidationFilterAttribute`,
+  `AddXControllerResultMvcOptions()`, `Result.ToActionResult()`, `ModelStateDictionary.ToResult()`,
+  `Result.ToModelStateDictionary()` and `HttpContext.GetMvcJsonSerializerOptions()` move from
+  Xpandables.AspNetCore.Net to the new package Xpandables.AspNetCore.Mvc. Namespaces are unchanged: add the package.
+  The package is not Native AOT compatible (ASP.NET Core MVC is not).
+- `ControllerResultMvcOptions` no longer sets `EnableEndpointRouting = false`.
+- `ControllerResultFilter` writes a failure as an `ObjectResult` holding the problem details, with the result's status
+  (`application/problem+json`), and a success without a value as a `StatusCodeResult` (a 204 has no body).
+
 ### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
 
 - SQL Server table-valued parameters need `DataSqlBuilderOptions.ConfigureTableValuedParameter` (or

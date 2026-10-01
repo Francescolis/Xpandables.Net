@@ -5,6 +5,10 @@ ASP.NET Core MVC integration of the Xpandables results, split from Xpandables.As
 **Not Native AOT compatible**: ASP.NET Core MVC is not supported with Native AOT. Minimal APIs with
 Xpandables.AspNetCore.Net are.
 
+```bash
+dotnet add package Xpandables.AspNetCore.Mvc
+```
+
 ```csharp
 builder.Services.AddControllers();
 builder.Services.AddXControllerResultMvcOptions();

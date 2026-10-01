@@ -129,6 +129,39 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.AspNetCore.Net — A1
+
+- **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators; no reflection and no
+  `Requires*` annotation left; AotProbe has an `aspnetcore` stage and a Native AOT web probe publishes with 0 warnings.
+- **Added** (Xpandables.Generators) `AddXMinimalEndpointRoutesGenerated()`: the application's `IMinimalEndpointRoute`
+  implementations, with constructor injection.
+- **Added** `HandlerBehaviors.Validation` and `HandlerBehaviors.DataUnitOfWork` (Xpandables.Handlers): the generated
+  `AddX{Assembly}Handlers` closes `ValidationBehavior` and `DataUnitOfWorkBehavior` for the requests that implement
+  `IRequiresValidation` / `IRequiresDataUnitOfWork`; `AddXValidationBehavior<TRequest, TResponse>()` and
+  `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()`.
+- **Added** `HttpContextPrincipalAccessor` and `AuthorizationServicePolicyEvaluator`, with
+  `AddXHttpContextPrincipalAccessor()` and `AddXAuthorizationPolicyEvaluator()`, for the Xpandables.Handlers
+  authorization behavior.
+- **Added** (Xpandables.Validations) `AddXValidator<TArgument, TValidator>()`: a validator the endpoint validator finds by
+  type, without the assembly-scanning `AddXValidators`.
+- **Changed** `AddXJsonSerializerOptions` adds the library's JSON metadata and registers `IJsonSerializerContext`;
+  `AddXResultHeaderWriter()` and `AddXResultEndpointValidator()` keep earlier registrations.
+- **Fixed** (archived work ported) one failure writer for the middleware, the filter and the validator; the validator's
+  outcome independent of filter order, a failure without member errors stopping the endpoint, a missing validator
+  failing loudly; validation problem details without MVC (4xx under Native AOT); declared content types only; exception
+  messages in Development only; a failed `Result` rolled back by the unit of work, a commit failure kept.
+- **Removed** MEF exports (`UseXServiceExports*`, `IUseServiceExport`, `UseServiceExport`), assembly scanning
+  (`UseXServices(assemblies)`, `AddXMinimalEndpointRoutes(assemblies)`), `IMinimalEndpointRoute.AddServices` /
+  `UseServices`, `Get…JsonSerializerOptionsOrDefault`.
+- **Changed** CI: the AOT gate fails on every trim (IL2xxx), AOT (IL3xxx) and Xpandables generator warning.
+
+### Xpandables.AspNetCore.Mvc (new)
+
+- **Added** the package: the MVC integration moved out of Xpandables.AspNetCore.Net (same namespaces), not Native AOT
+  compatible.
+- **Fixed** (archived work ported) endpoint routing left on; a failure written as problem details with its status; a
+  success without a value written as its status alone; no header writer cached per filter instance.
+
 ### Xpandables.Rests — R2
 
 - **Fixed** paged JSON (Xpandables.AsyncPaged): one parser reads the items and the pagination (archive 99f1a3e3), so asking for the pagination first or mid-enumeration no longer loses items; a root array needs `topLevelValues`.

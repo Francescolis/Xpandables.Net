@@ -303,6 +303,29 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | Testing one value of a list response header (`headers.GetStringValues("Vary").Contains("Origin")`) | Split the received value: `ToElementCollection()` keeps each header line as received |
 | An enum value in a PATCH operation | Register the enum in your `JsonSerializerContext` (its naming policy applies) |
 
+## Migrating to Xpandables.AspNetCore.Net 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| `app.UseXServices(assemblies)` | `app.UseXServicesGenerated()` (or `await app.UseXServicesGeneratedAsync()`), generated in the application |
+| `app.UseXServiceExports()` / `UseXServiceExportsAsync(…)`, `IUseServiceExport`, `UseServiceExport` | Implement `IUseService` (or derive from `UseService`) and call `app.UseXServicesGenerated()` |
+| `services.AddXMinimalEndpointRoutes(assemblies)` | `services.AddXMinimalEndpointRoutesGenerated()`; keep `app.UseXMinimalEndpointRoutes()` |
+| `AddServices(…)` / `UseServices(…)` overrides in an `IMinimalEndpointRoute` | Inject the route's dependencies through its constructor; registrations go to an `IAddService`, startup work to an `IUseService` |
+| `HttpContext.GetJsonSerializerOptionsOrDefault()` | `GetJsonSerializerOptions()`, with `AddXJsonSerializerOptions(…)` registered |
+| A `Result<MyType>` endpoint under Native AOT failing with "JsonTypeInfo metadata for type … was not provided" | Add `[JsonSerializable(typeof(Result<MyType>))]` to your context, inserted by `AddXJsonSerializerOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default))` |
+| `services.AddScoped<IValidator<T>, TValidator>()` for an endpoint argument (never found by the endpoint validator) | `services.AddXValidator<T, TValidator>()` |
+| An `IRequiresValidation` endpoint argument without a validator (ran unvalidated) | Register its validator: the endpoint now throws `InvalidOperationException` |
+| `services.AddScoped<IPipelineBehavior<TRequest, TResponse>, ValidationBehavior<TRequest, TResponse>>()` (and `DataUnitOfWorkBehavior`) | `AddX{Assembly}Handlers(HandlerBehaviors.Validation \| HandlerBehaviors.DataUnitOfWork)`, or `AddXValidationBehavior<TRequest, TResponse>()` / `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()` |
+| An authorization behavior with no `IPipelinePrincipalAccessor` / `IPipelinePolicyEvaluator` | `services.AddXHttpContextPrincipalAccessor().AddXAuthorizationPolicyEvaluator()` |
+| A custom header writer or validator registered before `AddXResultHeaderWriter()` / `AddXResultEndpointValidator()` and expected to be replaced | Call the generic overload (`AddXResultHeaderWriter<T>()`, `AddXResultEndpointValidator<T>()`), which replaces |
+| A success response expected to carry `application/json` without declaring it | Declare it (`Produces200OK<T>()`, `.Produces<T>(contentType: …)`), or let the framework default apply |
+| `HttpContext.GetContentType()` expected to return the first declared content type whatever the status | Declare the content type for each status; otherwise it returns null (`GetContentType(defaultContentType)` supplies a fallback) |
+| Problem titles carrying the exception message outside Development | Expect the generic title; the message is shown in Development only |
+| A handler returning a failed `Result` inside `DataUnitOfWorkBehavior` whose changes were committed | Nothing to do: they are rolled back now; return a success to commit |
+| `using Microsoft.AspNetCore.Mvc…` with `AddXControllerResultMvcOptions()`, `ControllerResultFilter`, `ControllerResultValidationFilterAttribute`, `ToActionResult()`, `ToModelStateDictionary()`, `ModelStateDictionary.ToResult()`, `GetMvcJsonSerializerOptions()` | `dotnet add package Xpandables.AspNetCore.Mvc`; namespaces are unchanged |
+| An MVC app relying on `ControllerResultMvcOptions` turning endpoint routing off | Set `options.EnableEndpointRouting = false` yourself if you need it |
+| `DateOnlyJsonConverter` / `TimeOnlyJsonConverter` added to the HTTP JSON options (old README sample) | Delete them: System.Text.Json reads `DateOnly` and `TimeOnly` natively |
+
 ## Migrating to Xpandables.Data 10.1.0
 
 | Changed | Do instead |
