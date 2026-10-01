@@ -1,6 +1,7 @@
 ﻿namespace AspNetCore.Net.Tests;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Results;
 
@@ -77,6 +78,57 @@ public sealed class ResultHeaderWriterTests
         await sut.WriteAsync(context, result);
 
         Assert.Equal("https://example.com/resource", context.Response.Headers.Location);
+    }
+
+    [Theory] // A2: Kestrel throws on a non-ASCII or control character, turning a handled result into a 500
+    [InlineData("café", false)]
+    [InlineData("a\u0001b", false)]
+    [InlineData("a\tb", true)]
+    [InlineData("plain value", true)]
+    public async Task WriteAsync_HeaderValue_IsWrittenOnlyWhenVisibleAscii(string value, bool written)
+    {
+        var context = new DefaultHttpContext();
+
+        await new ResultHeaderWriter().WriteAsync(context, Result.Success().WithHeader("X-Name", value));
+
+        Assert.Equal(written, context.Response.Headers.ContainsKey("X-Name"));
+    }
+
+    [Theory] // A2: Uri.ToString() is unescaped (the kind is explicit: on Unix "/x" with RelativeOrAbsolute is a file URI)
+    [InlineData("https://exämple.com/commandes/é?q=ü", UriKind.Absolute, "https://xn--exmple-cua.com/commandes/%C3%A9?q=%C3%BC")]
+    [InlineData("/commandes/é", UriKind.Relative, "/commandes/%C3%A9")]
+    [InlineData("/a b", UriKind.Relative, "/a%20b")]
+    public async Task WriteAsync_NonAsciiLocation_IsEscaped(string location, UriKind kind, string expected)
+    {
+        var context = new DefaultHttpContext();
+
+        await new ResultHeaderWriter().WriteAsync(context, Result.Success().WithLocation(new Uri(location, kind)));
+
+        Assert.Equal(expected, context.Response.Headers.Location);
+    }
+
+    [Fact] // A2 review focus: an escaped relative location is not escaped again
+    public async Task WriteAsync_EscapedRelativeLocation_IsWrittenAsIs()
+    {
+        var context = new DefaultHttpContext();
+
+        await new ResultHeaderWriter().WriteAsync(context, Result.Success().WithLocation(new Uri("/a%20b?x=1", UriKind.Relative)));
+
+        Assert.Equal("/a%20b?x=1", context.Response.Headers.Location);
+    }
+
+    [Fact] // A2 (owner ruling): the challenge is the authentication handler's; the library echoed the request Host as realm
+    public async Task WriteAsync_Unauthorized_WritesNoChallenge()
+    {
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().AddAuthentication().AddCookie().Services.BuildServiceProvider()
+        };
+        context.Request.Host = new HostString("attacker.example");
+
+        await new ResultHeaderWriter().WriteAsync(context, Result.Failure(HttpStatusCode.Unauthorized));
+
+        Assert.Equal(0, context.Response.Headers.WWWAuthenticate.Count);
     }
 
     [Fact]

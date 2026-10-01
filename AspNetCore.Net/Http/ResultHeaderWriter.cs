@@ -15,11 +15,11 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Globalization;
 using System.Net;
 using System.Results;
+using System.Text;
 
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 
@@ -28,13 +28,13 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides functionality to write HTTP response headers for a result in an ASP.NET Core context.
 /// </summary>
-/// <remarks>This class sets the response content type, appends custom headers, and handles authentication-related
-/// headers when the result indicates an unauthorized status. It is typically used to format the HTTP response
-/// for GraphQL or similar APIs based on the result.</remarks>
+/// <remarks>Writes the status, the content type of a success with a body, the location and the result's headers;
+/// header values that are not visible ASCII are dropped. It writes no authentication challenge: that is the
+/// authentication handler's (a 401 from a result carries none).</remarks>
 public sealed class ResultHeaderWriter : IResultHeaderWriter
 {
 	/// <inheritdoc/>
-	public async Task WriteAsync(HttpContext context, Result result)
+	public Task WriteAsync(HttpContext context, Result result)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(result);
@@ -46,7 +46,7 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		// the MVC result pipeline, where a filter may run after the body has begun.
 		if (context.Response.HasStarted)
 		{
-			return;
+			return Task.CompletedTask;
 		}
 
 		context.Response.StatusCode = (int)info.StatusCode;
@@ -68,15 +68,14 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 
 		if (info.Location is not null)
 		{
-			context.Response.Headers.Location =
-				new StringValues(info.Location.ToString());
+			context.Response.Headers.Location = ToHeaderValue(info.Location);
 		}
 
 		foreach (ElementEntry header in info.Headers)
 		{
 			// Result.Headers is application-supplied and may carry values derived from user input.
-			// A name or value containing CR/LF would split the response (header injection), so
-			// anything malformed is dropped rather than written.
+			// A name or value containing CR/LF would split the response (header injection), and a value
+			// outside visible ASCII makes Kestrel throw, so anything malformed is dropped rather than written.
 			if (!IsValidHeaderName(header.Key) || !header.Values.All(IsValidHeaderValue))
 			{
 				continue;
@@ -87,42 +86,7 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 				new StringValues([.. header.Values]));
 		}
 
-		if (info.StatusCode == HttpStatusCode.Unauthorized)
-		{
-			if (context.RequestServices.GetService<IAuthenticationSchemeProvider>()
-				is { } schemeProvider)
-			{
-				IEnumerable<AuthenticationScheme> requestSchemes =
-					await schemeProvider
-						.GetRequestHandlerSchemesAsync()
-						.ConfigureAwait(false);
-
-				AuthenticationScheme? defaultScheme =
-					await schemeProvider
-						.GetDefaultAuthenticateSchemeAsync()
-						.ConfigureAwait(false);
-
-				IEnumerable<AuthenticationScheme> allSchemes =
-					await schemeProvider
-						.GetAllSchemesAsync()
-						.ConfigureAwait(false);
-
-				AuthenticationScheme? scheme =
-					 requestSchemes.FirstOrDefault()
-						 ?? defaultScheme
-						 ?? allSchemes.FirstOrDefault();
-
-				if (scheme is not null)
-				{
-					// A bare scheme name is not a valid challenge. RFC 9110 section 11.6.1 requires
-					// at least the scheme followed by its parameters, so a client receiving just
-					// "Bearer" had nothing to act on.
-					context.Response.Headers.Append(
-						HeaderNames.WWWAuthenticate,
-						$"{scheme.Name} realm=\"{context.Request.Host.Host}\"");
-				}
-			}
-		}
+		return Task.CompletedTask;
 	}
 
 	private static bool IsJson(string contentType) =>
@@ -135,7 +99,47 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		&& name.All(static c => c > 32 && c < 127 && c != ':');
 
 	private static bool IsValidHeaderValue(string? value) =>
-		value is null || value.All(static c => c is not ('\r' or '\n' or '\0'));
+		value is null || value.All(static c => c is '\t' or (>= ' ' and <= '~'));
+
+	/// <summary>
+	/// <paramref name="location"/> as a header value: visible ASCII only, as Kestrel requires. An absolute URI is its
+	/// escaped form with the host in IDN form; a relative one has its other characters percent-encoded as UTF-8, and
+	/// what is already escaped is left as is.
+	/// </summary>
+	internal static string ToHeaderValue(Uri location)
+	{
+		if (location.IsAbsoluteUri)
+		{
+			return location.Host.All(char.IsAscii)
+				? location.AbsoluteUri
+				: new UriBuilder(location) { Host = location.IdnHost }.Uri.AbsoluteUri;
+		}
+
+		string value = location.OriginalString;
+		if (value.All(static c => c is > ' ' and <= '~'))
+		{
+			return value;
+		}
+
+		StringBuilder builder = new(value.Length * 3);
+		Span<byte> utf8 = stackalloc byte[4];
+		foreach (Rune rune in value.EnumerateRunes())
+		{
+			if (rune.Value is > ' ' and <= '~')
+			{
+				builder.Append((char)rune.Value);
+				continue;
+			}
+
+			int length = rune.EncodeToUtf8(utf8);
+			for (int index = 0; index < length; index++)
+			{
+				builder.Append('%').Append(utf8[index].ToString("X2", CultureInfo.InvariantCulture));
+			}
+		}
+
+		return builder.ToString();
+	}
 
 	private static (HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) ExtractInfo(Result result)
 	{
