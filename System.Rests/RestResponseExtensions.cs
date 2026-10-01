@@ -16,6 +16,7 @@ public static class RestResponseExtensions
 	/// This method validates that the Result property of the input response is compatible with the target type TResult.
 	/// If types are incompatible, an InvalidOperationException is thrown (or default is returned if throwOnMismatch is false).
 	/// </para>
+	/// <para>The converted response owns what the original owned; dispose the converted one.</para>
 	/// </remarks>
 	/// <typeparam name="TResult">The target result value type.</typeparam>
 	/// <param name="response">The RestResponse to convert. Cannot be null.</param>
@@ -32,34 +33,18 @@ public static class RestResponseExtensions
 	{
 		ArgumentNullException.ThrowIfNull(response);
 
-		// Use Result.TryGetValue<TResult>() for safe type-aware conversion
-		if (response.Result.TryGetValue(out TResult? resultValue))
+		if (throwOnMismatch
+			&& !response.Result.TryGetValue(out TResult? _)
+			&& response.Result.GetObjectValue() is { } value)
 		{
-			// Value exists and is compatible with TResult
-			return new()
-			{
-				Result = Result.Success(resultValue, response.Result.StatusCode),
-				Version = response.Version,
-				ReasonPhrase = response.ReasonPhrase
-			};
-		}
-
-		// No value or type mismatch
-		if (throwOnMismatch && response.Result.GetObjectValue() is not null)
-		{
-			Type? valueType = response.Result.GetObjectValue()?.GetType();
-			Type targetType = typeof(TResult);
 			throw new InvalidOperationException(
-				$"Cannot convert Result value of type '{valueType?.Name ?? "null"}' to target type '{targetType.Name}'. " +
+				$"Cannot convert Result value of type '{value.GetType().Name}' to target type '{typeof(TResult).Name}'. " +
 				"Use explicit cast or call with throwOnMismatch=false to get default(TResult).");
 		}
 
-		// Safe fallback conversion
-		return new()
-		{
-			Result = response.Result.ToResult<TResult>(),
-			Version = response.Version,
-			ReasonPhrase = response.ReasonPhrase
-		};
+		// The conversion takes the response over (its HTTP response, its timeout source) and keeps headers, location and
+		// extensions: it used to rebuild a bare result, so disposing the original closed a converted binary or
+		// streaming response, and disposing only the converted one leaked the connection.
+		return response.ToRestResponse<TResult>();
 	}
 }

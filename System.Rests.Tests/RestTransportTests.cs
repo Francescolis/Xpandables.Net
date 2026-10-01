@@ -99,6 +99,33 @@ public sealed class RestTransportTests
 		Assert.Contains(logger.Messages, message => message.Contains("{\"Id\":7}", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public async Task ToRestResponseValidated_TakesTheResponseOver()
+	{
+		byte[] bytes = [5, 6];
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((_, _) =>
+		{
+			var message = new HttpResponseMessage(HttpStatusCode.OK)
+			{
+				Content = new StreamContent(new RestResponseCompositionTests.UnknownLengthStream(bytes))
+				{
+					Headers = { ContentType = new("application/octet-stream") }
+				}
+			};
+			message.Headers.Add("X-Probe", "1");
+			return Task.FromResult(message);
+		}));
+
+		RestResponse response = await client.SendAsync(new PingByIdRequest());
+		using RestResponse<Stream> typed = response.ToRestResponseValidated<Stream>();
+		response.Dispose();
+
+		using var copy = new MemoryStream();
+		await typed.Result.Value!.CopyToAsync(copy);
+		Assert.Equal(bytes, copy.ToArray());
+		Assert.True(typed.Result.Headers.ContainsKey("X-Probe"));
+	}
+
 	private sealed class CapturingLogger : ILogger<RestClient>
 	{
 		public List<string> Messages { get; } = [];
