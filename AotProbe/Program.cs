@@ -19,15 +19,21 @@ using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Events;
 using System.Handlers;
+using System.IO.Pipelines;
+using System.Net;
 using System.Optionals;
 using System.Rests;
 using System.Rests.RequestBuilders;
-using System.IO.Pipelines;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AotProbe;
 
@@ -57,6 +63,7 @@ internal static class Program
 			await StageAsync("validations", () => { ExerciseValidations(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-predicates", () => { ExerciseDataPredicates(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
+			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -530,6 +537,53 @@ internal static class Program
 		Require(pagination.TotalCount == 2 && pagedCount == 2, "rest generated paged request");
 	}
 
+	private static async Task ExerciseAspNetCoreAsync()
+	{
+		ServiceCollection services = new();
+		services.AddLogging();
+		services.AddProblemDetails();
+		services.AddSingleton<IWebHostEnvironment>(new ProbeEnvironment());
+
+		await using ServiceProvider provider = services.BuildServiceProvider();
+
+		DefaultHttpContext failing = CreateHttpContext(provider);
+		ResultMiddleware middleware = new(NullLoggerFactory.Instance, provider.GetRequiredService<IProblemDetailsService>());
+		await middleware.InvokeAsync(failing, static _ => throw new KeyNotFoundException("no probe 42")).ConfigureAwait(false);
+		Require(failing.Response.StatusCode == StatusCodes.Status404NotFound, "result middleware status");
+		Require((await ReadBodyAsync(failing).ConfigureAwait(false)).Contains("404", StringComparison.Ordinal), "result middleware problem body");
+
+		DefaultHttpContext invalid = CreateHttpContext(provider);
+		bool endpointRan = false;
+		ResultEndpointValidator validator = new(new ProbeValidatorProvider());
+		object? outcome = await validator.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(invalid, new ProbeValidatedArgument()),
+			_ =>
+			{
+				endpointRan = true;
+				return ValueTask.FromResult<object?>("endpoint");
+			}).ConfigureAwait(false);
+
+		Require(!endpointRan, "endpoint validator stops the endpoint");
+		Require(outcome is IResult, "endpoint validator returns a response");
+		await ((IResult)outcome!).ExecuteAsync(invalid).ConfigureAwait(false);
+		Require(invalid.Response.StatusCode == StatusCodes.Status400BadRequest, "endpoint validator status");
+		Require((await ReadBodyAsync(invalid).ConfigureAwait(false)).Contains("Name is required.", StringComparison.Ordinal), "endpoint validator body");
+
+		static DefaultHttpContext CreateHttpContext(IServiceProvider services)
+		{
+			DefaultHttpContext context = new() { RequestServices = services };
+			context.Response.Body = new MemoryStream();
+			return context;
+		}
+
+		static async Task<string> ReadBodyAsync(HttpContext context)
+		{
+			context.Response.Body.Position = 0;
+			using StreamReader reader = new(context.Response.Body, Encoding.UTF8, leaveOpen: true);
+			return await reader.ReadToEndAsync().ConfigureAwait(false);
+		}
+	}
+
 	private static void Require(bool condition, string what)
 	{
 		if (!condition)
@@ -672,4 +726,34 @@ internal sealed class ProbeSerializerContext : IJsonSerializerContext
 	public JsonTypeInfo ResolveJsonTypeInfo(Type type) =>
 		ProbeJsonContext.Default.GetTypeInfo(type)
 		?? throw new InvalidOperationException($"No JsonTypeInfo registered for type '{type.FullName}'.");
+}
+
+internal sealed record ProbeValidatedArgument : IRequiresValidation;
+
+/// <summary>Always finds the one validator of the ASP.NET Core stage, which rejects the argument.</summary>
+internal sealed class ProbeValidatorProvider : IValidatorProvider
+{
+	private static readonly ProbeRejectingValidator s_validator = new();
+
+	public IValidator? TryGetValidator(Type type) => s_validator;
+
+	public IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
+		where TArgument : class, IRequiresValidation => s_validator;
+}
+
+internal sealed class ProbeRejectingValidator : IValidator
+{
+	public int Order => 0;
+
+	public IReadOnlyCollection<ValidationResult> Validate(object instance) => [new ValidationResult("Name is required.", ["Name"])];
+}
+
+internal sealed class ProbeEnvironment : IWebHostEnvironment
+{
+	public string WebRootPath { get; set; } = string.Empty;
+	public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+	public string ApplicationName { get; set; } = "AotProbe";
+	public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+	public string ContentRootPath { get; set; } = string.Empty;
+	public string EnvironmentName { get; set; } = "Production";
 }

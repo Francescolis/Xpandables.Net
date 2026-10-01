@@ -63,17 +63,20 @@ jobs:
             exit 1
           }
 
-      - name: Assert no trim or AOT warnings
+      # Every trim (IL2xxx) and AOT (IL3xxx) warning fails the gate, not a hand-picked list: a list only
+      # catches the codes someone thought of, and IL2072, IL2091 or IL3000 are as real as IL2026. The
+      # Xpandables generators' own diagnostics fail it too when they surface as warnings.
+      - name: Assert no trim, AOT or generator warnings
         shell: pwsh
         run: |
-          $codes = 'IL2026', 'IL3050', 'IL2055', 'IL2067', 'IL2075'
-          $hits = Select-String -Path aot-publish.log -Pattern ($codes -join '|')
+          $pattern = 'warning (IL[23]\d{3}|X[A-Z]{2}\d{3}|HNR\d{3})\b'
+          $hits = Select-String -Path aot-publish.log -Pattern $pattern | Sort-Object -Property Line -Unique
           if ($hits) {
             $hits | ForEach-Object { Write-Host $_.Line.Trim() }
-            Write-Error "Found $($hits.Count) trim/AOT warning(s). See AotProbe/README.md."
+            Write-Error "Found $($hits.Count) trim/AOT/generator warning(s). See AotProbe/README.md."
             exit 1
           }
-          Write-Host 'No trim or AOT warnings.'
+          Write-Host 'No trim, AOT or generator warnings.'
 
       # The warning list only covers code the probe actually reaches. Running the binary is what catches a
       # break that surfaces as a PlatformNotSupportedException or missing metadata at run time instead.

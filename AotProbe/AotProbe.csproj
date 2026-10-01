@@ -9,7 +9,7 @@
     touches each public entry point, and is published with PublishAot so ILLink and ILCompiler analyse
     the whole program.
 
-    Acceptance: zero IL2026/IL3050/IL2055/IL2067/IL2075 warnings, and the published binary runs the
+    Acceptance: zero trim (IL2xxx), AOT (IL3xxx) and generator warnings, and the published binary runs the
     exercise successfully. TrimmerSingleWarn=false attributes every warning to its call site instead
     of collapsing them into one per-assembly summary — without it, a single suppressed-by-<Pending>
     call is invisible.

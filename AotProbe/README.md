@@ -18,15 +18,15 @@ alongside the solution.
 
 ## Acceptance criteria
 
-1. Zero `IL2026` / `IL3050` / `IL2055` / `IL2067` / `IL2075` warnings.
+1. Zero trim (`IL2xxx`), AOT (`IL3xxx`) and Xpandables generator warnings.
 2. The published native binary runs the exercise to completion and exits `0`.
 
 `TrimmerSingleWarn=false` is set so each warning is attributed to its own call site. Without it the
 toolchain collapses them into one warning per assembly, and a single unsafe call disappears into the
 summary.
 
-This runs in CI as the `aot` job in `.github/workflows/CI.yml`, which fails the build on any of the five
-warning codes below and then executes the published binary. Before that job existed the gate was
+This runs in CI as the `aot` job in `.github/workflows/CI.yml`, which fails the build on any trim, AOT or
+generator warning and then executes the published binary. Before that job existed the gate was
 manual, so nothing prevented a regression between runs.
 
 ## Running it
