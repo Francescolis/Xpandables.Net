@@ -34,9 +34,6 @@ AspNetCore.AsyncPaged. Every finding is fixed, minors included.
 - OpenAPI: the metadata the Request Delegate Generator infers describes `Result<T>`, while the body is the unwrapped
   `T` (or problem details): describe the unwrapped value and the failure statuses.
 - `ResultHeaderWriter` echoes the request `Host` in the `WWW-Authenticate` realm of a 401.
-- System.Validations (its own review): `ValidatorFactory.CreateValidator(Type)` scans the resolvers linearly and
-  `ValidatorResolver.Resolve` allocates a list per call; the assembly-scanning `AddXValidators` is still the only
-  reflection path of the library.
 
 ## Performance and duplication
 

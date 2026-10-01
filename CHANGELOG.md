@@ -129,6 +129,24 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Validations — System.Validations review
+
+- **Changed** version 10.1.0; flows Xpandables.Generators; no reflection (assembly scanning and
+  `Validator.TryValidateObject` removed).
+- **Added** (Xpandables.Generators) `ValidatorGenerator`: an attribute validator per validated type with the semantics
+  of `TryValidateObject` (checked against it by a parity test), and `AddX{Assembly}Validators()`; diagnostics `XVA001`
+  (not accessible / no public constructor), `XVA002` (generic), `XVA003` (attribute cannot be rebuilt).
+- **Added** `GeneratedValidation` (for the generated code), `AddXCompositeValidator<T>()`,
+  `IValidatorProvider.GetRequiredValidator(Type)`.
+- **Changed** one lookup layer: `IValidatorProvider` over a frozen resolver map (the factory layer is removed;
+  `ValidatorProvider` is internal); every validator registered for a type runs (archive 808dba44).
+- **Fixed** an `IRequiresValidation` type without validator validated as successful (archive 808dba44); validators
+  resolved and released in the caller's scope, registrations idempotent (archive 67fc207f); `Specification<T>` compiled
+  once, coherent equality, null operands rejected, `IEnumerable` extensions no longer ambiguous with a specification.
+- **Removed** `IValidatorFactory`, `ValidatorFactory`, `AddXValidatorFactory*`, `DefaultValidator<T>`,
+  `AddXValidators(assemblies)`, `AddXCompositeValidator()`, `Validator<T>.ServiceProvider` and its constructor;
+  `IValiadatorExtensions` renamed `ValidatorServiceCollectionExtensions`.
+
 ### Xpandables.Handlers and Xpandables.Net — `[Obsolete]` members removed
 
 - **Removed** the untyped `IRequestProvider` lookups (`Delegate? TryGetHandler(Type)` and the three generic forms);

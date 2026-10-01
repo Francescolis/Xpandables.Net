@@ -1194,15 +1194,13 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   A concrete base route and its subclass are both mapped (the same routes twice): make a base route abstract. A route
   of a library you reference is live HTTP surface. A route the application declares but the container cannot build
   (private, a struct, `[Obsolete]`, no public constructor) is reported by warning `XSR002`.
-- (Xpandables.Validations) `AddXValidatorFactory()` / `AddXValidatorFactory<T>()` register the factory scoped (it was a
-  singleton, which resolved every validator from the root provider), and so does `AddXResultEndpointValidator()`. A
-  singleton that depends on `IValidatorFactory` no longer resolves: depend on it from a scoped service.
-- (Xpandables.Validations) The validator found for a type (`IValidatorProvider.TryGetValidator(Type)` / `<T>()`,
-  `IValidatorFactory.CreateValidator<T>()`) runs every validator registered for it, composed in a `CompositeValidator<T>`
-  when there are several (the lookup by type took the first, the generic one the last).
-- `AddXValidationBehavior<TRequest, TResponse>()` registers `ICompositeValidator<TRequest>` over the validators registered
-  for the request (the same rule), and resolving the behavior throws `InvalidOperationException` when there is none (an
-  empty composite let every request through).
+- (Xpandables.Validations) Validators are resolved from the request scope (the factory was a singleton holding the
+  root provider); the System.Validations review then removed the factory layer — see its entry.
+- (Xpandables.Validations) The validator found for a type runs every validator registered for it, composed in a
+  `CompositeValidator<T>` when there are several (the lookup by type took the first, the generic one the last).
+- `AddXValidationBehavior<TRequest, TResponse>()` (and the other validation registrations) register the request's
+  `ICompositeValidator<TRequest>` over the validators registered for it; validating a request without any throws
+  `InvalidOperationException` (an empty composite let every request through).
 - A success whose value is a `string` is labelled `text/plain; charset=utf-8` (unless the endpoint declares a non-JSON
   content type); it was labelled with the declared JSON content type, which no JSON reader accepts.
 - (Xpandables.Handlers) `HandlerOptions.Default` orders `StreamValidationBehavior` and `PagedValidationBehavior` with
@@ -1236,6 +1234,36 @@ No member is `[Obsolete]`: a replaced member is removed.
 - `MultipleValidationException` loses its legacy serialization constructor `(SerializationInfo, StreamingContext)` and
   its `GetObjectData` override (`BinaryFormatter` serialization, removed from .NET; `Exception.GetObjectData` is
   obsolete, SYSLIB0051).
+
+### One lookup, generated validators, compiled-once specifications (Xpandables.Validations)
+
+- Version 10.0.15 → 10.1.0. Xpandables.Validations depends on Xpandables.Generators and flows it; no reflection is left
+  (no `Requires*`, no `UnconditionalSuppressMessage`).
+- Removed: `IValidatorFactory`, `ValidatorFactory` and `AddXValidatorFactory()`, `AddXValidatorFactory(factory)`,
+  `AddXValidatorFactory<T>()`. `IValidatorProvider` does the lookup itself (a frozen type → resolver map, built once).
+- `ValidatorProvider` is internal: register it with `AddXValidatorProvider()` and use `IValidatorProvider`.
+- Removed: `DefaultValidator<T>` (it validated the DataAnnotations attributes with `Validator.TryValidateObject`, by
+  reflection). Replacement: the attribute validators the generator emits for your types, registered by the generated
+  `AddX{Assembly}Validators()`.
+- Removed: `AddXValidators(params IEnumerable<Assembly>)` (assembly scanning). Replacement: the generated
+  `AddX{Assembly}Validators()`, or `AddXValidator<T, TValidator>()` per validator.
+- Removed: `AddXCompositeValidator()` (open-generic registration). Replacement: `AddXCompositeValidator<T>()` (closed),
+  which `AddXValidator<T, TValidator>()` calls.
+- `Validator<T>` loses its protected `ServiceProvider` property and its `(IServiceProvider)` constructor: a validator
+  takes its services in its constructor.
+- The extensions class `IValiadatorExtensions` is renamed `ValidatorServiceCollectionExtensions` (extension-method
+  calls are unchanged).
+- Every validator registered for a type runs, composed in a `CompositeValidator<T>` (archive 808dba44): the generated
+  attribute validator alongside a custom validator (the default validator used to be dropped when a custom one
+  existed), and several custom validators (the lookup by type took the first one).
+- `CompositeValidator<T>` throws `InvalidOperationException` when it has no validator (it validated as successful, so
+  a request went through unvalidated), and `ArgumentNullException` for a `null` instance.
+- `AddXValidatorProvider()` registers only when no provider is registered (it replaced); `AddXValidator<T, TValidator>()`
+  also registers the resolver, the composite and the default provider, and registers nothing more when called again.
+- `Specification<T>`: the conversion to `Func<T, bool>` is explicit (implicit, it made `values.Where(specification)`
+  and the other `IEnumerable` extension calls ambiguous, CS0121); the predicate is compiled once; equality is the
+  expression's; the combining constructors throw `ArgumentNullException` for a `null` operand (was
+  `NullReferenceException`).
 
 ### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
 

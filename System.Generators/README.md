@@ -183,6 +183,29 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 | `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
 | `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
 
+## ✔️ Validators (Xpandables.Validations)
+
+`ValidatorGenerator` runs in every project that references Xpandables.Validations (which brings the generator):
+
+- for every type that implements `IRequiresValidation` and declares DataAnnotations rules (validation attributes on its
+  public properties or on the type, or `IValidatableObject`), an `internal sealed` validator in
+  `System.ComponentModel.DataAnnotations.Generated` with the semantics of
+  `Validator.TryValidateObject(…, validateAllProperties: true)`: `[Required]` first for each property, then its other
+  attributes; the type's attributes only when no property failed; `IValidatableObject` only when nothing failed. The
+  attributes are rebuilt from the compilation and checked through `GeneratedValidation`; no reflection;
+- `AddX{Assembly}Validators()` (`Microsoft.Extensions.DependencyInjection.{Assembly}ValidatorRegistrations`), which
+  registers every validator class of the assembly (`IValidator<T>`) and every generated validator through
+  `AddXValidator<T, TValidator>()` — idempotent; emitted when there is something to register, and always in an
+  executable.
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local), or a validator has no public constructor; it is not registered. |
+| `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
+| `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, or an argument that cannot be written as C#). |
+
+---
+
 ## 🧭 Paged operators (System.AsyncPaged)
 
 `PagedOperatorGenerator` writes the paged LINQ overloads of **Xpandables.AsyncPaged**: for every deferred operator
@@ -214,6 +237,7 @@ the generated surface.
 | `System.Composition` | `ServiceRegistrationGenerator` (IIncrementalGenerator) |
 | `System.Linq` | `PagedOperatorGenerator` (IIncrementalGenerator, gated: runs only when System.AsyncPaged builds) |
 | `System.Optionals` | `OptionalJsonConverterGenerator` (IIncrementalGenerator) |
+| `System.ComponentModel.DataAnnotations` | `ValidatorGenerator` (IIncrementalGenerator) |
 
 ---
 

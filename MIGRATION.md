@@ -330,15 +330,32 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | Handlers in a library without ASP.NET Core, with `HandlerBehaviors.Validation` / `DataUnitOfWork` passed to its `AddX{Library}Handlers` (nothing registered) | Pass the flags to the web host's generated `AddX{Host}Handlers(...)`: it closes the behaviors for the library's public marked requests |
 | A validated or transactional command without a response (`IRequest`), with no behavior | Nothing to do: `ValidationBehavior<TRequest>` and `DataUnitOfWorkBehavior<TRequest>` are registered by the same flags |
 | `IRequiresDataUnitOfWork` on a stream or paged request (warning `XHG004`) | Open the transaction in the handler: a transaction cannot span a lazily enumerated stream |
-| A request with `IRequiresValidation` and no validator, passing the behavior unvalidated | Register its validator (`AddXValidator<TRequest, TValidator>()`): resolving the behavior throws otherwise |
-| An argument validated only by DataAnnotations attributes, now answered 500 by the endpoint validator | `services.AddXValidator<T, DefaultValidator<T>>()` |
-| A singleton depending on `IValidatorFactory` (or a custom singleton factory) | Depend on it from a scoped service; the factory resolves validators from the request scope |
+| A request with `IRequiresValidation` and no validator, passing the behavior unvalidated | Register its validator (`AddX{Assembly}Validators()` or `AddXValidator<TRequest, TValidator>()`): validating it throws otherwise |
+| An argument validated only by DataAnnotations attributes, now answered 500 by the endpoint validator | `services.AddX{Assembly}Validators()` (generated: it registers the attribute validator of `T`) |
 | Several validators of a type, of which only the first ran at the endpoint | Nothing to do: every one runs; remove those that should not |
 | A `Result<string>` endpoint read with `ReadFromJsonAsync<string>()` | Read the body as text (`text/plain`), as for any minimal API returning a string |
 | A non-sealed route class with a subclass (now both mapped), or a referenced library's public route you did not want mapped | Make the base route abstract; make the library's route internal |
 | A route warning `XSR002` | Make it a public or internal class with a public constructor, not `[Obsolete]` |
 | `MvcServiceCollectionExtensions.AddXControllerResultMvcOptions(services)` / `ResultExtensions.ToActionResult(result)` (static calls) | `ControllerResultServiceCollectionExtensions.AddXControllerResultMvcOptions(services)` / `MvcResultExtensions.ToActionResult(result)` |
 | `DateOnlyJsonConverter` / `TimeOnlyJsonConverter` added to the HTTP JSON options (old README sample) | Delete them: System.Text.Json reads `DateOnly` and `TimeOnly` natively |
+
+## Migrating to Xpandables.Validations 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| `services.AddXValidators(assemblies)` | `services.AddX{Assembly}Validators()` (generated in each assembly that declares validators or validated types), or `AddXValidator<T, TValidator>()` |
+| `new DefaultValidator<T>()` / `AddXValidator<T, DefaultValidator<T>>()` (DataAnnotations attributes) | Nothing to write: the generated attribute validator of `T`, registered by `AddX{Assembly}Validators()` |
+| `services.AddXValidatorFactory()` / `IValidatorFactory` / `ValidatorFactory` | `IValidatorProvider` (`TryGetValidator(Type)`, `TryGetValidator<T>()`, `GetRequiredValidator(Type)`), registered by `AddXValidatorProvider()` or `AddXValidator<T, TValidator>()` |
+| `new ValidatorProvider(factory)` | `services.AddXValidatorProvider()`, then resolve `IValidatorProvider` |
+| `services.AddXCompositeValidator()` | `services.AddXCompositeValidator<T>()`, or nothing (`AddXValidator<T, TValidator>()` registers it) |
+| `public MyValidator(IServiceProvider sp) : base(sp)` and `ServiceProvider` in a `Validator<T>` | Take the services the validator needs in its constructor |
+| `IValiadatorExtensions.AddXValidator<…>(services)` (static call) | `ValidatorServiceCollectionExtensions.AddXValidator<…>(services)` |
+| A custom validator that repeated a type's DataAnnotations rules (they were skipped next to it) | Remove the repetition: the attributes run too now |
+| An `IRequiresValidation` type without any validator (validated as successful) | Register a validator, or remove the marker: validating it throws `InvalidOperationException` |
+| A provider registered before `AddXValidatorProvider()` and expected to be replaced | `AddXValidatorProvider<T>()` replaces |
+| `Func<T, bool> f = specification;` | `var f = (Func<T, bool>)specification;`; `values.Where(specification)` now compiles |
+| A record's positional parameter with `[Required]` expected to be validated | `[property: Required]` (a parameter attribute is not a property attribute, for the BCL as for the generated validator) |
+| A validator class that is private nested, file-local or without a public constructor (warning XVA001) | Make it internal or public with a public constructor, or register it by hand |
 
 ## Migrating to Xpandables.Data 10.1.0
 

@@ -146,8 +146,8 @@ without a registered validator throws `InvalidOperationException` naming the `Ad
 
 - Every validator registered for a type runs (they are composed); validators are resolved from the request scope, so
   they can depend on scoped services (a `DbContext` for a uniqueness check).
-- A type validated by its DataAnnotations attributes only registers the built-in validator:
-  `services.AddXValidator<CreateOrder, DefaultValidator<CreateOrder>>()`.
+- A type validated by its DataAnnotations attributes gets a generated validator (Xpandables.Validations), registered by
+  the generated `services.AddX{Assembly}Validators()`, which also registers the assembly's validator classes.
 
 ---
 
