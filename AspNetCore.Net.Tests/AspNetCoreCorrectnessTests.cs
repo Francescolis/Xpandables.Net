@@ -91,9 +91,21 @@ public sealed class AspNetCoreCorrectnessTests
 	{
 		HttpContext context = CreateContext(withDocumentedEndpoint: true);
 
-		await new ResultHeaderWriter().WriteAsync(context, Result.Success("value"));
+		await new ResultHeaderWriter().WriteAsync(context, Result.Success(42));
 
 		Assert.Equal("application/json", context.Response.ContentType);
+	}
+
+	[Fact]
+	public async Task HeaderWriter_StringValue_LeavesTheContentTypeToTheFramework()
+	{
+		// A string returned by an endpoint is written as text by ASP.NET Core: labelling it with the declared JSON
+		// content type sent "hello ada" as application/json, which no JSON reader accepts.
+		HttpContext context = CreateContext(withDocumentedEndpoint: true);
+
+		await new ResultHeaderWriter().WriteAsync(context, Result.Success("value"));
+
+		Assert.Null(context.Response.ContentType);
 	}
 
 	[Fact]
@@ -207,6 +219,7 @@ public sealed class AspNetCoreCorrectnessTests
 
 		string body = await ReadBodyAsync(context);
 		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+		Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
 		Assert.Contains("\"status\":404", body, StringComparison.Ordinal);
 	}
 
@@ -251,6 +264,49 @@ public sealed class AspNetCoreCorrectnessTests
 
 		ServiceDescriptor descriptor = Assert.Single(services, d => d.ServiceType == typeof(IResultHeaderWriter));
 		Assert.Equal(typeof(CustomHeaderWriter), descriptor.ImplementationType);
+	}
+
+	[Fact] // final review: the validator factory was a singleton holding the root provider
+	public void AddXResultEndpointValidator_ResolvesValidatorsFromTheRequestScope()
+	{
+		ServiceCollection services = new();
+		services.AddScoped<ScopedDependency>();
+		services.AddXResultEndpointValidator().AddXValidator<ValidatedArgument, ScopedArgumentValidator>();
+		using ServiceProvider root = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+		using IServiceScope first = root.CreateScope();
+		using IServiceScope second = root.CreateScope();
+
+		var a = (ScopedArgumentValidator?)first.ServiceProvider.GetRequiredService<IValidatorProvider>().TryGetValidator(typeof(ValidatedArgument));
+		var b = (ScopedArgumentValidator?)second.ServiceProvider.GetRequiredService<IValidatorProvider>().TryGetValidator(typeof(ValidatedArgument));
+
+		Assert.NotNull(a);
+		Assert.NotNull(b);
+		Assert.NotSame(a.Dependency, b.Dependency);
+	}
+
+	[Fact]
+	public async Task Validator_GenericArgumentWithoutAValidator_NamesItInCSharp()
+	{
+		HttpContext context = CreateContext();
+		ResultEndpointValidator sut = new(new NoValidatorProvider());
+
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+			await sut.ValidateAsync(
+				new DefaultEndpointFilterInvocationContext(context, new GenericArgument<int>()),
+				_ => ValueTask.FromResult<object?>("endpoint")));
+
+		Assert.Contains("services.AddXValidator<GenericArgument<Int32>, GenericArgumentValidator>()", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void AddXAuthorizationPolicyEvaluator_WithoutAddAuthorization_ResolvesTheEvaluator()
+	{
+		ServiceCollection services = new();
+		services.AddLogging().AddXAuthorizationPolicyEvaluator();
+		using ServiceProvider provider = services.BuildServiceProvider();
+		using IServiceScope scope = provider.CreateScope();
+
+		Assert.IsType<AuthorizationServicePolicyEvaluator>(scope.ServiceProvider.GetRequiredService<IPipelinePolicyEvaluator>());
 	}
 
 	[Fact]
@@ -342,6 +398,17 @@ public sealed class AspNetCoreCorrectnessTests
 
 	public sealed record ValidatedArgument : IRequiresValidation;
 
+	public sealed record GenericArgument<T> : IRequiresValidation;
+
+	private sealed class ScopedDependency;
+
+	private sealed class ScopedArgumentValidator(ScopedDependency dependency) : Validator<ValidatedArgument>
+	{
+		public ScopedDependency Dependency => dependency;
+
+		public override IReadOnlyCollection<ValidationResult> Validate(ValidatedArgument instance) => [];
+	}
+
 	private sealed class SingleValidatorProvider(IValidator validator) : IValidatorProvider
 	{
 		public IValidator? TryGetValidator(Type type) => validator;
@@ -397,7 +464,7 @@ public sealed class AspNetCoreCorrectnessTests
 
 	public sealed record UnitOfWorkRequest : IRequest<Result>, IRequiresDataUnitOfWork;
 
-	private sealed class TrackingUnitOfWork(TrackingTransaction transaction) : IDataUnitOfWork
+	internal sealed class TrackingUnitOfWork(TrackingTransaction transaction) : IDataUnitOfWork
 	{
 		public int BeginCount { get; private set; }
 		public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
@@ -427,7 +494,7 @@ public sealed class AspNetCoreCorrectnessTests
 		public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 	}
 
-	private sealed class TrackingTransaction : IDataTransaction
+	internal sealed class TrackingTransaction : IDataTransaction
 	{
 		private readonly List<Action> _onCommitted = [];
 

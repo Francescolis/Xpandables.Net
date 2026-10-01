@@ -75,7 +75,8 @@ public sealed partial class HandlerSourceGenerator
 
 	/// <summary>The built-in behavior registrations the compilation can call.</summary>
 	/// <param name="AspNetCore">Whether AspNetCore.Net's closed behavior registrations are referenced.</param>
-	private sealed record BuiltInAvailability(bool AspNetCore);
+	/// <param name="Imported">The marked requests of referenced libraries that do not reference AspNetCore.Net.</param>
+	private sealed record BuiltInAvailability(bool AspNetCore, EquatableArray<RequestModel> Imported);
 
 	/// <summary>A closed service a concrete class provides for one request.</summary>
 	private sealed record ServiceModel(ServiceKind Kind, RequestModel Request, string Implementation, LocationInfo? Location);

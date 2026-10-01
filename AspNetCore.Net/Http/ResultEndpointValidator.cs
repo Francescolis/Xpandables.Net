@@ -158,10 +158,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			// skipped, so the endpoint ran unvalidated — the usual outcome in a trimmed or AOT application, where
 			// the DataAnnotations validator cannot be registered by scanning.
 			IValidator validator = provider.TryGetValidator(argument.ParameterType)
-				?? throw new InvalidOperationException(
-					$"No validator is registered for '{argument.ParameterType.FullName}', which implements " +
-					$"{nameof(IRequiresValidation)}: register a validator for it, for example " +
-					$"services.AddXValidator<{argument.ParameterType.Name}, {argument.ParameterType.Name}Validator>().");
+				?? throw new InvalidOperationException(ValidatorRegistration.Missing(argument.ParameterType));
 
 			validators.Add(new ValidatorDescriptor
 			{

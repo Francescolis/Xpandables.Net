@@ -13,10 +13,10 @@ public sealed class BehaviorRegistrationTests
 	public void ClosedRegistrations_ResolveBothBehaviors_ForAValueTypeResponse()
 	{
 		var services = new ServiceCollection();
-		services.AddXValidationBehavior<ValidatedCommand, int>()
+		services.AddXValidator<ValidatedCommand, ValidatedCommandValidator>()
+			.AddXValidationBehavior<ValidatedCommand, int>()
 			.AddXDataUnitOfWorkBehavior<ValidatedCommand, int>()
 			.AddXDataUnitOfWorkBehavior<ValidatedCommand, int>();
-		services.AddXValidatorProvider().AddXValidatorFactory();
 		using ServiceProvider provider = services.BuildServiceProvider();
 		using IServiceScope scope = provider.CreateScope();
 
@@ -28,4 +28,9 @@ public sealed class BehaviorRegistrationTests
 	}
 
 	public sealed record ValidatedCommand : IRequest<int>, IRequiresValidation, IRequiresDataUnitOfWork;
+
+	private sealed class ValidatedCommandValidator : Validator<ValidatedCommand>
+	{
+		public override IReadOnlyCollection<ValidationResult> Validate(ValidatedCommand instance) => [];
+	}
 }

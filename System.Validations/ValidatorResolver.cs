@@ -37,14 +37,21 @@ public sealed class ValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAcc
 	/// <inheritdoc/>
 	public IValidator? Resolve(IServiceProvider serviceProvider)
 	{
-		var validators = serviceProvider.GetServices<IValidator<TArgument>>().ToList();
-		Type builtInValidatorType = typeof(DefaultValidator<TArgument>);
+		ArgumentNullException.ThrowIfNull(serviceProvider);
+
+		List<IValidator<TArgument>> validators = [.. serviceProvider.GetServices<IValidator<TArgument>>()];
 		if (validators.Count > 1)
 		{
-			// Remove the built-in validator if a specific validator is registered.
-			validators = [.. validators.Where(validator => validator.GetType() != builtInValidatorType)];
+			// The built-in validator is dropped when a specific validator is registered.
+			validators.RemoveAll(static validator => validator is DefaultValidator<TArgument>);
 		}
 
-		return validators.FirstOrDefault();
+		// Every registered validator runs: several are composed.
+		return validators.Count switch
+		{
+			0 => null,
+			1 => validators[0],
+			_ => new CompositeValidator<TArgument>(validators),
+		};
 	}
 }

@@ -45,6 +45,7 @@ public sealed class ValidatorFactory(
 	/// <inheritdoc/>
 	IValidator<TArgument>? IValidatorFactory.CreateValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
 	{
-		return serviceProvider.GetService<IValidator<TArgument>>();
+		// The same rule as the lookup by type: every registered validator, composed when there are several.
+		return (IValidator<TArgument>?)new ValidatorResolver<TArgument>().Resolve(serviceProvider);
 	}
 }

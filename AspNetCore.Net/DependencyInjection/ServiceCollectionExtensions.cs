@@ -467,7 +467,8 @@ public static class ServiceCollectionExtensions
 		// Defaults only: a validator, provider, factory or header writer registered before or after is kept.
 		services.TryAddScoped<IResultEndpointValidator, ResultEndpointValidator>();
 		services.TryAddScoped<System.ComponentModel.DataAnnotations.IValidatorProvider, System.ComponentModel.DataAnnotations.ValidatorProvider>();
-		services.TryAddSingleton<System.ComponentModel.DataAnnotations.IValidatorFactory, System.ComponentModel.DataAnnotations.ValidatorFactory>();
+		// Scoped: the factory resolves the validators from the request scope (a singleton held the root provider).
+		services.TryAddScoped<System.ComponentModel.DataAnnotations.IValidatorFactory, System.ComponentModel.DataAnnotations.ValidatorFactory>();
 		return services.AddXResultHeaderWriter();
 	}
 
@@ -492,6 +493,7 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
+		services.AddAuthorizationCore();
 		services.TryAddScoped<System.Handlers.IPipelinePolicyEvaluator, System.Handlers.AuthorizationServicePolicyEvaluator>();
 		return services;
 	}

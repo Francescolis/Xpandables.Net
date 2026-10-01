@@ -42,6 +42,14 @@ public sealed partial class HandlerSourceGenerator
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
 
+	private static readonly DiagnosticDescriptor UnservedMarker = new(
+		"XHG004",
+		"Request marker that no behavior serves",
+		"'{0}' implements {1}, which no built-in behavior applies to a {2} request: it is not applied",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
 	private static readonly DiagnosticDescriptor NoLocalHandler = new(
 		"XHG003",
 		"Request has no handler in this assembly",
@@ -85,7 +93,34 @@ public sealed partial class HandlerSourceGenerator
 				openBehaviors.AddRange(type.OpenBehaviors.Items);
 			}
 
-			if (services.Count == 0 && openBehaviors.Count == 0)
+			foreach (RequestModel request in requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal))
+			{
+				if (request.Declaration is { } declaration && Unserved(request) is { } marker)
+				{
+					context.ReportDiagnostic(Diagnostic.Create(
+						UnservedMarker,
+						declaration.ToLocation(),
+						request.Request.Name.Replace("global::", string.Empty),
+						marker,
+						request.Request.IsValueType ? "value-type" : request.Shape == RequestShape.Paged ? "paged" : "stream"));
+				}
+			}
+
+			// The requests the AspNetCore.Net behaviors are closed for: this assembly's, and those of the referenced
+			// libraries that cannot name the behaviors.
+			var builtInRequests = new Dictionary<string, RequestModel>(requests, StringComparer.Ordinal);
+			if (availability.AspNetCore)
+			{
+				foreach (RequestModel imported in availability.Imported.Items)
+				{
+					if (!builtInRequests.ContainsKey(imported.Key))
+					{
+						builtInRequests[imported.Key] = imported;
+					}
+				}
+			}
+
+			if (services.Count == 0 && openBehaviors.Count == 0 && builtInRequests.Count == requests.Count)
 			{
 				return;
 			}
@@ -145,7 +180,11 @@ public sealed partial class HandlerSourceGenerator
 				}
 			}
 
-			WriteBuiltIns(source, requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal), availability);
+			WriteBuiltIns(
+				source,
+				requests.Values.OrderBy(request => request.Key, StringComparer.Ordinal),
+				builtInRequests.Values.OrderBy(request => request.Key, StringComparer.Ordinal),
+				availability);
 			WriteFooter(source);
 
 			context.AddSource($"{name}HandlerRegistrations.g.cs", source.ToString());
@@ -223,7 +262,11 @@ public sealed partial class HandlerSourceGenerator
 			return $"{extensions}.{method}<{string.Join(", ", arguments)}>(services);";
 		}
 
-		private static void WriteBuiltIns(Source source, IEnumerable<RequestModel> requests, BuiltInAvailability availability)
+		private static void WriteBuiltIns(
+			Source source,
+			IEnumerable<RequestModel> requests,
+			IEnumerable<RequestModel> aspNetCoreRequests,
+			BuiltInAvailability availability)
 		{
 			RequestModel[] all = [.. requests];
 
@@ -253,23 +296,42 @@ public sealed partial class HandlerSourceGenerator
 				return;
 			}
 
-			// The AspNetCore.Net behaviors take response requests of a reference type (their constraints).
+			// The AspNetCore.Net behaviors take requests of a reference type (their constraints): validation for every
+			// shape, unit of work for the void and response requests (a transaction cannot span a lazily enumerated
+			// stream: XHG004).
+			RequestModel[] marked = [.. aspNetCoreRequests];
+
 			WriteBuiltIn(
 				source,
 				"Validation",
-				all,
-				static request => request.IsValidated && request.Shape == RequestShape.Response && !request.Request.IsValueType,
-				static _ => "AddXValidationBehavior",
+				marked,
+				static request => request.IsValidated && !request.Request.IsValueType,
+				static shape => shape switch
+				{
+					RequestShape.Stream => "AddXStreamValidationBehavior",
+					RequestShape.Paged => "AddXStreamPagedValidationBehavior",
+					_ => "AddXValidationBehavior",
+				},
 				AspNetCoreExtensions);
 
 			WriteBuiltIn(
 				source,
 				"DataUnitOfWork",
-				all,
-				static request => request.IsTransactional && request.Shape == RequestShape.Response && !request.Request.IsValueType,
+				marked,
+				static request => request.IsTransactional && !request.Request.IsValueType && request.Shape is RequestShape.Void or RequestShape.Response,
 				static _ => "AddXDataUnitOfWorkBehavior",
 				AspNetCoreExtensions);
 		}
+
+		/// <summary>The marker of <paramref name="request"/> that no built-in behavior serves, if any.</summary>
+		private static string? Unserved(RequestModel request) =>
+			request switch
+			{
+				{ IsTransactional: true } when request.Request.IsValueType || request.Shape is RequestShape.Stream or RequestShape.Paged
+					=> "IRequiresDataUnitOfWork",
+				{ IsValidated: true } when request.Request.IsValueType => "IRequiresValidation",
+				_ => null,
+			};
 
 		private static void WriteBuiltIn(
 			Source source,

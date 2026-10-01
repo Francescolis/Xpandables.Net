@@ -55,7 +55,8 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		// body is problem details, whose writer sets its own content type; a bodiless success has none. The
 		// JSON default used to be applied to every response, and the content type chosen regardless of the
 		// status sent successes as application/problem+json.
-		if (result.IsSuccess && result.GetObjectValue() is not null && context.GetContentType() is { } contentType)
+		// A string is written by ASP.NET Core as text (text/plain), never as JSON: a declared JSON type would mislabel it.
+		if (result.IsSuccess && result.GetObjectValue() is { } value and not string && context.GetContentType() is { } contentType)
 		{
 			context.Response.ContentType ??= contentType;
 		}

@@ -79,7 +79,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 			}
 
 			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
-				?? new ResultHeaderWriter();
+				?? ResultFailureWriter.DefaultHeaderWriter;
 
 			await headerWriter
 				.WriteAsync(context.HttpContext, result)
@@ -91,14 +91,7 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 				context.HttpContext.Request.Path,
 				result.StatusCode);
 
-			if (result.GetObjectValue() is not null)
-			{
-				objectResult = result.GetObjectValue();
-			}
-			else
-			{
-				return Results.Empty;
-			}
+			return result.GetObjectValue() ?? Results.Empty;
 		}
 
 		return objectResult;

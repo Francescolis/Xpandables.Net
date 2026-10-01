@@ -34,7 +34,8 @@ namespace Microsoft.AspNetCore.Http;
 /// </remarks>
 internal static class ResultFailureWriter
 {
-	private static readonly ResultHeaderWriter s_defaultHeaderWriter = new();
+	/// <summary>The header writer used when none is registered (stateless, shared).</summary>
+	internal static ResultHeaderWriter DefaultHeaderWriter { get; } = new();
 
 	internal static async Task WriteAsync(
 		HttpContext context,
@@ -42,7 +43,7 @@ internal static class ResultFailureWriter
 		Exception? exception,
 		IProblemDetailsService? problemDetailsService = null)
 	{
-		IResultHeaderWriter headerWriter = context.RequestServices.GetService<IResultHeaderWriter>() ?? s_defaultHeaderWriter;
+		IResultHeaderWriter headerWriter = context.RequestServices.GetService<IResultHeaderWriter>() ?? DefaultHeaderWriter;
 
 		await headerWriter.WriteAsync(context, result).ConfigureAwait(false);
 

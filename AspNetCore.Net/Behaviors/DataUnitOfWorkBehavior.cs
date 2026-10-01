@@ -69,3 +69,39 @@ public sealed class DataUnitOfWorkBehavior<TRequest, TResponse>(IDataUnitOfWork?
 		}
 	}
 }
+
+/// <summary>
+/// Pipeline behavior that wraps the handling of a request without a response in a data unit of work transaction:
+/// committed when the handler completes, left uncommitted (rolled back by its disposal) when it throws.
+/// </summary>
+/// <typeparam name="TRequest">The request type that requires a data unit of work.</typeparam>
+/// <param name="unitOfWork">The data unit of work for transaction management. If <see langword="null"/>, no transaction is used.</param>
+public sealed class DataUnitOfWorkBehavior<TRequest>(IDataUnitOfWork? unitOfWork = default) : IPipelineBehavior<TRequest>
+	where TRequest : class, IRequest, IRequiresDataUnitOfWork
+{
+	/// <inheritdoc/>
+	public async ValueTask HandleAsync(
+		TRequest request,
+		RequestHandler nextHandler,
+		CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(request);
+		ArgumentNullException.ThrowIfNull(nextHandler);
+
+		if (unitOfWork is null)
+		{
+			await nextHandler().ConfigureAwait(false);
+			return;
+		}
+
+		IDataTransaction transaction = await unitOfWork
+			.BeginTransactionAsync(cancellationToken: cancellationToken)
+			.ConfigureAwait(false);
+
+		await using (transaction.ConfigureAwait(false))
+		{
+			await nextHandler().ConfigureAwait(false);
+			await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+		}
+	}
+}

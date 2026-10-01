@@ -54,16 +54,17 @@ public sealed class ValidatorResolverTests
     }
 
     [Fact]
-    public void Resolve_WithMultipleSpecific_ReturnsFirstRegistered()
+    public void Resolve_WithMultipleSpecific_RunsEveryValidator()
     {
         var services = new ServiceCollection();
-        services.AddTransient<IValidator<TestEntity>, TestValidator>();
-        services.AddTransient<IValidator<TestEntity>, AnotherValidator>();
+        services.AddTransient<IValidator<TestEntity>, FailingValidator>();
+        services.AddTransient<IValidator<TestEntity>, AnotherFailingValidator>();
         using ServiceProvider provider = services.BuildServiceProvider();
         var resolver = new ValidatorResolver<TestEntity>();
-		IValidator? result = resolver.Resolve(provider);
 
-        Assert.NotNull(result);
+        IValidator<TestEntity> result = Assert.IsAssignableFrom<IValidator<TestEntity>>(resolver.Resolve(provider));
+
+        Assert.Equal(["first", "second"], result.Validate(new TestEntity()).Select(error => error.ErrorMessage).Order());
     }
 
     [Fact]
@@ -93,9 +94,15 @@ public sealed class ValidatorResolverTests
             [];
     }
 
-    private sealed class AnotherValidator : Validator<TestEntity>
+    private sealed class FailingValidator : Validator<TestEntity>
     {
         public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
-            [];
+            [new ValidationResult("first")];
+    }
+
+    private sealed class AnotherFailingValidator : Validator<TestEntity>
+    {
+        public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
+            [new ValidationResult("second")];
     }
 }

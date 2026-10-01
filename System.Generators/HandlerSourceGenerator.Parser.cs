@@ -250,8 +250,105 @@ public sealed partial class HandlerSourceGenerator
 				&& contract.ContainingNamespace.ToDisplayString() == containingNamespace);
 
 		private static bool IsBuiltInBehavior(INamedTypeSymbol type) =>
-			type.MetadataName is "ValidationBehavior`2" or "DataUnitOfWorkBehavior`2"
+			type.MetadataName is "ValidationBehavior`1" or "ValidationBehavior`2" or "StreamValidationBehavior`2"
+				or "PagedValidationBehavior`2" or "DataUnitOfWorkBehavior`1" or "DataUnitOfWorkBehavior`2"
 			&& IsHandlersNamespace(type.ContainingNamespace);
+
+		private const string AspNetCoreRegistrations = "Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";
+
+		/// <summary>
+		/// Whether the compilation can close the AspNetCore.Net behaviors and, if so, the marked public requests of the
+		/// referenced libraries that reference Xpandables.Handlers but not Xpandables.AspNetCore.Net: their own generated
+		/// registration cannot name the behaviors, so the application closes them.
+		/// </summary>
+		public static BuiltInAvailability Availability(Compilation compilation, CancellationToken cancellationToken)
+		{
+			if (compilation.GetTypeByMetadataName(AspNetCoreRegistrations) is null)
+			{
+				return new BuiltInAvailability(false, default);
+			}
+
+			// ponytail: walks the types of those libraries on every compilation (cached downstream by equality); emit an
+			// index from the library's own generator if this shows in IDE latency.
+			ImmutableArray<RequestModel>.Builder imported = ImmutableArray.CreateBuilder<RequestModel>();
+			foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+
+				if (NeedsTheApplication(assembly))
+				{
+					CollectMarkedRequests(assembly.GlobalNamespace, compilation, imported, cancellationToken);
+				}
+			}
+
+			return new BuiltInAvailability(true, new EquatableArray<RequestModel>(imported.ToImmutable()));
+		}
+
+		private static bool NeedsTheApplication(IAssemblySymbol assembly)
+		{
+			if (assembly.Name.StartsWith("Xpandables.", StringComparison.Ordinal)
+				|| assembly.Name.StartsWith("System.", StringComparison.Ordinal)
+				|| assembly.Name.StartsWith("Microsoft.", StringComparison.Ordinal))
+			{
+				return false;
+			}
+
+			bool handlers = false;
+			foreach (IModuleSymbol module in assembly.Modules)
+			{
+				foreach (AssemblyIdentity reference in module.ReferencedAssemblies)
+				{
+					if (reference.Name == "Xpandables.AspNetCore.Net")
+					{
+						return false;
+					}
+
+					handlers |= reference.Name == "Xpandables.Handlers";
+				}
+			}
+
+			return handlers;
+		}
+
+		private static void CollectMarkedRequests(
+			INamespaceOrTypeSymbol container,
+			Compilation compilation,
+			ImmutableArray<RequestModel>.Builder requests,
+			CancellationToken cancellationToken)
+		{
+			foreach (ISymbol member in container.GetMembers())
+			{
+				if (member is INamespaceSymbol ns)
+				{
+					CollectMarkedRequests(ns, compilation, requests, cancellationToken);
+					continue;
+				}
+
+				if (member is not INamedTypeSymbol type)
+				{
+					continue;
+				}
+
+				if (type is { TypeKind: TypeKind.Class, IsAbstract: false, IsStatic: false, TypeParameters.Length: 0 }
+					&& compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
+					&& (ImplementsIn(type, "IRequiresValidation", "System.ComponentModel.DataAnnotations")
+						|| ImplementsIn(type, "IRequiresDataUnitOfWork", "System.Data")))
+				{
+					foreach ((RequestShape shape, ITypeSymbol? response) in ShapesOf(type))
+					{
+						if (response is null || compilation.IsSymbolAccessibleWithin(response, compilation.Assembly))
+						{
+							requests.Add(CreateRequest(type, shape, response, null));
+						}
+					}
+				}
+
+				if (type.TypeParameters.Length == 0)
+				{
+					CollectMarkedRequests(type, compilation, requests, cancellationToken);
+				}
+			}
+		}
 
 		private static bool Implements(ITypeSymbol type, string metadataName) =>
 			type.AllInterfaces.Any(contract => contract.MetadataName == metadataName && IsHandlersNamespace(contract.ContainingNamespace));

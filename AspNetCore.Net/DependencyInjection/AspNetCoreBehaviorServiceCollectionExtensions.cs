@@ -19,6 +19,7 @@ using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.Handlers;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class AspNetCoreBehaviorServiceCollectionExtensions
 {
 	/// <summary>Adds the validation behavior, and the composite validator it uses, for <typeparamref name="TRequest"/>.</summary>
+	/// <remarks>The composite runs every validator registered for the request (<c>AddXValidator&lt;TRequest, TValidator&gt;()</c>);
+	/// resolving the behavior throws <see cref="InvalidOperationException"/> when none is registered.</remarks>
 	/// <typeparam name="TRequest">The request type.</typeparam>
 	/// <typeparam name="TResponse">The response type.</typeparam>
 	/// <param name="services">The service collection.</param>
@@ -41,8 +44,58 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.TryAddScoped<ICompositeValidator<TRequest>, CompositeValidator<TRequest>>();
+		services.TryAddScoped(CompositeValidatorOf<TRequest>);
 		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, ValidationBehavior<TRequest, TResponse>>());
+		return services;
+	}
+
+	/// <summary>Adds the validation behavior, and the composite validator it uses, for a request without a response.</summary>
+	/// <remarks>The composite runs every validator registered for the request; resolving the behavior throws
+	/// <see cref="InvalidOperationException"/> when none is registered.</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest>(this IServiceCollection services)
+		where TRequest : class, IRequest, IRequiresValidation
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddScoped(CompositeValidatorOf<TRequest>);
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, ValidationBehavior<TRequest>>());
+		return services;
+	}
+
+	/// <summary>Adds the validation behavior, and the composite validator it uses, for a stream request.</summary>
+	/// <remarks>The composite runs every validator registered for the request; resolving the behavior throws
+	/// <see cref="InvalidOperationException"/> when none is registered.</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <typeparam name="TResponse">The stream item type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXStreamValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IStreamRequest<TResponse>, IRequiresValidation
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddScoped(CompositeValidatorOf<TRequest>);
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPipelineBehavior<TRequest, TResponse>, StreamValidationBehavior<TRequest, TResponse>>());
+		return services;
+	}
+
+	/// <summary>Adds the validation behavior, and the composite validator it uses, for a paged stream request.</summary>
+	/// <remarks>The composite runs every validator registered for the request; resolving the behavior throws
+	/// <see cref="InvalidOperationException"/> when none is registered.</remarks>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXStreamPagedValidationBehavior<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest, TResponse>(this IServiceCollection services)
+		where TRequest : class, IStreamPagedRequest<TResponse>, IRequiresValidation
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddScoped(CompositeValidatorOf<TRequest>);
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, PagedValidationBehavior<TRequest, TResponse>>());
 		return services;
 	}
 
@@ -58,5 +111,29 @@ public static class AspNetCoreBehaviorServiceCollectionExtensions
 
 		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, DataUnitOfWorkBehavior<TRequest, TResponse>>());
 		return services;
+	}
+
+	/// <summary>Adds the unit-of-work behavior for a request without a response.</summary>
+	/// <typeparam name="TRequest">The request type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	public static IServiceCollection AddXDataUnitOfWorkBehavior<TRequest>(this IServiceCollection services)
+		where TRequest : class, IRequest, IRequiresDataUnitOfWork
+	{
+		ArgumentNullException.ThrowIfNull(services);
+
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, DataUnitOfWorkBehavior<TRequest>>());
+		return services;
+	}
+
+	// The validators registered for the request, by the same rule as the endpoint validator: every one of them (the
+	// built-in DataAnnotations validator dropped when a specific one exists), and none is a configuration error.
+	private static ICompositeValidator<TRequest> CompositeValidatorOf<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TRequest>(IServiceProvider provider)
+		where TRequest : class, IRequiresValidation
+	{
+		IValidator validator = new ValidatorResolver<TRequest>().Resolve(provider)
+			?? throw new InvalidOperationException(ValidatorRegistration.Missing(typeof(TRequest)));
+
+		return validator as ICompositeValidator<TRequest> ?? new CompositeValidator<TRequest>([(IValidator<TRequest>)validator]);
 	}
 }

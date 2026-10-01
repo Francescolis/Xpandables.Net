@@ -32,7 +32,7 @@ public sealed record HandlerOptions
 	/// <see cref="StreamExceptionBehavior{TRequest, TResponse}"/>, <see cref="PagedExceptionBehavior{TRequest, TResponse}"/></description></item>
 	/// <item><term>10</term><description><see cref="AuthorizationBehavior{TRequest}"/>, <see cref="AuthorizationBehavior{TRequest, TResponse}"/>,
 	/// <see cref="StreamAuthorizationBehavior{TRequest, TResponse}"/>, <see cref="PagedAuthorizationBehavior{TRequest, TResponse}"/></description></item>
-	/// <item><term>20</term><description>a behavior named <c>ValidationBehavior</c></description></item>
+	/// <item><term>20</term><description>a behavior named <c>ValidationBehavior</c>, <c>StreamValidationBehavior</c> or <c>PagedValidationBehavior</c></description></item>
 	/// <item><term>30</term><description><see cref="CachingBehavior{TRequest}"/>, <see cref="CachingBehavior{TRequest, TResponse}"/></description></item>
 	/// <item><term>40</term><description>a behavior named <c>DataUnitOfWorkBehavior</c></description></item>
 	/// </list>
@@ -54,6 +54,8 @@ public sealed record HandlerOptions
 			new() { BehaviorType = typeof(StreamAuthorizationBehavior<,>), Order = 10 },
 			new() { BehaviorType = typeof(PagedAuthorizationBehavior<,>), Order = 10 },
 			new() { PipelineName = "ValidationBehavior", Order = 20 },
+			new() { PipelineName = "StreamValidationBehavior", Order = 20 },
+			new() { PipelineName = "PagedValidationBehavior", Order = 20 },
 			new() { BehaviorType = typeof(CachingBehavior<>), Order = 30 },
 			new() { BehaviorType = typeof(CachingBehavior<,>), Order = 30 },
 			new() { PipelineName = "DataUnitOfWorkBehavior", Order = 40 }

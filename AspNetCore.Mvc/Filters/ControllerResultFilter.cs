@@ -31,6 +31,9 @@ namespace Microsoft.AspNetCore.Mvc.Filters;
 /// application's filter pipeline.</remarks>
 public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 {
+	// The header writer used when none is registered: stateless, shared.
+	private static readonly ResultHeaderWriter s_defaultHeaderWriter = new();
+
 	/// <inheritdoc/>
 	/// <remarks>A failure becomes problem details with its status, as on the minimal API path; a success without a
 	/// value becomes an empty response with its status. Both used to be serialized as the <see cref="Result"/>
@@ -43,7 +46,7 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 		if (context.Result is ObjectResult { Value: Result result } objectResult)
 		{
 			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
-				?? new ResultHeaderWriter();
+				?? s_defaultHeaderWriter;
 
 			await headerWriter
 				.WriteAsync(context.HttpContext, result)

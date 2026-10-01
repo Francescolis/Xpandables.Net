@@ -385,12 +385,23 @@ public sealed class HandlerSourceGeneratorTests
 	private const string AspNetCoreBehaviorStubs = """
 		namespace System.ComponentModel.DataAnnotations { public interface IRequiresValidation { } }
 
+		""" + AspNetCoreRegistrationStubs;
+
+	private const string AspNetCoreRegistrationStubs = """
 		namespace Microsoft.Extensions.DependencyInjection
 		{
 			public static class AspNetCoreBehaviorServiceCollectionExtensions
 			{
+				public static IServiceCollection AddXValidationBehavior<TRequest>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IRequest, System.ComponentModel.DataAnnotations.IRequiresValidation => services;
 				public static IServiceCollection AddXValidationBehavior<TRequest, TResponse>(this IServiceCollection services)
 					where TRequest : class, System.Handlers.IRequest<TResponse>, System.ComponentModel.DataAnnotations.IRequiresValidation => services;
+				public static IServiceCollection AddXStreamValidationBehavior<TRequest, TResponse>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IStreamRequest<TResponse>, System.ComponentModel.DataAnnotations.IRequiresValidation => services;
+				public static IServiceCollection AddXStreamPagedValidationBehavior<TRequest, TResponse>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IStreamPagedRequest<TResponse>, System.ComponentModel.DataAnnotations.IRequiresValidation => services;
+				public static IServiceCollection AddXDataUnitOfWorkBehavior<TRequest>(this IServiceCollection services)
+					where TRequest : class, System.Handlers.IRequest, System.Data.IRequiresDataUnitOfWork => services;
 				public static IServiceCollection AddXDataUnitOfWorkBehavior<TRequest, TResponse>(this IServiceCollection services)
 					where TRequest : class, System.Handlers.IRequest<TResponse>, System.Data.IRequiresDataUnitOfWork => services;
 			}
@@ -407,6 +418,13 @@ public sealed class HandlerSourceGeneratorTests
 				public sealed record Both : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
 				public sealed record Plain : IRequest<int>;
 				public sealed record Numbers : IStreamRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation;
+				public sealed record Ship : IRequest, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed record Pages : IStreamPagedRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation;
+				public sealed class ShipHandler : IRequestHandler<Ship> { public ValueTask HandleAsync(Ship request, CancellationToken cancellationToken = default) => default; }
+				public sealed class PagesHandler : IStreamPagedRequestHandler<Pages, int>
+				{
+					public IAsyncPagedEnumerable<int> HandleAsync(Pages request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+				}
 
 				public sealed class BothHandler : IRequestHandler<Both, int> { public ValueTask<int> HandleAsync(Both request, CancellationToken cancellationToken = default) => new(1); }
 				public sealed class PlainHandler : IRequestHandler<Plain, int> { public ValueTask<int> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new(2); }
@@ -424,7 +442,69 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::Marked2.Both, int>(services)", run.Output);
 		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::Marked2.Both, int>(services)", run.Output);
 		Assert.DoesNotContain("AddXValidationBehavior<global::Marked2.Plain", run.Output);
-		Assert.DoesNotContain("AddXValidationBehavior<global::Marked2.Numbers", run.Output);
+		// Every shape the behaviors serve (final review: a command without a response got neither behavior).
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::Marked2.Ship>(services)", run.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::Marked2.Ship>(services)", run.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXStreamValidationBehavior<global::Marked2.Numbers, int>(services)", run.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXStreamPagedValidationBehavior<global::Marked2.Pages, int>(services)", run.Output);
+	}
+
+	[Fact] // final review: a marker no behavior can serve was silently ignored
+	public void UnitOfWorkOnAStream_ReportsXHG004()
+	{
+		const string source = Usings + AspNetCoreBehaviorStubs + """
+			namespace Marked5
+			{
+				public sealed record Numbers : IStreamRequest<int>, System.Data.IRequiresDataUnitOfWork;
+				public sealed class NumbersHandler : IStreamRequestHandler<Numbers, int>
+				{
+					public async IAsyncEnumerable<int> HandleAsync(Numbers request, [EnumeratorCancellation] CancellationToken cancellationToken = default) { await Task.Yield(); yield return 1; }
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Marked5", DataReference());
+
+		Assert.Empty(run.Errors);
+		Diagnostic diagnostic = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG004");
+		Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+		Assert.Contains("Marked5.Numbers", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior<global::Marked5.Numbers", run.Output);
+	}
+
+	[Fact] // final review: handlers in a library without ASP.NET Core got no behavior from the flags
+	public void Host_ClosesTheBehaviors_OfAReferencedLibrary()
+	{
+		const string library = Usings + """
+			namespace System.ComponentModel.DataAnnotations { public interface IRequiresValidation { } }
+			namespace AppLib
+			{
+				public sealed record CreateOrder : IRequest<int>, System.ComponentModel.DataAnnotations.IRequiresValidation, System.Data.IRequiresDataUnitOfWork;
+				public sealed record Ship : IRequest, System.Data.IRequiresDataUnitOfWork;
+				internal sealed record Hidden : IRequest<int>, System.Data.IRequiresDataUnitOfWork;
+				public sealed record Plain : IRequest<int>;
+
+				public sealed class CreateOrderHandler : IRequestHandler<CreateOrder, int> { public ValueTask<int> HandleAsync(CreateOrder request, CancellationToken cancellationToken = default) => new(1); }
+				public sealed class ShipHandler : IRequestHandler<Ship> { public ValueTask HandleAsync(Ship request, CancellationToken cancellationToken = default) => default; }
+				internal sealed class HiddenHandler : IRequestHandler<Hidden, int> { public ValueTask<int> HandleAsync(Hidden request, CancellationToken cancellationToken = default) => new(1); }
+				public sealed class PlainHandler : IRequestHandler<Plain, int> { public ValueTask<int> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new(2); }
+			}
+			""";
+
+		GeneratorRun lib = Run(library, "AppLib", DataReference());
+		Assert.Empty(lib.Errors);
+		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior", lib.Output);
+
+		GeneratorRun host = Run(Usings + AspNetCoreRegistrationStubs, "WebHost", DataReference(), lib.Reference);
+
+		Assert.Empty(host.Errors);
+		Assert.Contains("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXWebHostHandlers(", host.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXValidationBehavior<global::AppLib.CreateOrder, int>(services)", host.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::AppLib.CreateOrder, int>(services)", host.Output);
+		Assert.Contains("AspNetCoreBehaviorServiceCollectionExtensions.AddXDataUnitOfWorkBehavior<global::AppLib.Ship>(services)", host.Output);
+		Assert.DoesNotContain("AppLib.Hidden", host.Output);
+		Assert.DoesNotContain("AppLib.Plain", host.Output);
+		Assert.DoesNotContain("AddXExceptionBehavior<global::AppLib", host.Output);
 	}
 
 	[Fact]

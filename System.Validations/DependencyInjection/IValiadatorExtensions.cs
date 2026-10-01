@@ -49,8 +49,7 @@ public static class IValiadatorExtensions
 	/// <summary>
 	/// Registers the specified validator factory type as a scoped service in the dependency injection container.
 	/// </summary>
-	/// <remarks>If a service of type IValidatorFactor has already been registered, this method does
-	/// not overwrite the existing registration.</remarks>
+	/// <remarks>Replaces a factory registered earlier.</remarks>
 	/// <typeparam name="TValidatorFactory">The type of the validator factory to register. Must implement the IValidatorFactory interface and have a
 	/// public constructor.</typeparam>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
@@ -59,7 +58,8 @@ public static class IValiadatorExtensions
 		this IServiceCollection services)
 		where TValidatorFactory : class, IValidatorFactory
 	{
-		services.Replace(new ServiceDescriptor(typeof(IValidatorFactory), typeof(TValidatorFactory), ServiceLifetime.Singleton));
+		// Scoped: the factory resolves validators from the provider that created it, which must be the request scope.
+		services.Replace(new ServiceDescriptor(typeof(IValidatorFactory), typeof(TValidatorFactory), ServiceLifetime.Scoped));
 		return services;
 	}
 
