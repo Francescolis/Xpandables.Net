@@ -45,7 +45,7 @@ true)`:
   (`new RangeAttribute(1, 10) { ErrorMessage = "…" }`), including custom `ValidationAttribute` types.
 - The `ValidationContext` uses the AOT-safe .NET 10 constructor `ValidationContext(instance, displayName,
   serviceProvider, items: null)` with `MemberName` set; the display name is `[Display(Name = …)]`, else
-  `[DisplayName(…)]`, else the property name (type-level steps: the type name). The service provider is the one the
+  the property name (`ValidationContext` ignores `[DisplayName]`: the parity test showed it) (type-level steps: the type name). The service provider is the one the
   validator was built with (attributes may call `GetService`).
 - No recursion into nested objects (as today: `TryValidateObject` does not recurse).
 - An attribute the generated code cannot rebuild (inaccessible constructor or type, an argument the generator cannot

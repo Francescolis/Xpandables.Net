@@ -37,6 +37,19 @@ public sealed class ValidationCorrectnessTests
 		Assert.Equal(2, validators.TryGetValidator(typeof(OrderCommand))!.Validate(new OrderCommand(null, -1)).Count);
 	}
 
+	[Fact] // final review: the generic lookup found a plain IValidator<T> registration the lookup by type did not
+	public void PlainRegistration_IsFoundByNeitherLookup()
+	{
+		using ServiceProvider provider = Build(services => services
+			.AddXValidatorProvider()
+			.AddTransient<IValidator<OrderCommand>, NameRule>());
+		using IServiceScope scope = provider.CreateScope();
+		IValidatorProvider validators = scope.ServiceProvider.GetRequiredService<IValidatorProvider>();
+
+		Assert.Null(validators.TryGetValidator(typeof(OrderCommand)));
+		Assert.Null(validators.TryGetValidator<OrderCommand>());
+	}
+
 	[Fact]
 	public async Task CompositeValidator_WithoutAnyValidator_FailsLoudly()
 	{
@@ -100,19 +113,19 @@ public sealed class ValidationCorrectnessTests
 
 	public sealed record OrderCommand(string? Name, int Quantity) : IRequiresValidation;
 
-	private sealed class NameRule : Validator<OrderCommand>
+	internal sealed class NameRule : Validator<OrderCommand>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(OrderCommand instance) =>
 			string.IsNullOrEmpty(instance.Name) ? [new ValidationResult("Name is required.", [nameof(OrderCommand.Name)])] : [];
 	}
 
-	private sealed class QuantityRule : Validator<OrderCommand>
+	internal sealed class QuantityRule : Validator<OrderCommand>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(OrderCommand instance) =>
 			instance.Quantity > 0 ? [] : [new ValidationResult("Quantity must be positive.", [nameof(OrderCommand.Quantity)])];
 	}
 
-	private sealed class CustomProvider : IValidatorProvider
+	internal sealed class CustomProvider : IValidatorProvider
 	{
 		public IValidator? TryGetValidator(Type type) => null;
 

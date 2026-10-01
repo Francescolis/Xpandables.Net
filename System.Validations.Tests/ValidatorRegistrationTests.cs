@@ -71,28 +71,28 @@ public sealed class ValidatorRegistrationTests
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IValidatorProvider));
 	}
 
-	private sealed class RegisteredEntity : IRequiresValidation;
+	internal sealed class RegisteredEntity : IRequiresValidation;
 
-	private sealed class RegisteredEntityValidator : Validator<RegisteredEntity>
+	internal sealed class RegisteredEntityValidator : Validator<RegisteredEntity>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(RegisteredEntity instance) => [];
 	}
 
-	private sealed class ScopedDependency;
+	internal sealed class ScopedDependency;
 
-	private sealed class ScopedEntityValidator(ScopedDependency dependency) : Validator<RegisteredEntity>
+	internal sealed class ScopedEntityValidator(ScopedDependency dependency) : Validator<RegisteredEntity>
 	{
 		public ScopedDependency Dependency => dependency;
 
 		public override IReadOnlyCollection<ValidationResult> Validate(RegisteredEntity instance) => [];
 	}
 
-	private sealed class FirstFailingValidator : Validator<RegisteredEntity>
+	internal sealed class FirstFailingValidator : Validator<RegisteredEntity>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(RegisteredEntity instance) => [new ValidationResult("first")];
 	}
 
-	private sealed class SecondFailingValidator : Validator<RegisteredEntity>
+	internal sealed class SecondFailingValidator : Validator<RegisteredEntity>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(RegisteredEntity instance) => [new ValidationResult("second")];
 	}

@@ -60,7 +60,7 @@ public sealed class ValidatorScopeTests
 
 	public sealed class Dependency;
 
-	private sealed class ScopedValidator(Dependency dependency) : Validator<Entity>, IDisposable
+	internal sealed class ScopedValidator(Dependency dependency) : Validator<Entity>, IDisposable
 	{
 		public Dependency Dependency => dependency;
 		public bool IsDisposed { get; private set; }

@@ -145,11 +145,26 @@ public sealed partial class ValidatorGenerator
 		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";
 
 		/// <summary>Whether <paramref name="type"/> declares DataAnnotations rules (cheaply: for a diagnostic only).</summary>
-		private static bool HasRules(INamedTypeSymbol type, Known known) =>
-			(known.ValidatableObject is not null && type.AllInterfaces.Contains(known.ValidatableObject, SymbolEqualityComparer.Default))
-			|| TypeAttributes(type, known).Any(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute))
-			|| type.GetMembers().OfType<IPropertySymbol>().Any(property =>
-				PropertyAttributes(property, known).Any(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute)));
+		private static bool HasRules(INamedTypeSymbol type, Known known)
+		{
+			if ((known.ValidatableObject is not null && type.AllInterfaces.Contains(known.ValidatableObject, SymbolEqualityComparer.Default))
+				|| TypeAttributes(type, known).Any(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute)))
+			{
+				return true;
+			}
+
+			// Inherited properties too: a type whose rules all come from its base is validated by them.
+			for (INamedTypeSymbol? current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+			{
+				if (current.GetMembers().OfType<IPropertySymbol>().Any(property =>
+					PropertyAttributes(property, known).Any(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute))))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 
 		private static ValidatedTypeModel? Validated(
 			INamedTypeSymbol type,
@@ -178,6 +193,7 @@ public sealed partial class ValidatorGenerator
 					}
 
 					List<AttributeData> attributes = PropertyAttributes(property, known);
+					bool own = SymbolEqualityComparer.Default.Equals(current, type);
 					List<string> rules = [];
 					foreach (AttributeData attribute in attributes.Where(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute)))
 					{
@@ -188,13 +204,13 @@ public sealed partial class ValidatorGenerator
 						else
 						{
 							rebuilt = false;
-							diagnostics.Add(Unbuildable(attribute, type, typeName));
+							diagnostics.Add(Unbuildable(attribute, type, typeName, own));
 						}
 					}
 
 					if (rules.Count > 0)
 					{
-						properties.Add(new PropertyModel(property.Name, Display(attributes, known, compilation), rules.ToEquatableArray()));
+						properties.Add(new PropertyModel(property.Name, Display(attributes, type, typeName, own, known, compilation, diagnostics, ref rebuilt), rules.ToEquatableArray()));
 					}
 				}
 			}
@@ -210,9 +226,11 @@ public sealed partial class ValidatorGenerator
 				else
 				{
 					rebuilt = false;
-					diagnostics.Add(Unbuildable(attribute, type, typeName));
+					diagnostics.Add(Unbuildable(attribute, type, typeName, own: type.GetAttributes().Contains(attribute)));
 				}
 			}
+
+			DisplayModel? typeDisplay = Display(typeAttributes, type, typeName, own: true, known, compilation, diagnostics, ref rebuilt);
 
 			bool validatable = known.ValidatableObject is not null
 				&& type.AllInterfaces.Contains(known.ValidatableObject, SymbolEqualityComparer.Default);
@@ -226,7 +244,7 @@ public sealed partial class ValidatorGenerator
 				type.ToDisplayString(NameFormat),
 				Identifiers.Safe(typeName) + "AttributeValidator",
 				type.Name,
-				Display(typeAttributes, known, compilation),
+				typeDisplay,
 				properties.ToEquatableArray(),
 				typeRules.ToEquatableArray(),
 				validatable);
@@ -301,12 +319,32 @@ public sealed partial class ValidatorGenerator
 		}
 
 		/// <summary>The <c>[Display]</c> attribute among <paramref name="attributes"/>: the one ValidationContext.DisplayName
-		/// reads (<c>[DisplayName]</c> is not, the parity test shows).</summary>
-		private static DisplayModel? Display(List<AttributeData> attributes, Known known, Compilation compilation) =>
-			attributes.FirstOrDefault(attribute => Derives(attribute.AttributeClass, known.DisplayAttribute)) is { } display
-				&& Render(display, compilation) is { } creation
-				? new DisplayModel(creation)
-				: null;
+		/// reads (<c>[DisplayName]</c> is not, the parity test shows). One the generated code cannot rebuild is reported
+		/// (XVA003): falling back to the member name would change the messages silently.</summary>
+		private static DisplayModel? Display(
+			List<AttributeData> attributes,
+			INamedTypeSymbol type,
+			string typeName,
+			bool own,
+			Known known,
+			Compilation compilation,
+			ImmutableArray<DiagnosticInfo>.Builder diagnostics,
+			ref bool rebuilt)
+		{
+			if (attributes.FirstOrDefault(attribute => Derives(attribute.AttributeClass, known.DisplayAttribute)) is not { } display)
+			{
+				return null;
+			}
+
+			if (Render(display, compilation) is { } creation)
+			{
+				return new DisplayModel(creation);
+			}
+
+			rebuilt = false;
+			diagnostics.Add(Unbuildable(display, type, typeName, own));
+			return null;
+		}
 
 		/// <summary>The C# expression that rebuilds <paramref name="attribute"/>, or null when generated code cannot.</summary>
 		private static string? Render(AttributeData attribute, Compilation compilation)
@@ -393,9 +431,16 @@ public sealed partial class ValidatorGenerator
 						: null;
 
 				case TypedConstantKind.Type:
-					return constant.Value is ITypeSymbol type
-						&& type is not INamedTypeSymbol { IsUnboundGenericType: true }
-						&& Reachability.IsReachable(type, compilation)
+					if (constant.Value is INamedTypeSymbol { IsUnboundGenericType: true } unbound)
+					{
+						// typeof(X<>), typeof(X<,>): the definition with empty type-argument slots.
+						INamedTypeSymbol definition = unbound.OriginalDefinition;
+						return Reachability.IsReachable(definition, compilation) && definition.ContainingType is not { IsGenericType: true }
+							? $"typeof({definition.ToDisplayString(NameFormat.WithGenericsOptions(SymbolDisplayGenericsOptions.None))}<{new string(',', definition.Arity - 1)}>)"
+							: null;
+					}
+
+					return constant.Value is ITypeSymbol type && Reachability.IsReachable(type, compilation)
 						? $"typeof({type.ToDisplayString(NameFormat)})"
 						: null;
 
@@ -437,10 +482,12 @@ public sealed partial class ValidatorGenerator
 		private static string Escape(string name) =>
 			SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
-		private static DiagnosticInfo Unbuildable(AttributeData attribute, INamedTypeSymbol type, string typeName) =>
+		/// <summary>An attribute the generated code cannot rebuild: reported on the attribute when <paramref name="type"/>
+		/// declares it, on <paramref name="type"/> when it is inherited (so each derived type is reported where it is).</summary>
+		private static DiagnosticInfo Unbuildable(AttributeData attribute, INamedTypeSymbol type, string typeName, bool own) =>
 			DiagnosticInfo.Create(
 				UnbuildableAttribute,
-				attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? type.Locations.FirstOrDefault(),
+				(own ? attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() : null) ?? type.Locations.FirstOrDefault(),
 				attribute.AttributeClass?.Name ?? "attribute",
 				typeName);
 

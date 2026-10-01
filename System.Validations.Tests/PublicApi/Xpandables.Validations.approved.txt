@@ -157,3 +157,4 @@ namespace System.ComponentModel.DataAnnotations
     }
 }
 // Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):
+[EditorBrowsable(Never)] System.ComponentModel.DataAnnotations.GeneratedValidation: System.ComponentModel.DataAnnotations.GeneratedValidation

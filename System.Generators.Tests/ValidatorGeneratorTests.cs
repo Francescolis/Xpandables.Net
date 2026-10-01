@@ -35,7 +35,7 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Empty(run.Errors);
+		AssertClean(run);
 		Assert.Contains(
 			"internal sealed class App_OrderAttributeValidator(global::System.IServiceProvider services) : global::System.ComponentModel.DataAnnotations.Validator<global::App.Order>",
 			run.Output,
@@ -73,7 +73,7 @@ public sealed class ValidatorGeneratorTests
 			}
 			""", "App");
 
-		Assert.Empty(run.Errors);
+		AssertClean(run);
 		Assert.Contains("App_ShapesAttributeValidator", run.Output, StringComparison.Ordinal);
 	}
 
@@ -339,6 +339,224 @@ public sealed class ValidatorGeneratorTests
 		Assert.Empty(consumer.Errors);
 	}
 
+	[Fact] // final review: typeof(X<>) is writable C#, not an unbuildable argument
+	public void UnboundGenericTypeof_IsRebuilt()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class TypeRuleAttribute(Type type) : ValidationAttribute
+			{
+				public Type Type { get; } = type;
+				public override bool IsValid(object? value) => true;
+			}
+
+			public sealed class Order : IRequiresValidation
+			{
+				[TypeRule(typeof(List<>))] public string? Name { get; set; }
+				[TypeRule(typeof(Dictionary<,>))] public string? Code { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.DoesNotContain(run.Result.Diagnostics, d => d.Id == "XVA003");
+		Assert.Contains("typeof(global::System.Collections.Generic.List<>)", run.Output, StringComparison.Ordinal);
+		Assert.Contains("typeof(global::System.Collections.Generic.Dictionary<,>)", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact] // final review: a private type whose rules are all inherited was not reported
+	public void PrivateTypeWithInheritedRules_ReportsXVA001()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public class Base : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			public static class Holder
+			{
+				private sealed class Derived : Base;
+			}
+			""", "App");
+
+		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA001" && d.GetMessage().Contains("Derived", StringComparison.Ordinal));
+	}
+
+	[Fact] // final review: a [Display] the generated code cannot rebuild fell back to the property name silently
+	public void UnbuildableDisplay_ReportsXVA003()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public static class Holder
+			{
+				private static class Names
+				{
+					public static string Label => "Label";
+				}
+
+				public sealed class Order : IRequiresValidation
+				{
+					[Required, Display(Name = "Label", ResourceType = typeof(Names))] public string? Name { get; set; }
+				}
+			}
+			""", "App");
+
+		Assert.Contains(run.Result.Diagnostics, d => d.Id == "XVA003" && d.GetMessage().Contains("DisplayAttribute", StringComparison.Ordinal));
+	}
+
+	[Fact] // final review: an inherited unbuildable attribute was reported once per derived type, at the same location
+	public void InheritedUnbuildableAttribute_IsReportedAtEachDerivedType()
+	{
+		CSharpCompilation library = Compile(Usings + """
+			namespace Lib;
+
+			public sealed class OddAttribute : ValidationAttribute
+			{
+				internal OddAttribute() { }
+				public override bool IsValid(object? value) => true;
+			}
+
+			public abstract class Base : IRequiresValidation
+			{
+				[Odd] public string? Name { get; set; }
+			}
+			""", "Lib");
+
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class First : Lib.Base;
+			public sealed class Second : Lib.Base;
+			""", "App", library.ToMetadataReference());
+
+		Diagnostic[] reported = [.. run.Result.Diagnostics.Where(d => d.Id == "XVA003")];
+		Assert.Equal(2, reported.Length);
+		// Each at its derived type (lines of First and Second), not twice at the library's attribute.
+		Assert.Equal([6, 7], reported.Select(diagnostic => diagnostic.Location.GetLineSpan().StartLinePosition.Line).Order());
+	}
+
+	[Fact] // final review: the generated code re-raised CS0618 the user suppressed at the attribute
+	public void ObsoleteAttributeConstructor_GeneratedCodeIsWarningFree()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class OldAttribute : ValidationAttribute
+			{
+				[Obsolete("old")] public OldAttribute() { }
+				public override bool IsValid(object? value) => true;
+			}
+
+			public sealed class Order : IRequiresValidation
+			{
+			#pragma warning disable CS0618
+				[Old] public string? Name { get; set; }
+			#pragma warning restore CS0618
+			}
+			""", "App");
+
+		AssertClean(run);
+	}
+
+	[Fact]
+	public void UnrelatedEdit_KeepsOutputCached()
+	{
+		CSharpCompilation compilation = Compile(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			public sealed class OrderRule : Validator<Order>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Order instance) => [];
+			}
+			""", "App");
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new ValidatorGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		CSharpCompilation edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+			"namespace Other; public sealed class Unrelated : System.IDisposable { public void Dispose() { } }"));
+		GeneratorRunResult result = driver.RunGenerators(edited).GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] outputs = [.. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(outputs);
+		Assert.All(
+			outputs.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"output step was {output.Reason}"));
+	}
+
+	[Fact]
+	public void PartialType_SplitAcrossFiles_GetsOneValidator()
+	{
+		GeneratorRun run = Run(
+			[
+				Usings + "namespace App; public sealed partial class Order : IRequiresValidation { [Required] public string? Name { get; set; } }",
+				Usings + "namespace App; public sealed partial class Order : IDisposable { [Range(1, 9)] public int Rank { get; set; } public void Dispose() { } }",
+			],
+			"App");
+
+		AssertClean(run);
+		Assert.Single(run.Result.GeneratedTrees, tree => tree.FilePath.EndsWith("App_OrderAttributeValidator.AttributeValidator.g.cs", StringComparison.Ordinal));
+		Assert.Contains("instance.Rank", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void NamesThatWouldCollide_GetDistinctValidators()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace A
+			{
+				public sealed class B_C : IRequiresValidation { [Required] public string? Name { get; set; } }
+			}
+
+			namespace A_B
+			{
+				public sealed class C : IRequiresValidation { [Required] public string? Name { get; set; } }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("class A_B__CAttributeValidator", run.Output, StringComparison.Ordinal);
+		Assert.Contains("class A__B_CAttributeValidator", run.Output, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void KeywordNamedProperty_Compiles()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? @class { get; set; }
+			}
+			""", "App");
+
+		AssertClean(run);
+		Assert.Contains("instance.@class", run.Output, StringComparison.Ordinal);
+	}
+
+	/// <summary>No error anywhere and no warning in the generated code (consumers build with warnings as errors).</summary>
+	private static void AssertClean(GeneratorRun run)
+	{
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(
+			run.Compilation.GetDiagnostics(),
+			diagnostic => diagnostic.Severity == DiagnosticSeverity.Warning
+				&& diagnostic.Location.SourceTree is { } tree
+				&& run.Result.GeneratedTrees.Contains(tree));
+	}
+
 	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
 	{
 		public string Output => string.Join("\n", Result.GeneratedTrees.Select(tree => tree.GetText().ToString()));
@@ -358,10 +576,21 @@ public sealed class ValidatorGeneratorTests
 		return new GeneratorRun(output, driver.GetRunResult());
 	}
 
+	private static GeneratorRun Run(string[] sources, string assemblyName)
+	{
+		CSharpCompilation compilation = Compile(sources, assemblyName);
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(new ValidatorGenerator())
+			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
+		return new GeneratorRun(output, driver.GetRunResult());
+	}
+
 	private static CSharpCompilation Compile(string source, string assemblyName, params MetadataReference[] references) =>
+		Compile([source], assemblyName, references);
+
+	private static CSharpCompilation Compile(string[] sources, string assemblyName, params MetadataReference[] references) =>
 		CSharpCompilation.Create(
 			assemblyName,
-			[CSharpSyntaxTree.ParseText(source)],
+			[.. sources.Select(source => CSharpSyntaxTree.ParseText(source, path: $"File{Array.IndexOf(sources, source)}.cs"))],
 			[.. GetReferences(), .. references],
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 

@@ -70,13 +70,13 @@ public sealed class ValidatorTests
         Assert.True(validator.ValidateCalled);
     }
 
-    private sealed record TestEntity : IRequiresValidation
+    internal sealed record TestEntity : IRequiresValidation
     {
         public string Name { get; init; } = string.Empty;
         public int Age { get; init; }
     }
 
-    private sealed record ValidatableEntity : IRequiresValidation
+    internal sealed record ValidatableEntity : IRequiresValidation
     {
         [Required]
         public string? Name { get; init; }
@@ -85,13 +85,13 @@ public sealed class ValidatorTests
         public int Age { get; init; }
     }
 
-    private sealed class TestValidator : Validator<TestEntity>
+    internal sealed class TestValidator : Validator<TestEntity>
     {
         public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
             [];
     }
 
-    private sealed class OrderedValidator : Validator<TestEntity>
+    internal sealed class OrderedValidator : Validator<TestEntity>
     {
         public override int Order => 5;
 
@@ -99,7 +99,7 @@ public sealed class ValidatorTests
             [];
     }
 
-    private sealed class TrackingValidator : Validator<TestEntity>
+    internal sealed class TrackingValidator : Validator<TestEntity>
     {
         public bool ValidateCalled { get; private set; }
 

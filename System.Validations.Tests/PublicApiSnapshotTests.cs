@@ -69,10 +69,12 @@ public sealed class PublicApiSnapshotTests
 			DenyNamespacePrefixes = [],
 		});
 
+		// Types too: PublicApiGenerator omits a type-level [EditorBrowsable(Never)] as it does a member-level one.
 		IEnumerable<string> hidden = assembly.GetExportedTypes()
-			.SelectMany(type => type.GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+			.SelectMany(type => type.GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+				.Prepend<MemberInfo>(type))
 			.Where(member => member.GetCustomAttribute<EditorBrowsableAttribute>() is { State: EditorBrowsableState.Never })
-			.Select(member => $"[EditorBrowsable(Never)] {member.DeclaringType!.FullName}: {member}")
+			.Select(member => $"[EditorBrowsable(Never)] {(member as Type)?.FullName ?? member.DeclaringType!.FullName}: {member}")
 			.Order(StringComparer.Ordinal);
 
 		return Normalize(

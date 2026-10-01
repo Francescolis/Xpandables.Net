@@ -25,7 +25,7 @@ internal static class ValidatorMessages
 	internal static string Missing(Type type) =>
 		$"No validator is registered for '{type.FullName}', which implements {nameof(IRequiresValidation)}: register a validator " +
 		$"for it, for example services.AddXValidator<{CSharpName(type)}, {BaseName(type)}Validator>(), or the generated " +
-		"services.AddX{Assembly}Validators().";
+		"services.AddX{Assembly}Validators() (a validator registered as a plain IValidator<T> service is not found).";
 
 	private static string BaseName(Type type) =>
 		type.Name.IndexOf('`', StringComparison.Ordinal) is var tick and >= 0 ? type.Name[..tick] : type.Name;

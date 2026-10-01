@@ -134,18 +134,18 @@ public sealed class CompositeValidatorTests
         Assert.IsAssignableFrom<ICompositeValidator<TestEntity>>(composite);
     }
 
-    private sealed record TestEntity : IRequiresValidation
+    internal sealed record TestEntity : IRequiresValidation
     {
         public string Name { get; init; } = string.Empty;
     }
 
-    private sealed class PassValidator : Validator<TestEntity>
+    internal sealed class PassValidator : Validator<TestEntity>
     {
         public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
             [];
     }
 
-    private sealed class FailValidator : Validator<TestEntity>
+    internal sealed class FailValidator : Validator<TestEntity>
     {
         private readonly string _error;
 
@@ -155,7 +155,7 @@ public sealed class CompositeValidatorTests
             [new ValidationResult(_error)];
     }
 
-    private sealed class OrderTrackingValidator : Validator<TestEntity>
+    internal sealed class OrderTrackingValidator : Validator<TestEntity>
     {
         private readonly int _order;
         private readonly Action<TestEntity> _action;

@@ -76,18 +76,8 @@ A type that implements `IRequiresValidation` and has **no** validator is a confi
 `CompositeValidator<T>` and `GetRequiredValidator` throw `InvalidOperationException` naming the registration to add,
 instead of letting the request through unvalidated.
 
-### MultipleValidationException
-
-Aggregates several `ValidationResult` errors into one exception:
-
-```csharp
-throw new MultipleValidationException(
-    "Validation failed",
-    [
-        new ValidationResult("Name is required", ["Name"]),
-        new ValidationResult("Email is invalid", ["Email"])
-    ]);
-```
+`MultipleValidationException`, which carries several `ValidationResult`s (the validation behavior of
+Xpandables.AspNetCore.Net throws it), lives in Xpandables.Net.
 
 ---
 
@@ -106,8 +96,17 @@ reflection:
 - The attributes are rebuilt at compile time (constructor and named arguments, your own `ValidationAttribute` types
   included) and the display name comes from `[Display(Name = …)]`, else the property name. Nested objects are not
   validated recursively (as `TryValidateObject`).
-- An attribute whose constructor is annotated `RequiresUnreferencedCode` — `[Range(typeof(decimal), "0", "9")]` for
-  instance — keeps its own trim warning in your build: the generated code calls it as you wrote it.
+- An attribute whose constructor is annotated `RequiresUnreferencedCode` — `[Compare(nameof(Password))]` and
+  `[Range(typeof(decimal), "0", "9")]` are the common ones — keeps its trim warning (IL2026) in your trimmed or Native
+  AOT build: the generated code calls the constructor as you wrote it, and a warning raised in generated code cannot be
+  suppressed at the attribute (use `<NoWarn>` or `.editorconfig`). They still work: `[Compare]` reads the other
+  property, which the validator keeps. The same holds for an attribute marked `[Experimental]`; a constructor marked
+  `[Obsolete]` (warning form) is not reported again.
+- The validator of `T` validates `T`'s rules: given an instance of a derived type through `Validate(T)`, it does not
+  validate the derived type's own rules (`TryValidateObject` read the runtime type). The lookup by type
+  (`TryGetValidator(instance.GetType())`, as the endpoint filter does) finds the derived type's validator.
+- Static properties and properties without a public getter are not validated (as by the BCL).
+- The generated validator runs first (`Order` is `int.MinValue`): its errors come before those of your validators.
 - A record's positional parameter attribute targets the parameter, not the property, and is ignored (as by the BCL):
   write `[property: Required]`.
 
@@ -144,14 +143,17 @@ registered by `AddXValidator`), indexed once.
 ## 📋 Specifications
 
 ```csharp
-var named = Specification.IsNotNull<User, string>(u => u.Name);
-var adult = Specification.GreaterThan<User, int>(u => u.Age, 17);
+Specification<User> named = new(u => u.Name != null);
+Specification<User> adult = new(u => u.Age > 17);
 
 // Combine
 ISpecification<User> both = Specification.All(named, adult);
 ISpecification<User> either = Specification.Any(named, adult);
 ISpecification<User> notAdult = Specification.Not(adult);
-ISpecification<User> combined = named & adult;   // AND (also |, !)
+ISpecification<User> combined = named & adult;   // operators on Specification<T>: &, |, !
+
+// The factory methods return ISpecification<T>: combine those with All, Any, Not (or And, Or, AndAlso, OrElse)
+ISpecification<User> grown = Specification.GreaterThan<User, int>(u => u.Age, 17).And(Specification.IsNotNull<User, string>(u => u.Name));
 
 // Evaluate: the predicate is compiled once per specification
 bool ok = adult.IsSatisfiedBy(user);
@@ -202,7 +204,7 @@ as its predicate. Combining with a `null` operand throws `ArgumentNullException`
 
 | Namespace | Types |
 |-----------|-------|
-| `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`, `Validator<T>`, `CompositeValidator<T>`, `IValidatorProvider`, `ValidatorProviderExtensions`, `IValidatorResolver`, `IValidatorResolver<T>`, `ValidatorResolver<T>`, `GeneratedValidation` (for the generated code), `MultipleValidationException`, `ISpecification<T>`, `Specification`, `Specification<T>`, `SpecificationExtensions` |
+| `System.ComponentModel.DataAnnotations` | `IRequiresValidation`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`, `Validator<T>`, `CompositeValidator<T>`, `IValidatorProvider`, `ValidatorProviderExtensions`, `IValidatorResolver`, `IValidatorResolver<T>`, `ValidatorResolver<T>`, `GeneratedValidation` (for the generated code), `ISpecification<T>`, `Specification`, `Specification<T>`, `SpecificationExtensions` |
 | `Microsoft.Extensions.DependencyInjection` | `ValidatorServiceCollectionExtensions` |
 
 ---

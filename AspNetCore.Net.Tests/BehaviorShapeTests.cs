@@ -189,27 +189,27 @@ public sealed class BehaviorShapeTests
 
 	public sealed record PagedQuery : IStreamPagedRequest<int>, IRequiresValidation;
 
-	private sealed class FailingVoidValidator : Validator<VoidCommand>
+	internal sealed class FailingVoidValidator : Validator<VoidCommand>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(VoidCommand instance) => [new ValidationResult("first")];
 	}
 
-	private sealed class AnotherFailingVoidValidator : Validator<VoidCommand>
+	internal sealed class AnotherFailingVoidValidator : Validator<VoidCommand>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(VoidCommand instance) => [new ValidationResult("second")];
 	}
 
-	private sealed class FailingStreamValidator : Validator<StreamQuery>
+	internal sealed class FailingStreamValidator : Validator<StreamQuery>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(StreamQuery instance) => [new ValidationResult("invalid")];
 	}
 
-	private sealed class PassingStreamValidator : Validator<StreamQuery>
+	internal sealed class PassingStreamValidator : Validator<StreamQuery>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(StreamQuery instance) => [];
 	}
 
-	private sealed class FailingPagedValidator : Validator<PagedQuery>
+	internal sealed class FailingPagedValidator : Validator<PagedQuery>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(PagedQuery instance) => [new ValidationResult("invalid")];
 	}

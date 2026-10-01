@@ -137,7 +137,7 @@
   of `TryValidateObject` (checked against it by a parity test), and `AddX{Assembly}Validators()`; diagnostics `XVA001`
   (not accessible / no public constructor), `XVA002` (generic), `XVA003` (attribute cannot be rebuilt).
 - **Added** `GeneratedValidation` (for the generated code), `AddXCompositeValidator<T>()`,
-  `IValidatorProvider.GetRequiredValidator(Type)`.
+  the `GetRequiredValidator(Type)` extension of `IValidatorProvider` (`ValidatorProviderExtensions`).
 - **Changed** one lookup layer: `IValidatorProvider` over a frozen resolver map (the factory layer is removed;
   `ValidatorProvider` is internal); every validator registered for a type runs (archive 808dba44).
 - **Fixed** an `IRequiresValidation` type without validator validated as successful (archive 808dba44); validators

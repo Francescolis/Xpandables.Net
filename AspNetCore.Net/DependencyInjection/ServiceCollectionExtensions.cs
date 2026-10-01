@@ -464,7 +464,7 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		// Defaults only: a validator, provider, factory or header writer registered before or after is kept.
+		// Defaults only: a validator, provider or header writer registered before or after is kept.
 		services.TryAddScoped<IResultEndpointValidator, ResultEndpointValidator>();
 		return services.AddXValidatorProvider().AddXResultHeaderWriter();
 	}

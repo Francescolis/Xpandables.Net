@@ -355,6 +355,8 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | A provider registered before `AddXValidatorProvider()` and expected to be replaced | `AddXValidatorProvider<T>()` replaces |
 | `Func<T, bool> f = specification;` | `var f = (Func<T, bool>)specification;`; `values.Where(specification)` now compiles |
 | A record's positional parameter with `[Required]` expected to be validated | `[property: Required]` (a parameter attribute is not a property attribute, for the BCL as for the generated validator) |
+| Error XVA003 on an attribute (the generated code cannot rebuild it) | Make the type it names (the attribute class, a `typeof`, a `[Display]` `ResourceType`) internal or public, accessible from the validated type's project |
+| `services.AddTransient<IValidator<T>, TValidator>()` | `services.AddXValidator<T, TValidator>()`: a plain registration is found by neither lookup |
 | A validator class that is private nested, file-local or without a public constructor (warning XVA001) | Make it internal or public with a public constructor, or register it by hand |
 
 ## Migrating to Xpandables.Data 10.1.0

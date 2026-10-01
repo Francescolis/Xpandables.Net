@@ -64,4 +64,34 @@ public sealed class SpecificationCompilationTests
 		Assert.Equal("left", Assert.Throws<ArgumentNullException>(() => new Specification<string>((ISpecification<string>)null!, value => true, ExpressionType.AndAlso)).ParamName);
 		Assert.Equal("right", Assert.Throws<ArgumentNullException>(() => new Specification<string>(value => true, (Expression<Func<string, bool>>)null!, ExpressionType.AndAlso)).ParamName);
 	}
+
+	[Fact] // final review: the README's specification sample did not compile (CS0019, CS0030); this is that sample
+	public void ReadmeSample_Compiles()
+	{
+		User[] users = [new("Ada", 36), new(null, 12)];
+		User user = users[0];
+
+		Specification<User> named = new(u => u.Name != null);
+		Specification<User> adult = new(u => u.Age > 17);
+
+		ISpecification<User> both = Specification.All(named, adult);
+		ISpecification<User> either = Specification.Any(named, adult);
+		ISpecification<User> notAdult = Specification.Not(adult);
+		ISpecification<User> combined = named & adult;
+		ISpecification<User> grown = Specification.GreaterThan<User, int>(u => u.Age, 17).And(Specification.IsNotNull<User, string>(u => u.Name));
+
+		bool ok = adult.IsSatisfiedBy(user);
+		IEnumerable<User> adults = users.Where(adult);
+		int count = users.Count(adult);
+		var predicate = (Func<User, bool>)adult;
+		IQueryable<User> query = users.AsQueryable().Where(adult);
+
+		Assert.True(ok && both.IsSatisfiedBy(user) && either.IsSatisfiedBy(user) && !notAdult.IsSatisfiedBy(user));
+		Assert.True(combined.IsSatisfiedBy(user) && grown.IsSatisfiedBy(user) && predicate(user));
+		Assert.Single(adults);
+		Assert.Equal(1, count);
+		Assert.Single(query);
+	}
+
+	public sealed record User(string? Name, int Age);
 }

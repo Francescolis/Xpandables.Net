@@ -291,7 +291,7 @@ await app.UseXServicesGeneratedAsync();
 | `AddXResultMiddleware()` | Registers `ResultMiddleware` |
 | `AddXResultProblemDetails()` | Registers the result-aware `IProblemDetailsService` |
 | `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | Header writer (TryAdd / replace) |
-| `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | Endpoint argument validator, with its provider and factory (TryAdd / replace) |
+| `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | Endpoint argument validator, with the validator provider (TryAdd / replace) |
 | `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | Closed validation behavior (void / response request) |
 | `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | Closed validation behavior (stream / paged request) |
 | `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | Closed unit-of-work behavior (void / response request) |

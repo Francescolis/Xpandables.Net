@@ -44,5 +44,6 @@ internal sealed class ValidatorProvider(IServiceProvider services, ValidatorReso
 	/// <inheritdoc/>
 	public IValidator? TryGetValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
 		where TArgument : class, IRequiresValidation =>
-		new ValidatorResolver<TArgument>().Resolve(services);
+		// The same registrations as the lookup by type: a validator registered without its resolver is found by neither.
+		resolvers.TryGet(typeof(TArgument), out IValidatorResolver? resolver) ? resolver.Resolve(services) : null;
 }

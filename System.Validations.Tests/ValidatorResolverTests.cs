@@ -58,24 +58,24 @@ public sealed class ValidatorResolverTests
         Assert.Throws<ArgumentNullException>(() => resolver.Resolve(null!));
     }
 
-    private sealed record TestEntity : IRequiresValidation
+    internal sealed record TestEntity : IRequiresValidation
     {
         public string Name { get; init; } = string.Empty;
     }
 
-    private sealed class TestValidator : Validator<TestEntity>
+    internal sealed class TestValidator : Validator<TestEntity>
     {
         public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
             [];
     }
 
-    private sealed class FailingValidator : Validator<TestEntity>
+    internal sealed class FailingValidator : Validator<TestEntity>
     {
         public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
             [new ValidationResult("first")];
     }
 
-    private sealed class AnotherFailingValidator : Validator<TestEntity>
+    internal sealed class AnotherFailingValidator : Validator<TestEntity>
     {
         public override IReadOnlyCollection<ValidationResult> Validate(TestEntity instance) =>
             [new ValidationResult("second")];

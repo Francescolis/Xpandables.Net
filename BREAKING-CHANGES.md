@@ -1260,6 +1260,13 @@ No member is `[Obsolete]`: a replaced member is removed.
   a request went through unvalidated), and `ArgumentNullException` for a `null` instance.
 - `AddXValidatorProvider()` registers only when no provider is registered (it replaced); `AddXValidator<T, TValidator>()`
   also registers the resolver, the composite and the default provider, and registers nothing more when called again.
+- The generator runs in every project that references Xpandables.Validations: an attribute it cannot rebuild — one
+  whose constructor or type the project cannot access (an `internal` attribute of another assembly inherited from a
+  library type, a `typeof` naming a private type, as in `[CustomValidation(typeof(PrivateChecks), "Check")]`) — is
+  error XVA003, so code that compiled on 10.0.x can stop compiling. The generated validator also runs first
+  (`Order` `int.MinValue`).
+- A validator registered as a plain `IValidator<T>` service (without `AddXValidator` or the generated method) is found
+  by neither lookup (the generic one used to find it).
 - `Specification<T>`: the conversion to `Func<T, bool>` is explicit (implicit, it made `values.Where(specification)`
   and the other `IEnumerable` extension calls ambiguous, CS0121); the predicate is compiled once; equality is the
   expression's; the combining constructors throw `ArgumentNullException` for a `null` operand (was

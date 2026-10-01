@@ -23,6 +23,10 @@ public sealed class GeneratedValidatorParityTests
 		new Positional(null!),                                              // attribute on the parameter: ignored by the BCL
 		new Shapes { Color = (Color)42, Letter = 'z', Ratio = -2.5, Tags = ["a"], Level = "loud" },
 		new Shapes { Color = Color.Red, Letter = 'b', Ratio = 0.5, Tags = ["a", "b"], Level = "low" },
+		new Customer { Name = "", Email = "", Age = 1, Code = "" },        // empty strings
+		new Account { Password = "secret", Confirm = "other" },             // [Compare] with [Display] on the other property
+		new Account { Password = "", Confirm = "" },
+		new Hidden(),                                                       // static and private-getter properties
 	];
 
 	[Theory]
@@ -49,6 +53,10 @@ public sealed class GeneratedValidatorParityTests
 	[Fact]
 	public void Parity_AttributeArgumentsOfEveryShape() =>
 		GeneratedValidator_GivesTheResultsOfTryValidateObject(new Shapes { Color = (Color)42, Letter = 'z', Ratio = -2.5, Tags = [], Level = "loud" });
+
+	[Fact] // final review: the attribute errors come first, whatever the namespaces of the custom validators
+	public void GeneratedValidator_RunsFirst() =>
+		Assert.Equal(int.MinValue, Generated(typeof(Customer)).Order);
 
 	[Fact]
 	public void GeneratedValidator_NullInstance_ThrowsArgumentNullException() =>
@@ -150,7 +158,22 @@ public sealed class GeneratedValidatorParityTests
 		[DeniedValues("loud", null)] public string? Level { get; set; }
 	}
 
-	public sealed class ServiceAware : ValidationAttribute
+	public sealed class Account : IRequiresValidation
+	{
+		[Required, Display(Name = "Secret")] public string? Password { get; set; }
+		[Compare(nameof(Password)), Display(Name = "Confirm password")] public string? Confirm { get; set; }
+	}
+
+	public sealed class Hidden : IRequiresValidation
+	{
+		[Required] public static string? Shared { get; set; }
+		[Required] public string? WriteOnly { private get; set; }
+		[Range(1, 5)] public int Rank { get; set; }
+
+		public string? Peek() => WriteOnly;
+	}
+
+		public sealed class ServiceAware : ValidationAttribute
 	{
 		public static object? Seen { get; set; }
 

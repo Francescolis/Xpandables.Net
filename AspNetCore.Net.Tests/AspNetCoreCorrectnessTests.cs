@@ -401,16 +401,16 @@ public sealed class AspNetCoreCorrectnessTests
 
 	public sealed record GenericArgument<T> : IRequiresValidation;
 
-	private sealed class ScopedDependency;
+	internal sealed class ScopedDependency;
 
-	private sealed class ScopedArgumentValidator(ScopedDependency dependency) : Validator<ValidatedArgument>
+	internal sealed class ScopedArgumentValidator(ScopedDependency dependency) : Validator<ValidatedArgument>
 	{
 		public ScopedDependency Dependency => dependency;
 
 		public override IReadOnlyCollection<ValidationResult> Validate(ValidatedArgument instance) => [];
 	}
 
-	private sealed class SingleValidatorProvider(IValidator validator) : IValidatorProvider
+	internal sealed class SingleValidatorProvider(IValidator validator) : IValidatorProvider
 	{
 		public IValidator? TryGetValidator(Type type) => validator;
 
@@ -418,7 +418,7 @@ public sealed class AspNetCoreCorrectnessTests
 			where TArgument : class, IRequiresValidation => validator;
 	}
 
-	private sealed class NoValidatorProvider : IValidatorProvider
+	internal sealed class NoValidatorProvider : IValidatorProvider
 	{
 		public IValidator? TryGetValidator(Type type) => null;
 
@@ -426,7 +426,7 @@ public sealed class AspNetCoreCorrectnessTests
 			where TArgument : class, IRequiresValidation => null;
 	}
 
-	private sealed class NullValidatorProvider : IValidatorProvider
+	internal sealed class NullValidatorProvider : IValidatorProvider
 	{
 		public IValidator? TryGetValidator(Type type) => null;
 
@@ -434,26 +434,26 @@ public sealed class AspNetCoreCorrectnessTests
 			where TArgument : class, IRequiresValidation => null;
 	}
 
-	private sealed class FixedValidator(IReadOnlyCollection<ValidationResult> results) : IValidator
+	internal sealed class FixedValidator(IReadOnlyCollection<ValidationResult> results) : IValidator
 	{
 		public int Order => 0;
 
 		public IReadOnlyCollection<ValidationResult> Validate(object instance) => results;
 	}
 
-	private sealed class ThrowingValidator(Exception exception) : IValidator
+	internal sealed class ThrowingValidator(Exception exception) : IValidator
 	{
 		public int Order => 0;
 
 		public IReadOnlyCollection<ValidationResult> Validate(object instance) => throw exception;
 	}
 
-	private sealed class CustomHeaderWriter : IResultHeaderWriter
+	internal sealed class CustomHeaderWriter : IResultHeaderWriter
 	{
 		public Task WriteAsync(HttpContext context, Result result) => Task.CompletedTask;
 	}
 
-	private sealed class TestEnvironment(string name) : IWebHostEnvironment
+	internal sealed class TestEnvironment(string name) : IWebHostEnvironment
 	{
 		public string WebRootPath { get; set; } = string.Empty;
 		public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();

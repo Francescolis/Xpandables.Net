@@ -29,7 +29,7 @@ public sealed class BehaviorRegistrationTests
 
 	public sealed record ValidatedCommand : IRequest<int>, IRequiresValidation, IRequiresDataUnitOfWork;
 
-	private sealed class ValidatedCommandValidator : Validator<ValidatedCommand>
+	internal sealed class ValidatedCommandValidator : Validator<ValidatedCommand>
 	{
 		public override IReadOnlyCollection<ValidationResult> Validate(ValidatedCommand instance) => [];
 	}
