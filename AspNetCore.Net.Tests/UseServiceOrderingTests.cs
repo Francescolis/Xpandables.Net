@@ -14,25 +14,19 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Reflection;
-
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AspNetCore.Net.Tests;
 
 /// <summary>
-/// Covers <c>UseXServices</c> honouring the ordering contract that <see cref="IUseService.Order"/> declares.
+/// The generated <c>UseXServicesGenerated</c> (Xpandables.Generators) honours the ordering contract that
+/// <see cref="IUseService.Order"/> declares (A1: it replaces the reflection scan <c>UseXServices(assemblies)</c>).
 /// </summary>
-/// <remarks>
-/// The interface defines and documents <c>Order</c>, but both entry points iterated in discovery order.
-/// Construction also went through <c>Activator.CreateInstance</c>, which ignores the container — so a type
-/// with any constructor dependency produced null and was silently skipped rather than being configured.
-/// </remarks>
 public sealed class UseServiceOrderingTests
 {
     [Fact]
-    public void UseXServices_InvokesInOrderAndConstructsThroughDi()
+    public void UseXServicesGenerated_InvokesInOrder()
     {
         OrderRecorder.Reset();
 
@@ -41,27 +35,25 @@ public sealed class UseServiceOrderingTests
 
         using WebApplication app = builder.Build();
 
-        app.UseXServices(Assembly.GetExecutingAssembly());
+        app.UseXServicesGenerated();
 
         // Declared order is 30, 10, 20 across the three types below.
         Assert.Equal(["first", "second", "third"], OrderRecorder.Invocations);
     }
 
     [Fact]
-    public void UseXServices_ConstructsTypesWithDependencies()
+    public async Task UseXServicesGeneratedAsync_InvokesInOrder()
     {
         OrderRecorder.Reset();
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.Services.AddSingleton<OrderRecorder>();
 
-        using WebApplication app = builder.Build();
+        await using WebApplication app = builder.Build();
 
-        app.UseXServices(Assembly.GetExecutingAssembly());
+        await app.UseXServicesGeneratedAsync();
 
-        // DependentUseService takes a constructor argument; Activator.CreateInstance could not build
-        // it, so it was skipped without any diagnostic.
-        Assert.Contains("second", OrderRecorder.Invocations);
+        Assert.Equal(["first", "second", "third"], OrderRecorder.Invocations);
     }
 }
 
@@ -115,19 +107,13 @@ public sealed class FirstUseService : IUseService
     }
 }
 
-/// <summary>
-/// Declares a constructor dependency, so it can only be built through the container.
-/// </summary>
-/// <remarks>
-/// <c>Activator.CreateInstance</c> — the previous construction path — cannot supply a constructor
-/// argument, so this type was silently skipped rather than configured.
-/// </remarks>
-public sealed class DependentUseService(IServiceProvider services) : IUseService
+/// <summary>Resolves what it needs from <c>application.Services</c>: the generated code builds it with <c>new</c>.</summary>
+public sealed class SecondUseService : IUseService
 {
     public int Order => 20;
 
     public void UseServices(WebApplication application) =>
-        services.GetService<OrderRecorder>()?.Record("second");
+        application.Services.GetService<OrderRecorder>()?.Record("second");
 
     public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default)
     {

@@ -365,6 +365,35 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("Unused", unused.GetMessage(), StringComparison.Ordinal);
 	}
 
+	[Fact] // A1: the AspNetCore.Net behaviors are built-ins closed by HandlerBehaviors flags, never application open behaviors
+	public void BuiltInAspNetCoreBehaviors_DeclaredInALibrary_AreNotClosedNorReported()
+	{
+		const string source = Usings + """
+			namespace System.Handlers;
+
+			public sealed record Query : IRequest<int>;
+			public sealed class QueryHandler : IRequestHandler<Query, int> { public ValueTask<int> HandleAsync(Query request, CancellationToken cancellationToken = default) => new(1); }
+
+			public sealed class ValidationBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>, IDisposable
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class DataUnitOfWorkBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Builtins");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "XHG002");
+		Assert.DoesNotContain("DataUnitOfWorkBehavior<global::System.Handlers.Query", run.Output);
+	}
+
 	[Fact]
 	public void BuiltIns_EmittedClosed_PerMarker()
 	{

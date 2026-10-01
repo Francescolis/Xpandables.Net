@@ -291,33 +291,6 @@ public sealed class ServiceCollectionExtensionsTests
 		Assert.Equal("application", exception.ParamName);
 	}
 
-	[Fact]
-	public void UseXServices_ThrowsArgumentNullException_WhenAppIsNull()
-	{
-		ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() =>
-			((WebApplication)null!).UseXServices(Assembly.GetExecutingAssembly()));
-		Assert.Equal("application", exception.ParamName);
-	}
-
-	[Fact]
-	public void UseXServices_ScansAssembly_AndCallsUseServices()
-	{
-		WebApplicationBuilder builder = WebApplication.CreateBuilder(new string[0]);
-		WebApplication app = builder.Build();
-		bool useServicesCalled = false;
-		TestScannedUseService.UseAction = () => useServicesCalled = true;
-		try
-		{
-			app.UseXServices(typeof(TestScannedUseService).Assembly);
-
-			Assert.True(useServicesCalled);
-		}
-		finally
-		{
-			TestScannedUseService.UseAction = null;
-		}
-	}
-
 	private sealed class TestEventContextMiddleware : IMiddleware
 	{
 		public Task InvokeAsync(HttpContext context, RequestDelegate next) => next(context);
@@ -334,18 +307,6 @@ public sealed class ServiceCollectionExtensionsTests
 		public void AddServices(IServiceCollection services) { }
 		public void AddServices(IServiceCollection services, IConfiguration configuration) { }
 		public void UseServices(WebApplication application) { }
-	}
-
-	private sealed class TestScannedUseService : IUseService
-	{
-		public static Action? UseAction;
-		public int Order => 0;
-		public void UseServices(WebApplication application) => UseAction?.Invoke();
-		public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default)
-		{
-			UseServices(application);
-			return Task.CompletedTask;
-		}
 	}
 
 	private sealed class TestCorrelationContextAccessor : ICorrelationContextAccessor

@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AspNetCore.Net\AspNetCore.Net.csproj" />
+    <ProjectReference Include="..\System.Generators\System.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

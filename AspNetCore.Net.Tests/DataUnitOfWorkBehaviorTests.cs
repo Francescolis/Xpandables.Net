@@ -169,13 +169,22 @@ public sealed class DataUnitOfWorkBehaviorTests
         public bool IsCommitted => Committed;
         public bool IsRolledBack => RolledBack;
 
+        private readonly List<Action> _onCommitted = [];
+
+        public void OnCommitted(Action callback) => _onCommitted.Add(callback);
+
         public Task CommitAsync(CancellationToken cancellationToken = default)
         {
             Committed = true;
+            _onCommitted.ForEach(static callback => callback());
             return Task.CompletedTask;
         }
 
-        public void Commit() => Committed = true;
+        public void Commit()
+        {
+            Committed = true;
+            _onCommitted.ForEach(static callback => callback());
+        }
 
         public Task RollbackAsync(CancellationToken cancellationToken = default)
         {

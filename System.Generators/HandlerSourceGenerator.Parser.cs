@@ -83,6 +83,13 @@ public sealed partial class HandlerSourceGenerator
 
 				if (open)
 				{
+					// The AspNetCore.Net behaviors are built-ins: an application closes them per request through the
+					// HandlerBehaviors flags, never as its own open behaviors.
+					if (IsBuiltInBehavior(type))
+					{
+						continue;
+					}
+
 					if (TryOpenBehavior(type, contract, kind, shape, location) is { } openBehavior)
 					{
 						openBehaviors.Add(openBehavior);
@@ -235,6 +242,10 @@ public sealed partial class HandlerSourceGenerator
 				Implements(requestType, "IAuthorizedRequest"),
 				Implements(requestType, "ICacheableRequest"),
 				declaration);
+
+		private static bool IsBuiltInBehavior(INamedTypeSymbol type) =>
+			type.MetadataName is "ValidationBehavior`2" or "DataUnitOfWorkBehavior`2"
+			&& IsHandlersNamespace(type.ContainingNamespace);
 
 		private static bool Implements(ITypeSymbol type, string metadataName) =>
 			type.AllInterfaces.Any(contract => contract.MetadataName == metadataName && IsHandlersNamespace(contract.ContainingNamespace));
