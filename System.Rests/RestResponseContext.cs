@@ -19,7 +19,7 @@ namespace System.Rests;
 /// <summary>
 /// Represents the context for an HTTP response, including the response message and JSON serializer options.
 /// </summary>
-public class RestResponseContext
+public sealed class RestResponseContext
 {
 	/// <summary>
 	/// Represents a required REST request object. It is initialized at the time of object creation.
@@ -30,14 +30,6 @@ public class RestResponseContext
 	/// Represents an HTTP response message. It is a required property that must be initialized.
 	/// </summary>
 	public required HttpResponseMessage Message { get; init; }
-
-	/// <summary>
-	/// Gets a value indicating whether the operation was aborted before completion.
-	/// </summary>
-	/// <remarks>Use this property to determine if the operation did not complete as intended due to an abort
-	/// request. This can be useful for handling cleanup or alternative logic when an operation is
-	/// interrupted.</remarks>
-	public required bool IsAborted { get; init; }
 
 	/// <summary>
 	/// Gets the services of the caller: the scope that resolved the client, which <see cref="RestClient"/> sets.

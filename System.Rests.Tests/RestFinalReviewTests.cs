@@ -71,7 +71,7 @@ public sealed partial class RestFinalReviewTests
 	public async Task ResponseFactory_WithoutTheCallersServices_Throws()
 	{
 		using var message = new HttpResponseMessage(HttpStatusCode.OK);
-		var context = new RestResponseContext { Message = message, Request = new HealthRequest(), IsAborted = false };
+		var context = new RestResponseContext { Message = message, Request = new HealthRequest() };
 
 		await Assert.ThrowsAsync<ArgumentException>(() => new RestResponseFactory().CreateResponseAsync(context).AsTask());
 	}
@@ -109,21 +109,9 @@ public sealed partial class RestFinalReviewTests
 		Assert.Equal(HttpMethod.Get, message.Method);
 	}
 
-	[Fact] // Minor 11: no shared disposable instance
-	public async Task AbortedResponses_AreDistinctInstances()
+	[Fact] // Minor 11: no shared disposable instance (R2: the aborted response context is gone)
+	public void NoSharedEmptyInstance()
 	{
-		var context = new RestResponseContext
-		{
-			Message = new HttpResponseMessage(HttpStatusCode.OK),
-			Request = new HealthRequest(),
-			IsAborted = true,
-			Services = new ServiceCollection().BuildServiceProvider(),
-		};
-
-		using RestResponse first = await new RestResponseFactory().CreateResponseAsync(context);
-		using RestResponse second = await new RestResponseFactory().CreateResponseAsync(context);
-
-		Assert.NotSame(first, second);
 		Assert.Null(typeof(RestResponse).GetField("Empty"));
 		Assert.Null(typeof(RestRequest).GetField("Empty"));
 	}

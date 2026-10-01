@@ -106,12 +106,15 @@ public partial class RestClient(
 
 			if (requestContext.IsAborted)
 			{
-				LogRequestFailed(_logger, new OperationCanceledException("Request was aborted by a request interceptor."), request.Name);
+				// A deliberate client-side cancellation, not a timeout: 499 (client closed request), as System.Net maps an
+				// OperationCanceledException. It used to be a 408 logged as an error, which a retry policy keyed on 408
+				// would have treated as a transient timeout.
+				OperationCanceledException aborted = new("The request was aborted by a request interceptor.");
+				LogRequestAborted(_logger, request.Name);
 				return new RestResponse
 				{
 					Version = httpClient.DefaultRequestVersion,
-					Result = Result.Failure(HttpStatusCode.RequestTimeout)
-						.WithException(new OperationCanceledException("Request was aborted by a request interceptor.")),
+					Result = Result.Failure(aborted.GetHttpStatusCode()).WithException(aborted),
 				};
 			}
 
@@ -156,7 +159,6 @@ public partial class RestClient(
 				{
 					Message = response,
 					Request = sendRequest,
-					IsAborted = requestContext.IsAborted,
 					Services = _serviceProvider
 				};
 
@@ -334,6 +336,9 @@ public partial class RestClient(
 
 	[LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Request {RequestName} timed out after {Timeout}")]
 	private static partial void LogRequestTimeout(ILogger logger, string requestName, TimeSpan timeout);
+
+	[LoggerMessage(EventId = 8, Level = LogLevel.Debug, Message = "Request {RequestName} was aborted by a request interceptor")]
+	private static partial void LogRequestAborted(ILogger logger, string requestName);
 
 	[LoggerMessage(EventId = 5, Level = LogLevel.Error, Message = "Request {RequestName} failed with exception")]
 	private static partial void LogRequestFailed(ILogger logger, Exception exception, string requestName);

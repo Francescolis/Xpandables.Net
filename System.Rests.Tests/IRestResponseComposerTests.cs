@@ -206,7 +206,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestSimpleRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -221,7 +220,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestSimpleRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -235,7 +233,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestSimpleRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -250,7 +247,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestSimpleRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -266,7 +262,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestSimpleRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -281,7 +276,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestResultRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -296,7 +290,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestTypedResultRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -311,7 +304,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestStreamResultRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 
@@ -326,7 +318,6 @@ public sealed class IRestResponseComposerTests
 		{
 			Request = new TestPagedResultRespRequest(),
 			Message = message,
-			IsAborted = false
 		};
 	}
 }

@@ -83,7 +83,6 @@ public sealed partial class RestReviewFindingsTests
 	{
 		Request = request,
 		Message = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") },
-		IsAborted = false,
 	};
 
 	private static async Task<int[]> ComposeAsync(IRestResponseComposer composer, IRestRequest request)

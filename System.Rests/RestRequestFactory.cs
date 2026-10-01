@@ -70,23 +70,30 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 				return new RestRequest { HttpRequestMessage = context.Message };
 			}
 
-			// Resolved from the caller's services: a composer registered as scoped or transient is never shared.
-			IRestRequestComposer[] requestComposers = [.. services.GetServices<IRestRequestComposer>()
-				.Where(c => c.CanCompose(context))
-				.OrderBy(c => c.Order)];
+			// Resolved from the caller's services: a composer registered as scoped or transient is never shared. Each one is
+			// asked just before it would run, so it sees what the earlier composers wrote.
+			IRestRequestComposer[] requestComposers = RestOrdering.Sort(
+				services.GetServices<IRestRequestComposer>(), static composer => composer.Order);
 
-			if (requestComposers.Length == 0 && HasParts(context.Request))
+			cancellationToken.ThrowIfCancellationRequested();
+
+			bool composed = false;
+			foreach (IRestRequestComposer composer in requestComposers)
+			{
+				if (!composer.CanCompose(context))
+				{
+					continue;
+				}
+
+				composed = true;
+				await composer.ComposeAsync(context, cancellationToken).ConfigureAwait(false);
+			}
+
+			if (!composed && HasParts(context.Request))
 			{
 				throw new RestConfigurationException(
 					$"No request composer handles the request '{context.Request.GetType().Name}', which has values to send: " +
 					"register the composers with AddXRestRequestComposers().");
-			}
-
-			cancellationToken.ThrowIfCancellationRequested();
-
-			foreach (IRestRequestComposer composer in requestComposers)
-			{
-				await composer.ComposeAsync(context, cancellationToken).ConfigureAwait(false);
 			}
 
 			cancellationToken.ThrowIfCancellationRequested();
@@ -167,7 +174,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 	{
 		// Interceptors are registered as transient and may hold per-caller state: resolved for this
 		// request from the caller's services, never captured once in this singleton.
-		IRestRequestInterceptor[] interceptors = [.. services.GetServices<IRestRequestInterceptor>().OrderBy(i => i.Order)];
+		IRestRequestInterceptor[] interceptors = RestOrdering.Sort(
+			services.GetServices<IRestRequestInterceptor>(), static interceptor => interceptor.Order);
 
 		foreach (IRestRequestInterceptor interceptor in interceptors)
 		{
@@ -179,7 +187,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 			if (context.IsAborted)
 			{
+				// An abort stops the pipeline: no later interceptor runs, nothing is sent.
 				LogInterceptorShortCircuit(_logger, context.Request.Name, interceptor.GetType().Name);
+				break;
 			}
 		}
 	}

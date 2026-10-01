@@ -22,7 +22,9 @@ namespace System.Rests;
 /// <remarks>
 /// Implement this interface to modify or inspect requests before they are sent to the server.
 /// Common use cases include adding headers, logging, modifying the request body, or short-circuiting requests.
-/// Multiple interceptors can be registered and will be executed in order of registration.
+/// Interceptors run before the composers, in ascending <see cref="Order"/> (registration order among equals). Setting
+/// <see cref="RestRequestContext.IsAborted"/> stops the pipeline: no later interceptor runs, nothing is sent, and the
+/// client returns a failed response with status 499 and an <see cref="OperationCanceledException"/>.
 /// </remarks>
 public interface IRestRequestInterceptor
 {
@@ -37,11 +39,7 @@ public interface IRestRequestInterceptor
     /// </summary>
     /// <param name="context">The request context containing the HTTP request message and metadata.</param>
     /// <param name="cancellationToken">A cancellation token to observe.</param>
-    /// <returns>
-    /// A <see cref="ValueTask{RestResponse}"/> that may return:
-    /// - <c>null</c> to continue with the request pipeline
-    /// - A <see cref="RestResponse"/> to short-circuit and skip the actual HTTP request
-    /// </returns>
+    /// <returns>A task that completes when the interception is done.</returns>
     ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default);
 }
 
@@ -51,8 +49,8 @@ public interface IRestRequestInterceptor
 /// <remarks>
 /// Implement this interface to modify or inspect responses after they are received from the server.
 /// Common use cases include logging, modifying the response, caching, or error handling.
-/// Multiple interceptors can be registered and will be executed in reverse order of registration
-/// (last registered executes first on the response path).
+/// Interceptors run after the response composer, in ascending <see cref="Order"/> (registration order among equals);
+/// each receives the response the previous one returned.
 /// </remarks>
 public interface IRestResponseInterceptor
 {
