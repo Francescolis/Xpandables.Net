@@ -102,7 +102,11 @@ namespace System.Handlers.Generated
 - A generic behavior whose type parameters are those of its pipeline interface is registered for every request of the
   assembly whose shape and type arguments satisfy its constraints.
 - `HandlerBehaviors` selects the built-in behaviors, registered closed per request: `Exception` for every request,
-  `Authorization` for `IAuthorizedRequest`, `Caching` for void and response `ICacheableRequest`.
+  `Authorization` for `IAuthorizedRequest`, `Caching` for void and response `ICacheableRequest`, and — in an
+  assembly that references Xpandables.AspNetCore.Net — `Validation` for `IRequiresValidation` (every shape) and
+  `DataUnitOfWork` for void and response `IRequiresDataUnitOfWork`. Such an assembly (the web host) also closes these
+  two for the public marked requests of the referenced libraries that reference Xpandables.Handlers but not
+  Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`.
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly.
 - The class and method carry the assembly name, so several assemblies using the generator coexist in one application.
   The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are no longer emitted.
@@ -112,12 +116,13 @@ namespace System.Handlers.Generated
 | `XHG001` | Warning | A handler or behavior is not accessible from the generated code (private or protected nested, file-local) and is not registered. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered. |
+| `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
 
 ---
 
 ## 🧩 Service Registration (Xpandables.Net)
 
-`ServiceRegistrationGenerator` replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net with code generated at compile time, so service modules and cache types register under trimming and Native AOT. The generator is not embedded in the Xpandables.Net package: add it to the project that calls the generated methods.
+`ServiceRegistrationGenerator` replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net with code generated at compile time, so service modules, endpoint routes and cache types register under trimming and Native AOT. Xpandables.Net and Xpandables.AspNetCore.Net bring the generator with them; a project that references neither adds it explicitly:
 
 ```xml
 <ItemGroup>
@@ -143,6 +148,7 @@ A file is emitted only when its contract type is referenced by the project. The 
 |--------|-------------------|--------------|-----------|
 | `AddXServicesGenerated(this IServiceCollection, IConfiguration)` and `AddXServicesGenerated(this IServiceCollection)` | `GeneratedServiceRegistrationExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.Composition.IAddService` is referenced | Calls `AddServices(services, configuration)` / `AddServices(services)` on a new instance of every discovered `IAddService` |
 | `UseXServicesGenerated(this WebApplication)` and `UseXServicesGeneratedAsync(this WebApplication, CancellationToken)` | `GeneratedApplicationServiceExtensions` (`Microsoft.AspNetCore.Builder`) | `Microsoft.AspNetCore.Builder.IUseService` (Xpandables.AspNetCore.Net) is referenced | Calls `UseServices` / awaits `UseServicesAsync` on a new instance of every discovered `IUseService`, in ascending `Order`; equal orders keep the full-name order |
+| `AddXMinimalEndpointRoutesGenerated(this IServiceCollection)` | `GeneratedEndpointRouteExtensions` (`Microsoft.Extensions.DependencyInjection`) | `Microsoft.AspNetCore.Routing.IMinimalEndpointRoute` (Xpandables.AspNetCore.Net) is referenced, in an executable or an assembly declaring routes | Registers every discovered route once (`TryAddEnumerable`) as a transient `IMinimalEndpointRoute`, built by the container (constructor injection); `UseXMinimalEndpointRoutes` maps them |
 | `AddXCacheTypesGenerated(this IServiceCollection)` | `GeneratedCacheTypeExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.CacheTypeAttribute` is referenced | Registers a singleton `ICacheTypeResolver` built with `new CacheTypeResolver(map)`, mapping every cache name to its type |
 
 ### What is discovered
@@ -150,6 +156,9 @@ A file is emitted only when its contract type is referenced by the project. The 
 - Types declared in the project, and the public types of referenced assemblies that are named `Xpandables.*` or reference an `Xpandables.*` assembly (plugins). Only *direct* references are inspected: an assembly whose types implement a contract only through a base class declared in an intermediate assembly, without itself referencing an `Xpandables.*` assembly, is not scanned.
 - Only concrete, non-generic types the project can access: abstract, static and open generic types, private nested types, and types not accessible from the consuming project (internal ones unless `InternalsVisibleTo`) are ignored.
 - `IAddService` and `IUseService` implementations need an accessible parameterless constructor.
+- `IMinimalEndpointRoute` implementations are classes with a public constructor, built by the container; they need not
+  be sealed. A concrete base route and its subclass are both mapped (twice the same routes): make a base route
+  abstract. The public routes of referenced libraries are mapped too.
 - Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations, each named by its own rule:
   - Non-event cache types: the `[CacheType("name")]` argument, else the simple type name.
   - Events (`IEvent` implementers): the `[EventName("name")]` argument, else the simple type name; `[CacheType]`'s argument is ignored.
@@ -170,6 +179,7 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 | ID | Severity | Meaning |
 |----|----------|---------|
 | `XSR001` | Warning | An `IAddService` or `IUseService` implementation has no accessible parameterless constructor; it is not registered. For a type of a referenced assembly the warning has no source location. |
+| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, a struct, `[Obsolete]`, or no public constructor); the message says which. |
 | `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
 | `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
 

@@ -42,10 +42,10 @@ builder.Services
 var app = builder.Build();
 
 app.UseXResultMiddleware();
-app.UseXServicesGenerated();                // generated: every IUseService, in ascending Order
+await app.UseXServicesGeneratedAsync();     // generated: every IUseService, in ascending Order
 app.UseXMinimalEndpointRoutes();
 
-app.Run();
+await app.RunAsync();
 ```
 
 ---
@@ -69,6 +69,8 @@ app.Run();
 
   System.Text.Json reads `DateOnly` and `TimeOnly` natively: no converter to add.
 - **Validators are registered explicitly** with `AddXValidator<TArgument, TValidator>()` (Xpandables.Validations).
+- **One open-generic registration remains**: `AddXLazyResolved()` registers `Lazy<>`, closed by the container at run
+  time; under Native AOT it works for reference types only (`Lazy<int>` fails). Every other registration is closed.
 
 ---
 
@@ -99,8 +101,9 @@ An exception caught by `ResultMiddleware` becomes a result with the mapped statu
 ### Result Endpoint Filter
 
 `WithXResultSupport()` adds `ResultEndpointFilter`: a successful `Result` is written with its status, headers and value;
-a failure as above. A content type is set only for a success with a value, and only the one the endpoint declares for
-that status (`Produces…`); otherwise the framework default applies.
+a failure as above. A content type is set only for a success with a value: the one the endpoint declares for that
+status (`Produces…`), else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`,
+unless a non-JSON type is declared), as minimal APIs write strings.
 
 ### Result Header Writer
 
@@ -141,6 +144,11 @@ without member errors, or a `ResultException` with its own status — stops the 
 details (400 with the member errors by default), whatever the order of the filters. An `IRequiresValidation` argument
 without a registered validator throws `InvalidOperationException` naming the `AddXValidator<…>` call to add.
 
+- Every validator registered for a type runs (they are composed); validators are resolved from the request scope, so
+  they can depend on scoped services (a `DbContext` for a uniqueness check).
+- A type validated by its DataAnnotations attributes only registers the built-in validator:
+  `services.AddXValidator<CreateOrder, DefaultValidator<CreateOrder>>()`.
+
 ---
 
 ## 🗺️ Minimal API Routing
@@ -150,22 +158,33 @@ without a registered validator throws `InvalidOperationException` naming the `Ad
 ```csharp
 using Microsoft.AspNetCore.Routing;
 
-public sealed class OrderEndpoints(IOrderRepository repository) : MinimalEndpointRoute
+public sealed class OrderEndpoints(TimeProvider clock) : MinimalEndpointRoute
 {
     public override void AddRoutes(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/orders/{id}", (Guid id, CancellationToken ct) => repository.GetByIdAsync(id, ct))
+        // Per-request services are handler parameters, resolved for each request.
+        app.MapGet("/api/orders/{id}", (Guid id, IOrderRepository repository, CancellationToken ct) =>
+                repository.GetByIdAsync(id, ct))
+           .WithXResultSupport();
+
+        app.MapGet("/api/time", () => Result.Success(clock.GetUtcNow()))
            .WithXResultSupport();
     }
 }
 
 // Program.cs
-builder.Services.AddXMinimalEndpointRoutesGenerated(); // generated; constructor injection supported
+builder.Services.AddXMinimalEndpointRoutesGenerated(); // generated
 var app = builder.Build();
 app.UseXMinimalEndpointRoutes();                       // maps every registered route
 ```
 
-A route that needs services or startup work also implements `IAddService` / `IUseService`.
+- A route is built once, when the routes are mapped, from a scope disposed right after: its constructor takes
+  singletons only. A scoped service captured there would be shared by every request, and already disposed.
+- Every concrete, non-generic route class of the application is registered (it need not be sealed), and so are the
+  public routes of the referenced libraries that reference an Xpandables assembly. A concrete base route and its
+  subclass are both mapped: make a base route abstract. A route that cannot be registered (private, a struct,
+  `[Obsolete]`, no public constructor) is reported by warning `XSR002`.
+- A route that needs services or startup work also implements `IAddService` / `IUseService`.
 
 ### Produces Annotations
 
@@ -212,19 +231,29 @@ app.MapPost("/api/orders", async (IEventContextAccessor context) =>
 The generated handler registration closes the behaviors for each request that asks for them:
 
 ```csharp
-builder.Services.AddXMyAppHandlers(
-    HandlerBehaviors.Validation        // ValidationBehavior for each request implementing IRequiresValidation
-    | HandlerBehaviors.DataUnitOfWork  // DataUnitOfWorkBehavior for each request implementing IRequiresDataUnitOfWork
-    | HandlerBehaviors.Authorization);
+builder.Services
+    .AddXMediator()
+    .AddXApplicationHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization) // the handlers' library
+    .AddXWebHostHandlers(                                                                  // the web host
+        HandlerBehaviors.Validation        // ValidationBehavior for each request implementing IRequiresValidation
+        | HandlerBehaviors.DataUnitOfWork); // DataUnitOfWorkBehavior for each request implementing IRequiresDataUnitOfWork
 ```
 
-The two flags take effect when the application references Xpandables.AspNetCore.Net, for requests with a response
-(`IRequest<TResponse>`) of a reference type. The closed registrations can also be called directly:
-`AddXValidationBehavior<TRequest, TResponse>()`, `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()`.
+`Validation` and `DataUnitOfWork` are closed by the generated registration of an assembly that references
+Xpandables.AspNetCore.Net: for its own requests, and for the public requests of the referenced libraries that do not
+reference it — the usual application layer. Call the web host's `AddX{Host}Handlers` with these flags (it is generated
+as soon as the host has a handler or a referenced library has a marked request). The closed registrations can also be called directly:
+`AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()`, `AddXStreamValidationBehavior<TRequest, TResponse>()`,
+`AddXStreamPagedValidationBehavior<TRequest, TResponse>()`, `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()`.
 
-- **Validation**: validates the request with its composite validator; a failure is returned without running the handler.
-- **Data unit of work**: runs the handler in a transaction; a failed `Result` is not committed (the transaction is
-  disposed, which rolls it back), a commit failure surfaces as is. Nested units join the active transaction.
+- **Validation** (every request shape, reference-type requests): runs every validator registered for the request with
+  `AddXValidator<TRequest, TValidator>()`; a failure throws `MultipleValidationException` before the handler runs, which
+  `ResultMiddleware` answers with 400 problem details. A request without a validator throws `InvalidOperationException`
+  naming the registration to add. A stream or paged request is validated when it is first enumerated.
+- **Data unit of work** (void and response requests): runs the handler in a transaction; a failed `Result` is not
+  committed (the transaction is disposed, which rolls it back), a handler exception is not committed, a commit failure
+  surfaces as is. Nested units join the active transaction. A stream request gets none — a transaction cannot span a
+  lazily enumerated stream — and warning `XHG004` says so.
 - **Authorization** (Xpandables.Handlers): `AddXHttpContextPrincipalAccessor()` gives it the request's
   `HttpContext.User`, and `AddXAuthorizationPolicyEvaluator()` evaluates a request's `PolicyName` with
   `IAuthorizationService`.
@@ -263,10 +292,11 @@ await app.UseXServicesGeneratedAsync();
 | `AddXResultProblemDetails()` | Registers the result-aware `IProblemDetailsService` |
 | `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | Header writer (TryAdd / replace) |
 | `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | Endpoint argument validator, with its provider and factory (TryAdd / replace) |
-| `AddXValidationBehavior<TRequest, TResponse>()` | Closed validation behavior |
-| `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()` | Closed unit-of-work behavior |
+| `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | Closed validation behavior (void / response request) |
+| `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | Closed validation behavior (stream / paged request) |
+| `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | Closed unit-of-work behavior (void / response request) |
 | `AddXHttpContextPrincipalAccessor()` | `IPipelinePrincipalAccessor` over `HttpContext.User` |
-| `AddXAuthorizationPolicyEvaluator()` | `IPipelinePolicyEvaluator` over `IAuthorizationService` |
+| `AddXAuthorizationPolicyEvaluator()` | `IPipelinePolicyEvaluator` over `IAuthorizationService` (adds the authorization services) |
 | `AddXEventContextMiddleware()` | Registers the event context middleware |
 | `AddXLazyResolved()` | Registers `Lazy<T>` resolution |
 | `WithXResultSupport()` | Adds `ResultEndpointFilter` to an endpoint |
@@ -287,7 +317,7 @@ await app.UseXServicesGeneratedAsync();
 | `Microsoft.AspNetCore.Http` | `ResultMiddleware`, `ResultEndpointFilter`, `ResultEndpointValidationFilter`, `ResultHeaderWriter`, `ResultEndpointValidator`, `ResultProblemDetailsService`, `ResultExtensions`, `HttpContextExtensions`, `IResultHeaderWriter`, `IResultEndpointValidator` |
 | `Microsoft.AspNetCore.Routing` | `IMinimalEndpointRoute`, `MinimalEndpointRoute` |
 | `Microsoft.AspNetCore.Builder` | `IUseService`, `UseService` |
-| `System.Handlers` | `ValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
+| `System.Handlers` | `ValidationBehavior<TRequest>`, `ValidationBehavior<TRequest, TResponse>`, `StreamValidationBehavior<TRequest, TResponse>`, `PagedValidationBehavior<TRequest, TResponse>`, `DataUnitOfWorkBehavior<TRequest>`, `DataUnitOfWorkBehavior<TRequest, TResponse>`, `HttpContextPrincipalAccessor`, `AuthorizationServicePolicyEvaluator` |
 | `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions`, `AspNetCoreBehaviorServiceCollectionExtensions` |
 
 ---

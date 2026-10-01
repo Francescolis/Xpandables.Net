@@ -1188,6 +1188,26 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - (Xpandables.Generators) The handler generator no longer emits the internal `[Obsolete]` forwarders
   `ServiceCollectionGeneratedHandlerExtensions.AddXHandlersGenerated()` and `GeneratedMediatorRegistration.AddMediator()`:
   call `AddX{Assembly}Handlers(behaviors)` and `AddXMediator()`.
+- Route discovery is wider than the scanning it replaces, which registered only the `sealed` classes of the assemblies
+  passed to it: `AddXMinimalEndpointRoutesGenerated()` registers every concrete, non-generic route class of the
+  application (sealed or not) and the public routes of the referenced libraries that reference an Xpandables assembly.
+  A concrete base route and its subclass are both mapped (the same routes twice): make a base route abstract. A route
+  of a library you reference is live HTTP surface. A route the application declares but the container cannot build
+  (private, a struct, `[Obsolete]`, no public constructor) is reported by warning `XSR002`.
+- (Xpandables.Validations) `AddXValidatorFactory()` / `AddXValidatorFactory<T>()` register the factory scoped (it was a
+  singleton, which resolved every validator from the root provider), and so does `AddXResultEndpointValidator()`. A
+  singleton that depends on `IValidatorFactory` no longer resolves: depend on it from a scoped service.
+- (Xpandables.Validations) The validator found for a type (`IValidatorProvider.TryGetValidator(Type)` / `<T>()`,
+  `IValidatorFactory.CreateValidator<T>()`) runs every validator registered for it, composed in a `CompositeValidator<T>`
+  when there are several (the lookup by type took the first, the generic one the last).
+- `AddXValidationBehavior<TRequest, TResponse>()` registers `ICompositeValidator<TRequest>` over the validators registered
+  for the request (the same rule), and resolving the behavior throws `InvalidOperationException` when there is none (an
+  empty composite let every request through).
+- A success whose value is a `string` is labelled `text/plain; charset=utf-8` (unless the endpoint declares a non-JSON
+  content type); it was labelled with the declared JSON content type, which no JSON reader accepts.
+- (Xpandables.Handlers) `HandlerOptions.Default` orders `StreamValidationBehavior` and `PagedValidationBehavior` with
+  `ValidationBehavior` (20).
+- `AddXAuthorizationPolicyEvaluator()` adds the ASP.NET Core authorization services (`AddAuthorizationCore()`).
 
 ### MVC support moves to a new package (Xpandables.AspNetCore.Mvc (new))
 
@@ -1196,6 +1216,10 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
   `Result.ToModelStateDictionary()` and `HttpContext.GetMvcJsonSerializerOptions()` move from
   Xpandables.AspNetCore.Net to the new package Xpandables.AspNetCore.Mvc. Namespaces are unchanged: add the package.
   The package is not Native AOT compatible (ASP.NET Core MVC is not).
+- The static classes are new: `ToActionResult`, `ToResult`, `ToModelStateDictionary` and `GetMvcJsonSerializerOptions`
+  are on `MvcResultExtensions` (they were on `ResultExtensions` / `HttpContextExtensions`), and
+  `AddXControllerResultMvcOptions` is on `ControllerResultServiceCollectionExtensions` (a class named
+  `MvcServiceCollectionExtensions` collided with ASP.NET Core MVC's, CS0433). Extension-method calls are unchanged.
 - `ControllerResultMvcOptions` no longer sets `EnableEndpointRouting = false`.
 - `ControllerResultFilter` writes a failure as an `ObjectResult` holding the problem details, with the result's status
   (`application/problem+json`), and a success without a value as a `StatusCodeResult` (a 204 has no body).

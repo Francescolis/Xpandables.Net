@@ -132,7 +132,8 @@
 ### Xpandables.AspNetCore.Net — A1
 
 - **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators; no reflection and no
-  `Requires*` annotation left; AotProbe has an `aspnetcore` stage and a Native AOT web probe publishes with 0 warnings.
+  `Requires*` annotation left; AotProbe has an `aspnetcore` stage, and the new AotProbe.Web (a minimal API app) is
+  published Native AOT and run by CI.
 - **Added** (Xpandables.Generators) `AddXMinimalEndpointRoutesGenerated()`: the application's `IMinimalEndpointRoute`
   implementations, with constructor injection.
 - **Added** `HandlerBehaviors.Validation` and `HandlerBehaviors.DataUnitOfWork` (Xpandables.Handlers): the generated
@@ -155,6 +156,14 @@
   `UseServices`, `Get…JsonSerializerOptionsOrDefault`; (Xpandables.Generators) the `[Obsolete]` generated forwarders
   `AddXHandlersGenerated()` and `AddMediator()`.
 - **Changed** CI: the AOT gate fails on every trim (IL2xxx), AOT (IL3xxx) and Xpandables generator warning.
+- **Added** (final review) the validation behavior for void, stream and paged requests and the unit-of-work behavior
+  for void requests, with their closed registrations; the web host's generated `AddX{Host}Handlers` closes them for the
+  marked requests of referenced libraries; warning `XHG004` for a marker no behavior serves; warning `XSR002` for a route
+  that cannot be registered.
+- **Fixed** (final review) validators resolved from the request scope (the factory was a singleton holding the root
+  provider); every registered validator runs, and a validated request without a validator fails loudly in the behavior
+  too; `Result<string>` sent as text, not mislabelled JSON; the validation behaviors annotated for Native AOT (IL2091);
+  generated routes registered once; `AddXAuthorizationPolicyEvaluator` adds the authorization services.
 
 ### Xpandables.AspNetCore.Mvc (new)
 
@@ -162,6 +171,8 @@
   compatible.
 - **Fixed** (archived work ported) endpoint routing left on; a failure written as problem details with its status; a
   success without a value written as its status alone; no header writer cached per filter instance.
+- **Changed** the registration class is `ControllerResultServiceCollectionExtensions` (`MvcServiceCollectionExtensions`
+  collided with ASP.NET Core MVC's).
 
 ### Xpandables.Rests — R2
 

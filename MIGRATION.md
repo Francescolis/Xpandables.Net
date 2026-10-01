@@ -324,6 +324,17 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | A handler returning a failed `Result` inside `DataUnitOfWorkBehavior` whose changes were committed | Nothing to do: they are rolled back now; return a success to commit |
 | `using Microsoft.AspNetCore.Mvc…` with `AddXControllerResultMvcOptions()`, `ControllerResultFilter`, `ControllerResultValidationFilterAttribute`, `ToActionResult()`, `ToModelStateDictionary()`, `ModelStateDictionary.ToResult()`, `GetMvcJsonSerializerOptions()` | `dotnet add package Xpandables.AspNetCore.Mvc`; namespaces are unchanged |
 | An MVC app relying on `ControllerResultMvcOptions` turning endpoint routing off | Set `options.EnableEndpointRouting = false` yourself if you need it |
+| Handlers in a library without ASP.NET Core, with `HandlerBehaviors.Validation` / `DataUnitOfWork` passed to its `AddX{Library}Handlers` (nothing registered) | Pass the flags to the web host's generated `AddX{Host}Handlers(...)`: it closes the behaviors for the library's public marked requests |
+| A validated or transactional command without a response (`IRequest`), with no behavior | Nothing to do: `ValidationBehavior<TRequest>` and `DataUnitOfWorkBehavior<TRequest>` are registered by the same flags |
+| `IRequiresDataUnitOfWork` on a stream or paged request (warning `XHG004`) | Open the transaction in the handler: a transaction cannot span a lazily enumerated stream |
+| A request with `IRequiresValidation` and no validator, passing the behavior unvalidated | Register its validator (`AddXValidator<TRequest, TValidator>()`): resolving the behavior throws otherwise |
+| An argument validated only by DataAnnotations attributes, now answered 500 by the endpoint validator | `services.AddXValidator<T, DefaultValidator<T>>()` |
+| A singleton depending on `IValidatorFactory` (or a custom singleton factory) | Depend on it from a scoped service; the factory resolves validators from the request scope |
+| Several validators of a type, of which only the first ran at the endpoint | Nothing to do: every one runs; remove those that should not |
+| A `Result<string>` endpoint read with `ReadFromJsonAsync<string>()` | Read the body as text (`text/plain`), as for any minimal API returning a string |
+| A non-sealed route class with a subclass (now both mapped), or a referenced library's public route you did not want mapped | Make the base route abstract; make the library's route internal |
+| A route warning `XSR002` | Make it a public or internal class with a public constructor, not `[Obsolete]` |
+| `MvcServiceCollectionExtensions.AddXControllerResultMvcOptions(services)` / `ResultExtensions.ToActionResult(result)` (static calls) | `ControllerResultServiceCollectionExtensions.AddXControllerResultMvcOptions(services)` / `MvcResultExtensions.ToActionResult(result)` |
 | `DateOnlyJsonConverter` / `TimeOnlyJsonConverter` added to the HTTP JSON options (old README sample) | Delete them: System.Text.Json reads `DateOnly` and `TimeOnly` natively |
 
 ## Migrating to Xpandables.Data 10.1.0

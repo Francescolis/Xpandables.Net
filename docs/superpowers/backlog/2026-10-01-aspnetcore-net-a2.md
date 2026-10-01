@@ -29,6 +29,15 @@ AspNetCore.AsyncPaged. Every finding is fixed, minors included.
 - `exception.ToResult()` uses the System.Net 10.1.0 status mapping (403 for `UnauthorizedAccessException`, 499 for
   cancellation): review the middleware and problem-details expectations and their tests (pending-adjustments row).
 
+## Found by the A1 final review (declined there, ruled for A2)
+
+- OpenAPI: the metadata the Request Delegate Generator infers describes `Result<T>`, while the body is the unwrapped
+  `T` (or problem details): describe the unwrapped value and the failure statuses.
+- `ResultHeaderWriter` echoes the request `Host` in the `WWW-Authenticate` realm of a 401.
+- System.Validations (its own review): `ValidatorFactory.CreateValidator(Type)` scans the resolvers linearly and
+  `ValidatorResolver.Resolve` allocates a list per call; the assembly-scanning `AddXValidators` is still the only
+  reflection path of the library.
+
 ## Performance and duplication
 
 - The exception → `Result` mapping is duplicated between the middleware and the problem-details service, and
