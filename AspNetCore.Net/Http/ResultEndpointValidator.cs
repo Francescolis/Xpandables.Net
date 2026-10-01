@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.ComponentModel.DataAnnotations;
+using System.Net;
 using System.Results;
 
 using Microsoft.AspNetCore.Http;
@@ -67,8 +68,8 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 	/// Runs the validators and returns the merged failure, or <see langword="null"/> when every argument is valid.
 	/// </summary>
 	/// <remarks>Any validation result, and any validation or result exception, is a failure — whether or not it
-	/// names a member; the first failure sets the status (a <see cref="ResultException"/> carrying 409 stays 409)
-	/// and the others add their errors.</remarks>
+	/// names a member; the first status other than 400 is kept (a <see cref="ResultException"/> carrying 409 stays
+	/// 409 whatever its position) and every failure adds its errors.</remarks>
 	private static async Task<Result?> ApplyValidationAsync(
 		List<ValidatorDescriptor> validators,
 		CancellationToken cancellationToken)
@@ -122,8 +123,20 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		return failureResult;
 	}
 
-	private static Result Combine(Result? current, Result failure) =>
-		current is null ? failure : current.Merge(failure);
+	/// <summary>Merges <paramref name="failure"/> into the failures so far: errors accumulate; the status is the first
+	/// one other than 400 — the generic status of a rule gives way to a validator's specific 403, 404 or 409.</summary>
+	private static Result Combine(Result? current, Result failure)
+	{
+		if (current is null)
+		{
+			return failure;
+		}
+
+		Result merged = current.Merge(failure);
+		return current.StatusCode == HttpStatusCode.BadRequest && failure.StatusCode != HttpStatusCode.BadRequest
+			? merged.WithStatusCode(failure.StatusCode)
+			: merged;
+	}
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)
 	{

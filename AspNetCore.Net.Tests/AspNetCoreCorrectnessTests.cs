@@ -47,6 +47,27 @@ public sealed class AspNetCoreCorrectnessTests
 		Assert.Equal("Start must precede End.", entry.Values.ToString());
 	}
 
+	[Theory] // A2: the first failure's status was kept, so an attribute 400 hid a validator's 403/404
+	[InlineData(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.NotFound, StatusCodes.Status404NotFound)]
+	[InlineData(HttpStatusCode.BadRequest, HttpStatusCode.NotFound, HttpStatusCode.Conflict, StatusCodes.Status404NotFound)]
+	[InlineData(HttpStatusCode.Conflict, HttpStatusCode.NotFound, HttpStatusCode.BadRequest, StatusCodes.Status409Conflict)]
+	[InlineData(HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, StatusCodes.Status400BadRequest)]
+	public async Task Validator_SeveralFailures_TheFirstSpecificStatusWins(
+		HttpStatusCode first, HttpStatusCode second, HttpStatusCode third, int expected)
+	{
+		HttpContext context = CreateContext();
+		ResultEndpointValidator sut = new(new SequenceValidatorProvider(
+			[.. new[] { first, second, third }.Select(status =>
+				(IValidator)new ThrowingValidator(new ResultException(Result.Failure(status).WithDetail(status.ToString()))))]));
+
+		object? outcome = await sut.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new ValidatedArgument(), new ValidatedArgument(), new ValidatedArgument()),
+			_ => ValueTask.FromResult<object?>("endpoint"));
+
+		_ = await ExecuteAsync(outcome, context);
+		Assert.Equal(expected, context.Response.StatusCode);
+	}
+
 	[Fact]
 	public async Task Validator_ResultExceptionWithAStatus_KeepsTheStatus()
 	{
@@ -513,6 +534,17 @@ public sealed class AspNetCoreCorrectnessTests
 
 		public IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
 			where TArgument : class, IRequiresValidation => validator;
+	}
+
+	/// <summary>One validator per argument, in order.</summary>
+	internal sealed class SequenceValidatorProvider(IValidator[] validators) : IValidatorProvider
+	{
+		private int _next;
+
+		public IValidator? TryGetValidator(Type type) => validators[_next++];
+
+		public IValidator? TryGetValidator<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
+			where TArgument : class, IRequiresValidation => validators[_next++];
 	}
 
 	internal sealed class NoValidatorProvider : IValidatorProvider
