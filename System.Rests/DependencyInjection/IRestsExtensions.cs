@@ -168,8 +168,8 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <typeparam name="TRestAttributeProvider">The type of the RestAttributeProvider to register. Must implement
 	/// <see cref="IRestAttributeProvider"/>.</typeparam>
-	/// <remarks>Call this method to register the RestAttributeProvider for dependency
-	/// injection. This is typically used when configuring services in an application's startup code.</remarks>
+	/// <remarks>Registers <typeparamref name="TRestAttributeProvider"/> whatever the order of the calls: the
+	/// parameterless defaults only add themselves when nothing is registered.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestAttributeProvider service registered. This enables further
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestAttributeProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestAttributeProvider>(this IServiceCollection services)
@@ -180,19 +180,24 @@ public static class IRestsExtensions
 	/// Adds a singleton implementation of the IRestAttributeProvider service to the service collection.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
-	/// <remarks>Call this method to register the default RestAttributeProvider for dependency
-	/// injection. This is typically used when configuring services in an application's startup code.</remarks>
+	/// <remarks>Registers <see cref="RestAttributeProvider"/> only when no provider is registered: a custom one, added
+	/// before or after, is never shadowed.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestAttributeProvider service registered. This enables further
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestAttributeProvider(this IServiceCollection services)
-		=> services.AddXRestAttributeProvider<RestAttributeProvider>();
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IRestAttributeProvider, RestAttributeProvider>();
+		return services;
+	}
 
 	/// <summary>
 	/// Adds an implementation of the IRestRequestFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>Registers <typeparamref name="TRestRequestBuilder"/> as a singleton: it must not hold anything
-	/// request-dependent, and resolves composers and interceptors from <see cref="RestRequestContext.Services"/>.</remarks>
+	/// request-dependent, and resolves composers and interceptors from <see cref="RestRequestContext.Services"/>. It wins
+	/// whatever the order of the calls: the parameterless defaults only add themselves when nothing is registered.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestRequestBuilder service registered. This enables further
 	/// configuration of the service collection.</returns>
 	public static IServiceCollection AddXRestRequestFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestRequestBuilder>(this IServiceCollection services)
@@ -204,18 +209,24 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>Registers <see cref="RestRequestFactory"/> as a singleton: it resolves composers and interceptors for
-	/// each request from the caller's services, so a scoped or transient interceptor is never shared between callers.</remarks>
+	/// each request from the caller's services, so a scoped or transient interceptor is never shared between callers. Only
+	/// when no request factory is registered: a custom one, added before or after, is never shadowed.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestRequestFactory service registered. This enables further
 	/// configuration of the service collection.</returns>
-	public static IServiceCollection AddXRestRequestFactory(this IServiceCollection services) =>
-		services.AddXRestRequestFactory<RestRequestFactory>();
+	public static IServiceCollection AddXRestRequestFactory(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IRestRequestFactory, RestRequestFactory>();
+		return services;
+	}
 
 	/// <summary>
 	/// Adds the default implementation of the RestResponseFactory service to the dependency injection container.
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>Registers <typeparamref name="TRestResponseFactory"/> as a singleton: it must not hold anything
-	/// request-dependent, and resolves composers and interceptors from <see cref="RestResponseContext.Services"/>.</remarks>
+	/// request-dependent, and resolves composers and interceptors from <see cref="RestResponseContext.Services"/>. It wins
+	/// whatever the order of the calls: the parameterless defaults only add themselves when nothing is registered.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
 	public static IServiceCollection AddXRestResponseFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRestResponseFactory>(this IServiceCollection services)
 		where TRestResponseFactory : class, IRestResponseFactory
@@ -226,10 +237,20 @@ public static class IRestsExtensions
 	/// </summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>Registers <see cref="RestResponseFactory"/> as a singleton: it resolves composers and interceptors for
-	/// each response from the caller's services, so a scoped or transient interceptor is never shared between callers.</remarks>
+	/// each response from the caller's services, so a scoped or transient interceptor is never shared between callers. Only
+	/// when no response factory is registered: a custom one, added before or after, is never shadowed.</remarks>
 	/// <returns>The IServiceCollection instance with the IRestResponseFactory service registered.</returns>
-	public static IServiceCollection AddXRestResponseFactory(this IServiceCollection services) =>
-		services.AddXRestResponseFactory<RestResponseFactory>();
+	public static IServiceCollection AddXRestResponseFactory(this IServiceCollection services)
+	{
+		ArgumentNullException.ThrowIfNull(services);
+		services.TryAddSingleton<IRestResponseFactory, RestResponseFactory>();
+		return services;
+	}
+
+	/// <summary>The defaults every client registration needs, added only when absent: a custom provider or factory
+	/// registered before or after is never shadowed.</summary>
+	private static IServiceCollection AddXRestDefaults(this IServiceCollection services) =>
+		services.AddXRestAttributeProvider().AddXRestRequestFactory().AddXRestResponseFactory();
 
 	/// <summary>
 	/// Configures REST client options including timeout, retry, circuit breaker, and logging settings.
@@ -284,7 +305,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers the specified REST client as the implementation for
 	/// IRestClient, allowing it to be resolved from the service provider. Use this method to customize the HTTP
-	/// client configuration for the REST client, such as setting default request headers or timeouts.</remarks>
+	/// client configuration for the REST client, such as setting default request headers or timeouts. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClient">The type of the REST client to register. Must implement the IRestClient interface and have a public
 	/// constructor.</typeparam>
 	/// <param name="configureClient">A delegate that configures the HttpClient instance for the REST client. Receives the service provider and
@@ -294,7 +315,7 @@ public static class IRestsExtensions
 		this IServiceCollection services,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		services.AddHttpClient<IRestClient, TRestClient>(configureClient);
+		services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(configureClient);
 
 	/// <summary>
 	/// Adds a named REST client of the specified type to the dependency injection container and configures the
@@ -303,7 +324,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers the specified REST client as the implementation for
 	/// <see cref="IRestClient"/> using a named <see cref="HttpClient"/> registration.
-	/// Use this overload when multiple REST clients with different configurations are required.</remarks>
+	/// Use this overload when multiple REST clients with different configurations are required. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClient">The type of the REST client to register. Must implement the <see cref="IRestClient"/> interface and have a public
 	/// constructor.</typeparam>
 	/// <param name="name">The logical name of the <see cref="HttpClient"/> to configure.</param>
@@ -315,7 +336,7 @@ public static class IRestsExtensions
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClient : class, IRestClient =>
-		services.AddHttpClient<IRestClient, TRestClient>(name, configureClient);
+		services.AddXRestDefaults().AddHttpClient<IRestClient, TRestClient>(name, configureClient);
 
 	/// <summary>
 	/// Adds a typed REST client with a custom service type to the dependency injection container and configures the
@@ -324,7 +345,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers <typeparamref name="TRestClient"/> as the implementation for
 	/// <typeparamref name="TRestClientService"/>, enabling the consumer to resolve a custom service interface
-	/// instead of <see cref="IRestClient"/>.</remarks>
+	/// instead of <see cref="IRestClient"/>. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -338,7 +359,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		services.AddHttpClient<TRestClientService, TRestClient>(configureClient);
+		services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(configureClient);
 
 	/// <summary>
 	/// Adds a named and typed REST client with a custom service type to the dependency injection container and
@@ -347,7 +368,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method combines named and typed <see cref="HttpClient"/> registration, allowing the consumer to
 	/// resolve a custom service interface while associating the client with a logical name for configuration
-	/// purposes.</remarks>
+	/// purposes. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -363,7 +384,7 @@ public static class IRestsExtensions
 		Action<IServiceProvider, HttpClient> configureClient)
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
-		services.AddHttpClient<TRestClientService, TRestClient>(name, configureClient);
+		services.AddXRestDefaults().AddHttpClient<TRestClientService, TRestClient>(name, configureClient);
 
 	/// <summary>
 	/// Adds and configures an XRest HTTP client for dependency injection using the specified client configuration
@@ -372,17 +393,14 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers the XRest client and its required request and response builders
 	/// in the service collection. Use this method to customize the HTTP client settings, such as default headers or
-	/// timeouts, before making requests with the XRest client.</remarks>
+	/// timeouts, before making requests with the XRest client. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <param name="configureClient">A delegate that configures the underlying <see cref="HttpClient"/> instance. The delegate receives the
 	/// service provider and the <see cref="HttpClient"/> to configure. Cannot be null.</param>
 	/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to further configure the HTTP client.</returns>
 	public static IHttpClientBuilder AddXRestClient(
 		this IServiceCollection services,
 		Action<IServiceProvider, HttpClient> configureClient) =>
-		services
-			.AddXRestRequestFactory()
-			.AddXRestResponseFactory()
-			.AddXRestClient<RestClient>(configureClient);
+		services.AddXRestClient<RestClient>(configureClient);
 
 	/// <summary>
 	/// Adds and configures a named XRest HTTP client for dependency injection using the specified client
@@ -391,7 +409,7 @@ public static class IRestsExtensions
 	/// <param name="services">The <see cref="IServiceCollection"/> instance to extend.</param>
 	/// <remarks>This method registers the XRest client and its required request and response builders
 	/// in the service collection using a named <see cref="HttpClient"/> registration.
-	/// Use this overload when multiple REST clients with different configurations are required.</remarks>
+	/// Use this overload when multiple REST clients with different configurations are required. The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <param name="name">The logical name of the <see cref="HttpClient"/> to configure.</param>
 	/// <param name="configureClient">A delegate that configures the underlying <see cref="HttpClient"/> instance. The delegate receives the
 	/// service provider and the <see cref="HttpClient"/> to configure. Cannot be null.</param>
@@ -400,10 +418,7 @@ public static class IRestsExtensions
 		this IServiceCollection services,
 		string name,
 		Action<IServiceProvider, HttpClient> configureClient) =>
-		services
-			.AddXRestRequestFactory()
-			.AddXRestResponseFactory()
-			.AddXRestClient<RestClient>(name, configureClient);
+		services.AddXRestClient<RestClient>(name, configureClient);
 
 	/// <summary>
 	/// Adds and configures an XRest HTTP client with resilience policies (retry and circuit breaker).
@@ -412,7 +427,7 @@ public static class IRestsExtensions
 	/// <remarks>
 	/// This method registers the XRest client with resilience policies based on the configured <see cref="RestClientOptions"/>.
 	/// The resilience policies include retry with exponential backoff and circuit breaker patterns.
-	/// </remarks>
+	///  The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <param name="configureClient">A delegate that configures the underlying <see cref="HttpClient"/> instance.</param>
 	/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to further configure the HTTP client.</returns>
 	public static IHttpClientBuilder AddXRestClientWithResilience(
@@ -428,7 +443,7 @@ public static class IRestsExtensions
 	/// This method registers the XRest client with a named <see cref="HttpClient"/> and resilience policies
 	/// based on the configured <see cref="RestClientOptions"/>.
 	/// The resilience policies include retry with exponential backoff and circuit breaker patterns.
-	/// </remarks>
+	///  The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <param name="name">The logical name of the <see cref="HttpClient"/> to configure.</param>
 	/// <param name="configureClient">A delegate that configures the underlying <see cref="HttpClient"/> instance.</param>
 	/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to further configure the HTTP client.</returns>
@@ -447,7 +462,7 @@ public static class IRestsExtensions
 	/// based on the configured <see cref="RestClientOptions"/>.
 	/// The resilience policies include retry with exponential backoff and circuit breaker patterns.
 	/// The default request and response builders are registered automatically.
-	/// </remarks>
+	///  The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -461,10 +476,7 @@ public static class IRestsExtensions
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
 		ConfigureResilience(
-			services
-				.AddXRestRequestFactory()
-				.AddXRestResponseFactory()
-				.AddXRestClient<TRestClientService, TRestClient>(configureClient));
+			services.AddXRestClient<TRestClientService, TRestClient>(configureClient));
 
 	/// <summary>
 	/// Adds and configures a named and typed XRest HTTP client with resilience policies (retry and circuit breaker).
@@ -475,7 +487,7 @@ public static class IRestsExtensions
 	/// along with resilience policies based on the configured <see cref="RestClientOptions"/>.
 	/// The resilience policies include retry with exponential backoff and circuit breaker patterns.
 	/// The default request and response builders are registered automatically.
-	/// </remarks>
+	///  The attribute provider and the request and response factories are registered when absent; a custom one, registered before or after, is kept.</remarks>
 	/// <typeparam name="TRestClientService">The service type to register the REST client as. Must implement <see cref="IRestClient"/>.</typeparam>
 	/// <typeparam name="TRestClient">The implementation type of the REST client. Must implement <typeparamref name="TRestClientService"/> and have a
 	/// public constructor.</typeparam>
@@ -491,10 +503,7 @@ public static class IRestsExtensions
 		where TRestClientService : class, IRestClient
 		where TRestClient : class, TRestClientService =>
 		ConfigureResilience(
-			services
-				.AddXRestRequestFactory()
-				.AddXRestResponseFactory()
-				.AddXRestClient<TRestClientService, TRestClient>(name, configureClient));
+			services.AddXRestClient<TRestClientService, TRestClient>(name, configureClient));
 
 	/// <summary>
 	/// Registers the default set of REST request composer implementations with the dependency injection container.
