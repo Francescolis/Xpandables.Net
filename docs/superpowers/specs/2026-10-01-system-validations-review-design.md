@@ -8,9 +8,8 @@ Xpandables.Validations builds on 10.1.0, flows Xpandables.Generators, and is Nat
 no reflection (neither assembly scanning nor DataAnnotations' `Validator.TryValidateObject`), no
 `RequiresUnreferencedCode` / `RequiresDynamicCode`, no `UnconditionalSuppressMessage`, no reflection fallback or feature
 switch, no `[Obsolete]`, no `Justification = "<Pending>"`. The validator lookup has one layer instead of three, and a
-`Specification<T>` compiles its expression once. The archived work of `archive/10.1.0-wip` on this library is either
-already on master (A1: scoped resolution, every validator composed) or excluded (23d170e9's reflection fallback
-switches); its `Specification` compile-once change (808dba44) is ported.
+`Specification<T>` compiles its expression once. What the archive (`archive/10.1.0-wip`) did on this library and still
+holds is ported (§6); its reflection fallback switches are not.
 
 ## Constraints
 
@@ -31,8 +30,9 @@ A new `ValidatorGenerator` in Xpandables.Generators runs in every assembly that 
 For every concrete, non-generic, accessible type declared in the assembly that implements
 `System.ComponentModel.DataAnnotations.IRequiresValidation` and carries at least one `ValidationAttribute` (on a
 public instance property with a getter, or on the type) or implements `IValidatableObject`, the generator emits an
-internal sealed class deriving from the new public `AttributeValidator<T>` (§2). It validates without reflection, with
-the semantics of `Validator.TryValidateObject(instance, context, results, validateAllProperties: true)`:
+internal sealed class deriving from `Validator<T>`, built with the caller's `IServiceProvider`. It validates without
+reflection, with the semantics of `Validator.TryValidateObject(instance, context, results, validateAllProperties:
+true)`:
 
 1. Properties (base types' included), in the order the BCL enumerates them through `TypeDescriptor` — the parity
    test of §5 is the authority on that order:
@@ -59,7 +59,7 @@ Per assembly (the name as for `AddX{Assembly}Handlers`), in `Microsoft.Extension
 - every concrete, non-generic, accessible class of the assembly implementing `IValidator<T>` (transient);
 - the generated attribute validator of every type of §1.1 (transient);
 - for every validated type (from either list): its `IValidatorResolver` (`ValidatorResolver<T>`, singleton) and its
-  `ICompositeValidator<T>` (scoped, built by the §2 rule);
+  `ICompositeValidator<T>` (`CompositeValidator<T>`, scoped, through `AddXCompositeValidator<T>()`);
 - the default `IValidatorProvider` (TryAdd).
 
 It is emitted when the assembly has something to register (always in an executable, empty there otherwise, as the
@@ -77,7 +77,8 @@ service entry points). `AddXValidator<T, TValidator>()` stays for manual registr
 
 - `DefaultValidator<T>` (`Validator.TryValidateObject` and its IL2026 suppression).
 - `AddXValidators(params IEnumerable<Assembly>)` (assembly scanning, `MakeGenericType`, `Requires*`).
-- `AddXCompositeValidator()` (open-generic registration): the generated registration registers closed composites.
+- `AddXCompositeValidator()` (open-generic registration): replaced by the closed `AddXCompositeValidator<T>()`, which
+  the generated registration and `AddXValidator<T, TValidator>()` call.
 
 ## 2. Contracts and resolution (owner: provider and factory merged)
 
@@ -86,12 +87,14 @@ service entry points). `AddXValidator<T, TValidator>()` stays for manual registr
   itself, scoped (validators resolved from the request scope), through a type → `IValidatorResolver` frozen
   dictionary built once by an internal singleton from the registered resolvers (was a linear scan per call). A type not
   implementing `IRequiresValidation` still throws `ArgumentException`.
-- One composition rule, shared by both lookups and by `ICompositeValidator<T>`: every registered validator runs,
-  composed in a `CompositeValidator<T>` when there are several; the generated attribute validator (an
-  `AttributeValidator<T>`) is dropped when a specific validator exists **(owner: the custom validator replaces the
-  attributes)**; none → `null` (the provider) or `InvalidOperationException` naming the registration (the composite).
-- New public `abstract class AttributeValidator<T> : Validator<T>` (constructor takes `IServiceProvider`), the base of
-  the generated validators and the marker of that rule.
+- One composition rule, shared by both lookups and by `ICompositeValidator<T>` **(owner, following the archive
+  808dba44)**: every registered validator runs — the generated attribute validator and the custom validators alike, so a
+  declared attribute is never ignored — composed in a `CompositeValidator<T>` when there are several (in `Order`);
+  none → `null` from the provider.
+- `CompositeValidator<T>` throws `InvalidOperationException` naming the registration to add when it has no validator
+  (archive 808dba44; it validated as successful, so a request went through unvalidated). `IValidatorProvider` gains the
+  extension `GetRequiredValidator(Type)`, which throws the same message: the AspNetCore.Net endpoint validator uses it,
+  and AspNetCore.Net's own copy of the message and composite factory go.
 - `Validator<T>` loses its protected `ServiceProvider` property and `(IServiceProvider)` constructor: derived
   validators use constructor injection.
 - `IValidatorResolver`, `ValidatorResolver<T>`, `IValidator`, `IValidator<T>`, `ICompositeValidator<T>`,
@@ -99,12 +102,15 @@ service entry points). `AddXValidator<T, TValidator>()` stays for manual registr
 - The extensions class `IValiadatorExtensions` (file `IValiadatorExtensions.cs`) becomes
   `ValidatorServiceCollectionExtensions`.
 - DI: `AddXValidatorProvider()` is TryAdd (scoped; it replaced); `AddXValidatorProvider<T>()` and
-  `AddXValidatorProvider(instance)` replace; `AddXValidator<T, TValidator>()` also adds the default provider (TryAdd).
+  `AddXValidatorProvider(instance)` replace; `AddXValidator<T, TValidator>()` also adds the resolver, the composite and
+  the default provider (TryAdd); every registration is idempotent.
 
 ## 3. Consumers
 
-- AspNetCore.Net: `AddXResultEndpointValidator()` no longer registers a factory; the validation behaviors' composite
-  (`AddXValidationBehavior…`) uses the §2 rule; its README and MIGRATION replace
+- AspNetCore.Net: `AddXResultEndpointValidator()` no longer registers a factory; the endpoint validator calls
+  `GetRequiredValidator`; the validation behaviors' registrations (`AddXValidationBehavior…`) call
+  `AddXCompositeValidator<T>()` (the request without a validator fails when it is validated); its README and MIGRATION
+  replace
   `AddXValidator<T, DefaultValidator<T>>()` with the generated `AddX{Assembly}Validators()`.
 - AotProbe: the `validations` stage registers through the generated method and validates an attribute-only type.
 - AotProbe.Web: `AddXAotProbeWebValidators()` replaces the manual `AddXValidator` calls; an attribute-only type is
@@ -135,20 +141,32 @@ service entry points). `AddXValidator<T, TValidator>()` stays for manual registr
 - Generator: every registration, idempotence, the three diagnostics, output that compiles in edge cases (nested,
   generic, file-local, name collisions, executable versus library, a type with no rule, attributes with named
   arguments, enums, `typeof`, arrays, `null`).
-- Runtime: custom replaces attributes; several validators composed; provider resolves in the request scope
-  (`ValidateScopes`); lookup by type and generic lookup agree; `AddXValidatorProvider()` keeps an earlier provider;
-  `Specification` compiles once, equality is coherent, null operands throw.
+- Runtime: attributes and custom validators both run; several validators composed; an empty composite throws; the
+  provider resolves in the request scope (`ValidateScopes`) and a disposable validator is released with it; lookup by
+  type and generic lookup agree; registering twice duplicates nothing; `AddXValidatorProvider()` keeps an earlier
+  provider; `Specification` compiles once, equality is coherent, null operands throw. The archive's
+  `ValidationCorrectnessTests` and `ValidatorScopeTests` are ported, adapted to the generated registration.
 - Guards in System.Validations.Tests: no reflection (`GetTypes(`, `MakeGenericType`, `TryValidateObject`,
   `RequiresUnreferencedCode`, `RequiresDynamicCode`, `UnconditionalSuppressMessage`, `<Pending>`), no `[Obsolete]`
   member, and a public API snapshot (approved file, as Xpandables.Handlers).
 - Native AOT: AotProbe and AotProbe.Web publish with 0 IL2xxx/IL3xxx/generator warnings and run successfully,
   including an attribute-only type.
 
-## 6. Documentation and closing
+## 6. Archive (`archive/10.1.0-wip`)
+
+Ported (adapted to the generated registration and to master): every validator composed on both lookups and in the
+composite (808dba44, partly on master since A1); an empty composite throws (808dba44); validators built and released in
+the caller's scope (67fc207f; the scoped factory is on master since A1); idempotent registration (67fc207f); default
+registrations keep the application's (808dba44); `Specification` compiled once and null operands rejected (808dba44);
+the CA1033 justification and the other suppression texts (23d170e9); the README's composite, configuration-error and
+specification sections (808dba44); the correctness and scope tests. Not ported: `ReflectionFallback` and
+`build/Xpandables.Validations.props` (feature switches, 23d170e9) and every reflection path they guarded.
+
+## 7. Documentation and closing
 
 - README of Xpandables.Validations; the validators section and the `XVA` diagnostics in the System.Generators README.
 - BREAKING-CHANGES, MIGRATION, CHANGELOG (every removed or renamed member with its replacement; behavior changes:
-  `AddXValidatorProvider()` TryAdd, null operands, composition rule).
+  `AddXValidatorProvider()` TryAdd, null operands, every validator runs, an empty composite throws).
 - AspNetCore.Net README/MIGRATION (§3); memory updated.
 - Final whole-branch review (Opus, read-only); every finding fixed, minors included; the owner chooses the merge.
 
