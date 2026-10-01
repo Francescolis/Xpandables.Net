@@ -29,7 +29,9 @@ public sealed partial class ValidatorGenerator
 	/// <summary>Turns one class or record declaration into the value-equatable <see cref="TypeModel"/>.</summary>
 	private static class Parser
 	{
-		private const string RequiresValidationName = "System.ComponentModel.DataAnnotations.IRequiresValidation";
+		internal const string RequiresValidationName = "System.ComponentModel.DataAnnotations.IRequiresValidation";
+		private const string ValidatorName = "System.ComponentModel.DataAnnotations.IValidator`1";
+		private const string CompositeValidatorName = "System.ComponentModel.DataAnnotations.ICompositeValidator`1";
 		private const string ValidationAttributeName = "System.ComponentModel.DataAnnotations.ValidationAttribute";
 		private const string ValidatableObjectName = "System.ComponentModel.DataAnnotations.IValidatableObject";
 		private const string DisplayAttributeName = "System.ComponentModel.DataAnnotations.DisplayAttribute";
@@ -63,11 +65,7 @@ public sealed partial class ValidatorGenerator
 				return null;
 			}
 
-			if (!type.AllInterfaces.Contains(requiresValidation, SymbolEqualityComparer.Default)
-				|| type.IsAbstract
-				|| type.IsStatic
-				|| HasTypeParameters(type)
-				|| !IsAccessible(type, compilation))
+			if (type.IsAbstract || type.IsStatic)
 			{
 				return null;
 			}
@@ -79,12 +77,79 @@ public sealed partial class ValidatorGenerator
 				compilation.GetTypeByMetadataName(AttributeUsageName));
 
 			ImmutableArray<DiagnosticInfo>.Builder diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
-			ValidatedTypeModel? validated = Validated(type, compilation, known, diagnostics, cancellationToken);
+			Location? location = type.Locations.FirstOrDefault();
+			string name = type.ToDisplayString();
+			bool generic = HasTypeParameters(type);
+			bool accessible = IsAccessible(type, compilation);
 
-			return validated is null && diagnostics.Count == 0
+			ValidatedTypeModel? validated = null;
+			if (type.AllInterfaces.Contains(requiresValidation, SymbolEqualityComparer.Default))
+			{
+				if (generic || !accessible)
+				{
+					// A type with rules the generated code cannot name is reported; one without rules needs nothing.
+					if (HasRules(type, known))
+					{
+						diagnostics.Add(generic
+							? DiagnosticInfo.Create(GenericNotRegistered, location, name)
+							: DiagnosticInfo.Create(NotRegistered, location, name, InaccessibleReason));
+					}
+				}
+				else
+				{
+					validated = Validated(type, compilation, known, diagnostics, cancellationToken);
+				}
+			}
+
+			ImmutableArray<ValidatorClassModel>.Builder validators = ImmutableArray.CreateBuilder<ValidatorClassModel>();
+			if (compilation.GetTypeByMetadataName(ValidatorName) is { } validatorContract)
+			{
+				INamedTypeSymbol? compositeContract = compilation.GetTypeByMetadataName(CompositeValidatorName);
+				INamedTypeSymbol[] contracts = [.. type.AllInterfaces.Where(contract =>
+					SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, validatorContract)
+					&& contract.TypeArguments[0] is not ITypeParameterSymbol)];
+
+				bool composite = compositeContract is not null
+					&& type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, compositeContract));
+
+				if (contracts.Length > 0 && !composite)
+				{
+					if (generic)
+					{
+						diagnostics.Add(DiagnosticInfo.Create(GenericNotRegistered, location, name));
+					}
+					else if (!accessible || contracts.Any(contract => !Reachability.IsReachable(contract.TypeArguments[0], compilation)))
+					{
+						diagnostics.Add(DiagnosticInfo.Create(NotRegistered, location, name, InaccessibleReason));
+					}
+					else if (!type.InstanceConstructors.Any(constructor => constructor.DeclaredAccessibility == Accessibility.Public))
+					{
+						diagnostics.Add(DiagnosticInfo.Create(NotRegistered, location, name, "the container needs a public constructor"));
+					}
+					else
+					{
+						string implementation = type.ToDisplayString(NameFormat);
+						foreach (INamedTypeSymbol contract in contracts)
+						{
+							validators.Add(new ValidatorClassModel(contract.TypeArguments[0].ToDisplayString(NameFormat), implementation));
+						}
+					}
+				}
+			}
+
+			return validated is null && validators.Count == 0 && diagnostics.Count == 0
 				? null
-				: new TypeModel(validated, diagnostics.ToEquatableArray());
+				: new TypeModel(validated, validators.ToEquatableArray(), diagnostics.ToEquatableArray());
 		}
+
+		private const string InaccessibleReason = "it is not accessible from generated code; make it internal or public";
+
+		/// <summary>Whether <paramref name="type"/> declares DataAnnotations rules (cheaply: for a diagnostic only).</summary>
+		private static bool HasRules(INamedTypeSymbol type, Known known) =>
+			(known.ValidatableObject is not null && type.AllInterfaces.Contains(known.ValidatableObject, SymbolEqualityComparer.Default))
+			|| TypeAttributes(type, known).Any(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute))
+			|| type.GetMembers().OfType<IPropertySymbol>().Any(property =>
+				PropertyAttributes(property, known).Any(attribute => Derives(attribute.AttributeClass, known.ValidationAttribute)));
 
 		private static ValidatedTypeModel? Validated(
 			INamedTypeSymbol type,

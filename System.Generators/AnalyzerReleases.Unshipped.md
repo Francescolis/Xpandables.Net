@@ -21,6 +21,8 @@ XHG002 | Usage | Warning | Open-generic behavior matches no request
 XHG003 | Usage | Info | Request has no handler in this assembly
 XHG004 | Usage | Warning | Request marker that no behavior serves
 XSR002 | Usage | Warning | Endpoint route cannot be registered
+XVA001 | Usage | Warning | Validator or validated type not accessible from generated code
+XVA002 | Usage | Warning | Generic validator or validated type
 XVA003 | Usage | Error | Validation attribute cannot be rebuilt by generated code
 XDR001 | Usage | Error | Data record has no usable constructor
 XDR002 | Usage | Error | Data record column type not supported

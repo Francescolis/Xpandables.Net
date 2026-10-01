@@ -47,6 +47,20 @@ public sealed partial class ValidatorGenerator
 		EquatableArray<string> TypeAttributes,
 		bool IsValidatableObject);
 
-	/// <summary>One declaration: the validated type it is (when it has rules) and its diagnostics.</summary>
-	private sealed record TypeModel(ValidatedTypeModel? Validated, EquatableArray<DiagnosticInfo> Diagnostics);
+	/// <summary>A validator class, for one validated type it implements <c>IValidator&lt;T&gt;</c> for.</summary>
+	/// <param name="Argument">The validated type (<c>global::…</c>).</param>
+	/// <param name="Implementation">The validator class (<c>global::…</c>).</param>
+	private sealed record ValidatorClassModel(string Argument, string Implementation);
+
+	/// <summary>One declaration: the validated type it is (when it has rules), the validator classes it is, its diagnostics.</summary>
+	private sealed record TypeModel(
+		ValidatedTypeModel? Validated,
+		EquatableArray<ValidatorClassModel> Validators,
+		EquatableArray<DiagnosticInfo> Diagnostics);
+
+	/// <summary>What the registration needs from the compilation.</summary>
+	/// <param name="AssemblyName">The assembly name.</param>
+	/// <param name="IsExecutable">Whether the compilation is an application (the method is emitted, empty if need be).</param>
+	/// <param name="HasContracts">Whether Xpandables.Validations is referenced (and is not the compilation itself).</param>
+	private sealed record CompilationModel(string AssemblyName, bool IsExecutable, bool HasContracts);
 }

@@ -23,7 +23,8 @@ namespace System.ComponentModel.DataAnnotations;
 /// <summary>
 /// Generates, for every type of an assembly that implements <c>IRequiresValidation</c> and declares DataAnnotations
 /// rules (validation attributes on its public properties or on the type, or <c>IValidatableObject</c>), a validator
-/// with the semantics of <c>Validator.TryValidateObject(…, validateAllProperties: true)</c> and no reflection.
+/// with the semantics of <c>Validator.TryValidateObject(…, validateAllProperties: true)</c> and no reflection, and
+/// <c>AddX{Assembly}Validators()</c>, which registers the assembly's validator classes and those generated validators.
 /// </summary>
 /// <remarks>The attributes are rebuilt from the compilation (constructor arguments and named arguments) and checked
 /// through <c>GeneratedValidation</c> (Xpandables.Validations). Nothing is generated without the contracts, nor in the
@@ -33,6 +34,22 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 {
 	/// <summary>The tracking name of the step that turns one type declaration into its model.</summary>
 	internal const string TypesStep = "ValidatorTypes";
+
+	private static readonly DiagnosticDescriptor NotRegistered = new(
+		"XVA001",
+		"Validator or validated type not accessible from generated code",
+		"'{0}' is not registered: {1}",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
+
+	private static readonly DiagnosticDescriptor GenericNotRegistered = new(
+		"XVA002",
+		"Generic validator or validated type",
+		"'{0}' is generic and is not registered; register its closed forms with services.AddXValidator<T, TValidator>()",
+		"Usage",
+		DiagnosticSeverity.Warning,
+		isEnabledByDefault: true);
 
 	private static readonly DiagnosticDescriptor UnbuildableAttribute = new(
 		"XVA003",
@@ -54,6 +71,17 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 			.WithTrackingName(TypesStep);
 
 		context.RegisterSourceOutput(types, static (sourceContext, type) => Emitter.EmitValidator(sourceContext, type));
+
+		IncrementalValueProvider<CompilationModel> compilation = context.CompilationProvider
+			.Select(static (compilation, _) => new CompilationModel(
+				compilation.AssemblyName ?? "Assembly",
+				compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication,
+				compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
+					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly)));
+
+		context.RegisterSourceOutput(
+			types.Collect().Combine(compilation),
+			static (sourceContext, input) => Emitter.EmitRegistration(sourceContext, input.Left, input.Right));
 	}
 
 	private static bool IsCandidate(SyntaxNode node) =>
