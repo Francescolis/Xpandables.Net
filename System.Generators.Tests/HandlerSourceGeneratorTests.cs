@@ -507,6 +507,24 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("AddXExceptionBehavior<global::AppLib", host.Output);
 	}
 
+	[Fact] // a library bound only through an extern alias cannot be named with global:: by the generated code
+	public void Host_SkipsALibraryBoundThroughAnExternAlias()
+	{
+		const string library = Usings + """
+			namespace AliasedLib
+			{
+				public sealed record Ship : IRequest, System.Data.IRequiresDataUnitOfWork;
+				public sealed class ShipHandler : IRequestHandler<Ship> { public ValueTask HandleAsync(Ship request, CancellationToken cancellationToken = default) => default; }
+			}
+			""";
+
+		GeneratorRun lib = Run(library, "AliasedLib", DataReference());
+		GeneratorRun host = Run(Usings + AspNetCoreBehaviorStubs, "AliasHost", DataReference(), lib.Reference.WithAliases(["other"]));
+
+		Assert.Empty(host.Errors);
+		Assert.Empty(host.Result.GeneratedTrees);
+	}
+
 	[Fact]
 	public void ValidationAndUnitOfWork_NotEmitted_WithoutAspNetCoreNet()
 	{

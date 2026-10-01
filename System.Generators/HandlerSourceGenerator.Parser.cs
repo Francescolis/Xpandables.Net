@@ -275,6 +275,13 @@ public sealed partial class HandlerSourceGenerator
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
+				// An assembly bound only through an extern alias cannot be named with global:: by the generated code.
+				ImmutableArray<string> aliases = compilation.GetMetadataReference(assembly)?.Properties.Aliases ?? [];
+				if (!aliases.IsEmpty && !aliases.Contains("global"))
+				{
+					continue;
+				}
+
 				if (NeedsTheApplication(assembly))
 				{
 					CollectMarkedRequests(assembly.GlobalNamespace, compilation, imported, cancellationToken);
