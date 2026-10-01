@@ -14,13 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Net;
-using System.Reflection;
-using System.Results;
-
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Http;
@@ -36,18 +29,18 @@ namespace Microsoft.AspNetCore.Http;
 public sealed class ResultMiddleware : IMiddleware
 {
 	private readonly ILogger _logger;
-	private readonly IProblemDetailsService _problemDetailsService;
+	private readonly IProblemDetailsService? _problemDetailsService;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="ResultMiddleware"/> class.
 	/// </summary>
 	/// <param name="loggerFactory">The logger factory used to create a logger with the
 	/// <c>"ResultMiddleware"</c> category name.</param>
-	/// <param name="problemDetailsService">The problem details service used to write problem details responses.</param>
-	public ResultMiddleware(ILoggerFactory loggerFactory, IProblemDetailsService problemDetailsService)
+	/// <param name="problemDetailsService">The problem details service; when none is registered the problem details are
+	/// written as JSON.</param>
+	public ResultMiddleware(ILoggerFactory loggerFactory, IProblemDetailsService? problemDetailsService = null)
 	{
 		ArgumentNullException.ThrowIfNull(loggerFactory);
-		ArgumentNullException.ThrowIfNull(problemDetailsService);
 
 		_logger = loggerFactory.CreateLogger(ResultLog.CategoryName);
 		_problemDetailsService = problemDetailsService;
@@ -64,48 +57,24 @@ public sealed class ResultMiddleware : IMiddleware
 			await next(context).ConfigureAwait(false);
 		}
 		catch (OperationCanceledException)
+			when (context.RequestAborted.IsCancellationRequested)
 		{
+			// The client is gone: there is no one to answer.
 			throw;
 		}
 		catch (Exception exception)
 			when (!context.Response.HasStarted)
 		{
-			if (exception is TargetInvocationException targetInvocation)
-			{
-				exception = targetInvocation.InnerException ?? targetInvocation;
-			}
-
 			ResultLog.LogUnhandledException(
 				_logger,
 				context.Request.Method,
 				context.Request.Path,
 				exception);
 
-			Result result = exception switch
-			{
-				BadHttpRequestException badHttpRequestException => badHttpRequestException.ToResult(context),
-				ResultException resultException => resultException.Result,
-				_ => ToResult(exception, context)
-			};
-
 			await ResultFailureWriter
-				.WriteAsync(context, result, exception, _problemDetailsService)
+				.WriteAsync(context, HttpResultContext.ToResult(exception, context), exception, _problemDetailsService)
 				.ConfigureAwait(false);
 		}
 	}
 
-	/// <summary>
-	/// Converts an unhandled exception into its failure result, with the exception message only in development.
-	/// </summary>
-	/// <remarks>The environment is the host's (<see cref="IWebHostEnvironment"/>), not a guess from environment
-	/// variables: the variable-based check treated a process without <c>DOTNET_ENVIRONMENT</c> or
-	/// <c>ASPNETCORE_ENVIRONMENT</c> — a container, by default — as development, and sent raw exception messages
-	/// (connection strings, file paths) to clients in the problem title.</remarks>
-	private static Result ToResult(Exception exception, HttpContext context)
-	{
-		bool isDevelopment = context.RequestServices.GetService<IWebHostEnvironment>()?.IsDevelopment() ?? false;
-		HttpStatusCode statusCode = exception.GetHttpStatusCode();
-
-		return exception.ToResult(statusCode, isDevelopment ? exception.Message : statusCode.Title);
-	}
 }

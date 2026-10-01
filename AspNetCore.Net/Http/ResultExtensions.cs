@@ -19,10 +19,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Results;
 
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -38,7 +35,8 @@ public static class ResultExtensions
 	/// </summary>
 	/// <remarks>In development environments, the error detail will include the full exception message. In
 	/// other environments, a generic error detail is provided. The resulting result includes the parameter
-	/// name and error message extracted from the exception, if available.
+	/// name extracted from the exception, if available, with the exception message as its error in development only:
+	/// outside development neither the detail nor the per-parameter error carries the framework's message.
 	/// The method resolves <see cref="IHttpStatusCodeExtension"/> from the request services to obtain
 	/// localized or custom title and detail values. If the service is not registered, the default implementation is used.</remarks>
 	/// <param name="exception">The BadHttpRequestException instance to convert. Cannot be null.</param>
@@ -50,17 +48,8 @@ public static class ResultExtensions
 		ArgumentNullException.ThrowIfNull(exception);
 		ArgumentNullException.ThrowIfNull(context);
 
-		IHttpStatusCodeExtension statusCodeExtension = context.RequestServices
-			.GetService<IHttpStatusCodeExtension>() ?? new HttpStatusCodeExtension();
-
-		// Resolved from the host, not by probing environment variables. The previous expression
-		// defaulted to "Development" when neither DOTNET_ENVIRONMENT nor ASPNETCORE_ENVIRONMENT was
-		// set — the unsafe default, and the common case in a container — so a production deployment
-		// could leak exception detail. IWebHostEnvironment is already used this way elsewhere in
-		// this file.
-		bool isDevelopment = context.RequestServices
-			.GetService<IWebHostEnvironment>()?
-			.IsDevelopment() ?? false;
+		IHttpStatusCodeExtension statusCodeExtension = HttpResultContext.StatusCodeExtension(context);
+		bool isDevelopment = HttpResultContext.IsDevelopment(context);
 
 		var statusCode = (HttpStatusCode)exception.StatusCode;
 
@@ -86,9 +75,12 @@ public static class ResultExtensions
 				return CreateFallbackResult(exception, statusCode, isDevelopment, statusCodeExtension);
 			}
 
-			string errorMessage = exception.Message
-				.Replace("\\", string.Empty, StringComparison.InvariantCulture)
-				.Replace("\"", string.Empty, StringComparison.InvariantCulture);
+			// Outside development the framework's message (types, binding sources) stays on the server.
+			string errorMessage = isDevelopment
+				? exception.Message
+					.Replace("\\", string.Empty, StringComparison.InvariantCulture)
+					.Replace("\"", string.Empty, StringComparison.InvariantCulture)
+				: statusCodeExtension.GetDetail(statusCode);
 
 			return Result
 				.Failure()
@@ -172,12 +164,8 @@ public static class ResultExtensions
 		ArgumentNullException.ThrowIfNull(result);
 		ArgumentNullException.ThrowIfNull(context);
 
-		IHttpStatusCodeExtension statusCodeExtension = context.RequestServices
-			.GetService<IHttpStatusCodeExtension>() ?? new HttpStatusCodeExtension();
-
-		bool isDevelopment = context.RequestServices
-			.GetRequiredService<IWebHostEnvironment>()
-			.IsDevelopment();
+		IHttpStatusCodeExtension statusCodeExtension = HttpResultContext.StatusCodeExtension(context);
+		bool isDevelopment = HttpResultContext.IsDevelopment(context);
 
 		string title = result.Title ?? statusCodeExtension.GetTitle(result.StatusCode);
 		string detail = result.Detail ?? statusCodeExtension.GetDetail(result.StatusCode);

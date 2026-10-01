@@ -19,9 +19,6 @@ using System.Net;
 using System.Net.Mime;
 using System.Results;
 
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -61,13 +58,13 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 		// from the raw exception. The exception is now only used when nothing was supplied.
 		if (context.Exception is not null && !IsPopulated(context.ProblemDetails))
 		{
-			Result result = context.Exception.ToResult();
-			context.ProblemDetails = result.ToProblemDetails(context.HttpContext);
+			context.ProblemDetails = HttpResultContext
+				.ToResult(context.Exception, context.HttpContext)
+				.ToProblemDetails(context.HttpContext);
 		}
 		else
 		{
-			IHttpStatusCodeExtension statusCodeExtension = context.HttpContext.RequestServices.GetService<IHttpStatusCodeExtension>()
-				?? new HttpStatusCodeExtension();
+			IHttpStatusCodeExtension statusCodeExtension = HttpResultContext.StatusCodeExtension(context.HttpContext);
 			HttpStatusCode statusCode = (HttpStatusCode?)context.ProblemDetails.Status ?? HttpStatusCode.BadRequest;
 			context.ProblemDetails.Status ??= (int)statusCode;
 			context.ProblemDetails.Title ??= statusCodeExtension.GetTitle(statusCode);
@@ -104,11 +101,11 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 	/// <remarks>
 	/// ASP.NET Core's own exception handling supplies a bare instance alongside the exception; a caller that
 	/// derived one from a <see cref="Result"/> supplies a fully populated one. Only the former should be
-	/// replaced.
+	/// replaced. A status alone is not information: ASP.NET Core's exception handler supplies 500 with every
+	/// exception.
 	/// </remarks>
 	private static bool IsPopulated(Mvc.ProblemDetails problemDetails) =>
-		problemDetails.Status is not null
-		|| !string.IsNullOrEmpty(problemDetails.Title)
+		!string.IsNullOrEmpty(problemDetails.Title)
 		|| !string.IsNullOrEmpty(problemDetails.Detail)
 		|| problemDetails.Extensions.Count > 0
 		|| problemDetails is HttpValidationProblemDetails { Errors.Count: > 0 };

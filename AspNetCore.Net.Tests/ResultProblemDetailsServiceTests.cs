@@ -9,6 +9,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
+using System.Reflection;
 using System.Results;
 
 public sealed class ResultProblemDetailsServiceTests
@@ -198,6 +199,45 @@ public sealed class ResultProblemDetailsServiceTests
 
         Assert.NotNull(pdContext.ProblemDetails.Detail);
         Assert.Equal(500, pdContext.ProblemDetails.Status);
+    }
+
+    [Fact] // A2: ASP.NET Core's exception handler supplies Status = 500 with the exception; the status counted as populated details
+    public async Task TryWriteAsync_ExceptionHandlerProblem_TakesTheExceptionStatus()
+    {
+        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 500 }, new KeyNotFoundException("no order 42"));
+
+        Assert.Equal(404, problem.Status);
+        Assert.Equal(404, context.Response.StatusCode);
+    }
+
+    [Fact] // A2: the service lacked the middleware's unwrapping and binding branches
+    public async Task TryWriteAsync_WrappedOrBindingException_IsMappedAsByTheMiddleware()
+    {
+        (ProblemDetails wrapped, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new TargetInvocationException(new KeyNotFoundException("no order 42")));
+        (ProblemDetails binding, _) = await WriteAsync(new ProblemDetails { Status = 500 }, new BadHttpRequestException("Required parameter \"int id\" was not provided from query string."));
+
+        Assert.Equal(404, wrapped.Status);
+        Assert.Equal(400, binding.Status);
+    }
+
+    [Fact] // A2 review focus: a problem the application described is its own
+    public async Task TryWriteAsync_ProblemWithATitle_IsKept()
+    {
+        (ProblemDetails problem, _) = await WriteAsync(new ProblemDetails { Status = 500, Title = "Custom" }, new KeyNotFoundException("no order 42"));
+
+        Assert.Equal(500, problem.Status);
+        Assert.Equal("Custom", problem.Title);
+    }
+
+    private static async Task<(ProblemDetails Problem, HttpContext Context)> WriteAsync(ProblemDetails problemDetails, Exception exception)
+    {
+        var sut = new ResultProblemDetailsService([new TestProblemDetailsWriter(canWrite: true)]);
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
+        var pdContext = new ProblemDetailsContext { HttpContext = context, ProblemDetails = problemDetails, Exception = exception };
+
+        await sut.TryWriteAsync(pdContext);
+
+        return (pdContext.ProblemDetails, context);
     }
 
     private sealed class TestProblemDetailsWriter : IProblemDetailsWriter

@@ -1,0 +1,75 @@
+﻿/*******************************************************************************
+ * Copyright (C) 2025-2026 Kamersoft
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+********************************************************************************/
+using System.Net;
+using System.Reflection;
+using System.Results;
+
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace Microsoft.AspNetCore.Http;
+
+/// <summary>
+/// What the result middleware, the problem details service and the result extensions read from the request: the host
+/// environment, the status texts, and the failure an exception becomes.
+/// </summary>
+/// <remarks>The middleware and the problem details service each had their own mapping, and the service's lacked the
+/// unwrapping of <see cref="TargetInvocationException"/> and the binding errors.</remarks>
+internal static class HttpResultContext
+{
+	private static readonly HttpStatusCodeExtension s_statusCodeExtension = new();
+
+	/// <summary>Whether the host runs in development, as its <see cref="IWebHostEnvironment"/> says; a host without one
+	/// is not.</summary>
+	internal static bool IsDevelopment(HttpContext context) =>
+		context.RequestServices.GetService<IWebHostEnvironment>()?.IsDevelopment() ?? false;
+
+	/// <summary>The registered status texts, or the default ones (shared: the default is stateless).</summary>
+	internal static IHttpStatusCodeExtension StatusCodeExtension(HttpContext context) =>
+		context.RequestServices.GetService<IHttpStatusCodeExtension>() ?? s_statusCodeExtension;
+
+	/// <summary>The failure <paramref name="exception"/> becomes; its message only in development.</summary>
+	internal static Result ToResult(Exception exception, HttpContext context)
+	{
+		if (exception is TargetInvocationException { InnerException: { } inner })
+		{
+			exception = inner;
+		}
+
+		return exception switch
+		{
+			BadHttpRequestException badHttpRequest => badHttpRequest.ToResult(context),
+			ResultException resultException => resultException.Result,
+			_ => FromException(exception, context)
+		};
+	}
+
+	private static Result FromException(Exception exception, HttpContext context)
+	{
+		HttpStatusCode statusCode = exception.GetHttpStatusCode();
+
+		// System.Net maps a cancellation to 499 (the client closed the request). One the request did not cause — an
+		// application token — is a server failure, unless it is a timeout (504).
+		if (exception is OperationCanceledException && statusCode != HttpStatusCode.GatewayTimeout)
+		{
+			statusCode = HttpStatusCode.InternalServerError;
+		}
+
+		return exception.ToResult(statusCode, IsDevelopment(context) ? exception.Message : null);
+	}
+}

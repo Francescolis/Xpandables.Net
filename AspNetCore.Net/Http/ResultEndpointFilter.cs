@@ -30,18 +30,18 @@ namespace Microsoft.AspNetCore.Http;
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
 	private readonly ILogger _logger;
-	private readonly IProblemDetailsService _problemDetailsService;
+	private readonly IProblemDetailsService? _problemDetailsService;
 
 	/// <summary>
 	/// Initializes a new instance of the <see cref="ResultEndpointFilter"/> class.
 	/// </summary>
 	/// <param name="loggerFactory">The logger factory used to create a logger with the
 	/// <c>"ResultMiddleware"</c> category name.</param>
-	/// <param name="problemDetailsService">The problem details service used to write problem details responses.</param>
-	public ResultEndpointFilter(ILoggerFactory loggerFactory, IProblemDetailsService problemDetailsService)
+	/// <param name="problemDetailsService">The problem details service; when none is registered the problem details are
+	/// written as JSON.</param>
+	public ResultEndpointFilter(ILoggerFactory loggerFactory, IProblemDetailsService? problemDetailsService = null)
 	{
 		ArgumentNullException.ThrowIfNull(loggerFactory);
-		ArgumentNullException.ThrowIfNull(problemDetailsService);
 
 		_logger = loggerFactory.CreateLogger(ResultLog.CategoryName);
 		_problemDetailsService = problemDetailsService;

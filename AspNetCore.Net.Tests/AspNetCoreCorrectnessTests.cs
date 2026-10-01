@@ -185,6 +185,93 @@ public sealed class AspNetCoreCorrectnessTests
 
 	// ---------------------------------------------------------------- result middleware
 
+	[Fact] // A2: without AddXResultProblemDetails nor a host environment, the middleware resolved nothing or threw on the error path
+	public async Task ResultMiddleware_WithoutAHostEnvironmentOrProblemDetailsService_WritesTheProblem()
+	{
+		DefaultHttpContext context = new() { RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider() };
+		context.Response.Body = new MemoryStream();
+		ResultMiddleware sut = ActivatorUtilities.CreateInstance<ResultMiddleware>(context.RequestServices);
+
+		await sut.InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+
+		string body = await ReadBodyAsync(context);
+		Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+		Assert.Contains("\"status\":404", body, StringComparison.Ordinal);
+	}
+
+	[Fact] // A2
+	public async Task ResultEndpointFilter_WithoutAProblemDetailsService_WritesTheFailure()
+	{
+		DefaultHttpContext context = new()
+		{
+			RequestServices = new ServiceCollection()
+				.AddLogging()
+				.AddSingleton<IWebHostEnvironment>(new TestEnvironment("Production"))
+				.BuildServiceProvider()
+		};
+		context.Response.Body = new MemoryStream();
+		ResultEndpointFilter sut = ActivatorUtilities.CreateInstance<ResultEndpointFilter>(context.RequestServices);
+
+		_ = await sut.InvokeAsync(
+			new DefaultEndpointFilterInvocationContext(context),
+			_ => ValueTask.FromResult<object?>(Result.Failure(HttpStatusCode.Conflict)));
+
+		Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+	}
+
+	[Fact] // A2: a request the client aborted is not answered
+	public async Task ResultMiddleware_RequestAborted_RethrowsWithoutAnswering()
+	{
+		HttpContext context = CreateContext();
+		context.RequestAborted = new CancellationToken(canceled: true);
+
+		await Assert.ThrowsAsync<OperationCanceledException>(() =>
+			CreateMiddleware(context).InvokeAsync(context, _ => throw new OperationCanceledException()));
+
+		Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+	}
+
+	[Theory] // A2: every OperationCanceledException was rethrown, even one the request did not cause
+	[InlineData(false, StatusCodes.Status500InternalServerError)]
+	[InlineData(true, StatusCodes.Status504GatewayTimeout)]
+	public async Task ResultMiddleware_CancellationNotCausedByTheRequest_IsAnswered(bool timeout, int expected)
+	{
+		HttpContext context = CreateContext();
+		Exception exception = timeout
+			? new TaskCanceledException("timed out", new TimeoutException())
+			: new OperationCanceledException();
+
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw exception);
+
+		Assert.Equal(expected, context.Response.StatusCode);
+	}
+
+	[Fact] // A2: pins the System.Net 10.1.0 mapping through the middleware
+	public async Task ResultMiddleware_UnauthorizedAccess_IsForbidden()
+	{
+		HttpContext context = CreateContext();
+
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new UnauthorizedAccessException("not yours"));
+
+		Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+	}
+
+	[Theory] // A2: the framework's binding message was echoed to every client
+	[InlineData("Production", false)]
+	[InlineData("Development", true)]
+	public async Task ResultMiddleware_BadHttpRequest_EchoesTheFrameworkMessageOnlyInDevelopment(string environment, bool echoed)
+	{
+		HttpContext context = CreateContext(environment: environment);
+
+		await CreateMiddleware(context).InvokeAsync(context, _ =>
+			throw new BadHttpRequestException("Failed to read parameter \"Order order\" from the request body as JSON."));
+
+		string body = await ReadBodyAsync(context);
+		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+		Assert.Contains("\"Order order\"", body, StringComparison.Ordinal);
+		Assert.Equal(echoed, body.Contains("Failed to read", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public async Task ResultMiddleware_WithoutAHeaderWriter_StillWritesTheProblem()
 	{
