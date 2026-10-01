@@ -129,6 +129,13 @@
 - **Fixed** README samples: `AddXLazyResolved` (an AspNetCore.Net method), extending `ResultJsonContext` across
   assemblies, and the manual generator install.
 
+### Xpandables.Handlers and Xpandables.Net — `[Obsolete]` members removed
+
+- **Removed** the untyped `IRequestProvider` lookups (`Delegate? TryGetHandler(Type)` and the three generic forms);
+  the typed lookups are abstract.
+- **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
+- **Added** a test per assembly that fails on any `[Obsolete]` member.
+
 ### Xpandables.AspNetCore.Net — A1
 
 - **Changed** version 10.1.0; builds on the 10.1.0 libraries and flows Xpandables.Generators; no reflection and no

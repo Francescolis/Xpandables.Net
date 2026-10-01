@@ -37,6 +37,8 @@ pending in other libraries of this repository.
 
 ---
 
+| `new MultipleValidationException(info, context)` / `exception.GetObjectData(info, context)` (BinaryFormatter serialization) | Removed: serialize `ValidationResults` yourself (System.Text.Json) and build the exception with `new MultipleValidationException(results)` |
+
 ## Migrating to Xpandables.AsyncPaged 10.1.0
 
 | Changed | Do instead |
@@ -245,7 +247,8 @@ or hard-delete the stream first. A custom `ISnapshotEvent`/`IDataEventSnapshot` 
 | An exception handler that relied on never seeing `ArgumentNullException` | It sees it: rethrow it from the handler |
 | Reading `IMemoryCache` directly with `request.CacheKey`; expecting a failed `Result` to be cached | The key is `"{typeof(TRequest).FullName}:{CacheKey}"`; override `ICacheableRequest.ShouldCache` to cache failures |
 | A stream handler missing until enumeration; pre-behaviors registered for streams that never ran | `CreateStreamAsync` throws at the call; stream and paged pre-behaviors run before the first item |
-| `IRequestProvider.TryGetHandler<TResponse>(Type)` returning `Delegate?` (and the stream/paged forms) | `TryGetHandler<TResponse>(Type, out Func<…>?)` and its stream/paged forms; the untyped members are `[Obsolete]` |
+| `IRequestProvider.TryGetHandler(Type)` / `TryGetHandler<TResponse>(Type)` returning `Delegate?` (and the stream/paged forms) | `TryGetHandler<TResponse>(Type, out Func<…>?)` and its stream/paged forms; the untyped members are removed |
+| A custom `IRequestProvider` implementing only the untyped lookups | Implement the three typed lookups: they have no default implementation any more |
 | `AddXRequestHandlers(assemblies)` / `AddXPipelineBehaviors(assemblies)` (removed) | The generated `AddX{Assembly}Handlers(HandlerBehaviors…)` — Xpandables.Handlers brings the generator — or the explicit `AddXRequestHandler<…>()` / `AddXPipelineBehavior<…>()` family |
 
 ```csharp

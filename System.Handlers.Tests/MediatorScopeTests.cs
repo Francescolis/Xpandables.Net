@@ -1,5 +1,4 @@
-﻿using System.Reflection;
-
+﻿
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.Tests;
@@ -48,12 +47,10 @@ public sealed class MediatorScopeTests
 	}
 
 	[Fact]
-	public void DelegateMembers_AreObsolete()
+	public void UntypedDelegateMembers_AreRemoved()
 	{
-		MethodInfo[] untyped = [.. typeof(IRequestProvider).GetMethods().Where(method => method.ReturnType == typeof(Delegate))];
-
-		Assert.Equal(4, untyped.Length);
-		Assert.All(untyped, method => Assert.NotNull(method.GetCustomAttribute<ObsoleteAttribute>()));
+		// No [Obsolete] member (owner rule): the untyped lookups were replaced by the typed ones and removed.
+		Assert.DoesNotContain(typeof(IRequestProvider).GetMethods(), method => method.ReturnType == typeof(Delegate));
 	}
 
 	private static long Measure(IMediator mediator, SyncQuery query)

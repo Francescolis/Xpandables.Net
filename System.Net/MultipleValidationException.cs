@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.Runtime.Serialization;
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace System.ComponentModel.DataAnnotations;
@@ -23,7 +22,7 @@ namespace System.ComponentModel.DataAnnotations;
 /// <summary>
 /// Represents an exception that is thrown when multiple validation errors occur.
 /// </summary>
-[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "<Pending>")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1032:Implement standard exception constructors", Justification = "Every constructor takes the validation results: an exception without them (the parameterless or message-only constructors) would report no error.")]
 public sealed class MultipleValidationException : ValidationException
 {
 	/// <summary>
@@ -66,27 +65,6 @@ public sealed class MultipleValidationException : ValidationException
 		: base($"{message}{Environment.NewLine}{BuildErrorMessage(errors)}", innerException)
 	{
 		ValidationResults = (errors ?? throw new ArgumentNullException(nameof(errors))).ToList();
-	}
-
-	/// <summary>
-	/// Initializes a new instance of the <see cref="MultipleValidationException"/> class with serialized data.
-	/// </summary>
-	/// <param name="info">The <see cref="SerializationInfo"/> that holds the serialized object data.</param>
-	/// <param name="context">The <see cref="StreamingContext"/> that contains contextual information about the source or destination.</param>
-	[Obsolete("This constructor is obsolete and will be removed in future versions. Use the constructor that accepts a collection of validation errors instead.")]
-	public MultipleValidationException(SerializationInfo info, StreamingContext context) : base(info, context)
-	{
-		ValidationResults = (info.GetValue("errors", typeof(IEnumerable<ValidationResult>)) as IEnumerable<ValidationResult> ?? []).ToList();
-	}
-
-	/// <inheritdoc/>
-	[Obsolete("This method is obsolete and will be removed in future versions. Use the constructor that accepts a collection of validation errors instead.")]
-	public override void GetObjectData(SerializationInfo info, StreamingContext context)
-	{
-		ArgumentNullException.ThrowIfNull(info);
-
-		info.AddValue("errors", ValidationResults);
-		base.GetObjectData(info, context);
 	}
 
 	private static string BuildErrorMessage(IEnumerable<ValidationResult> errors)

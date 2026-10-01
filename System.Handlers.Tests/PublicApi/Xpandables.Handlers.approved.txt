@@ -231,17 +231,8 @@ namespace System.Handlers
     }
     public interface IRequestProvider
     {
-        [System.Obsolete("Use the typed TryGetHandler<TResponse>(Type, out ...), TryGetStreamHandler<TRespo" +
-            "nse>(Type, out ...) or TryGetStreamPagedHandler<TResponse>(Type, out ...).")]
-        System.Delegate? TryGetHandler(System.Type requestType);
-        [System.Obsolete("Use the typed TryGetHandler<TResponse>(Type, out ...) overload.")]
-        System.Delegate? TryGetHandler<TResponse>(System.Type requestType);
         bool TryGetHandler<TResponse>(System.Type requestType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Func<System.IServiceProvider, System.Handlers.IRequest<TResponse>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TResponse>>? handler);
-        [System.Obsolete("Use the typed TryGetStreamHandler<TResponse>(Type, out ...) overload.")]
-        System.Delegate? TryGetStreamHandler<TResponse>(System.Type requestType);
         bool TryGetStreamHandler<TResponse>(System.Type requestType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Func<System.IServiceProvider, System.Handlers.IStreamRequest<TResponse>, System.Threading.CancellationToken, System.Collections.Generic.IAsyncEnumerable<TResponse>>? handler);
-        [System.Obsolete("Use the typed TryGetStreamPagedHandler<TResponse>(Type, out ...) overload.")]
-        System.Delegate? TryGetStreamPagedHandler<TResponse>(System.Type requestType);
         bool TryGetStreamPagedHandler<TResponse>(System.Type requestType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out System.Func<System.IServiceProvider, System.Handlers.IStreamPagedRequest<TResponse>, System.Threading.CancellationToken, System.Collections.Generic.IAsyncPagedEnumerable<TResponse>>? handler);
     }
     public interface IRequestResolver

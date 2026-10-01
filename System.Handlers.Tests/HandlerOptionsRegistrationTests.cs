@@ -93,7 +93,7 @@ public sealed class HandlerOptionsRegistrationTests
     }
 
     [Fact]
-    public void TwoDistinctResolversForOneRequestType_LastOneWins()
+    public async Task TwoDistinctResolversForOneRequestType_LastOneWins()
     {
         ServiceCollection services = new();
         services.AddXMediator();
@@ -109,21 +109,22 @@ public sealed class HandlerOptionsRegistrationTests
 
         IRequestProvider requestProvider = provider.GetRequiredService<IRequestProvider>();
 
-#pragma warning disable CS0618 // The untyped member is obsolete but still part of the API; this pins its behavior.
-        Assert.NotNull(requestProvider.TryGetHandler(typeof(DuplicateRequest)));
-#pragma warning restore CS0618
+        Assert.True(requestProvider.TryGetHandler(typeof(DuplicateRequest), out Func<IServiceProvider, IRequest<string>, CancellationToken, ValueTask<string>>? handler));
+        Assert.Equal("second", await handler(provider, new DuplicateRequest(), CancellationToken.None));
     }
 
     private sealed class FirstDuplicateResolver : IRequestResolver
     {
         public Type RequestType => typeof(DuplicateRequest);
-        public Delegate? Resolve(IServiceProvider serviceProvider) => () => "first";
+        public Delegate? Resolve(IServiceProvider serviceProvider) =>
+            new Func<IServiceProvider, IRequest<string>, CancellationToken, ValueTask<string>>((_, _, _) => ValueTask.FromResult("first"));
     }
 
     private sealed class SecondDuplicateResolver : IRequestResolver
     {
         public Type RequestType => typeof(DuplicateRequest);
-        public Delegate? Resolve(IServiceProvider serviceProvider) => () => "second";
+        public Delegate? Resolve(IServiceProvider serviceProvider) =>
+            new Func<IServiceProvider, IRequest<string>, CancellationToken, ValueTask<string>>((_, _, _) => ValueTask.FromResult("second"));
     }
 
     [Fact]

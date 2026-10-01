@@ -32,18 +32,6 @@ internal sealed class RequestFactory(
 {
 	private readonly FrozenDictionary<Type, IRequestResolver> _resolversByType = BuildResolverMap(requestResolvers);
 
-	[Obsolete("Use the typed overloads.")]
-	public Delegate? TryGetHandler(Type requestType) => Find(requestType);
-
-	[Obsolete("Use the typed overload.")]
-	public Delegate? TryGetHandler<TResponse>(Type requestType) => Find(requestType);
-
-	[Obsolete("Use the typed overload.")]
-	public Delegate? TryGetStreamHandler<TResponse>(Type requestType) => Find(requestType);
-
-	[Obsolete("Use the typed overload.")]
-	public Delegate? TryGetStreamPagedHandler<TResponse>(Type requestType) => Find(requestType);
-
 	public bool TryGetHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>? handler) =>

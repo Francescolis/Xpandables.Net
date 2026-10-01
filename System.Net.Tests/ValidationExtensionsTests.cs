@@ -1,9 +1,7 @@
-﻿#pragma warning disable SYSLIB0050, SYSLIB0051, CS0618 // Serialization APIs are obsolete by design
-
+﻿
 namespace System.Validations.Tests;
 
 using System.ComponentModel.DataAnnotations;
-using System.Runtime.Serialization;
 
 public sealed class MultipleValidationExceptionTests
 {
@@ -111,58 +109,6 @@ public sealed class MultipleValidationExceptionTests
 	}
 
 	[Fact]
-	public void IsSerializable()
-	{
-		var results = new[] { new ValidationResult("Err", ["Prop"]) };
-		var ex = new MultipleValidationException("test", results);
-
-		var info = new SerializationInfo(typeof(MultipleValidationException), new FormatterConverter());
-		var context = new StreamingContext();
-		ex.GetObjectData(info, context);
-
-		Assert.Equal(ex.Message, info.GetString("Message"));
-		var deserializedErrors =
-			info.GetValue("errors", typeof(IEnumerable<ValidationResult>)) as IEnumerable<ValidationResult>;
-		Assert.NotNull(deserializedErrors);
-		Assert.Single(deserializedErrors);
-	}
-
-	[Fact]
-	public void SerializationConstructor_RestoresErrors()
-	{
-		var results = new[] { new ValidationResult("Err", ["Prop"]) };
-		var original = new MultipleValidationException("test", results);
-
-		var info = new SerializationInfo(typeof(MultipleValidationException), new FormatterConverter());
-		var context = new StreamingContext();
-		original.GetObjectData(info, context);
-
-		var restored = new MultipleValidationException(info, context);
-
-		Assert.Single(restored.ValidationResults);
-		Assert.Equal("Err", restored.ValidationResults.First().ErrorMessage);
-	}
-
-	[Fact]
-	public void SerializationConstructor_WhenErrorsNotInInfo_ThrowsSerializationException()
-	{
-		var info = new SerializationInfo(typeof(MultipleValidationException), new FormatterConverter());
-		info.AddValue("ClassName", "x", typeof(string));
-		info.AddValue("Message", "x", typeof(string));
-		info.AddValue("InnerException", null, typeof(Exception));
-		info.AddValue("HelpURL", null, typeof(string));
-		info.AddValue("StackTraceString", null, typeof(string));
-		info.AddValue("RemoteStackTraceString", null, typeof(string));
-		info.AddValue("RemoteStackIndex", 0, typeof(int));
-		info.AddValue("ExceptionMethod", null, typeof(string));
-		info.AddValue("HResult", 0, typeof(int));
-		info.AddValue("Source", null, typeof(string));
-
-		var context = new StreamingContext();
-		Assert.Throws<SerializationException>(() => new MultipleValidationException(info, context));
-	}
-
-	[Fact]
 	public void InheritsFromValidationException()
 	{
 		var ex = new MultipleValidationException([new ValidationResult("E", ["P"])]);
@@ -170,7 +116,6 @@ public sealed class MultipleValidationExceptionTests
 	}
 }
 
-#pragma warning restore SYSLIB0050, SYSLIB0051, CS0618
 
 public sealed class ValidationExtensionsTests
 {

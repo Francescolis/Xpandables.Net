@@ -1224,6 +1224,19 @@ registration; a custom entity → `AddXEventStore<EventStore<TDomain, TSnapshot>
 - `ControllerResultFilter` writes a failure as an `ObjectResult` holding the problem details, with the result's status
   (`application/problem+json`), and a success without a value as a `StatusCodeResult` (a 204 has no body).
 
+### `[Obsolete]` members removed (Xpandables.Handlers, Xpandables.Net)
+
+No member is `[Obsolete]`: a replaced member is removed.
+
+- `IRequestProvider` loses its untyped lookups `Delegate? TryGetHandler(Type)`, `TryGetHandler<TResponse>(Type)`,
+  `TryGetStreamHandler<TResponse>(Type)` and `TryGetStreamPagedHandler<TResponse>(Type)`. The typed lookups
+  `TryGetHandler<TResponse>(Type, out …)`, `TryGetStreamHandler<TResponse>(Type, out …)` and
+  `TryGetStreamPagedHandler<TResponse>(Type, out …)` have no default implementation any more (it adapted the untyped
+  ones): a custom `IRequestProvider` implements them.
+- `MultipleValidationException` loses its legacy serialization constructor `(SerializationInfo, StreamingContext)` and
+  its `GetObjectData` override (`BinaryFormatter` serialization, removed from .NET; `Exception.GetObjectData` is
+  obsolete, SYSLIB0051).
+
 ### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
 
 - SQL Server table-valued parameters need `DataSqlBuilderOptions.ConfigureTableValuedParameter` (or
