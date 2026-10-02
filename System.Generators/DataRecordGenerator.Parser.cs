@@ -146,8 +146,11 @@ public sealed partial class DataRecordGenerator
 			bool parameterlessIsUnsafe = false;
 			foreach (IMethodSymbol constructor in type.InstanceConstructors)
 			{
-				// A ref struct, pointer or by-reference parameter cannot be read from a column.
+				// A ref struct, pointer or by-reference parameter cannot be read from a column; an error-form [Obsolete]
+				// constructor or parameter type cannot be referenced.
 				if (constructor.DeclaredAccessibility != Accessibility.Public
+					|| Usage.IsErrorObsoleteMember(constructor)
+					|| constructor.Parameters.Any(static parameter => Usage.IsErrorObsolete(parameter.Type))
 					|| constructor.Parameters.Any(static parameter => parameter.RefKind != RefKind.None
 						|| parameter.Type.IsRefLikeType
 						|| parameter.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer))
@@ -155,6 +158,7 @@ public sealed partial class DataRecordGenerator
 					continue;
 				}
 
+				suppressed.UnionWith(Usage.MemberSuppressedIds(constructor).Items);
 				bool isUnsafe = !type.IsValueType && hasRequiredMembers && !RequiredMembers.SetBy(constructor);
 				if (constructor.Parameters.Length == 0)
 				{
@@ -174,7 +178,7 @@ public sealed partial class DataRecordGenerator
 							parameter.Name,
 							parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 							columns.FindIndex(column => string.Equals(column.PropertyName, parameter.Name, StringComparison.OrdinalIgnoreCase)),
-							ValueColumn(parameter.Type, DeclaredValues, OwnValues)))
+							ValueColumn(parameter.Type, suppressed, DeclaredValues, OwnValues)))
 						.ToEquatableArray(),
 					isUnsafe));
 			}
@@ -191,7 +195,7 @@ public sealed partial class DataRecordGenerator
 				AttributeData? table = FindAttribute(type, TableAttribute);
 				return new RecordModel(
 					FullyQualifiedName: fullName,
-					HintName: displayName + ".DataRecord.g.cs",
+					HintName: displayName.Replace("@", string.Empty) + ".DataRecord.g.cs",
 					SafeName: Identifiers.Safe(displayName),
 					IsValueType: type.IsValueType,
 					Table: FirstString(table) ?? type.Name,
@@ -246,13 +250,23 @@ public sealed partial class DataRecordGenerator
 				ITypeSymbol propertyType = property.Type;
 				suppressed.UnionWith(Usage.SuppressedIds(propertyType).Items);
 				suppressed.UnionWith(Usage.SuppressedIds(property.ContainingType).Items);
-				if (Usage.IsErrorObsolete(propertyType))
+				suppressed.UnionWith(Usage.MemberSuppressedIds(property).Items);
+				foreach (IMethodSymbol accessor in new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>())
 				{
-					diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, propertyLocation, displayName,
-						$"the type of '{property.Name}' is [Obsolete] as an error, which generated code cannot reference"));
+					suppressed.UnionWith(Usage.MemberSuppressedIds(accessor).Items);
 				}
 
-				ValueColumnModel? value = ColumnTypes.IsScalar(propertyType) ? null : ValueColumn(propertyType, declaredValues, ownValues);
+				string? obsolete = Usage.IsErrorObsolete(propertyType) ? $"the type of '{property.Name}'"
+					: Usage.IsErrorObsoleteMember(property) || (property.GetMethod is { } getter && Usage.IsErrorObsoleteMember(getter)) ? $"'{property.Name}'"
+					: !SymbolEqualityComparer.Default.Equals(property.ContainingType, type) && Usage.IsErrorObsolete(property.ContainingType) ? $"'{property.ContainingType.Name}', which declares '{property.Name}',"
+					: null;
+				if (obsolete is not null)
+				{
+					diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, propertyLocation, displayName,
+						$"{obsolete} is [Obsolete] as an error, which generated code cannot reference; mark it [NotMapped]"));
+				}
+
+				ValueColumnModel? value = ColumnTypes.IsScalar(propertyType) ? null : ValueColumn(propertyType, suppressed, declaredValues, ownValues);
 				if (value is null && !ColumnTypes.IsScalar(propertyType))
 				{
 					diagnostics.Add(DiagnosticInfo.Create(_unsupportedColumn, propertyLocation, displayName, property.Name, propertyType.ToDisplayString()));
@@ -378,7 +392,7 @@ public sealed partial class DataRecordGenerator
 		/// </summary>
 		/// <remarks>A value declared only by a referenced assembly's <c>[assembly: DataValue]</c> is registered by this
 		/// assembly too: the runtime probes the value type's own module, which may not be the declaring one.</remarks>
-		private static ValueColumnModel? ValueColumn(ITypeSymbol type, Func<HashSet<string>> declaredValues, Func<HashSet<string>> ownValues)
+		private static ValueColumnModel? ValueColumn(ITypeSymbol type, SortedSet<string> suppressed, Func<HashSet<string>> declaredValues, Func<HashSet<string>> ownValues)
 		{
 			bool nullableStruct = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 			if ((nullableStruct ? ((INamedTypeSymbol)type).TypeArguments[0] : type) is not INamedTypeSymbol candidate
@@ -395,10 +409,18 @@ public sealed partial class DataRecordGenerator
 
 			if (DataValueShape.Read(candidate) is not DataValueShape shape
 				|| !ColumnTypes.IsValuePrimitive(shape.Primitive)
-				|| DataValueShape.IsDeclaredOn(shape.Primitive))
+				|| DataValueShape.IsDeclaredOn(shape.Primitive)
+				// Generated code builds the value and reads it through these: an error-form [Obsolete] one cannot be used.
+				|| Usage.IsErrorObsolete(shape.Primitive)
+				|| Usage.IsErrorObsoleteMember(shape.WrapMember)
+				|| Usage.IsErrorObsoleteMember(shape.ValueMember))
 			{
 				return null;
 			}
+
+			suppressed.UnionWith(Usage.SuppressedIds(shape.Primitive).Items);
+			suppressed.UnionWith(Usage.MemberSuppressedIds(shape.WrapMember).Items);
+			suppressed.UnionWith(Usage.MemberSuppressedIds(shape.ValueMember).Items);
 
 			string primitive = shape.Primitive.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 			bool liftPrimitive = nullableStruct

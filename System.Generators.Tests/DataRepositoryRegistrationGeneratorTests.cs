@@ -124,6 +124,34 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.DoesNotContain("OldRepository)", output, StringComparison.Ordinal);
 	}
 
+	[Fact] // an interface generated code cannot reference, or one [Obsolete] as an error, is not registered
+	public void InaccessibleOrErrorObsoleteInterface_IsNotRegistered()
+	{
+		(string output, IReadOnlyList<Diagnostic> errors) = Run("#pragma warning disable CS0619\n" + Usings + """
+			namespace App;
+
+			public sealed class Order { public int Id { get; set; } }
+
+			public interface IOrderRepository : IDataRepository<Order> { }
+
+			[System.Obsolete("gone", true)]
+			public interface IGoneRepository : IDataRepository<Order> { }
+
+			public class Outer
+			{
+				private interface IHidden : IDataRepository<Order> { }
+
+				public sealed class Repo(IDataConnectionScope scope, IDataSqlServiceAccessor accessor)
+					: DataRepository<Order>(scope, accessor), IOrderRepository, IGoneRepository, IHidden;
+			}
+			""");
+
+		Assert.Empty(errors.Where(error => error.Id != "CS0619"));
+		Assert.Contains("typeof(global::App.IOrderRepository)", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("IGoneRepository)", output, StringComparison.Ordinal);
+		Assert.DoesNotContain("IHidden)", output, StringComparison.Ordinal);
+	}
+
 	private static (string Output, IReadOnlyList<Diagnostic> Errors) Run(string source)
 	{
 		CSharpGeneratorDriver.Create(new DataRepositoryRegistrationGenerator())

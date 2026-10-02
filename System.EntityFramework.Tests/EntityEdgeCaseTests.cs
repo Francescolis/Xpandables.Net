@@ -33,6 +33,17 @@ public sealed class EntityEdgeCaseTests
 		Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(RepositoryTests.IOrderRepository));
 	}
 
+	[Fact] // a bad first registration is reported under its own parameter name
+	public void AddXEntityRepositories_BadFirstRegistration_NamesItsParameter()
+	{
+		var services = new ServiceCollection();
+
+		Assert.Equal("repositoryRegistration", Assert.Throws<ArgumentNullException>(
+			() => services.AddXEntityRepositories(ServiceLifetime.Scoped, (null!, typeof(RepositoryTests.OrderRepository)))).ParamName);
+		Assert.Equal("repositoryRegistration", Assert.Throws<ArgumentException>(
+			() => services.AddXEntityRepositories(ServiceLifetime.Scoped, (typeof(IDisposable), typeof(RepositoryTests.OrderRepository)))).ParamName);
+	}
+
 	[Fact]
 	public void UnitOfWork_NullServiceProvider_Throws()
 	{

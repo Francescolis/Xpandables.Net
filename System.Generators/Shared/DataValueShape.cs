@@ -25,7 +25,9 @@ namespace System.Generators;
 /// <param name="Primitive">The wrapped scalar type.</param>
 /// <param name="WrapFormat">The expression creating a value, with <c>{0}</c> for the primitive.</param>
 /// <param name="ValueProperty">The public property holding the primitive.</param>
-internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, string ValueProperty)
+/// <param name="WrapMember">The constructor or factory <paramref name="WrapFormat"/> calls.</param>
+/// <param name="ValueMember">The property <paramref name="ValueProperty"/> names.</param>
+internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, string ValueProperty, ISymbol WrapMember, IPropertySymbol ValueMember)
 {
 	/// <summary>The metadata name of <c>DataValueAttribute</c>.</summary>
 	public const string AttributeMetadataName = "System.Data.DataValueAttribute";
@@ -41,6 +43,7 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 		string fullName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 		IParameterSymbol? parameter;
 		string wrap;
+		ISymbol wrapMember;
 
 		IMethodSymbol[] constructors = [.. type.InstanceConstructors.Where(static constructor =>
 			constructor.DeclaredAccessibility == Accessibility.Public && constructor.Parameters.Length == 1)];
@@ -48,6 +51,7 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 		{
 			parameter = constructors[0].Parameters[0];
 			wrap = $"new {fullName}({{0}})";
+			wrapMember = constructors[0];
 		}
 		else if (constructors.Length == 0)
 		{
@@ -65,6 +69,7 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 
 			parameter = factories[0].Parameters[0];
 			wrap = $"{fullName}.{factories[0].Name}({{0}})";
+			wrapMember = factories[0];
 		}
 		else
 		{
@@ -81,7 +86,7 @@ internal sealed record DataValueShape(ITypeSymbol Primitive, string WrapFormat, 
 		IPropertySymbol? value = candidates.FirstOrDefault(property => string.Equals(property.Name, parameter.Name, StringComparison.OrdinalIgnoreCase))
 			?? (candidates.Length == 1 ? candidates[0] : null);
 
-		return value is null ? null : new DataValueShape(parameter.Type, wrap, value.Name);
+		return value is null ? null : new DataValueShape(parameter.Type, wrap, value.Name, wrapMember, value);
 	}
 
 	/// <summary>Determines whether <paramref name="type"/> carries <c>[DataValue]</c> itself.</summary>

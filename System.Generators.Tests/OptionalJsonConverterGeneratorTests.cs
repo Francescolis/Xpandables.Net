@@ -272,6 +272,7 @@ public sealed class OptionalJsonConverterGeneratorTests
 		Assert.Empty(run.Errors);
 		Assert.DoesNotContain(run.OutputDiagnostics, diagnostic => diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true);
 		Assert.Contains("Register<global::App.Trial>();", run.Source(Registrations), StringComparison.Ordinal);
+		Assert.Contains("Register<global::App.Old>();", run.Source(Registrations), StringComparison.Ordinal);
 	}
 
 	[Fact] // an error-form [Obsolete] value type cannot be referenced: XOJ001

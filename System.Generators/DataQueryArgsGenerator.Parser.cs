@@ -185,7 +185,7 @@ public sealed partial class DataQueryArgsGenerator
 				.ToEquatableArray();
 
 			return new ArgsTypeModel(
-				HintName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty).Replace('<', '_').Replace('>', '_'),
+				HintName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty).Replace("@", string.Empty).Replace('<', '_').Replace('>', '_'),
 				Namespace: type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString(),
 				Containers: containers.Select(static c => new ContainerModel(c.Keyword, c.Name)).ToEquatableArray(),
 				Keyword: TypeKeyword(type),

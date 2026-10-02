@@ -35,19 +35,19 @@ public sealed partial class DataQueryArgsGenerator
 			int indent = 0;
 			if (info.Namespace is not null)
 			{
-				sb.Append("namespace ").Append(info.Namespace).AppendLine();
+				sb.Append("namespace ").Append(string.Join(".", info.Namespace.Split('.').Select(Identifiers.Member))).AppendLine();
 				sb.AppendLine("{");
 				indent++;
 			}
 
 			foreach (ContainerModel container in info.Containers)
 			{
-				Indent(sb, indent).Append("partial ").Append(container.Keyword).Append(' ').AppendLine(container.Name);
+				Indent(sb, indent).Append("partial ").Append(container.Keyword).Append(' ').AppendLine(Identifiers.Member(container.Name));
 				Indent(sb, indent).AppendLine("{");
 				indent++;
 			}
 
-			Indent(sb, indent).Append("partial ").Append(info.Keyword).Append(' ').Append(info.Name);
+			Indent(sb, indent).Append("partial ").Append(info.Keyword).Append(' ').Append(Identifiers.Member(info.Name));
 			if (!info.ImplementsInterface)
 			{
 				sb.Append(" : global::System.Data.IDataQueryArgs");
@@ -91,7 +91,8 @@ public sealed partial class DataQueryArgsGenerator
 
 				arguments[p] = slot is { IsInt: true }
 					? $"global::System.Data.DataQueryArgs.PagingMarker({slotIndex.ToString(CultureInfo.InvariantCulture)})"
-					: "default!";
+					// Typed: a bare default would also match a record's copy constructor when it is the only parameter.
+					: $"default({info.Parameters[p].Type})!";
 			}
 
 			sb.Append(string.Join(", ", arguments)).Append(')');

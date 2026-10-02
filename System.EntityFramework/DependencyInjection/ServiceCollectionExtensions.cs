@@ -186,27 +186,34 @@ public static class ServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(repositoryRegistrations);
 
-		foreach ((Type? interfaceType, Type? implementationType) in (ReadOnlySpan<(Type, Type)>)[repositoryRegistration, .. repositoryRegistrations])
+		Add(services, lifetime, repositoryRegistration, nameof(repositoryRegistration));
+		foreach ((Type, Type) registration in repositoryRegistrations)
 		{
-			ArgumentNullException.ThrowIfNull(interfaceType, nameof(repositoryRegistrations));
-			ArgumentNullException.ThrowIfNull(implementationType, nameof(repositoryRegistrations));
+			Add(services, lifetime, registration, nameof(repositoryRegistrations));
+		}
+
+		return services;
+
+		static void Add(IServiceCollection services, ServiceLifetime lifetime, (Type InterfaceType, Type ImplementationType) registration, string parameterName)
+		{
+			(Type? interfaceType, Type? implementationType) = registration;
+			ArgumentNullException.ThrowIfNull(interfaceType, parameterName);
+			ArgumentNullException.ThrowIfNull(implementationType, parameterName);
 
 			if (!typeof(IEntityRepository).IsAssignableFrom(interfaceType))
 			{
 				throw new ArgumentException(
-					$"Interface type {interfaceType.Name} must implement IEntityRepository.", nameof(repositoryRegistrations));
+					$"Interface type {interfaceType.Name} must implement IEntityRepository.", parameterName);
 			}
 
 			if (!interfaceType.IsAssignableFrom(implementationType))
 			{
 				throw new ArgumentException(
-					$"Implementation type {implementationType.Name} must implement {interfaceType.Name}.", nameof(repositoryRegistrations));
+					$"Implementation type {implementationType.Name} must implement {interfaceType.Name}.", parameterName);
 			}
 
 			services.TryAdd(new ServiceDescriptor(interfaceType, implementationType, lifetime));
 		}
-
-		return services;
 	}
 
 	/// <summary>

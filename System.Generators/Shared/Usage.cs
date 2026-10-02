@@ -47,6 +47,14 @@ internal static class Usage
 	/// <summary>Whether a reference to <paramref name="type"/> is CS0619 (an error-form <c>[Obsolete]</c>), which no pragma suppresses.</summary>
 	public static bool IsErrorObsolete(ITypeSymbol type) => Attributes(type).Any(IsErrorForm);
 
+	/// <summary>The ids a <c>#pragma warning disable</c> needs for generated code to use <paramref name="member"/> (its own
+	/// attributes; its type is <see cref="SuppressedIds(ITypeSymbol)"/>), sorted.</summary>
+	public static EquatableArray<string> MemberSuppressedIds(ISymbol member) =>
+		member.GetAttributes().SelectMany(Ids).Distinct(StringComparer.Ordinal).OrderBy(static id => id, StringComparer.Ordinal).ToEquatableArray();
+
+	/// <summary>Whether a use of <paramref name="member"/> is CS0619 (an error-form <c>[Obsolete]</c> on it).</summary>
+	public static bool IsErrorObsoleteMember(ISymbol member) => member.GetAttributes().Any(IsErrorForm);
+
 	/// <summary>Whether <paramref name="type"/> or a containing type carries <c>[Obsolete]</c>, in either form.</summary>
 	public static bool IsObsolete(INamedTypeSymbol type)
 	{

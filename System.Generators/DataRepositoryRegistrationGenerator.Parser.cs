@@ -55,6 +55,7 @@ public sealed partial class DataRepositoryRegistrationGenerator
 			INamedTypeSymbol[] contracts = [.. type.AllInterfaces
 				.Where(candidate => !SymbolEqualityComparer.Default.Equals(candidate, repository)
 					&& candidate.AllInterfaces.Contains(repository, SymbolEqualityComparer.Default)
+					&& compilation.IsSymbolAccessibleWithin(candidate, compilation.Assembly)
 					&& !Usage.IsErrorObsolete(candidate))];
 
 			EquatableArray<string> interfaces = contracts
