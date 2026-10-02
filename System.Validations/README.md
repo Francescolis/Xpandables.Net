@@ -263,8 +263,8 @@ IQueryable<User> query = dbContext.Users.Where(adult);
 | `Specification.All(specs)` / `specs.AllOf()` | | Every specification (`And`); none given: always satisfied |
 | `Specification.Any(specs)` / `specs.AnyOf()` | | At least one (`Or`); none given: never satisfied |
 
-On `Specification<T>`, `And(expression)` and `Or(expression)` combine with an expression using short-circuit
-(`AndAlso` / `OrElse`). `expression.ToSpecification()` wraps an expression.
+On `Specification<T>`, `And(expression)`/`AndAlso(expression)` and `Or(expression)`/`OrElse(expression)` combine with
+an expression using short-circuit (`AndAlso` / `OrElse`). `expression.ToSpecification()` wraps an expression.
 
 ### LINQ extensions (`SpecificationExtensions`)
 
@@ -306,7 +306,7 @@ Every method throws `ArgumentNullException` for a `null` argument and returns th
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 

@@ -296,7 +296,7 @@ DataQuery.Compile<Product, decimal, ProductDto>(args =>
     DataQuery.For<Product>().Where(p => p.Price > args.Value).Select(p => new ProductDto(p.Id, p.Name, p.Price)));
 ```
 
-The SQL is produced the first time the query meets a `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up.
+The SQL is produced the first time the query meets an `IDataSqlBuilder` and reused for that builder's lifetime; `Prepare(builder)` produces it eagerly so an unsupported construct fails at start-up.
 
 `Bind(...)` returns an `IBoundDataQuery<TData, TResult>` accepted by every repository method, so `QuerySingleAsync`, `QueryPagedAsync`, `DeleteAsync` and `UpdateAsync` work too. The extension methods `QueryAsync`, `QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync` and `CountAsync` take the compiled query and its arguments directly.
 
@@ -360,7 +360,7 @@ The type does not need to be `partial`: the reader calls a public constructor, a
 |---|---|
 | `XDR001` | the type has no public constructor the reader can call |
 | `XDR002` | a mapped property's type is not a column type (mark it `[NotMapped]`) |
-| `XDR003` | the type is not a class or a struct; is generic (or nested in a generic type), abstract or static; generated code cannot reach it (a private nested or file-local type); or it is a struct with `required` members and no public `[SetsRequiredMembers]` constructor |
+| `XDR003` | the type is not a class or a struct; is generic (or nested in a generic type), abstract or static; generated code cannot reach it (a private nested or file-local type); it, or a mapped property (the property, its getter, its type or the type declaring it), is `[Obsolete]` as an error (mark such a property `[NotMapped]`); or it is a struct with `required` members and no public `[SetsRequiredMembers]` constructor |
 | `XDR004` | a `[ConcurrencyCheck]` property is not an `int`/`long` with a `set` accessor, or is declared on a struct |
 | `XDR005` | (warning) a database-generated column has no setter: it is not refreshed after writes |
 | `XDR006` | two properties map to the same column |
@@ -406,7 +406,7 @@ The primitive is a column type (not another data value). The generator registers
 |---|---|
 | `XDV001` | the type has no single scalar value (constructor or factory, and property) |
 | `XDV002` | the primitive is not a column type |
-| `XDV003` | the type is not a class or a struct; is generic (or nested in a generic type), abstract or static; or generated code cannot reach it |
+| `XDV003` | the type is not a class or a struct; is generic (or nested in a generic type), abstract or static; generated code cannot reach it; or it, its constructor or factory, its value property or its primitive is `[Obsolete]` as an error |
 
 A data value is then a column (a key too), stored as its primitive: `DataColumnMetadata.ClrType` is the primitive and
 `ValueType` the declared type. It works everywhere a scalar does, and is always bound as its primitive:
@@ -627,6 +627,7 @@ services.AddXData(data => data
 | `UseDataSource(DbDataSource, SqlDialect)` | Connections from a data source you built (`NpgsqlDataSource`, …), not disposed by the library |
 | `UseSqlServer`, `UsePostgreSql`, `UseMySql`, `UseOracle`, `UseSqlite(connectionString)` | Connections from the registered provider |
 | `UseConnectionStringName(name)` | Connection string read from `IConfiguration`, with `Provider=` |
+| `UseSqlDialect(SqlDialectDefinition)` | Writes this database's SQL with a custom dialect definition (its `Dialect` must be the connection's) |
 | `ConfigureSqlBuilder(…)` | SQL builder options of this database |
 | `AddRepository<TEntity>()`, `AddRepository<TService, TImplementation>()` | Scoped repositories over this database's scope (a custom one receives the scope, the SQL service accessor and the interceptor chain its constructor asks for) |
 | `AddInterceptor<TInterceptor>()`, `AddLogging(…)` | Interceptors of this database, run in order |
@@ -647,7 +648,7 @@ The individual `AddXData*` methods give finer control:
 | `AddXDataMsSqlBuilder`, `AddXDataPostgreSqlBuilder`, `AddXDataMySqlBuilder`, `AddXDataSqlBuilder<TBuilder>`, `AddXDataSqlBuilderOptions` | The SQL builder and its options |
 | `AddXDataSqlMapper`, `AddXDataSqlServiceAccessor<T>`, `AddXDataSqlServiceAccessorFor`, `AddXDataSqlServiceAccessorFactory` | The mapper and the accessor pairing builder and mapper |
 | `AddXDataUnitOfWork`, `AddXDataUnitOfWork<T>`, `AddXDataUnitOfWorkKeyed<T>` | The scoped unit of work |
-| `AddXDataRepository<TEntity>`, `AddXDataRepository<TService, TImplementation>`, `AddXDataRepositoryKeyed<…>`, `AddXDataRepositories(lifetime, (interface, implementation)…)` | Repositories (transient unless a lifetime is passed) |
+| `AddXDataRepository<TEntity>`, `AddXDataRepository<TService, TImplementation>`, `AddXDataRepositoryKeyed<…>`, `AddXDataRepositories(lifetime, (interface, implementation)…)` | Repositories (transient unless a lifetime is passed; `AddXDataRepositories` takes the lifetime and at least one pair) |
 | `AddXDataCommandInterceptor(options)`, `AddXDataCommandInterceptor<TInterceptor>()` | Members of the interceptor chain |
 
 `AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor (or a SQL builder and mapper)
@@ -773,4 +774,4 @@ trimmed application can see come from its own expression trees that build anonym
 
 ## License
 
-Apache License 2.0. See [LICENSE](../LICENSE).
+Apache License 2.0. See [LICENSE](../LICENSE.txt).

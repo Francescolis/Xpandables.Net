@@ -314,14 +314,14 @@ app.UseXMinimalEndpointRoutes();                       // maps every registered 
 ### Produces and Accepts Annotations
 
 ```csharp
-app.MapGet("/api/users/{id}", handler)
+app.MapGet("/api/users/{id}", (Guid id, IUserRepository users, CancellationToken ct) => users.GetByIdAsync(id, ct))
    .Produces200OK<User>()
    .Produces404NotFound()
    .Produces400BadRequest()
    .Produces401Unauthorized()
    .Produces500InternalServerError();
 
-app.MapPost("/api/users", createHandler)
+app.MapPost("/api/users", (CreateUser request) => Result.Created(new User(request.Name)))
    .Accepts<CreateUser>()
    .Produces201Created<User>()
    .Produces409Conflict();
@@ -384,6 +384,9 @@ middleware is not registered. Register the middleware early in the pipeline, so 
 The generated handler registration closes the behaviors for each request that asks for them:
 
 ```csharp
+using System.Handlers;
+using System.Handlers.Generated;
+
 builder.Services
     .AddXMediator()
     .AddXApplicationHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization) // the handlers' library
@@ -531,7 +534,7 @@ first read of `Lazy<T>.Value`, which must happen while the resolving scope is al
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 

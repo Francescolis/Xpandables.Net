@@ -166,17 +166,18 @@ using IDisposable subscription = subscriber.SubscribeDisposable<OrderSubmittedEv
 (singleton by default) as `EventPublisherSubscriber`, `IEventSubscriber` and, when no `IEventPublisher` is registered
 yet, `IEventPublisher`. A publish reaches:
 
-- the **delegate subscribers** of the event's runtime type, of its base types and of its interfaces; they run
-  concurrently, and the same handler subscribed twice is kept once;
+- the **delegate subscribers** of the event's runtime type, of its base types and of its interfaces; the same handler
+  subscribed twice is kept once;
 - the **DI consumers** (`IEventConsumer<T>`) of the event's own type first, then of its base types (most derived
   first), then of its interfaces, one after another.
 
-The delegate subscribers and the chain of DI consumers run concurrently. A delegate that throws does not stop the
+Synchronous delegates run one after another on the publishing thread; asynchronous delegates and the chain of DI
+consumers then run concurrently. A delegate that throws does not stop the
 other delegates nor the DI consumers; a DI consumer that throws stops the DI consumers after it. The publish then
 throws the failure (the handler's own exception, not wrapped). Publishing an event nobody handles does nothing.
 Subscriptions are thread-safe; publishing reads a snapshot of them cached per event type.
 The `PublishAsync(IEnumerable<IEvent>)` extension publishes in order and stops at the first failure, which propagates
-as it is (a cancellation stays an `OperationCanceledException`).
+as it is (a cancellation stays an `OperationCanceledException`). The token is checked before each event.
 
 ### Event consumers
 
@@ -295,7 +296,8 @@ await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId,
 ```
 
 An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence),
-`OccurredOn`, `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and `CorrelationId`.
+`OccurredOn` (when the row was stored, UTC), `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and
+`CorrelationId`.
 
 **Appending.** Only domain events can be appended (`ArgumentException` otherwise). The store stamps each event with the
 stream id and the next version. An empty batch appends nothing and checks nothing. A soft-deleted stream throws
@@ -435,8 +437,10 @@ order = await store.ReadAsync(order.StreamId, ct);
   has an id.
 - `BusinessVersion` starts at 1 and grows by one for each event `IsSignificantBusinessEvent` returns true for (false by
   default); override `UpdateBusinessVersionFromEvent` for another rule. It runs for appended and replayed events alike.
-- `GetUncommittedEvents()`, `DequeueUncommittedEvents()`, `MarkEventsAsCommitted()`, `LoadFromHistory(...)` and
-  `Replay(history)` (which sorts a history given out of order) are the `IEventSourcing` members the store uses.
+- `IEventSourcing` declares `GetUncommittedEvents()`, `DequeueUncommittedEvents()`, `MarkEventsAsCommitted()`,
+  `LoadFromHistory(...)` (which sorts a history given out of order), `AppendEvent` and `AppendVersioningEvent`; the store
+  uses `GetUncommittedEvents`, `MarkEventsAsCommitted`, `LoadFromHistory` and the `Replay(history)` extension
+  (`IEventSourcingExtensions`).
 
 ### Aggregate store
 
@@ -685,12 +689,14 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
   not hold it any more).
 - **Health.** Runs are judged on the events claimed for their first attempt: a run fails when more than half of them
   failed; `ConsecutiveFailures` then grows (health goes `Degraded`, then `Unhealthy` after
-  `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published. A run that throws also counts. Retries
+  `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published without failing (or by an empty poll
+once the failed events' retries are due). A run that throws also counts. Retries
   of an event that already failed do not fail a run: a poison event is reported through parking (`Degraded`), not as an
   outage. A poll that finds nothing does not reset the count while failed events wait for their retry.
 - **Circuit breaker.** A run that throws, or in which every first attempt failed and nothing published, counts toward
   the breaker; at `CircuitBreakerFailureThreshold` it opens and runs are skipped for `CircuitBreakerTimeoutMs`. Then one
-  run probes (half-open): it closes the breaker when anything published, and reopens it otherwise.
+  run probes (half-open): it closes the breaker when anything published (or when it finds nothing to publish and no
+  retry is pending), and reopens it when it throws or publishes none of the events it claimed.
 - **Backoff.** After a failed run the hosted loop waits `SchedulerBackoff.GetDelay(ConsecutiveFailures, options)`:
   `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with full jitter.
 - **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event cancelled
@@ -745,7 +751,9 @@ events are stored as JSON, written by their runtime type through the registered 
 by their stored name through the `ICacheTypeResolver`; the inbox stores only the event's id, name and correlation.
 `AddXEventConverters()` registers the four built-in converters (`EventConverterDomain`, `EventConverterSnapshot`,
 `EventConverterOutbox`, `EventConverterInbox`) and `AddXEventConverterProvider()` the `IEventConverterProvider` the
-stores obtain them from. A conversion failure throws `InvalidOperationException`; a missing converter throws
+stores obtain them from. A conversion failure throws `InvalidOperationException`; an `InvalidOperationException`,
+`ValidationException` or `ArgumentException` raised by the conversion itself propagates as it is. A missing converter
+throws
 `InvalidOperationException` when the store is built.
 
 The stores set a row's `CreatedOn` to the time of the insert, replacing the value a converter returns.
@@ -866,7 +874,7 @@ constraints.
 
 | Id | Severity | Reported when |
 |---|---|---|
-| `XEC001` | Warning | A consumer cannot be referenced by generated code (not accessible, nested in a generic type, or itself or its event type `[Obsolete]` as an error) and is not registered |
+| `XEC001` | Warning | A consumer cannot be referenced by generated code (it or its event type is not accessible, it is nested in a generic type, or it or its event type is `[Obsolete]` as an error) and is not registered |
 | `XEC002` | Warning | An open-generic consumer matches no event of the assembly, or its type parameters are not just the event |
 | `XCT001` | Error | Two event types (or cache types) share a persisted name |
 | `XCT002` | Error | An `[EventName]`/`[CacheType]` name is empty |

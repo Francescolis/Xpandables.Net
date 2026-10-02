@@ -44,7 +44,6 @@
       assembly below instead, which is where a debugger attached to the compiler would look for it.
     -->
     <IncludeSymbols>false</IncludeSymbols>
-    <IncludeSource>true</IncludeSource>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
 
     <!--
@@ -104,7 +103,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

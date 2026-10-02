@@ -59,7 +59,8 @@ The filter acts on an `ObjectResult` whose value is a `Result` (what `ToActionRe
 return), and leaves any other action result alone:
 
 1. the registered `IResultHeaderWriter` (or the default `ResultHeaderWriter` when none is registered) writes the
-   status, the `Location` of a success and the result's headers — nothing is written once the response has started;
+   status, the content type of a success with a value (when none is set), the `Location` of a success and the
+   result's headers — nothing is written once the response has started;
 2. a **failure** becomes an `ObjectResult` with the problem details and the result's status;
 3. a **success with a value** writes that value; the `ObjectResult`'s own status is kept when the action set one,
    else the result's status is used;

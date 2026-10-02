@@ -13,12 +13,12 @@
     <Copyright>Copyright © Kamersoft 2025-2026</Copyright>
     <NeutralLanguage>en-US</NeutralLanguage>
 
-    <Title>Xpandables.AspNetCore</Title>
-    <Description>AspNetCore implementation.</Description>
+    <Title>Xpandables.AspNetCore.Net</Title>
+    <Description>ASP.NET Core minimal API integration of the Xpandables libraries: Result to HTTP responses and problem details, endpoint filters, routes, request context, pipeline behaviors and DI extensions; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.AspNetCore.Net</AssemblyName>
     <RootNamespace>Microsoft.AspNetCore</RootNamespace>
     <PackageId>Xpandables.AspNetCore.Net</PackageId>
-    <PackageTags>IUseServices</PackageTags>
+    <PackageTags>aspnetcore, minimal-api, result, problem-details, endpoint-filter, IMinimalEndpointRoute, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
 

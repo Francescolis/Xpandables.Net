@@ -18,7 +18,7 @@
     <AssemblyName>Xpandables.AspNetCore.Mvc</AssemblyName>
     <RootNamespace>Microsoft.AspNetCore</RootNamespace>
     <PackageId>Xpandables.AspNetCore.Mvc</PackageId>
-    <PackageTags>MVC;Controllers;Result</PackageTags>
+    <PackageTags>aspnetcore, mvc, controllers, result, problem-details</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -63,7 +63,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
 

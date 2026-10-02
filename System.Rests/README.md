@@ -7,7 +7,7 @@
 
 **Declarative, type-safe REST client with attribute-based routing, composable request/response pipelines, and resilience policies**
 
-[Getting Started](#-getting-started) • [Defining Requests](#-defining-requests) • [Fluent Builder](#-building-requests-with-restrequestbuilder) • [Sending Requests](#-sending-requests) • [Response Handling](#-response-handling) • [Pipelines](#-request-composer-pipeline) • [Interceptors](#-interceptors) • [Authentication](#-authentication-and-authorization) • [JSON Patch](#-json-patch-rfc-6902) • [Streaming](#-streaming--paged-responses) • [Resilience](#-resilience) • [Logging](#-logging) • [DI Registration](#-di-registration) • [Native AOT](#-requests-completed-by-generation-native-aot)
+[Getting Started](#-getting-started) • [Defining Requests](#-defining-requests) • [Fluent Builder](#-building-requests-with-restrequestbuilder) • [Sending Requests](#-sending-requests) • [Response Handling](#-response-handling) • [Pipelines](#-request-composer-pipeline) • [Interceptors](#-interceptors) • [Authentication](#-authentication-and-authorization) • [JSON Patch](#-json-patch-rfc-6902) • [Streaming](#-streaming--paged-responses) • [Resilience](#%EF%B8%8F-resilience) • [Logging](#-logging) • [DI Registration](#-di-registration) • [Native AOT](#%EF%B8%8F-requests-completed-by-generation-native-aot)
 
 ---
 
@@ -279,8 +279,9 @@ static readonly IRestRequestStream<Event> Events = RestRequestBuilder.CreateStre
 `WithQueryParameter` and `WithCookie` throw `ArgumentException` on a duplicate key; the dictionary overloads overwrite.
 The location is computed from what the request carries (`Query` for GET, DELETE, HEAD, OPTIONS and TRACE). Each
 factory runs once per send against the services of the caller, so a per-user token or a per-tenant path never leaks
-between concurrent sends. `RequiresAuthentication` marks the request secured as well, so a registered
-`RestAuthorizationHandler` is called for it too (see [Authentication](#-authentication-and-authorization)).
+between concurrent sends. `RequiresAuthentication` sets the `Authorization` header: a header with a parameter is sent
+as is and `RestAuthorizationHandler` is not called; a scheme without a parameter is filled in by the handler (see
+[Authentication](#-authentication-and-authorization)).
 
 ---
 
@@ -314,7 +315,7 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | Failure, `502 Bad Gateway`, with the `JsonException` |
 | The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `MaxLoggedBodyLength` characters of it |
 | A request interceptor set `IsAborted` | Failure, `499`, with an `OperationCanceledException`; nothing is sent |
-| The client timeout (`RestClientOptions.Timeout`) or the `HttpClient.Timeout` (100 s by default), whichever elapsed first | Failure, `408 Request Timeout`, with a `TimeoutException` naming that timeout |
+| The client timeout (`RestClientOptions.Timeout`), the `HttpClient.Timeout` (100 s by default) or a handler's `ConnectTimeout`, whichever elapsed first | Failure, `408 Request Timeout`, with a `TimeoutException` naming that timeout |
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
 | The exchange failed after the server was reached | Failure, `502 Bad Gateway`, with the `HttpRequestException` |
 | A per-attempt timeout of the resilience pipeline / an open circuit | Failure, `504` / `503` |
@@ -648,7 +649,7 @@ per-attempt timeout.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); the `HttpClient.Timeout` (100 s by default) still applies, with the same `408` |
+| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); the `HttpClient.Timeout` (100 s by default) and a handler's `ConnectTimeout` still apply, with the same `408` |
 | `PerAttemptTimeout` | `null` | Timeout of one attempt; must be shorter than `Timeout` for retries to be reachable |
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s |
 | `Retry` | `null` | Retry policy; `null` disables it |
@@ -685,7 +686,7 @@ applies to the computed back-off only.
 | `SamplingDuration` | 30 s | Window over which the ratio is computed |
 | `MinimumThroughput` | 10 | Requests needed in the window before the circuit can open |
 
-An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`) as a `408`.
+An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`, or a `ConnectTimeout`) as a `408`.
 
 ---
 
@@ -698,7 +699,7 @@ An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, a
 | 1 | `LogLevel` option | Sending `{Method}` request to `{Uri}` for `{RequestName}` |
 | 2 | `LogLevel` option | Received `{StatusCode}` response for `{RequestName}` |
 | 6 / 7 | `LogLevel` option | Request / response body (opt-in) |
-| 4 | Warning | Request timed out |
+| 4 / 9 | Warning | Request timed out (the client's `Timeout` / the HTTP stack's timeout) |
 | 5 | Error | Request failed with an exception |
 | 8 | Debug | Request aborted by a request interceptor |
 
@@ -719,7 +720,7 @@ All registration methods live in `Microsoft.Extensions.DependencyInjection` (`IR
 | `AddXRestClient(configureClient)` / `AddXRestClient(name, configureClient)` | `IRestClient` → `RestClient`, as a typed (optionally named) `HttpClient` |
 | `AddXRestClient<TRestClient>([name,] configureClient)` | `IRestClient` → your client |
 | `AddXRestClient<TRestClientService, TRestClient>([name,] configureClient)` | Your service interface → your client |
-| `AddXRestClientWithResilience([name,] configureClient)` / `AddXRestClientWithResilience<TRestClientService, TRestClient>([name,] configureClient)` | The same, plus the [resilience handler](#-resilience) |
+| `AddXRestClientWithResilience([name,] configureClient)` / `AddXRestClientWithResilience<TRestClientService, TRestClient>([name,] configureClient)` | The same, plus the [resilience handler](#%EF%B8%8F-resilience) |
 | `ConfigureXRestClientOptions(configure)` | `RestClientOptions` |
 | `AddXRestRequestComposers()` | The eleven request composers (singletons) |
 | `AddXRestResponseComposers()` | The six response composers (singletons) |
@@ -800,7 +801,7 @@ public sealed partial class GetUser : IRestRequestResult<User>, IRestPathString
 |---|---|
 | XRR001 | Error: the attribute cannot be rebuilt by generated code (its type, constructor, a member or an argument type is not accessible from the request): make it accessible, or implement `IRestAttributeBuilder`. |
 | XRR002 | Error: the request is `file`-local, and a generated partial declaration cannot complete it: make it internal or public. |
-| XRR003 | Error: the element type of a stream request is not accessible from the request (an internal type of another assembly): implement `IRestStreamDeserializer<T>` on the request, or make the type accessible. |
+| XRR003 | Error: the element type of a stream request is not accessible from the request (an internal type of another assembly): implement `IRestStreamDeserializer<T>` (or `IRestStreamPagedDeserializer<T>` for a paged request) on the request, or make the type accessible. |
 | XRR004 | Error: several `[Rest…]` attributes on the request: keep one, or implement `IRestAttributeBuilder`. |
 | XRR005 | Error: the request, or a type containing it, is not `partial`. Code fix: "Make partial". |
 
@@ -828,7 +829,7 @@ naming the type.
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 

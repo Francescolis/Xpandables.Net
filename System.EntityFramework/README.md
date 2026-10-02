@@ -8,7 +8,9 @@
 dotnet add package Xpandables.EntityFramework
 ```
 
-The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational`.
+The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational`. Add the EF Core
+provider of your database, for example `dotnet add package Microsoft.EntityFrameworkCore.SqlServer` for the
+`UseSqlServer` samples below.
 
 ## Features
 
@@ -229,4 +231,4 @@ The public types are in the `Microsoft.EntityFramework` namespace; the registrat
 
 ## License
 
-Apache License 2.0. See [LICENSE](../LICENSE).
+Apache License 2.0. See [LICENSE](../LICENSE.txt).
