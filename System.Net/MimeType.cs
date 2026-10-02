@@ -91,7 +91,7 @@ public static class MimeTypes
 				{ ".csh", "application/x-csh" },
 				{ ".css", "text/css" },
 				{ ".csv", "text/csv" }, // https://tools.ietf.org/html/rfc7111#section-5.1
-                { ".cur", "application/octet-stream" },
+				{ ".cur", "application/octet-stream" },
 				{ ".dcr", "application/x-director" },
 				{ ".deploy", "application/octet-stream" },
 				{ ".der", "application/x-x509-ca-cert" },
@@ -119,7 +119,7 @@ public static class MimeTypes
 				{ ".etx", "text/x-setext" },
 				{ ".evy", "application/envoy" },
 				{ ".exe", "application/vnd.microsoft.portable-executable" }, // https://www.iana.org/assignments/media-types/application/vnd.microsoft.portable-executable
-                { ".fdf", "application/vnd.fdf" },
+				{ ".fdf", "application/vnd.fdf" },
 				{ ".fif", "application/fractals" },
 				{ ".fla", "application/octet-stream" },
 				{ ".flr", "x-world/x-vrml" },
@@ -360,7 +360,7 @@ public static class MimeTypes
 				{ ".wdb", "application/vnd.ms-works" },
 				{ ".webm", "video/webm" },
 				{ ".webmanifest", "application/manifest+json" }, // https://w3c.github.io/manifest/#media-type-registration
-                { ".webp", "image/webp" },
+				{ ".webp", "image/webp" },
 				{ ".wks", "application/vnd.ms-works" },
 				{ ".wm", "video/x-ms-wm" },
 				{ ".wma", "audio/x-ms-wma" },
@@ -375,8 +375,8 @@ public static class MimeTypes
 				{ ".wmx", "video/x-ms-wmx" },
 				{ ".wmz", "application/x-ms-wmz" },
 				{ ".woff", "application/font-woff" }, // https://www.w3.org/TR/WOFF/#appendix-b
-                { ".woff2", "font/woff2" }, // https://www.w3.org/TR/WOFF2/#IMT
-                { ".wps", "application/vnd.ms-works" },
+				{ ".woff2", "font/woff2" }, // https://www.w3.org/TR/WOFF2/#IMT
+				{ ".wps", "application/vnd.ms-works" },
 				{ ".wri", "application/x-mswrite" },
 				{ ".wrl", "x-world/x-vrml" },
 				{ ".wrz", "x-world/x-vrml" },

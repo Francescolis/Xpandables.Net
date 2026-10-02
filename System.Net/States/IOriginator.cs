@@ -22,15 +22,15 @@ namespace System.States;
 /// </summary>
 public interface IOriginator
 {
-    /// <summary>
-    /// Saves the current state of the originator.
-    /// </summary>
-    /// <returns>A memento containing the saved state.</returns>
-    IMemento Save();
+	/// <summary>
+	/// Saves the current state of the originator.
+	/// </summary>
+	/// <returns>A memento containing the saved state.</returns>
+	IMemento Save();
 
-    /// <summary>
-    /// Restores the state of the originator from the given memento.
-    /// </summary>
-    /// <param name="memento">The memento containing the state to restore.</param>
-    void Restore(IMemento memento);
+	/// <summary>
+	/// Restores the state of the originator from the given memento.
+	/// </summary>
+	/// <param name="memento">The memento containing the state to restore.</param>
+	void Restore(IMemento memento);
 }

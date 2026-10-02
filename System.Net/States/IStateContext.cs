@@ -24,18 +24,18 @@ namespace System.States;
 [Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "<Pending>")]
 public readonly record struct StateTransitionEventArgs
 {
-    /// <summary>
-    /// Gets the state that was active prior to the current state.
-    /// </summary>
-    public readonly required IState? PreviousState { get; init; }
-    /// <summary>
-    /// Gets the new state to which the system transitions.
-    /// </summary>
-    public readonly required IState NewState { get; init; }
-    /// <summary>
-    /// Gets the date and time of the transition.
-    /// </summary>
-    public readonly required DateTimeOffset TransitionTime { get; init; }
+	/// <summary>
+	/// Gets the state that was active prior to the current state.
+	/// </summary>
+	public readonly required IState? PreviousState { get; init; }
+	/// <summary>
+	/// Gets the new state to which the system transitions.
+	/// </summary>
+	public readonly required IState NewState { get; init; }
+	/// <summary>
+	/// Gets the date and time of the transition.
+	/// </summary>
+	public readonly required DateTimeOffset TransitionTime { get; init; }
 }
 
 /// <summary>
@@ -44,26 +44,26 @@ public readonly record struct StateTransitionEventArgs
 /// </summary>
 public interface IStateContext
 {
-    /// <summary>
-    /// Gets the current state.
-    /// </summary>
-    IState CurrentState { get; }
+	/// <summary>
+	/// Gets the current state.
+	/// </summary>
+	IState CurrentState { get; }
 
-    /// <summary>
-    /// Event raised when a state transition begins.
-    /// </summary>
-    event EventHandler<StateTransitionEventArgs>? StateTransitioning;
+	/// <summary>
+	/// Event raised when a state transition begins.
+	/// </summary>
+	event EventHandler<StateTransitionEventArgs>? StateTransitioning;
 
-    /// <summary>
-    /// Event raised when a state transition completes successfully.
-    /// </summary>
-    event EventHandler<StateTransitionEventArgs>? StateTransitioned;
+	/// <summary>
+	/// Event raised when a state transition completes successfully.
+	/// </summary>
+	event EventHandler<StateTransitionEventArgs>? StateTransitioned;
 
-    /// <summary>
-    /// Transitions to the specified state.
-    /// </summary>
-    /// <param name="state">The state to transition to.</param>
-    void TransitionToState(IState state);
+	/// <summary>
+	/// Transitions to the specified state.
+	/// </summary>
+	/// <param name="state">The state to transition to.</param>
+	void TransitionToState(IState state);
 }
 
 /// <summary>
@@ -72,23 +72,23 @@ public interface IStateContext
 /// </summary>
 /// <typeparam name="TState">The type of the state.</typeparam>
 public interface IStateContext<TState> : IStateContext
-    where TState : class, IState
+	where TState : class, IState
 {
-    /// <summary>
-    /// Gets the current state of type <typeparamref name="TState"/>.
-    /// </summary>
-    new TState CurrentState { get; }
+	/// <summary>
+	/// Gets the current state of type <typeparamref name="TState"/>.
+	/// </summary>
+	new TState CurrentState { get; }
 
-    /// <summary>
-    /// Transitions to the specified state of type <typeparamref name="TState"/>.
-    /// </summary>
-    /// <param name="state">The state to transition to.</param>
-    void TransitionToState(TState state);
+	/// <summary>
+	/// Transitions to the specified state of type <typeparamref name="TState"/>.
+	/// </summary>
+	/// <param name="state">The state to transition to.</param>
+	void TransitionToState(TState state);
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    IState IStateContext.CurrentState => CurrentState;
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	IState IStateContext.CurrentState => CurrentState;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    void IStateContext.TransitionToState(IState state) =>
-        TransitionToState((TState)state);
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	void IStateContext.TransitionToState(IState state) =>
+		TransitionToState((TState)state);
 }

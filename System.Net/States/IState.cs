@@ -24,17 +24,17 @@ namespace System.States;
 /// <remarks>Implement this interface to define specific behavior for entering a state.</remarks>
 public interface IState
 {
-    /// <summary>
-    /// Method to be called when entering the state context.
-    /// </summary>
-    /// <param name="context">The context of the state.</param>
-    void EnterStateContext(IStateContext context);
+	/// <summary>
+	/// Method to be called when entering the state context.
+	/// </summary>
+	/// <param name="context">The context of the state.</param>
+	void EnterStateContext(IStateContext context);
 
-    /// <summary>
-    /// Method to be called when exiting the state context.
-    /// </summary>
-    /// <param name="context">The context of the state.</param>
-    void ExitStateContext(IStateContext context);
+	/// <summary>
+	/// Method to be called when exiting the state context.
+	/// </summary>
+	/// <param name="context">The context of the state.</param>
+	void ExitStateContext(IStateContext context);
 }
 
 /// <summary>
@@ -43,25 +43,25 @@ public interface IState
 /// <typeparam name="TStateContext">The type of the context associated with the state, 
 /// which must implement <see cref="IStateContext"/>.</typeparam>
 public interface IState<in TStateContext> : IState
-    where TStateContext : class, IStateContext
+	where TStateContext : class, IStateContext
 {
-    /// <summary>
-    /// Method to be called when entering the state with a specific context type.
-    /// </summary>
-    /// <param name="context">The context of the state.</param>
-    void EnterStateContext(TStateContext context);
+	/// <summary>
+	/// Method to be called when entering the state with a specific context type.
+	/// </summary>
+	/// <param name="context">The context of the state.</param>
+	void EnterStateContext(TStateContext context);
 
-    /// <summary>
-    /// Method to be called when exiting the state with a specific context type.
-    /// </summary>
-    /// <param name="context">The context of the state.</param>
-    void ExitStateContext(TStateContext context);
+	/// <summary>
+	/// Method to be called when exiting the state with a specific context type.
+	/// </summary>
+	/// <param name="context">The context of the state.</param>
+	void ExitStateContext(TStateContext context);
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    void IState.EnterStateContext(IStateContext context) =>
-        EnterStateContext((TStateContext)context);
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	void IState.EnterStateContext(IStateContext context) =>
+		EnterStateContext((TStateContext)context);
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    void IState.ExitStateContext(IStateContext context) =>
-        ExitStateContext((TStateContext)context);
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	void IState.ExitStateContext(IStateContext context) =>
+		ExitStateContext((TStateContext)context);
 }

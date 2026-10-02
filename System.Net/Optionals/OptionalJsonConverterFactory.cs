@@ -46,52 +46,52 @@ namespace System.Optionals;
 /// </remarks>
 public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
 {
-    /// <inheritdoc/>
-    public override bool CanConvert(Type typeToConvert)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
+	/// <inheritdoc/>
+	public override bool CanConvert(Type typeToConvert)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
 
-        if (!typeToConvert.IsGenericType)
-        {
-            return false;
-        }
+		if (!typeToConvert.IsGenericType)
+		{
+			return false;
+		}
 
-        Type genericTypeDef = typeToConvert.GetGenericTypeDefinition();
-        return genericTypeDef == typeof(Optional<>);
-    }
+		Type genericTypeDef = typeToConvert.GetGenericTypeDefinition();
+		return genericTypeDef == typeof(Optional<>);
+	}
 
-    /// <inheritdoc/>
-    public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
-        ArgumentNullException.ThrowIfNull(options);
+	/// <inheritdoc/>
+	public override JsonConverter CreateConverter(Type typeToConvert, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
+		ArgumentNullException.ThrowIfNull(options);
 
-        Type valueType = typeToConvert.GetGenericArguments()[0];
+		Type valueType = typeToConvert.GetGenericArguments()[0];
 
-        return CreateKnownConverter(valueType)
-            ?? OptionalJsonConverters.TryCreate(valueType)
-            ?? throw new NotSupportedException(
-                $"'Optional<{valueType.FullName}>' has no JSON converter: reference Xpandables.Net in the project that uses " +
-                $"it so that its converter is generated (or call OptionalJsonConverters.Register<{valueType.Name}>()).");
-    }
+		return CreateKnownConverter(valueType)
+			?? OptionalJsonConverters.TryCreate(valueType)
+			?? throw new NotSupportedException(
+				$"'Optional<{valueType.FullName}>' has no JSON converter: reference Xpandables.Net in the project that uses " +
+				$"it so that its converter is generated (or call OptionalJsonConverters.Register<{valueType.Name}>()).");
+	}
 
-    /// <summary>
-    /// Constructs a converter for the value types covered by <see cref="OptionalJsonContext"/>, returning
-    /// <see langword="null"/> for anything else: every other <c>Optional&lt;T&gt;</c> is registered with
-    /// <see cref="OptionalJsonConverters"/> by the code Xpandables.Generators generates in the assembly that uses it.
-    /// </summary>
-    private static JsonConverter? CreateKnownConverter(Type valueType) =>
-        valueType == typeof(int) ? new OptionalJsonConverter<int>()
-        : valueType == typeof(long) ? new OptionalJsonConverter<long>()
-        : valueType == typeof(short) ? new OptionalJsonConverter<short>()
-        : valueType == typeof(float) ? new OptionalJsonConverter<float>()
-        : valueType == typeof(double) ? new OptionalJsonConverter<double>()
-        : valueType == typeof(decimal) ? new OptionalJsonConverter<decimal>()
-        : valueType == typeof(ushort) ? new OptionalJsonConverter<ushort>()
-        : valueType == typeof(byte) ? new OptionalJsonConverter<byte>()
-        : valueType == typeof(bool) ? new OptionalJsonConverter<bool>()
-        : valueType == typeof(DateTime) ? new OptionalJsonConverter<DateTime>()
-        : valueType == typeof(DateTimeOffset) ? new OptionalJsonConverter<DateTimeOffset>()
-        : valueType == typeof(Guid) ? new OptionalJsonConverter<Guid>()
-        : null;
+	/// <summary>
+	/// Constructs a converter for the value types covered by <see cref="OptionalJsonContext"/>, returning
+	/// <see langword="null"/> for anything else: every other <c>Optional&lt;T&gt;</c> is registered with
+	/// <see cref="OptionalJsonConverters"/> by the code Xpandables.Generators generates in the assembly that uses it.
+	/// </summary>
+	private static JsonConverter? CreateKnownConverter(Type valueType) =>
+		valueType == typeof(int) ? new OptionalJsonConverter<int>()
+		: valueType == typeof(long) ? new OptionalJsonConverter<long>()
+		: valueType == typeof(short) ? new OptionalJsonConverter<short>()
+		: valueType == typeof(float) ? new OptionalJsonConverter<float>()
+		: valueType == typeof(double) ? new OptionalJsonConverter<double>()
+		: valueType == typeof(decimal) ? new OptionalJsonConverter<decimal>()
+		: valueType == typeof(ushort) ? new OptionalJsonConverter<ushort>()
+		: valueType == typeof(byte) ? new OptionalJsonConverter<byte>()
+		: valueType == typeof(bool) ? new OptionalJsonConverter<bool>()
+		: valueType == typeof(DateTime) ? new OptionalJsonConverter<DateTime>()
+		: valueType == typeof(DateTimeOffset) ? new OptionalJsonConverter<DateTimeOffset>()
+		: valueType == typeof(Guid) ? new OptionalJsonConverter<Guid>()
+		: null;
 }

@@ -20,296 +20,296 @@ namespace System.Net.Tests;
 
 public sealed class MemoryAwareCacheTests
 {
-    private sealed class Counter
-    {
-        public int Value;
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference SeedAndDrop(MemoryAwareCache<string, object> cache, Counter counter)
-    {
-        object first = cache.GetOrAdd("key", _ =>
-        {
-            counter.Value++;
-            return new object();
-        });
-
-        // Returned as a weak reference only, so nothing roots the value once this frame is gone.
-        return new WeakReference(first);
-    }
-
-    [Fact]
-    public void GetOrAdd_AfterValueCollected_ReplacesDeadEntryInsteadOfReinvokingFactoryForever()
-    {
-        using var cache = new MemoryAwareCache<string, object>();
-        var counter = new Counter();
-
-        WeakReference weak = SeedAndDrop(cache, counter);
-
-        Assert.Equal(1, counter.Value);
-
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
-
-        Assert.False(weak.IsAlive);
-
-        // The value is gone, so this call legitimately rebuilds it.
-        object second = cache.GetOrAdd("key", _ =>
-        {
-            counter.Value++;
-            return new object();
-        });
-
-        Assert.Equal(2, counter.Value);
-
-        // Regression: the collected entry used to keep occupying the key, so TryAdd silently failed
-        // and every later call re-ran the factory while TryGetValue kept missing.
-        object third = cache.GetOrAdd("key", _ =>
-        {
-            counter.Value++;
-            return new object();
-        });
-
-        Assert.Equal(2, counter.Value);
-        Assert.Same(second, third);
-
-        Assert.True(cache.TryGetValue("key", out object? fetched));
-        Assert.Same(second, fetched);
-
-        GC.KeepAlive(second);
-    }
-
-    [Fact]
-    public void GetOrAdd_ExistingLiveValue_DoesNotInvokeFactory()
-    {
-        using var cache = new MemoryAwareCache<string, object>();
-        var counter = new Counter();
-
-        object first = cache.GetOrAdd("key", _ => { counter.Value++; return new object(); });
-        object second = cache.GetOrAdd("key", _ => { counter.Value++; return new object(); });
-
-        Assert.Equal(1, counter.Value);
-        Assert.Same(first, second);
-    }
-
-    [Fact]
-    public void Clear_AfterDispose_IsNoOp()
-    {
-        var cache = new MemoryAwareCache<string, object>();
-        cache.Dispose();
-
-        // Regression: Clear threw ObjectDisposedException while TryGetValue returned false,
-        // giving the same type two different disposed-state contracts.
-        cache.Clear();
-
-        Assert.False(cache.TryGetValue("anything", out _));
-    }
-
-    [Fact]
-    public void Dispose_IsIdempotent()
-    {
-        var cache = new MemoryAwareCache<string, object>();
-
-        cache.Dispose();
-        cache.Dispose();
-    }
-
-    [Fact]
-    public void ZeroCleanupInterval_NeverEvictsEntries()
-    {
-        // Documented contract: a zero interval disables automatic cleanup and maxAge is ignored.
-        using var cache = new MemoryAwareCache<string, object>(TimeSpan.Zero, TimeSpan.Zero);
-
-        object value = new();
-        _ = cache.AddOrUpdate("key", value);
-
-        Assert.True(cache.TryGetValue("key", out object? fetched));
-        Assert.Same(value, fetched);
-
-        GC.KeepAlive(value);
-    }
-
-    [Fact]
-    public async Task PositiveCleanupInterval_EvictsExpiredEntriesRepeatedly()
-    {
-        using var cache = new MemoryAwareCache<string, object>(
-            TimeSpan.FromMilliseconds(25),
-            TimeSpan.FromMilliseconds(1));
-
-        object first = new();
-        _ = cache.AddOrUpdate("a", first);
-
-        await WaitUntilAbsentAsync(cache, "a");
-
-        // A second round proves the timer is periodic rather than one-shot.
-        object second = new();
-        _ = cache.AddOrUpdate("b", second);
-
-        await WaitUntilAbsentAsync(cache, "b");
-
-        GC.KeepAlive(first);
-        GC.KeepAlive(second);
-    }
-
-    [Fact]
-    public void Constructor_NullTimeProvider_Throws() =>
-        Assert.Throws<ArgumentNullException>(() => new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.Zero, null!));
-
-    [Fact]
-    public void ZeroCleanupInterval_WithTimeProvider_CreatesNoTimer()
-    {
-        var time = new ManualTimeProvider();
-        using var cache = new MemoryAwareCache<string, object>(TimeSpan.Zero, TimeSpan.FromMinutes(1), time);
-
-        Assert.Empty(time.Timers);
-    }
-
-    [Fact]
-    public void Cleanup_UsesTimeProviderForEntryAge()
-    {
-        var time = new ManualTimeProvider();
-        using var cache = new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), time);
-        ManualTimer timer = Assert.Single(time.Timers);
-        Assert.Equal(TimeSpan.FromMinutes(1), timer.Period);
-
-        object value = new();
-        _ = cache.AddOrUpdate("key", value);
-
-        time.Advance(TimeSpan.FromMinutes(5));
-        timer.Fire();
-        Assert.True(cache.TryGetValue("key", out object? fetched));
-        Assert.Same(value, fetched);
-
-        time.Advance(TimeSpan.FromTicks(1));
-        timer.Fire();
-        Assert.False(cache.TryGetValue("key", out _));
-
-        GC.KeepAlive(value);
-    }
-
-    [Fact]
-    public void Dispose_CalledConcurrently_DisposesTimerOnce()
-    {
-        int participants = Math.Clamp(Environment.ProcessorCount, 2, 8);
-
-        for (int iteration = 0; iteration < 50; iteration++)
-        {
-            var time = new ManualTimeProvider();
-            var cache = new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.Zero, time);
-            ManualTimer timer = Assert.Single(time.Timers);
-
-            // Dedicated threads: the barrier blocks them, which must not starve the thread pool.
-            using var barrier = new Barrier(participants);
-            Thread[] threads = [.. Enumerable.Range(0, participants).Select(_ => new Thread(() =>
-            {
-                barrier.SignalAndWait();
-                cache.Dispose();
-            }))];
-            Array.ForEach(threads, thread => thread.Start());
-            Array.ForEach(threads, thread => thread.Join());
-
-            Assert.Equal(1, timer.DisposeCount);
-            _ = Assert.Throws<ObjectDisposedException>(() => cache.AddOrUpdate("key", new object()));
-        }
-    }
-
-    [Fact]
-    public void Cleanup_EntryReplacedDuringSweep_KeepsReplacement()
-    {
-        var time = new ManualTimeProvider();
-        using var cache = new MemoryAwareCache<HookedKey, object>(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), time);
-        ManualTimer timer = Assert.Single(time.Timers);
-
-        var key = new HookedKey();
-        object stale = new();
-        _ = cache.AddOrUpdate(key, stale);
-        time.Advance(TimeSpan.FromMinutes(6));
-
-        // The sweep hashes the key only when it removes it: after it selected the expired entry, before removal.
-        // Writing a fresh entry at that point reproduces a concurrent AddOrUpdate racing the sweep.
-        object fresh = new();
-        key.OnNextHash = () => cache.AddOrUpdate(key, fresh);
-        timer.Fire();
-
-        Assert.True(cache.TryGetValue(key, out object? fetched));
-        Assert.Same(fresh, fetched);
-
-        GC.KeepAlive(stale);
-    }
-
-    // Reference-identity key that runs a one-shot callback the next time it is hashed.
-    private sealed class HookedKey
-    {
-        public Action? OnNextHash { get; set; }
-
-        public override int GetHashCode()
-        {
-            Action? callback = OnNextHash;
-            OnNextHash = null;
-            callback?.Invoke();
-            return base.GetHashCode();
-        }
-
-        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
-    }
-
-    private sealed class ManualTimeProvider : TimeProvider
-    {
-        private DateTimeOffset _utcNow = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
-        public List<ManualTimer> Timers { get; } = [];
-
-        public override DateTimeOffset GetUtcNow() => _utcNow;
-
-        public void Advance(TimeSpan delta) => _utcNow += delta;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new ManualTimer(callback, state) { Period = period };
-            Timers.Add(timer);
-            return timer;
-        }
-    }
-
-    // Fires only when the test says so, so sweeps are deterministic.
-    private sealed class ManualTimer(TimerCallback callback, object? state) : ITimer
-    {
-        private int _disposeCount;
-
-        public TimeSpan Period { get; set; }
-
-        public int DisposeCount => Volatile.Read(ref _disposeCount);
-
-        public void Fire() => callback(state);
-
-        public bool Change(TimeSpan dueTime, TimeSpan period)
-        {
-            Period = period;
-            return true;
-        }
-
-        public void Dispose() => Interlocked.Increment(ref _disposeCount);
-
-        public ValueTask DisposeAsync()
-        {
-            Dispose();
-            return ValueTask.CompletedTask;
-        }
-    }
-
-    private static async Task WaitUntilAbsentAsync(MemoryAwareCache<string, object> cache, string key)
-    {
-        for (int attempt = 0; attempt < 100; attempt++)
-        {
-            if (!cache.TryGetValue(key, out _))
-            {
-                return;
-            }
-
-            await Task.Delay(25);
-        }
-
-        Assert.Fail($"Entry '{key}' was still present after the cleanup timer should have swept it.");
-    }
+	private sealed class Counter
+	{
+		public int Value;
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static WeakReference SeedAndDrop(MemoryAwareCache<string, object> cache, Counter counter)
+	{
+		object first = cache.GetOrAdd("key", _ =>
+		{
+			counter.Value++;
+			return new object();
+		});
+
+		// Returned as a weak reference only, so nothing roots the value once this frame is gone.
+		return new WeakReference(first);
+	}
+
+	[Fact]
+	public void GetOrAdd_AfterValueCollected_ReplacesDeadEntryInsteadOfReinvokingFactoryForever()
+	{
+		using var cache = new MemoryAwareCache<string, object>();
+		var counter = new Counter();
+
+		WeakReference weak = SeedAndDrop(cache, counter);
+
+		Assert.Equal(1, counter.Value);
+
+		GC.Collect();
+		GC.WaitForPendingFinalizers();
+		GC.Collect();
+
+		Assert.False(weak.IsAlive);
+
+		// The value is gone, so this call legitimately rebuilds it.
+		object second = cache.GetOrAdd("key", _ =>
+		{
+			counter.Value++;
+			return new object();
+		});
+
+		Assert.Equal(2, counter.Value);
+
+		// Regression: the collected entry used to keep occupying the key, so TryAdd silently failed
+		// and every later call re-ran the factory while TryGetValue kept missing.
+		object third = cache.GetOrAdd("key", _ =>
+		{
+			counter.Value++;
+			return new object();
+		});
+
+		Assert.Equal(2, counter.Value);
+		Assert.Same(second, third);
+
+		Assert.True(cache.TryGetValue("key", out object? fetched));
+		Assert.Same(second, fetched);
+
+		GC.KeepAlive(second);
+	}
+
+	[Fact]
+	public void GetOrAdd_ExistingLiveValue_DoesNotInvokeFactory()
+	{
+		using var cache = new MemoryAwareCache<string, object>();
+		var counter = new Counter();
+
+		object first = cache.GetOrAdd("key", _ => { counter.Value++; return new object(); });
+		object second = cache.GetOrAdd("key", _ => { counter.Value++; return new object(); });
+
+		Assert.Equal(1, counter.Value);
+		Assert.Same(first, second);
+	}
+
+	[Fact]
+	public void Clear_AfterDispose_IsNoOp()
+	{
+		var cache = new MemoryAwareCache<string, object>();
+		cache.Dispose();
+
+		// Regression: Clear threw ObjectDisposedException while TryGetValue returned false,
+		// giving the same type two different disposed-state contracts.
+		cache.Clear();
+
+		Assert.False(cache.TryGetValue("anything", out _));
+	}
+
+	[Fact]
+	public void Dispose_IsIdempotent()
+	{
+		var cache = new MemoryAwareCache<string, object>();
+
+		cache.Dispose();
+		cache.Dispose();
+	}
+
+	[Fact]
+	public void ZeroCleanupInterval_NeverEvictsEntries()
+	{
+		// Documented contract: a zero interval disables automatic cleanup and maxAge is ignored.
+		using var cache = new MemoryAwareCache<string, object>(TimeSpan.Zero, TimeSpan.Zero);
+
+		object value = new();
+		_ = cache.AddOrUpdate("key", value);
+
+		Assert.True(cache.TryGetValue("key", out object? fetched));
+		Assert.Same(value, fetched);
+
+		GC.KeepAlive(value);
+	}
+
+	[Fact]
+	public async Task PositiveCleanupInterval_EvictsExpiredEntriesRepeatedly()
+	{
+		using var cache = new MemoryAwareCache<string, object>(
+			TimeSpan.FromMilliseconds(25),
+			TimeSpan.FromMilliseconds(1));
+
+		object first = new();
+		_ = cache.AddOrUpdate("a", first);
+
+		await WaitUntilAbsentAsync(cache, "a");
+
+		// A second round proves the timer is periodic rather than one-shot.
+		object second = new();
+		_ = cache.AddOrUpdate("b", second);
+
+		await WaitUntilAbsentAsync(cache, "b");
+
+		GC.KeepAlive(first);
+		GC.KeepAlive(second);
+	}
+
+	[Fact]
+	public void Constructor_NullTimeProvider_Throws() =>
+		Assert.Throws<ArgumentNullException>(() => new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.Zero, null!));
+
+	[Fact]
+	public void ZeroCleanupInterval_WithTimeProvider_CreatesNoTimer()
+	{
+		var time = new ManualTimeProvider();
+		using var cache = new MemoryAwareCache<string, object>(TimeSpan.Zero, TimeSpan.FromMinutes(1), time);
+
+		Assert.Empty(time.Timers);
+	}
+
+	[Fact]
+	public void Cleanup_UsesTimeProviderForEntryAge()
+	{
+		var time = new ManualTimeProvider();
+		using var cache = new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), time);
+		ManualTimer timer = Assert.Single(time.Timers);
+		Assert.Equal(TimeSpan.FromMinutes(1), timer.Period);
+
+		object value = new();
+		_ = cache.AddOrUpdate("key", value);
+
+		time.Advance(TimeSpan.FromMinutes(5));
+		timer.Fire();
+		Assert.True(cache.TryGetValue("key", out object? fetched));
+		Assert.Same(value, fetched);
+
+		time.Advance(TimeSpan.FromTicks(1));
+		timer.Fire();
+		Assert.False(cache.TryGetValue("key", out _));
+
+		GC.KeepAlive(value);
+	}
+
+	[Fact]
+	public void Dispose_CalledConcurrently_DisposesTimerOnce()
+	{
+		int participants = Math.Clamp(Environment.ProcessorCount, 2, 8);
+
+		for (int iteration = 0; iteration < 50; iteration++)
+		{
+			var time = new ManualTimeProvider();
+			var cache = new MemoryAwareCache<string, object>(TimeSpan.FromMinutes(1), TimeSpan.Zero, time);
+			ManualTimer timer = Assert.Single(time.Timers);
+
+			// Dedicated threads: the barrier blocks them, which must not starve the thread pool.
+			using var barrier = new Barrier(participants);
+			Thread[] threads = [.. Enumerable.Range(0, participants).Select(_ => new Thread(() =>
+			{
+				barrier.SignalAndWait();
+				cache.Dispose();
+			}))];
+			Array.ForEach(threads, thread => thread.Start());
+			Array.ForEach(threads, thread => thread.Join());
+
+			Assert.Equal(1, timer.DisposeCount);
+			_ = Assert.Throws<ObjectDisposedException>(() => cache.AddOrUpdate("key", new object()));
+		}
+	}
+
+	[Fact]
+	public void Cleanup_EntryReplacedDuringSweep_KeepsReplacement()
+	{
+		var time = new ManualTimeProvider();
+		using var cache = new MemoryAwareCache<HookedKey, object>(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), time);
+		ManualTimer timer = Assert.Single(time.Timers);
+
+		var key = new HookedKey();
+		object stale = new();
+		_ = cache.AddOrUpdate(key, stale);
+		time.Advance(TimeSpan.FromMinutes(6));
+
+		// The sweep hashes the key only when it removes it: after it selected the expired entry, before removal.
+		// Writing a fresh entry at that point reproduces a concurrent AddOrUpdate racing the sweep.
+		object fresh = new();
+		key.OnNextHash = () => cache.AddOrUpdate(key, fresh);
+		timer.Fire();
+
+		Assert.True(cache.TryGetValue(key, out object? fetched));
+		Assert.Same(fresh, fetched);
+
+		GC.KeepAlive(stale);
+	}
+
+	// Reference-identity key that runs a one-shot callback the next time it is hashed.
+	private sealed class HookedKey
+	{
+		public Action? OnNextHash { get; set; }
+
+		public override int GetHashCode()
+		{
+			Action? callback = OnNextHash;
+			OnNextHash = null;
+			callback?.Invoke();
+			return base.GetHashCode();
+		}
+
+		public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+	}
+
+	private sealed class ManualTimeProvider : TimeProvider
+	{
+		private DateTimeOffset _utcNow = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+		public List<ManualTimer> Timers { get; } = [];
+
+		public override DateTimeOffset GetUtcNow() => _utcNow;
+
+		public void Advance(TimeSpan delta) => _utcNow += delta;
+
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+		{
+			var timer = new ManualTimer(callback, state) { Period = period };
+			Timers.Add(timer);
+			return timer;
+		}
+	}
+
+	// Fires only when the test says so, so sweeps are deterministic.
+	private sealed class ManualTimer(TimerCallback callback, object? state) : ITimer
+	{
+		private int _disposeCount;
+
+		public TimeSpan Period { get; set; }
+
+		public int DisposeCount => Volatile.Read(ref _disposeCount);
+
+		public void Fire() => callback(state);
+
+		public bool Change(TimeSpan dueTime, TimeSpan period)
+		{
+			Period = period;
+			return true;
+		}
+
+		public void Dispose() => Interlocked.Increment(ref _disposeCount);
+
+		public ValueTask DisposeAsync()
+		{
+			Dispose();
+			return ValueTask.CompletedTask;
+		}
+	}
+
+	private static async Task WaitUntilAbsentAsync(MemoryAwareCache<string, object> cache, string key)
+	{
+		for (int attempt = 0; attempt < 100; attempt++)
+		{
+			if (!cache.TryGetValue(key, out _))
+			{
+				return;
+			}
+
+			await Task.Delay(25);
+		}
+
+		Assert.Fail($"Entry '{key}' was still present after the cleanup timer should have swept it.");
+	}
 }

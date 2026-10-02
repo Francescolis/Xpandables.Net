@@ -26,7 +26,7 @@ namespace System;
 /// </summary>
 /// <typeparam name="T">The type of the service to be resolved.</typeparam>
 public sealed class LazyResolved<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(IServiceProvider provider) :
-    Lazy<T>(provider.GetRequiredService<T>())
-    where T : notnull
+	Lazy<T>(provider.GetRequiredService<T>())
+	where T : notnull
 {
 }

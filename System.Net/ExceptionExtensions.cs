@@ -148,15 +148,15 @@ public static class ExceptionExtensions
 				return;
 			}
 
-            if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
+			if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
 			{
 				return;
 			}
 
 			try
 			{
-                using var doc = JsonDocument.Parse(jsonPayload);
-                JsonElement root = doc.RootElement;
+				using var doc = JsonDocument.Parse(jsonPayload);
+				JsonElement root = doc.RootElement;
 
 				if (root.ValueKind != JsonValueKind.Object)
 				{

@@ -28,66 +28,66 @@ namespace System.Optionals;
 /// <typeparam name="T">The type of the optional value.</typeparam>
 public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 {
-    private Tuple<JsonSerializerOptions, JsonTypeInfo<T>>? _typeInfo;
+	private Tuple<JsonSerializerOptions, JsonTypeInfo<T>>? _typeInfo;
 
-    /// <inheritdoc/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public override Optional<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(typeToConvert);
-        ArgumentNullException.ThrowIfNull(options);
+	/// <inheritdoc/>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public override Optional<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(typeToConvert);
+		ArgumentNullException.ThrowIfNull(options);
 
-        if (reader.TokenType == JsonTokenType.Null)
-        {
-            return Optional.Empty<T>();
-        }
+		if (reader.TokenType == JsonTokenType.Null)
+		{
+			return Optional.Empty<T>();
+		}
 
-        T? valueT = JsonSerializer.Deserialize(ref reader, GetTypeInfo(options));
+		T? valueT = JsonSerializer.Deserialize(ref reader, GetTypeInfo(options));
 
-        return valueT is not null ? Optional.Some(valueT) : Optional.Empty<T>();
-    }
+		return valueT is not null ? Optional.Some(valueT) : Optional.Empty<T>();
+	}
 
-    /// <inheritdoc/>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public override void Write(Utf8JsonWriter writer, Optional<T> value, JsonSerializerOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
-        ArgumentNullException.ThrowIfNull(options);
+	/// <inheritdoc/>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	public override void Write(Utf8JsonWriter writer, Optional<T> value, JsonSerializerOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(writer);
+		ArgumentNullException.ThrowIfNull(options);
 
-        if (value.IsEmpty)
-        {
-            writer.WriteNullValue();
-            return;
-        }
+		if (value.IsEmpty)
+		{
+			writer.WriteNullValue();
+			return;
+		}
 
-        JsonSerializer.Serialize(writer, value.Value, GetTypeInfo(options));
-    }
+		JsonSerializer.Serialize(writer, value.Value, GetTypeInfo(options));
+	}
 
-    // The value's JsonTypeInfo comes from the caller's options when their resolver knows T, and from
-    // OptionalJsonContext otherwise, so a user context only has to declare the types it adds. A converter
-    // created by the factory is cached per options, but a converter instance added to Converters by hand
-    // can be shared, so the cache is keyed on the options it was resolved for (held in one reference so
-    // the pair is read and written atomically).
-    private JsonTypeInfo<T> GetTypeInfo(JsonSerializerOptions options)
-    {
-        Tuple<JsonSerializerOptions, JsonTypeInfo<T>>? cache = _typeInfo;
-        if (cache is not null && ReferenceEquals(cache.Item1, options))
-        {
-            return cache.Item2;
-        }
+	// The value's JsonTypeInfo comes from the caller's options when their resolver knows T, and from
+	// OptionalJsonContext otherwise, so a user context only has to declare the types it adds. A converter
+	// created by the factory is cached per options, but a converter instance added to Converters by hand
+	// can be shared, so the cache is keyed on the options it was resolved for (held in one reference so
+	// the pair is read and written atomically).
+	private JsonTypeInfo<T> GetTypeInfo(JsonSerializerOptions options)
+	{
+		Tuple<JsonSerializerOptions, JsonTypeInfo<T>>? cache = _typeInfo;
+		if (cache is not null && ReferenceEquals(cache.Item1, options))
+		{
+			return cache.Item2;
+		}
 
-        JsonTypeInfo? typeInfo = options.TryGetTypeInfo(typeof(T), out JsonTypeInfo? resolved)
-            ? resolved
-            : OptionalJsonContext.Default.GetTypeInfo(typeof(T));
+		JsonTypeInfo? typeInfo = options.TryGetTypeInfo(typeof(T), out JsonTypeInfo? resolved)
+			? resolved
+			: OptionalJsonContext.Default.GetTypeInfo(typeof(T));
 
-        if (typeInfo is not JsonTypeInfo<T> typed)
-        {
-            throw new JsonException($"No type info found for type {typeof(T)}.");
-        }
+		if (typeInfo is not JsonTypeInfo<T> typed)
+		{
+			throw new JsonException($"No type info found for type {typeof(T)}.");
+		}
 
-        _typeInfo = Tuple.Create(options, typed);
-        return typed;
-    }
+		_typeInfo = Tuple.Create(options, typed);
+		return typed;
+	}
 }
 
 /// <summary>
@@ -101,12 +101,12 @@ public sealed class OptionalJsonConverter<T> : JsonConverter<Optional<T>>
 /// <c>T</c> has to be declared with <c>[JsonSerializable]</c> on the caller's own context.
 /// </remarks>
 [JsonSourceGenerationOptions(
-    WriteIndented = true,
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    PropertyNameCaseInsensitive = true,
-    UseStringEnumConverter = true,
-    Converters = [typeof(OptionalJsonConverterFactory)])]
+	WriteIndented = true,
+	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+	PropertyNameCaseInsensitive = true,
+	UseStringEnumConverter = true,
+	Converters = [typeof(OptionalJsonConverterFactory)])]
 // Optional types
 [JsonSerializable(typeof(Optional<string>))]
 [JsonSerializable(typeof(Optional<int>))]

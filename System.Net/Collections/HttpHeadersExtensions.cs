@@ -26,30 +26,30 @@ namespace System.Collections;
 /// not modify the original headers collection.</remarks>
 public static class HttpHeadersExtensions
 {
-    ///<summary>
-    /// Provides extensions for <see cref="HttpHeaders"/>.
-    ///</summary>
-    extension(HttpHeaders headers)
-    {
-        /// <summary>
-        /// Converts the current headers to an ElementCollection containing all header names and their associated
-        /// values.
-        /// </summary>
-        /// <returns>An ElementCollection containing each header name as a key and its values as received (not parsed). The
-        /// collection is empty if there are no headers.</returns>
-        public ElementCollection ToElementCollection()
-        {
-            ArgumentNullException.ThrowIfNull(headers);
+	///<summary>
+	/// Provides extensions for <see cref="HttpHeaders"/>.
+	///</summary>
+	extension(HttpHeaders headers)
+	{
+		/// <summary>
+		/// Converts the current headers to an ElementCollection containing all header names and their associated
+		/// values.
+		/// </summary>
+		/// <returns>An ElementCollection containing each header name as a key and its values as received (not parsed). The
+		/// collection is empty if there are no headers.</returns>
+		public ElementCollection ToElementCollection()
+		{
+			ArgumentNullException.ThrowIfNull(headers);
 
-            // NonValidated: the values as received, through a struct enumerator. The validated view parses every
-            // header of every response (and normalises its value) only to copy it.
-            ElementCollection collection = [];
-            foreach (KeyValuePair<string, HeaderStringValues> header in headers.NonValidated)
-            {
-                collection.Add(header.Key, [.. header.Value]);
-            }
+			// NonValidated: the values as received, through a struct enumerator. The validated view parses every
+			// header of every response (and normalises its value) only to copy it.
+			ElementCollection collection = [];
+			foreach (KeyValuePair<string, HeaderStringValues> header in headers.NonValidated)
+			{
+				collection.Add(header.Key, [.. header.Value]);
+			}
 
-            return collection;
-        }
-    }
+			return collection;
+		}
+	}
 }
