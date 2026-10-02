@@ -23,7 +23,8 @@ None of these libraries falls back to reflection.
   `GetException`), exception extensions (`GetHttpStatusCode`, `GetElementEntries`, `GetFullExceptionMessage`) and the
   mapping between status codes and exceptions in both directions.
 - Utilities: `Disposable`/`DisposableAsync`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `TextCryptography`
-  (PBKDF2 with 600 000 iterations, AES-CBC), random text generation, string formatting helpers.
+  (AES-256-GCM encryption with a passphrase, PBKDF2-HMAC-SHA256 password hashing), random text generation, string
+  formatting helpers.
 - Source-generated JSON contexts (`ResultJsonContext`, `ElementCollectionContext`, `ElementEntryContext`) and
   `AddXJsonSerializerContext`.
 - Compile-time service discovery: `AddXServicesGenerated` for `IAddService` implementations and

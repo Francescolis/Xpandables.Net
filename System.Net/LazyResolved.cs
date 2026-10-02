@@ -24,14 +24,15 @@ namespace System;
 /// Provides a <see cref="Lazy{T}"/> over a service resolved from the <see cref="IServiceProvider"/>, for registering
 /// <see cref="Lazy{T}"/> as an open generic service.
 /// </summary>
-/// <remarks>The service is resolved with <c>GetRequiredService&lt;T&gt;()</c> when the <see cref="LazyResolved{T}"/>
-/// is constructed, not on the first access to <see cref="Lazy{T}.Value"/>: the instance is created with
-/// <see cref="Lazy{T}.IsValueCreated"/> already <see langword="true"/>, and a missing registration throws
-/// <see cref="InvalidOperationException"/> from the constructor.</remarks>
+/// <remarks>The service is resolved with <c>GetRequiredService&lt;T&gt;()</c> on the first access to
+/// <see cref="Lazy{T}.Value"/>, once, thread-safely: a missing registration throws
+/// <see cref="InvalidOperationException"/> from that access (and from every later one).</remarks>
 /// <typeparam name="T">The type of the service to be resolved.</typeparam>
 /// <param name="provider">The service provider that resolves <typeparamref name="T"/>.</param>
+/// <exception cref="ArgumentNullException"><paramref name="provider"/> is <see langword="null"/>.</exception>
+// Lazy<T> carries the annotation; the service itself is built by the container, never through that constructor.
 public sealed class LazyResolved<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(IServiceProvider provider) :
-	Lazy<T>(provider.GetRequiredService<T>())
+	Lazy<T>((provider ?? throw new ArgumentNullException(nameof(provider))).GetRequiredService<T>)
 	where T : notnull
 {
 }

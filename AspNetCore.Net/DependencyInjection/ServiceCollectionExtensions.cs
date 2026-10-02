@@ -258,8 +258,8 @@ public static class ServiceCollectionExtensions
 	/// collection.
 	/// </summary>
 	/// <remarks>Use this method to allow constructor injection of <see cref="Lazy{T}"/> in services registered with
-	/// the dependency injection container. <see cref="LazyResolved{T}"/> takes its value from the container when the
-	/// <see cref="Lazy{T}"/> itself is resolved. The registration is open-generic (transient), closed by the container at
+	/// the dependency injection container. <see cref="LazyResolved{T}"/> takes its value from the container on the first
+	/// read of <see cref="Lazy{T}.Value"/>. The registration is open-generic (transient), closed by the container at
 	/// run time: under Native AOT it works for reference types only.</remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
 	/// <returns>The IServiceCollection instance with <see cref="Lazy{T}"/> registration added. This enables <see cref="Lazy{T}"/> to be injected and

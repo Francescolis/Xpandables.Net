@@ -46,6 +46,12 @@ public static class HttpHeadersExtensions
 			ElementCollection collection = [];
 			foreach (KeyValuePair<string, HeaderStringValues> header in headers.NonValidated)
 			{
+				// An entry needs a value: a header without one adds nothing.
+				if (header.Value.Count == 0)
+				{
+					continue;
+				}
+
 				collection.Add(header.Key, [.. header.Value]);
 			}
 

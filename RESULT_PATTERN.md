@@ -34,13 +34,13 @@ public partial class Result : IEquatable<Result>
 	public bool IsFailure { get; }         // neither 1xx nor 2xx (3xx included)
 	public bool IsInformational { get; }   // 1xx
 
-	public HttpStatusCode StatusCode { get; internal set; }  // HttpStatusCode.OK by default
-	public string? Title { get; internal set; }
-	public string? Detail { get; internal set; }
-	public Uri? Location { get; internal set; }
+	public HttpStatusCode StatusCode { get; init; }  // HttpStatusCode.OK by default
+	public string? Title { get; init; }
+	public string? Detail { get; init; }
+	public Uri? Location { get; init; }
 	public ElementCollection Errors { get; init; }
-	public ElementCollection Headers { get; internal set; }
-	public ElementCollection Extensions { get; internal set; }
+	public ElementCollection Headers { get; init; }
+	public ElementCollection Extensions { get; init; }
 
 	[JsonIgnore]
 	public Exception? Exception { get; internal set; }
@@ -563,8 +563,8 @@ Result<string> typed = nonGeneric.ToResult<string>();
 Result<Product> typed2 = Result.Created().ToResult<Product>(product);
 ```
 
-`ToResult<TValue>` copies the status code, title, detail, location and exception, and shares the errors, headers and
-extensions collections with the original: an error added to one is seen by the other.
+`ToResult<TValue>` copies the status code, title, detail, location, exception, errors, headers and extensions: the
+converted result has collections of its own, so an error added to one result is not seen by the other.
 
 ### Result<T> to Result
 
@@ -626,9 +626,7 @@ bool sameValue = r1 == r2;             // true
 - **Value**: Compared with the default equality comparer
 - **Errors, Headers, Extensions**: Same entries in any order; keys case-insensitive, values ordinal and in order
 - **Exception**: Not compared
-- **Type**: Not compared by `Result.Equals(Result)` or `==`: a `Result` and a `Result<TValue>` with the same content
-  are equal through them, while `Result<TValue>.Equals(object)` is `false` for anything that is not a
-  `Result<TValue>`.
+- **Type**: Compared: a `Result` never equals a `Result<TValue>`, through `Equals` or `==`, in either order.
 
 ### Hash Code
 
@@ -653,7 +651,9 @@ options.TypeInfoResolverChain.Add(AppJsonContext.Default);
 options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
 ```
 
-`ElementCollection` serializes as an array of `{ "key": ..., "values": [...] }` objects.
+`ElementCollection` serializes as an array of `{ "key": ..., "values": [...] }` objects. A result read back from JSON
+keeps its status code, title, detail, location, errors, headers, extensions and value; the exception is not
+serialized.
 
 ---
 

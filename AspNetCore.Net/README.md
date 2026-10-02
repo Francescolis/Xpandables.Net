@@ -473,8 +473,8 @@ builder.Services.AddXLazyResolved();                                 // Lazy<T> 
 status (so `.Produces<T>().ProducesProblem(500)` gives a success the type of `Produces<T>`), or `null` when it declares
 none for that status; without an endpoint, the response's content type.
 
-`AddXLazyResolved()` registers `Lazy<>` as `LazyResolved<>` (transient): the value is taken from the container when the
-`Lazy<T>` is resolved.
+`AddXLazyResolved()` registers `Lazy<>` as `LazyResolved<>` (transient): the value is taken from the container on the
+first read of `Lazy<T>.Value`.
 
 ---
 

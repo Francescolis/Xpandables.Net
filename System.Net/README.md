@@ -140,23 +140,22 @@ services.XTryDecorate(typeof(IOrderService), typeof(AuditOrderService)); // non-
 A decorator type is built with `ActivatorUtilities` (annotated for the trimmer), the way Microsoft's container builds
 every registered type.
 
-- Each registration is replaced by a factory registration. The wrapped service is rebuilt from the original
-  registration (its instance, its factory, or its implementation type through
-  `ActivatorUtilities.GetServiceOrCreateInstance`) each time the decorator is created. A wrapped service built from an
-  implementation type is not tracked by the container, so it is not disposed with the scope.
+- Each registration is replaced by a factory registration, and the original is registered again under a key of its
+  own (an object no other code holds). The container builds the wrapped service from it, with its lifetime, and
+  tracks and disposes it like any other service. The container must support keyed services (Microsoft's does); a
+  `GetKeyedServices(type, KeyedService.AnyKey)` call sees these keyed originals.
+- Keyed registrations of the service type are not decorated: they keep their key and their implementation.
 - With an open generic service type, the decorator must be a delegate or a closed type that fits every closed
-  registration: an open generic decorator type (`typeof(LoggingHandler<>)`) cannot be constructed. An open generic
-  registration (`services.AddScoped(typeof(IHandler<>), typeof(Handler<>))`) is matched too and replaced by a factory
-  registration, which the container rejects when the provider is built: decorate closed registrations only.
-- Keyed registrations of the service type are matched too and replaced by non-keyed registrations whose resolution
-  throws `InvalidOperationException`: do not decorate a service type that also has keyed registrations.
+  registration. An open generic decorator type (`typeof(LoggingHandler<>)`) throws `ArgumentException`, and an open
+  generic registration (`services.AddScoped(typeof(IHandler<>), typeof(Handler<>))`) throws
+  `InvalidOperationException` when decorating: a factory registration cannot serve an open generic service type.
 
 ### Lazy resolution
 
 `LazyResolved<T>` is a `Lazy<T>` built from an `IServiceProvider`, for registering `Lazy<>` as an open generic
-service. It resolves `T` with `GetRequiredService<T>()` when the `LazyResolved<T>` itself is constructed, not on the
-first read of `Value`: resolving `Lazy<T>` creates `T` at once (`IsValueCreated` is already `true`), and a missing
-registration of `T` throws `InvalidOperationException` when `Lazy<T>` is resolved.
+service. It resolves `T` with `GetRequiredService<T>()` on the first read of `Value`, once and thread-safely: resolving
+`Lazy<T>` creates nothing (`IsValueCreated` is `false`), and a missing registration of `T` throws
+`InvalidOperationException` from `Value`.
 
 ```csharp
 services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
@@ -373,8 +372,8 @@ var strict = first.Merge(second, MergeStrategy.Throw);        // InvalidOperatio
 
 ### Equality
 
-Results compare by value: status code, title, detail, location, errors, headers, extensions and value (the exception
-is not compared).
+Results of the same type compare by value: status code, title, detail, location, errors, headers, extensions and
+value (the exception is not compared). A `Result` never equals a `Result<TValue>`.
 
 ```csharp
 bool equal = Result.Success(42) == Result.Success(42); // true
@@ -520,9 +519,9 @@ string text = errors.ToString();                           // "key=v1,v2" lines
 `Converter<StringValues, T>`; type the lambda parameter to pick one. `GetValue`, `GetEntry`, `GetStringEntry` and
 `GetStringValues` throw `KeyNotFoundException` for an absent key; a `null` or empty key throws `ArgumentException`.
 
-Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (indented JSON; the source must be an
-`ElementCollection` instance, any other sequence fails at runtime), `ToDictionaryObject()` and `ToDictionaryString()`
-(values joined by spaces); `HttpHeaders.ToElementCollection()` (header values as received); `string.ToElementCollection()`
+Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (indented JSON, for any sequence of entries),
+`ToDictionaryObject()` and `ToDictionaryString()` (values joined by spaces); `HttpHeaders.ToElementCollection()` (header
+values as received; a header without a value adds no entry); `string.ToElementCollection()`
 (deserializes the JSON form); `IEnumerable<T>.StringJoin(separator)`.
 
 ### Serialization
@@ -741,23 +740,29 @@ using var testCache = new MemoryAwareCache<string, Template>(
 `GetOrAdd` and `AddOrUpdate` throw `ObjectDisposedException` after `Dispose`; `TryGetValue` returns `false` and
 `Clear` does nothing.
 
-### Text encryption
+### Text encryption and password hashing
 
-`TextCryptography` encrypts with AES using a key derived by PBKDF2-HMAC-SHA256 (600 000 iterations):
+`TextCryptography` encrypts text with a passphrase (AES-256-GCM) and hashes passwords (PBKDF2-HMAC-SHA256):
 
 ```csharp
-EncryptedValue encrypted = TextCryptography.Encrypt("secret");           // key and salt generated when omitted
-string plain = TextCryptography.Decrypt(encrypted);
-bool same = TextCryptography.AreEqual(encrypted, "secret");             // constant-time comparison
-string salt = TextCryptography.GenerateSalt(32);                         // base64, 1..65535 bytes
+EncryptedValue encrypted = TextCryptography.Encrypt("secret", passphrase);
+string plain = TextCryptography.Decrypt(encrypted, passphrase);
+
+string hash = TextCryptography.HashPassword("correct horse");           // store this
+bool valid = TextCryptography.VerifyPassword("correct horse", hash);     // constant-time comparison
+
+string salt = TextCryptography.GenerateSalt(32);                         // base64, 1..65535 random bytes
 ```
 
-`EncryptedValue` holds the `Key`, `Value` and `Salt`; all three are needed to decrypt. A default `EncryptedValue`
-matches nothing. A generated key is 12 characters from `TextGenerator`; a salt you pass must be base64, as
-`GenerateSalt` returns it. The AES-256-CBC key and IV are both derived from the key and salt, so the same text, key and
-salt always give the same cipher text (which is what `AreEqual` relies on). A salt or cipher text that is not base64
-throws `InvalidOperationException`; decrypting with a wrong key or salt usually throws the `CryptographicException`
-of the padding check, unwrapped.
+- **Encryption.** The AES-256 key is derived from the passphrase by PBKDF2-HMAC-SHA256 (600 000 iterations) over a
+  random salt, and every value gets a random nonce, so equal texts give different values. `EncryptedValue` holds the
+  `Value` (base64 of the nonce, the cipher text and the 16-byte authentication tag) and the `Salt`; the passphrase is
+  never part of it. `Decrypt` throws `CryptographicException` when the passphrase is wrong or the value or salt was
+  altered or malformed, and `ArgumentException` for a default `EncryptedValue`. The platform must support AES-GCM
+  (`AesGcm.IsSupported`).
+- **Passwords** are hashed, not encrypted. `HashPassword` returns `pbkdf2-sha256$<iterations>$<salt>$<hash>` (600 000
+  iterations, a random 16-byte salt, a 32-byte hash). `VerifyPassword` reads the iteration count from the stored hash
+  and compares in constant time; a value that is not such a hash throws `FormatException`.
 
 ### Random text
 

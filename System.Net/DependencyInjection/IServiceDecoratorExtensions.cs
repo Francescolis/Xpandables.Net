@@ -29,15 +29,13 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// <remarks>Decorators registered using these extensions are applied in the order of registration: the first
 /// registered decorator wraps the original service, the second wraps the first decorator, and so on. Every existing
 /// registration of the service type is replaced by a factory registration with the same lifetime as the registration
-/// it wraps; when the service type is not registered, nothing happens. The wrapped service is built from the original
-/// registration on each resolution of the decorator: its instance, its factory, or its implementation type (through
-/// <see cref="ActivatorUtilities.GetServiceOrCreateInstance(IServiceProvider, Type)"/>, which is not tracked by the
-/// container for disposal). An open generic service type (for example <c>typeof(IHandler&lt;&gt;)</c>) matches every
-/// closed registration of it, and also an open generic registration, which is replaced by a factory registration the
-/// container rejects when the provider is built. Keyed registrations of the service type are matched too and are
-/// replaced by non-keyed registrations whose resolution throws <see cref="InvalidOperationException"/>. These methods
-/// support both type-based and delegate-based decorators. All methods throw <see cref="ArgumentNullException"/> if
-/// required arguments are null.</remarks>
+/// it wraps; when the service type is not registered, nothing happens. The original registration is kept under a key
+/// of its own, so the container builds, tracks and disposes the wrapped service; the container must support keyed
+/// services. Keyed registrations of the service type are not decorated. An open generic service type (for example
+/// <c>typeof(IHandler&lt;&gt;)</c>) matches every closed registration of it; an open generic registration throws
+/// <see cref="InvalidOperationException"/> and an open generic decorator type <see cref="ArgumentException"/>. These
+/// methods support both type-based and delegate-based decorators. All methods throw
+/// <see cref="ArgumentNullException"/> if required arguments are null.</remarks>
 public static class IServiceDecoratorExtensions
 {
 	/// <summary>
@@ -113,8 +111,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			typeof(TService),
-			serviceDescriptor =>
-				serviceDescriptor.DecorateDescriptor(decorator));
+			(provider, inner) => decorator((TService)inner, provider));
 	}
 
 	/// <summary>
@@ -146,6 +143,8 @@ public static class IServiceDecoratorExtensions
 	/// <paramref name="serviceType"/> argument is <c>null</c>.</exception>
 	/// <exception cref="ArgumentNullException">If the 
 	/// <paramref name="decorator"/> argument is <c>null</c>.</exception>
+	/// <exception cref="InvalidOperationException">A registration of <paramref name="serviceType"/> is an open
+	/// generic registration, which a decorator cannot replace.</exception>
 	public static IServiceCollection XTryDecorate(
 		this IServiceCollection services,
 		Type serviceType,
@@ -157,8 +156,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			serviceType,
-			serviceDescriptor =>
-				serviceDescriptor.DecorateDescriptor(decorator));
+			(provider, inner) => decorator(inner, provider));
 	}
 
 	/// <summary>
@@ -198,8 +196,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			typeof(TService),
-			serviceDescriptor =>
-				serviceDescriptor.DecorateDescriptor(decorator));
+			(_, inner) => decorator((TService)inner));
 	}
 
 	/// <summary>
@@ -231,6 +228,8 @@ public static class IServiceDecoratorExtensions
 	/// <paramref name="serviceType"/> argument is <c>null</c>.</exception>
 	/// <exception cref="ArgumentNullException">If the 
 	/// <paramref name="decorator"/> argument is <c>null</c>.</exception>
+	/// <exception cref="InvalidOperationException">A registration of <paramref name="serviceType"/> is an open
+	/// generic registration, which a decorator cannot replace.</exception>
 	public static IServiceCollection XTryDecorate(
 		this IServiceCollection services,
 		Type serviceType,
@@ -242,8 +241,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			serviceType,
-			serviceDescriptor =>
-				serviceDescriptor.DecorateDescriptor(decorator));
+			(_, inner) => decorator(inner));
 	}
 
 	/// <summary>
@@ -277,6 +275,9 @@ public static class IServiceDecoratorExtensions
 	/// <paramref name="serviceType"/> argument is <c>null</c>.</exception>
 	/// <exception cref="ArgumentNullException">If the 
 	/// <paramref name="decoratorType"/> argument is <c>null</c>.</exception>
+	/// <exception cref="InvalidOperationException">A registration of <paramref name="serviceType"/> is an open
+	/// generic registration, which a decorator cannot replace.</exception>
+	/// <exception cref="ArgumentException"><paramref name="decoratorType"/> is an open generic type.</exception>
 	public static IServiceCollection XTryDecorate(
 		this IServiceCollection services,
 		Type serviceType,
@@ -286,109 +287,72 @@ public static class IServiceDecoratorExtensions
 		ArgumentNullException.ThrowIfNull(serviceType);
 		ArgumentNullException.ThrowIfNull(decoratorType);
 
+		if (decoratorType.ContainsGenericParameters)
+		{
+			throw new ArgumentException(
+				$"The decorator type '{decoratorType.Name}' is an open generic type, which cannot be constructed: decorate " +
+				"with a closed type or a delegate.", nameof(decoratorType));
+		}
+
 		return services.DecorateDescriptors(
 				serviceType,
-				serviceDescriptor =>
-					serviceDescriptor.DecorateDescriptor(decoratorType));
+				(provider, inner) => ActivatorUtilities.CreateInstance(provider, decoratorType, inner));
 	}
 
+	// Every non-keyed registration of the service type is replaced by a factory registration with its lifetime, and the
+	// original is registered again under a key of its own: the container builds, tracks and disposes the wrapped
+	// service, whatever the original is (an instance, a factory or a type).
 	internal static IServiceCollection DecorateDescriptors(
 		this IServiceCollection services,
 		Type serviceType,
-		Func<ServiceDescriptor, ServiceDescriptor> decorator)
+		Func<IServiceProvider, object, object> decorate)
 	{
-		foreach (ServiceDescriptor descriptor in services
-			.GetServiceDescriptors(serviceType))
+		foreach (ServiceDescriptor descriptor in services.GetServiceDescriptors(serviceType))
 		{
-			int index = services.IndexOf(descriptor);
-			services[index] = decorator(descriptor);
+			object key = new();
+			Type type = descriptor.ServiceType;
+
+			services[services.IndexOf(descriptor)] = ServiceDescriptor.Describe(
+				type,
+				provider => decorate(provider, provider.GetRequiredKeyedService(type, key)),
+				descriptor.Lifetime);
+			services.Add(descriptor.WithKey(key));
 		}
 
 		return services;
 	}
 
-	internal static ServiceDescriptor DecorateDescriptor(
-		 this ServiceDescriptor descriptor,
-		 [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type decoratorType)
-		 => descriptor.WithFactory(
-			 provider => ActivatorUtilities
-				.CreateInstance(
-					provider,
-					decoratorType,
-					provider.GetInstance(descriptor)));
-
-	internal static ServiceDescriptor DecorateDescriptor<TService>(
-		 this ServiceDescriptor descriptor,
-		 Func<TService, IServiceProvider, TService> decorator)
-		 where TService : class
-		 => descriptor.WithFactory(
-			 provider => decorator(
-				 (TService)provider.GetInstance(descriptor),
-				 provider));
-
-	internal static ServiceDescriptor DecorateDescriptor<TService>(
-		this ServiceDescriptor descriptor,
-		Func<TService, TService> decorator)
-		where TService : class
-		=> descriptor.WithFactory(
-			provider => decorator((TService)provider.GetInstance(descriptor)));
-
 	internal static ServiceDescriptor[] GetServiceDescriptors(
 		 this IServiceCollection services,
 		 Type serviceType)
 	{
-		if (serviceType.IsGenericTypeDefinition)
+		// Keyed registrations are not decorated: they keep their key and their implementation.
+		ServiceDescriptor[] descriptors = serviceType.IsGenericTypeDefinition
+			// An open generic service type (IEventHandler<>) matches its closed registrations.
+			? [.. services.Where(service =>
+				!service.IsKeyedService
+				&& service.ServiceType.IsGenericType
+				&& service.ServiceType.GetGenericTypeDefinition() == serviceType)]
+			: [.. services.Where(service => !service.IsKeyedService && service.ServiceType == serviceType)];
+
+		if (descriptors.FirstOrDefault(static descriptor => descriptor.ServiceType.IsGenericTypeDefinition) is { } open)
 		{
-			// For open generic types (e.g., IEventHandler<>), match all closed implementations
-			return [.. services.Where(service =>
-				service.ServiceType.IsGenericType &&
-				service.ServiceType.GetGenericTypeDefinition() == serviceType)];
+			throw new InvalidOperationException(
+				$"The open generic registration of '{open.ServiceType.Name}' cannot be decorated: a decorator is a factory " +
+				"registration, which the container does not accept for an open generic service type. Register closed types.");
 		}
 
-		// For non-generic or closed generic types, do exact match
-		return [.. services.Where(service => service.ServiceType == serviceType)];
+		return descriptors;
 	}
 
-	internal static ServiceDescriptor WithFactory(
-		this ServiceDescriptor descriptor,
-		Func<IServiceProvider, object> factory)
-	{
-		_ = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-		_ = factory ?? throw new ArgumentNullException(nameof(factory));
-
-		return ServiceDescriptor
-			.Describe(
-				descriptor.ServiceType,
-				factory,
-				descriptor.Lifetime);
-	}
-
-	internal static object GetInstance(
-		this IServiceProvider serviceProvider,
-		ServiceDescriptor descriptor)
-	{
-		_ = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
-		_ = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-
-		if (descriptor.ImplementationInstance != null)
+	private static ServiceDescriptor WithKey(this ServiceDescriptor descriptor, object key) =>
+		descriptor switch
 		{
-			return descriptor.ImplementationInstance;
-		}
-
-		if (descriptor.ImplementationType != null)
-		{
-			return ActivatorUtilities
-				.GetServiceOrCreateInstance(
-					serviceProvider,
-					descriptor.ImplementationType);
-		}
-
-		if (descriptor.ImplementationFactory is { })
-		{
-			return descriptor.ImplementationFactory(serviceProvider);
-		}
-
-		throw new InvalidOperationException(
-			$"Unable to get instance from descriptor {descriptor.ServiceType.Name}.");
-	}
+			{ ImplementationInstance: { } instance } => new ServiceDescriptor(descriptor.ServiceType, key, instance),
+			{ ImplementationType: { } implementationType } =>
+				new ServiceDescriptor(descriptor.ServiceType, key, implementationType, descriptor.Lifetime),
+			{ ImplementationFactory: { } factory } =>
+				new ServiceDescriptor(descriptor.ServiceType, key, (provider, _) => factory(provider), descriptor.Lifetime),
+			_ => throw new InvalidOperationException($"The registration of '{descriptor.ServiceType.Name}' has no implementation.")
+		};
 }

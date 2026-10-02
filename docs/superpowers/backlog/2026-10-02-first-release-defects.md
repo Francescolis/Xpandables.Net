@@ -156,3 +156,9 @@ IAsyncEnumerable<T>.GetAsyncEnumerator bridge stays). Final review: 2 Important 
 strategy argument; skip = int.MaxValue with take = 1 overflowed the page number) and 9 Minor (a negative Skip gave a
 wrong offset token, the normalizer read a page below a Where or under another page, NextPage overflow, DateTimeOffset
 cursor styles, doc gaps, binding pins and test gaps), all fixed.
+
+Batch 4 (System.Net, branch fix/defects-net): items 1-9 and 43 fixed. LazyResolved keeps the trimming annotation
+(Lazy<T> requires it). Item 8 cannot be reached through HttpHeaders (an empty header is not stored); the guard stays.
+TextCryptography: AES-256-GCM with a random nonce and salt, the passphrase not stored, Decrypt(value, key) throws
+CryptographicException for any value that does not decrypt; HashPassword/VerifyPassword (PBKDF2-HMAC-SHA256, the
+iteration count stored in the hash, constant-time comparison); AreEqual removed.

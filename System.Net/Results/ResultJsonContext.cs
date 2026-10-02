@@ -27,9 +27,9 @@ namespace System.Results;
 /// <para>
 /// This context enables Native AOT compilation by providing compile-time source generation
 /// for JSON serialization of all Result-related types. Use this context when serializing
-/// Result objects in AOT scenarios. Reading a Result back restores <c>Errors</c> and, on
-/// <c>Result&lt;TValue&gt;</c>, <c>Value</c>: the other properties have non-public setters, which
-/// System.Text.Json does not use.
+/// Result objects in AOT scenarios. Reading a Result back restores the status code, title, detail,
+/// location, errors, headers, extensions and, on <c>Result&lt;TValue&gt;</c>, the value (the exception is not
+/// serialized).
 /// </para>
 /// <para>
 /// A partial class cannot span assemblies, so <c>Result&lt;TValue&gt;</c> for your own value types goes into your own

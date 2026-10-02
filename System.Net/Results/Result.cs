@@ -79,26 +79,28 @@ public partial class Result : IEquatable<Result>
 	/// <summary>
 	/// Represents the HTTP status code associated with the operation result.
 	/// </summary>
-	public HttpStatusCode StatusCode
-	{
-		get;
-		internal set;
-	} = HttpStatusCode.OK;
+	public HttpStatusCode StatusCode { get => _statusCode; init => _statusCode = value; }
 
 	/// <summary>
 	/// Represents a short, human-readable summary of the problem type.
 	/// </summary>
-	public string? Title { get; internal set; }
+	public string? Title { get => _title; init => _title = value; }
 
 	/// <summary>
 	/// Represents a detailed, human-readable explanation specific to this occurrence of the problem.
 	/// </summary>
-	public string? Detail { get; internal set; }
+	public string? Detail { get => _detail; init => _detail = value; }
 
 	/// <summary>
 	/// Represents a URI reference that identifies a resource relevant to the operation result.
 	/// </summary>
-	public Uri? Location { get; internal set; }
+	public Uri? Location { get => _location; init => _location = value; }
+
+	// Written after construction by the With* extensions; the public setters are init-only.
+	internal HttpStatusCode _statusCode = HttpStatusCode.OK;
+	internal string? _title;
+	internal string? _detail;
+	internal Uri? _location;
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	internal object? _value;
@@ -120,12 +122,12 @@ public partial class Result : IEquatable<Result>
 	/// Represents a collection of headers associated with the operation result.
 	/// The headers can include additional metadata relevant to the operation context.
 	/// </summary>
-	public ElementCollection Headers { get; internal set; } = [];
+	public ElementCollection Headers { get; init; } = [];
 
 	/// <summary>
 	/// Represents a collection of extensions associated with the operation result.
 	/// </summary>
-	public ElementCollection Extensions { get; internal set; } = [];
+	public ElementCollection Extensions { get; init; } = [];
 
 	/// <summary>
 	/// Gets the current value held by the instance.
@@ -257,13 +259,16 @@ public partial class Result : IEquatable<Result>
 	}
 
 	/// <summary>Determines whether the specified Result is equal to the current Result.</summary>
+	/// <remarks>See <see cref="Equals(Result?)"/>.</remarks>
 	public override bool Equals(object? obj) => Equals(obj as Result);
 
 	/// <summary>Determines whether the specified Result is equal to the current Result (IEquatable implementation).</summary>
-	/// <remarks>This provides fast-path structural equality without boxing/type checks, suitable for high-performance scenarios.</remarks>
+	/// <remarks>Two results are equal when they are of the same type (a <see cref="Result"/> never equals a
+	/// <see cref="Result{TValue}"/>) and have the same status code, title, detail, location, errors, headers, extensions
+	/// and value. The exception is not compared.</remarks>
 	public bool Equals(Result? other)
 	{
-		if (other is null)
+		if (other is null || other.GetType() != GetType())
 		{
 			return false;
 		}
@@ -304,10 +309,11 @@ public partial class Result : IEquatable<Result>
 			Title = Title,
 			Detail = Detail,
 			Location = Location,
-			Headers = Headers,
-			Errors = Errors,
+			// Copies: the converted result changes its own collections, not this one's.
+			Headers = ElementCollection.With(Headers),
+			Errors = ElementCollection.With(Errors),
 			Exception = Exception,
-			Extensions = Extensions,
+			Extensions = ElementCollection.With(Extensions),
 			Value = value is TValue typedValue ? typedValue : Value is TValue existingValue ? existingValue : default
 		};
 	}
@@ -347,10 +353,11 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 		Result.Success(value);
 
 	/// <summary>Determines whether the specified Result{TValue} is equal to the current Result{TValue} (IEquatable implementation).</summary>
-	/// <remarks>This provides fast-path structural equality without boxing/type checks, suitable for high-performance scenarios.</remarks>
+	/// <remarks>As <see cref="Result.Equals(Result?)"/>: the same type, and the values compared with
+	/// <see cref="EqualityComparer{T}.Default"/>.</remarks>
 	public bool Equals(Result<TValue>? other)
 	{
-		if (other is null)
+		if (other is null || other.GetType() != GetType())
 		{
 			return false;
 		}
@@ -390,7 +397,7 @@ public static partial class ResultExtensions
 	public static Result WithStatusCode(this Result @this, HttpStatusCode statusCode)
 	{
 		ArgumentNullException.ThrowIfNull(@this);
-		@this.StatusCode = statusCode;
+		@this._statusCode = statusCode;
 		return @this;
 	}
 
@@ -405,7 +412,7 @@ public static partial class ResultExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 		ArgumentNullException.ThrowIfNull(title);
 
-		@this.Title = title;
+		@this._title = title;
 
 		return @this;
 	}
@@ -421,7 +428,7 @@ public static partial class ResultExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 		ArgumentNullException.ThrowIfNull(detail);
 
-		@this.Detail = detail;
+		@this._detail = detail;
 		return @this;
 	}
 
@@ -436,7 +443,7 @@ public static partial class ResultExtensions
 		ArgumentNullException.ThrowIfNull(@this);
 		ArgumentNullException.ThrowIfNull(location);
 
-		@this.Location = location;
+		@this._location = location;
 		return @this;
 	}
 
