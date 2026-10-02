@@ -19,13 +19,10 @@ namespace Microsoft.EntityFramework;
 /// <summary>
 /// Entity Framework Core implementation of the IEntityRepository interface.
 /// </summary>
-/// <remarks>This implementation provides Entity Framework Core specific operations for managing entities
-/// in a relational database. It uses <see cref="DataContext"/> to interact with the database and supports all standard
-/// repository operations including querying, adding, updating, and deleting entities asynchronously.</remarks>
-/// <remarks>
-/// Initializes a new instance of the <see cref="EntityRepository"/> class.
-/// </remarks>
-/// <exception cref="ArgumentNullException">Thrown when context is null.</exception>
+/// <remarks>A base for repositories over a <see cref="DataContext"/>: the context comes from the constructor, or from
+/// the unit of work that creates or resolves the repository (<see cref="IDataContextReceiver{TDataContext}"/>).
+/// <see cref="SaveChangesAsync"/> saves the context directly; save through <see cref="IEntityUnitOfWork"/> to use its
+/// execution strategy.</remarks>
 public abstract class EntityRepository : IEntityRepository, IDataContextReceiver<DataContext>
 {
 	private DataContext? _context;

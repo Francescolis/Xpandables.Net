@@ -86,7 +86,7 @@
         System.Threading.Tasks.Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> UseTransactionAsync(System.Data.Common.DbTransaction transaction, System.Threading.CancellationToken cancellationToken = default);
     }
     public interface IEntityUnitOfWork<TContext> : Microsoft.EntityFramework.IEntityUnitOfWork, System.IAsyncDisposable, System.IDisposable
-        where TContext :  class { }
+        where TContext : Microsoft.EntityFramework.DataContext { }
     public interface IEntity<out TKey> : Microsoft.EntityFramework.IEntity
         where out TKey :  notnull, System.IComparable
     {

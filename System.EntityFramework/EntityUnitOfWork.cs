@@ -38,7 +38,7 @@ namespace Microsoft.EntityFramework;
 public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider serviceProvider) : IEntityUnitOfWork<TContext>
 	where TContext : DataContext
 {
-	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "<Pending>")]
+	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The context is owned by the dependency injection container that created it.")]
 	private readonly TContext _context = context ?? throw new ArgumentNullException(nameof(context));
 
 	/// <summary>
@@ -49,39 +49,35 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	protected bool IsDisposed { get; set; }
 
 	/// <inheritdoc />
+	/// <remarks>A registered repository (class or interface) is resolved from the container; an unregistered class is
+	/// built with its dependencies from the container, given the unit of work's context when a constructor takes it.
+	/// Either way, a repository that implements <see cref="IDataContextReceiver{TDataContext}"/> receives the unit of
+	/// work's context.</remarks>
+	/// <exception cref="InvalidOperationException">An interface or abstract repository type is not registered.</exception>
 	public virtual TRepository GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TRepository>()
 		where TRepository : class, IEntityRepository
 	{
 		ThrowIfDisposed();
 
-		Type repositoryType = typeof(TRepository);
-
-		try
+		TRepository? repository = serviceProvider.GetService<TRepository>();
+		if (repository is null)
 		{
-			if (repositoryType.IsInterface)
+			if (typeof(TRepository).IsInterface || typeof(TRepository).IsAbstract)
 			{
-				TRepository service = ActivatorUtilities.GetServiceOrCreateInstance<TRepository>(serviceProvider);
-				if (service is IDataContextReceiver<TContext> receiver)
-				{
-					receiver.Receive(_context);
-				}
+				throw new InvalidOperationException(
+					$"No repository is registered for {typeof(TRepository).FullName}: register it with " +
+					$"services.AddXEntityRepository<{typeof(TRepository).Name}, TImplementation>().");
+			}
 
-				return service;
-			}
-			else
-			{
-				TRepository instance = ActivatorUtilities.CreateInstance<TRepository>(serviceProvider, _context);
-				return instance;
-			}
+			repository = RepositoryFactory<TRepository>.Create(serviceProvider, _context);
 		}
-		catch (InvalidOperationException ex)
+
+		if (repository is IDataContextReceiver<TContext> receiver)
 		{
-			throw new InvalidOperationException(
-				$"Unable to create repository of type {repositoryType.FullName}. " +
-				$"Repository must have a constructor that accepts {typeof(TContext).Name} (or derived type) " +
-				$"as a parameter, or have a parameterless constructor with InjectAmbientContext support.",
-				ex);
+			receiver.Receive(_context);
 		}
+
+		return repository;
 	}
 
 	/// <inheritdoc />
@@ -189,24 +185,9 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// not reference other objects.
 	/// Only unmanaged resources can be disposed.</item></list>
 	/// </remarks>
-	protected virtual void Dispose(bool disposing)
-	{
-		if (IsDisposed)
-		{
-			return;
-		}
-
-		if (disposing)
-		{
-			// Note: We don't dispose the DbContext here as it should be managed by the dependency injection container
-		}
-
-		// Dispose has been called.
+	protected virtual void Dispose(bool disposing) =>
+		// The context belongs to the container that created it: it is not disposed here.
 		IsDisposed = true;
-
-		// If it is available, make the call to the
-		// base class's Dispose(boolean) method
-	}
 
 	/// <inheritdoc/>
 	public async ValueTask DisposeAsync()
@@ -225,28 +206,41 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// disposed.</remarks>
 	/// <param name="disposing">true to release both managed and unmanaged resources; false to release only unmanaged resources.</param>
 	/// <returns>A ValueTask that represents the asynchronous dispose operation.</returns>
-	protected virtual async ValueTask DisposeAsync(bool disposing)
+	protected virtual ValueTask DisposeAsync(bool disposing)
 	{
-		if (!disposing)
-		{
-			return;
-		}
-
-		if (IsDisposed)
-		{
-			return;
-		}
-
-		if (_context != null)
-		{
-			// Note: We don't dispose the DbContext here as it should be managed by the dependency injection container
-		}
-
+		// The context belongs to the container that created it: it is not disposed here.
 		IsDisposed = true;
+		return ValueTask.CompletedTask;
 	}
 
 	/// <summary>
 	/// Throws an ObjectDisposedException if the unit of work has been disposed.
 	/// </summary>
-	private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsDisposed, context);
+	private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+	/// <summary>The constructor of an unregistered repository, looked up once per repository type: one that takes the
+	/// context if there is one, otherwise one whose parameters all come from the container.</summary>
+	private static class RepositoryFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRepository>
+		where TRepository : class
+	{
+		private static readonly (ObjectFactory Factory, bool TakesContext) s_factory = CreateFactory();
+
+		internal static TRepository Create(IServiceProvider services, TContext context) =>
+			(TRepository)(s_factory.TakesContext
+				? s_factory.Factory(services, [context])
+				: s_factory.Factory(services, null));
+
+		private static (ObjectFactory, bool) CreateFactory()
+		{
+			try
+			{
+				return (ActivatorUtilities.CreateFactory(typeof(TRepository), [typeof(TContext)]), true);
+			}
+			catch (InvalidOperationException)
+			{
+				// No constructor takes the context: it is received after construction (IDataContextReceiver).
+				return (ActivatorUtilities.CreateFactory(typeof(TRepository), []), false);
+			}
+		}
+	}
 }
