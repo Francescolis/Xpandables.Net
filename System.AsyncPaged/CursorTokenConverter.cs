@@ -52,6 +52,11 @@ internal static class CursorTokenConverter<TCursor>
 	{
 		null => null,
 		string text => text,
+		// Round-trip formats: the general ones drop fractional seconds (and a DateTime's kind, a TimeOnly's seconds),
+		// and a keyset page would repeat or skip rows.
+		DateTime dateTime => dateTime.ToString("O", CultureInfo.InvariantCulture),
+		DateTimeOffset dateTimeOffset => dateTimeOffset.ToString("O", CultureInfo.InvariantCulture),
+		TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
 		IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
 		_ => value.ToString()
 	};
@@ -121,7 +126,7 @@ internal static class CursorTokenConverter<TCursor>
 			TypeCode.Single => static token => float.Parse(token, CultureInfo.InvariantCulture),
 			TypeCode.Double => static token => double.Parse(token, CultureInfo.InvariantCulture),
 			TypeCode.Decimal => static token => decimal.Parse(token, CultureInfo.InvariantCulture),
-			TypeCode.DateTime => static token => DateTime.Parse(token, CultureInfo.InvariantCulture),
+			TypeCode.DateTime => static token => DateTime.Parse(token, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
 			_ => BuildNonTypeCodeParser()
 		};
 	}
@@ -135,7 +140,7 @@ internal static class CursorTokenConverter<TCursor>
 
 		if (s_underlyingType == typeof(DateTimeOffset))
 		{
-			return static token => DateTimeOffset.Parse(token, CultureInfo.InvariantCulture);
+			return static token => DateTimeOffset.Parse(token, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
 		}
 
 		if (s_underlyingType == typeof(DateOnly))
@@ -145,7 +150,9 @@ internal static class CursorTokenConverter<TCursor>
 
 		if (s_underlyingType == typeof(TimeOnly))
 		{
-			return static token => TimeOnly.Parse(token, CultureInfo.InvariantCulture);
+			return static token => TimeOnly.TryParseExact(token, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly exact)
+				? exact
+				: TimeOnly.Parse(token, CultureInfo.InvariantCulture);
 		}
 
 		if (s_underlyingType == typeof(TimeSpan))

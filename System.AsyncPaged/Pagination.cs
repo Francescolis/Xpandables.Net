@@ -40,22 +40,7 @@ public enum PaginationStrategy
     /// <summary>
     /// Updates pagination on every item, exposing item-level progress during enumeration.
     /// </summary>
-    ItemAware = 2,
-
-    /// <summary>
-    /// Alias for <see cref="Manual"/>.
-    /// </summary>
-    None = Manual,
-
-    /// <summary>
-    /// Alias for <see cref="PageAware"/>.
-    /// </summary>
-    PerPage = PageAware,
-
-    /// <summary>
-    /// Alias for <see cref="ItemAware"/>.
-    /// </summary>
-    PerItem = ItemAware
+    ItemAware = 2
 }
 
 /// <summary>
@@ -200,7 +185,8 @@ public readonly record struct Pagination
     /// holds every row.</param>
     /// <param name="totalCount">The total number of rows, or <see langword="null"/> or a negative value when it is
     /// unknown. A total above <see cref="int.MaxValue"/> is clamped to it.</param>
-    /// <returns>The pagination: page <c>skip / take + 1</c> of size <paramref name="take"/>.</returns>
+    /// <returns>The pagination: page <c>skip / take + 1</c> (at most <see cref="int.MaxValue"/>) of size
+    /// <paramref name="take"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="skip"/> or <paramref name="take"/> is negative.</exception>
     public static Pagination FromSkipTake(int? skip, int? take, long? totalCount)
     {
@@ -217,7 +203,7 @@ public readonly record struct Pagination
         int? total = totalCount is >= 0 ? (int)Math.Min(totalCount.Value, int.MaxValue) : null;
 
         return take is > 0
-            ? Create(take.Value, ((skip ?? 0) / take.Value) + 1, totalCount: total)
+            ? Create(take.Value, (int)Math.Min(((long)(skip ?? 0) / take.Value) + 1, int.MaxValue), totalCount: total)
             : Create(total ?? 0, total > 0 ? 1 : 0, totalCount: total);
     }
 
@@ -226,9 +212,10 @@ public readonly record struct Pagination
     /// </summary>
     /// <param name="continuationToken">An optional new continuation token for the next page.</param>
     /// <returns>A new <see cref="Pagination"/> instance representing the next page.</returns>
+    /// <remarks>The page number saturates at <see cref="int.MaxValue"/>.</remarks>
     public Pagination NextPage(string? continuationToken = null) => this with
     {
-        CurrentPage = CurrentPage + 1,
+        CurrentPage = CurrentPage == int.MaxValue ? int.MaxValue : CurrentPage + 1,
         ContinuationToken = continuationToken
     };
 
@@ -262,10 +249,11 @@ public readonly record struct Pagination
     /// <summary>
     /// Gets the number of items to skip based on the current page number and page size.
     /// </summary>
-    /// <remarks>This property is typically used for pagination scenarios to determine the starting 
-    /// point for retrieving a subset of items from a larger collection.</remarks>
+    /// <remarks>This property is typically used for pagination scenarios to determine the starting
+    /// point for retrieving a subset of items from a larger collection. It saturates at <see cref="int.MaxValue"/> for
+    /// a page beyond it.</remarks>
     public int Skip => CurrentPage > 0 && PageSize > 0
-        ? (CurrentPage - 1) * PageSize
+        ? (int)Math.Min(((long)CurrentPage - 1) * PageSize, int.MaxValue)
         : 0;
 
     /// <summary>
@@ -290,7 +278,7 @@ public readonly record struct Pagination
     /// <remarks>Returns false if the total count is unknown.</remarks>
     public bool IsLastPage => TotalCount.HasValue
         && PageSize > 0
-        && CurrentPage * PageSize >= TotalCount.Value;
+        && (long)CurrentPage * PageSize >= TotalCount.Value;
 
     /// <summary>
     /// Gets a value indicating whether there is a previous page available.
@@ -303,7 +291,7 @@ public readonly record struct Pagination
     /// <remarks>Returns false if the total count is unknown.</remarks>
     public bool HasNextPage => TotalCount.HasValue
         && PageSize > 0
-        && CurrentPage * PageSize < TotalCount.Value;
+        && (long)CurrentPage * PageSize < TotalCount.Value;
 
     /// <summary>
     /// Gets a value indicating whether pagination is active in the query.
@@ -313,12 +301,9 @@ public readonly record struct Pagination
     /// <summary>
     /// Gets the total number of pages based on the page size and total count.
     /// </summary>
-    /// <remarks>Returns null if the total count is unknown or page size is zero. Computed with checked arithmetic:
-    /// throws <see cref="OverflowException"/> when <c>TotalCount + PageSize - 1</c> exceeds <see cref="int.MaxValue"/>
-    /// (for example a total clamped to <see cref="int.MaxValue"/> by <see cref="FromSkipTake"/> with a page size above
-    /// 1).</remarks>
+    /// <remarks>Returns null if the total count is unknown or page size is zero.</remarks>
     public int? TotalPages => TotalCount.HasValue && PageSize > 0
-        ? (TotalCount.Value + PageSize - 1) / PageSize
+        ? (int)(((long)TotalCount.Value + PageSize - 1) / PageSize)
         : null;
 }
 

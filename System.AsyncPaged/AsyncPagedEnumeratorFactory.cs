@@ -42,8 +42,11 @@ public static class AsyncPagedEnumerator
         IAsyncEnumerator<T> sourceEnumerator,
         Pagination? pagination = null,
         PaginationStrategy strategy = PaginationStrategy.Manual,
-        CancellationToken cancellationToken = default) =>
-        new(sourceEnumerator, pagination ?? Pagination.Empty, strategy, cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sourceEnumerator);
+        return new(sourceEnumerator, pagination ?? Pagination.Empty, strategy, cancellationToken);
+    }
 
     /// <summary>
     /// Creates an empty paged enumerator with no data.

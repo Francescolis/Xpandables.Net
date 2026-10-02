@@ -105,8 +105,7 @@ internal static class StreamPagedPipelineCache<TRequest, TResponse>
 				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(ct, first);
 				await PipelineServices.RunPreBehaviorsAsync(pre, request, linked.Token).ConfigureAwait(false);
 				return compose();
-			},
-			PaginationStrategy.None);
+			});
 
 	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>
 	private static IAsyncPagedEnumerable<TResponse> InvokeChain(

@@ -53,7 +53,7 @@ internal static class AlignedOperatorTestKit
 		}
 	}
 
-	/// <summary>A traced sequence exposed as a paged sequence (<see cref="PaginationStrategy.None"/>).</summary>
+	/// <summary>A traced sequence exposed as a paged sequence (<see cref="PaginationStrategy.Manual"/>).</summary>
 	internal static IAsyncPagedEnumerable<T> TracedPaged<T>(List<string> log, string name, params T[] items) =>
 		Traced(log, name, items).ToAsyncPagedEnumerable();
 

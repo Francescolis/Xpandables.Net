@@ -88,13 +88,16 @@ public sealed class FactoryTests
 	}
 
 	[Fact]
-	public void AsyncPagedEnumerable_Create_FromFactory_WithStrategy()
+	public async Task AsyncPagedEnumerable_Create_FromFactory_WithStrategy()
 	{
 		IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(
-			ct => ValueTask.FromResult(AsyncPagedEnumerable.Create(AsyncEnumerable.Range(0, 2))),
-			PaginationStrategy.ItemAware);
+			ct => ValueTask.FromResult(AsyncPagedEnumerable.Create(AsyncEnumerable.Range(0, 2))))
+			.WithStrategy(PaginationStrategy.ItemAware);
 
-		Assert.NotNull(result);
+		await using IAsyncPagedEnumerator<int> enumerator = result.GetAsyncEnumerator();
+		Assert.True(await enumerator.MoveNextAsync());
+
+		Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
 	}
 
 	[Fact]

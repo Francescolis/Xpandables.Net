@@ -55,7 +55,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	internal AsyncPagedEnumerable(
 		IAsyncEnumerable<T> source,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.None,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
 		IAsyncDisposable? owner = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -85,7 +85,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions = null,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.None,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync = null)
 	{
 		ArgumentNullException.ThrowIfNull(query);
@@ -109,8 +109,11 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		_strategy == strategy ? this : new AsyncPagedEnumerable<T>(_core, strategy);
 
 	/// <inheritdoc/>
+	/// <exception cref="ObjectDisposedException">This sequence or one of its views has been disposed.</exception>
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
+		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
+
 		// One read: the items and the pagination handed to the enumerator come from the same moment. If the
 		// computation is still pending (or has not started), this enumerator starts with Pagination.Empty; it
 		// never later reflects the completed Pagination (the value is copied into it here, not observed live) —
@@ -130,6 +133,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	}
 
 	/// <inheritdoc/>
+	/// <exception cref="ObjectDisposedException">This sequence or one of its views has been disposed.</exception>
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
 		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
@@ -208,17 +212,19 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 			int pageSize = take ?? 0;
 			string? cursorToken = cursorOptions?.FormatAppliedToken();
+			// The offset token says a next page exists: it is the offset of that page, emitted while the total is unknown
+			// or larger than it.
+			// Queryable.Skip reads a negative count as 0.
+			long nextOffset = take is > 0 ? (long)Math.Max(skip ?? 0, 0) + take.Value : 0;
 			string? continuationToken = !string.IsNullOrWhiteSpace(cursorToken)
 				? $"cursor:{cursorToken}"
-				: (skip, take) switch
-				{
-					(not null and > 0, not null and > 0) => $"offset:{skip.Value + take.Value}",
-					_ => null
-				};
+				: nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
+					? $"offset:{nextOffset}"
+					: null;
 
 			int currentPage = (take, skip) switch
 			{
-				(not null and > 0, not null and >= 0) => (skip.Value / take.Value) + 1,
+				(not null and > 0, not null and >= 0) => (int)Math.Min(((long)skip.Value / take.Value) + 1, int.MaxValue),
 				_ => pageSize > 0 ? 1 : 0
 			};
 
@@ -602,23 +608,19 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, IDisposable
 {
 	private readonly Source _source;
-	private readonly PaginationStrategy _strategy;
 
 	// Null for the enumerable Create(factory) returns, which enumerates the inner sequence as it is; the requested
 	// strategy for a view returned by WithStrategy.
 	private readonly PaginationStrategy? _override;
 
-	internal AsyncPagedFactoryEnumerable(
-		Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory,
-		PaginationStrategy strategy)
-		: this(new Source(factory ?? throw new ArgumentNullException(nameof(factory))), strategy, strategyOverride: null)
+	internal AsyncPagedFactoryEnumerable(Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory)
+		: this(new Source(factory ?? throw new ArgumentNullException(nameof(factory))), strategyOverride: null)
 	{
 	}
 
-	private AsyncPagedFactoryEnumerable(Source source, PaginationStrategy strategy, PaginationStrategy? strategyOverride)
+	private AsyncPagedFactoryEnumerable(Source source, PaginationStrategy? strategyOverride)
 	{
 		_source = source;
-		_strategy = strategy;
 		_override = strategyOverride;
 	}
 
@@ -636,7 +638,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 	/// <inheritdoc/>
 	/// <remarks>The view shares this instance's factory call and sequence, and enumerates it with <paramref name="strategy"/>.</remarks>
 	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
-		_override == strategy ? this : new AsyncPagedFactoryEnumerable<T>(_source, strategy, strategy);
+		_override == strategy ? this : new AsyncPagedFactoryEnumerable<T>(_source, strategy);
 
 	/// <inheritdoc/>
 	/// <remarks>Disposes the sequence shared by every view, through its <c>DisposeAsync</c>: a release that does not
@@ -749,7 +751,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public ref readonly Pagination Pagination => ref (_inner is not null ? ref _inner.Pagination : ref _fallbackPagination);
 
-		public PaginationStrategy Strategy => _inner?.Strategy ?? _parent._override ?? _parent._strategy;
+		public PaginationStrategy Strategy => _inner?.Strategy ?? _parent._override ?? PaginationStrategy.Manual;
 
 		public async ValueTask<bool> MoveNextAsync()
 		{

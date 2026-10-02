@@ -35,7 +35,7 @@ public static class IAsyncEnumerableExtensions
 	/// <param name="source">The source asynchronous sequence.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <returns>An <see cref="IAsyncPagedEnumerable{T}"/> that provides asynchronous, paged access to the source collection.</returns>
-	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IAsyncEnumerable<TSource> source, PaginationStrategy strategy = PaginationStrategy.None)
+	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IAsyncEnumerable<TSource> source, PaginationStrategy strategy = PaginationStrategy.Manual)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		return AsyncPagedEnumerable.Create(source, strategy: strategy);
@@ -53,7 +53,7 @@ public static class IAsyncEnumerableExtensions
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IAsyncEnumerable<TSource> source,
 		Func<CancellationToken, ValueTask<Pagination>> paginationFactory,
-		PaginationStrategy strategy = PaginationStrategy.None)
+		PaginationStrategy strategy = PaginationStrategy.Manual)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(paginationFactory);
@@ -112,7 +112,7 @@ public static class IAsyncEnumerableExtensions
 	/// </remarks>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IQueryable<TSource> source,
-		PaginationStrategy strategy = PaginationStrategy.None,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
 		CursorOptions<TSource>? cursorOptions = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -138,7 +138,7 @@ public static class IAsyncEnumerableExtensions
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IQueryable<TSource> source,
 		Func<CancellationToken, ValueTask<Pagination>> paginationFactory,
-		PaginationStrategy strategy = PaginationStrategy.None,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
 		CursorOptions<TSource>? cursorOptions = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);

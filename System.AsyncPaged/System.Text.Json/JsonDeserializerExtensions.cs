@@ -381,8 +381,10 @@ public static class JsonDeserializerExtensions
 			{
 				needMoreData = Parse(buffer, result.IsCompleted);
 			}
-			catch (JsonException exception)
+			catch (Exception exception)
 			{
+				// Any failure (a malformed document, a Pagination value out of range, an item's constructor) is
+				// recorded; the block rethrows it.
 				_failure = exception;
 				_completed = true;
 				utf8Json.AdvanceTo(buffer.End);

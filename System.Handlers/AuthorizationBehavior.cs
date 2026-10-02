@@ -401,7 +401,6 @@ public sealed class PagedAuthorizationBehavior<TRequest, TResponse> : IStreamPag
 				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, first);
 				await AuthorizationGuard.EvaluatePolicyAsync(_policyEvaluator, principal, policyName, request, linked.Token).ConfigureAwait(false);
 				return nextHandler();
-			},
-			PaginationStrategy.None);
+			});
 	}
 }

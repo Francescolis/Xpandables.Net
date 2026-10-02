@@ -83,7 +83,8 @@ await result.ExecuteAsync(httpContext);
 1. sets `Content-Type`, when the response has none yet, to the content type the endpoint declares (for example with
    `.Produces<T>()`) for the current status code, otherwise `application/json; charset=utf-8`;
 2. resolves `JsonTypeInfo<TResult>` from the `IJsonSerializerContext` (`InvalidOperationException` when the context
-   has no metadata for `TResult`: it propagates before serialization starts, and the sequence is not disposed);
+   has no metadata for `TResult`: answered 500 and rethrown, like a serialization failure, and the sequence is
+   disposed);
 3. serializes with `JsonSerializer.SerializeAsyncPaged` to `Response.BodyWriter`, observing
    `HttpContext.RequestAborted`: the pagination is computed first, then the items are written and flushed in batches
    (see Xpandables.AsyncPaged, "JSON Serialization"), so the client receives items while the sequence is still being

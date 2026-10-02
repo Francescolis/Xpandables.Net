@@ -115,15 +115,12 @@ public static class AsyncPagedEnumerable
     /// <typeparam name="T">The type of the elements in the paged enumerable.</typeparam>
     /// <param name="factory">A factory function that, given a cancellation token, returns a task that produces an asynchronous paged
     /// enumerable of type T. Cannot be null.</param>
-    /// <param name="strategy">The strategy an enumerator of the returned enumerable reports until its first
-    /// <c>MoveNextAsync</c>. It is not applied to the items: the returned enumerable enumerates the produced sequence
-    /// with that sequence's own strategy, and a view <c>WithStrategy</c> returns with the strategy it was given.</param>
-    /// <returns>An asynchronous paged enumerable of type T created by the specified factory.</returns>
+    /// <returns>An asynchronous paged enumerable of type T created by the specified factory. It enumerates the produced
+    /// sequence with that sequence's own strategy; <c>WithStrategy</c> returns a view enumerated with another.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="factory"/> is null.</exception>
     public static IAsyncPagedEnumerable<T> Create<T>(
-        Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory,
-        PaginationStrategy strategy = PaginationStrategy.Manual) =>
-        new AsyncPagedFactoryEnumerable<T>(factory, strategy);
+        Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory) =>
+        new AsyncPagedFactoryEnumerable<T>(factory);
 
     /// <summary>
     /// Creates an empty asynchronous paged enumerable of the specified type.

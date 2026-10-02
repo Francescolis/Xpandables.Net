@@ -35,7 +35,7 @@ public sealed class FactoryViewTests
 	{
 		var factory = new CountingFactory(static () => Items());
 		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(factory.Invoke);
-		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.ItemAware);
 
 		_ = await root.GetPaginationAsync();
 		int[] items = await view.ToArrayAsync();
@@ -48,23 +48,23 @@ public sealed class FactoryViewTests
 	public async Task View_AppliesItsStrategy()
 	{
 		IAsyncPagedEnumerable<int> view = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items()))
-			.WithStrategy(PaginationStrategy.PerItem);
+			.WithStrategy(PaginationStrategy.ItemAware);
 
 		await using IAsyncPagedEnumerator<int> enumerator = view.GetAsyncEnumerator();
 		Assert.True(await enumerator.MoveNextAsync());
 
-		Assert.Equal(PaginationStrategy.PerItem, enumerator.Strategy);
+		Assert.Equal(PaginationStrategy.ItemAware, enumerator.Strategy);
 	}
 
 	[Fact]
 	public async Task Root_KeepsTheInnerStrategy()
 	{
-		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items(PaginationStrategy.PerPage)));
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(static _ => new ValueTask<IAsyncPagedEnumerable<int>>(Items(PaginationStrategy.PageAware)));
 
 		await using IAsyncPagedEnumerator<int> enumerator = root.GetAsyncEnumerator();
 		Assert.True(await enumerator.MoveNextAsync());
 
-		Assert.Equal(PaginationStrategy.PerPage, enumerator.Strategy);
+		Assert.Equal(PaginationStrategy.PageAware, enumerator.Strategy);
 	}
 
 	[Fact]
@@ -72,7 +72,7 @@ public sealed class FactoryViewTests
 	{
 		var factory = new CountingFactory(static () => Items());
 		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(factory.Invoke);
-		IAsyncPagedEnumerable<int>[] views = [root, .. Enumerable.Range(0, 9).Select(i => root.WithStrategy(i % 2 == 0 ? PaginationStrategy.PerItem : PaginationStrategy.PerPage))];
+		IAsyncPagedEnumerable<int>[] views = [root, .. Enumerable.Range(0, 9).Select(i => root.WithStrategy(i % 2 == 0 ? PaginationStrategy.ItemAware : PaginationStrategy.PageAware))];
 
 		_ = await Task.WhenAll(views.Select(view => Task.Run(() => view.GetPaginationAsync())));
 
@@ -90,7 +90,7 @@ public sealed class FactoryViewTests
 			await gate.Task;
 			return new TrackingPagedSource<int>([1, 2, 3]);
 		});
-		IAsyncPagedEnumerable<int>[] views = [root, .. Enumerable.Range(0, 9).Select(i => root.WithStrategy(i % 2 == 0 ? PaginationStrategy.PerItem : PaginationStrategy.PerPage))];
+		IAsyncPagedEnumerable<int>[] views = [root, .. Enumerable.Range(0, 9).Select(i => root.WithStrategy(i % 2 == 0 ? PaginationStrategy.ItemAware : PaginationStrategy.PageAware))];
 
 		// Every view asks while the factory is still running.
 		Task<Pagination>[] waiting = [.. views.Select(view => view.GetPaginationAsync())];
@@ -142,7 +142,7 @@ public sealed class FactoryViewTests
 	{
 		var inner = new TrackingPagedSource<int>([1, 2, 3]);
 		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(_ => new ValueTask<IAsyncPagedEnumerable<int>>(inner));
-		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.ItemAware);
 		_ = await view.GetPaginationAsync();
 
 		await view.DisposeAsync();
@@ -161,7 +161,7 @@ public sealed class FactoryViewTests
 			await gate.Task;
 			return inner;
 		});
-		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.ItemAware);
 
 		Task<Pagination> first = root.GetPaginationAsync();
 		Task<Pagination> waiting = view.GetPaginationAsync();
@@ -181,7 +181,7 @@ public sealed class FactoryViewTests
 		using var content = new StreamContent(new ForwardOnlyStream(buffer.ToArray()));
 
 		IAsyncPagedEnumerable<int> root = content.ReadFromJsonAsAsyncPagedEnumerable(TestItemJsonContext.Default.Int32);
-		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.PerItem);
+		IAsyncPagedEnumerable<int> view = root.WithStrategy(PaginationStrategy.ItemAware);
 
 		Pagination pagination = await root.GetPaginationAsync();
 		int[] items = await view.ToArrayAsync();
