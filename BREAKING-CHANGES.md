@@ -1310,6 +1310,31 @@ No member is `[Obsolete]`: a replaced member is removed.
   aborts the connection (the client used to receive a truncated page that looked complete); a cancellation the
   request did not cause is answered 500 before the response starts.
 
+### Soft delete, saving and repositories (Xpandables.EntityFramework)
+
+- Version 10.0.15 → 10.1.0.
+- `Remove()` on an `IEntity` whose type maps `DeletedOn` soft-deletes it: only `DeletedOn` is written (it was a
+  delete). A named query filter, `SoftDeleteQueryFilter.Name` (`"Xpandables.SoftDelete"`), hides soft-deleted rows;
+  `IgnoreQueryFilters()` shows them, `ExecuteDelete()` deletes rows. An anonymous query filter on such a type now fails
+  the model build (EF Core 10 cannot combine it with a named one): name it.
+- `DataContext` sets `ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges` (a cascade is applied when
+  saving, not as soon as `Remove()` is called), so the dependents of a soft-deleted entity keep their foreign keys.
+- `DataContext` stamps `CreatedOn` / `UpdatedOn` / `DeletedOn` in its `SaveChanges(bool)` / `SaveChangesAsync(bool, …)`
+  overrides (it handled change-tracker events, which missed `Update()` and `Remove()` of untracked entities); the
+  `Dispose()` override, which removed those handlers (and left a pooled context without them), is removed. A context
+  overriding `ConfigureConventions` must call `base` (the filter's convention is registered there).
+- `EntityUnitOfWork.SaveChanges` / `SaveChangesAsync` open no transaction of their own (EF Core wraps a save in one;
+  the extra one accepted the changes before its commit, so a commit failure retried by the execution strategy saved
+  nothing), and do not run the execution strategy inside a transaction the caller began.
+- EF Core's exceptions are no longer wrapped in `InvalidOperationException`: `DbUpdateConcurrencyException` and
+  `DbUpdateException` reach the caller.
+- `IEntityUnitOfWork<TContext>` requires `TContext : DataContext` (was `class`).
+- `GetRepository<T>()` returns the registered instance of a registered class (it built a new one); an unregistered class
+  with only a parameterless constructor is built and receives the context (it failed); an unregistered interface throws
+  an `InvalidOperationException` naming `AddXEntityRepository`.
+- `EntityUnitOfWork.DisposeAsync(bool)` is no longer `async`; `ObjectDisposedException` names the unit of work (it named
+  the context).
+
 ### No reflection; SQLite bare tables; transaction, telemetry and paging rules (Xpandables.Data, D4)
 
 - SQL Server table-valued parameters need `DataSqlBuilderOptions.ConfigureTableValuedParameter` (or

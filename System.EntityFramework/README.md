@@ -16,8 +16,9 @@ The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFram
 - `IEntity` and `Entity` base contracts.
 - `IEntityRepository` and `EntityRepository` abstractions.
 - `IEntityUnitOfWork<TContext>` and `EntityUnitOfWork<TContext>`.
+- Timestamps and soft delete with a named query filter (`SoftDeleteQueryFilter`).
 - Synchronous and asynchronous transactions, external transaction enlistment, and `SaveChanges` execution-strategy support.
-- Dependency injection extensions in `Microsoft.EntityFramework`.
+- Dependency injection extensions in `Microsoft.Extensions.DependencyInjection`.
 
 ## Basic Usage
 
@@ -25,7 +26,7 @@ The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFram
 using Microsoft.EntityFramework;
 using Microsoft.EntityFrameworkCore;
 
-public sealed class Order : Entity
+public sealed class Order : Entity<int>
 {
     public string Number { get; set; } = string.Empty;
 }
@@ -36,11 +37,81 @@ public sealed class OrdersContext(DbContextOptions<OrdersContext> options)
     public DbSet<Order> Orders => Set<Order>();
 }
 
-services.AddDbContext<OrdersContext>(options =>
+services.AddXDataContext<OrdersContext>(options =>
     options.UseSqlServer(connectionString));
 ```
 
-Repositories are created through `EntityUnitOfWork<TContext>` and receive the same context instance. `SaveChangesAsync` creates and commits a transaction when no current transaction exists; an existing transaction is reused.
+`Entity<TKey>` carries the key (`KeyId`, `[Key]`) and the `IEntity` timestamps.
+
+## Entity Lifecycle
+
+When the context saves (`SaveChanges`, `SaveChangesAsync`, through the unit of work or not), `DataContext` sets:
+
+- `CreatedOn` on an added `IEntity`;
+- `UpdatedOn` on a modified one, including one attached with `Update()` without being loaded;
+- `DeletedOn` on a removed one, which is **soft-deleted** (below).
+
+## Soft Delete
+
+`Remove()` on an `IEntity` whose type maps `DeletedOn` does not delete the row: only `DeletedOn` is written. The other
+columns of an entity removed without being loaded (`Remove(new Order { KeyId = 1 })`) are kept, and a concurrency token
+is still checked. The entity's dependents are untouched, foreign keys included: `DataContext` sets
+`ChangeTracker.CascadeDeleteTiming` to `OnSaveChanges`, so EF Core no longer applies a cascade as soon as `Remove()` is
+called. A principal that is not soft-deletable still cascades, when saving.
+
+A named query filter, `SoftDeleteQueryFilter.Name` (`"Xpandables.SoftDelete"`), hides soft-deleted rows from every query
+on such a type (on the root of its hierarchy, so derived types too):
+
+```csharp
+var orders = await context.Orders.ToListAsync();                                              // not deleted
+var all = await context.Orders.IgnoreQueryFilters().ToListAsync();                            // every filter off
+var withDeleted = await context.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ToListAsync(); // this one off
+
+await context.Orders.Where(o => o.KeyId == 1).ExecuteDeleteAsync();                           // a real delete
+```
+
+- Name your own filters on these types (`HasQueryFilter("Tenant", …)`): EF Core 10 cannot combine an anonymous filter
+  with named ones, and the model build reports the entity type to change.
+- A context that overrides `ConfigureConventions` must call `base.ConfigureConventions(configurationBuilder)`: the filter
+  is added by a convention registered there.
+- A required dependent of a soft-deletable principal: EF Core warns that the filter can hide the principal; make the
+  relationship optional or filter the dependent too.
+
+## Saving
+
+`IEntityUnitOfWork.SaveChanges` / `SaveChangesAsync`:
+
+- outside a transaction, run the save through the context's execution strategy (`Database.CreateExecutionStrategy()`);
+  EF Core wraps the save in its own transaction and accepts the changes only once it succeeded, so a retried attempt
+  saves them again;
+- inside a transaction you began (`BeginTransaction*`, `UseTransaction*`), the save joins it. With a retrying strategy
+  (SQL Server's `EnableRetryOnFailure`, …), EF Core requires the whole transaction to run inside the strategy:
+
+```csharp
+await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+{
+    await using var transaction = await unitOfWork.BeginTransactionAsync();
+    // …
+    await unitOfWork.SaveChangesAsync();
+    await transaction.CommitAsync();
+});
+```
+
+EF Core's exceptions are not wrapped: catch `DbUpdateConcurrencyException` for a concurrency conflict and
+`DbUpdateException` for a rejected save.
+
+## Repositories
+
+`IEntityUnitOfWork.GetRepository<TRepository>()`:
+
+1. returns the registered repository (class or interface) from the container;
+2. otherwise builds an unregistered class with its dependencies from the container: through a constructor that takes the
+   context, given the unit of work's context, or else through one whose parameters all come from the container (a
+   parameterless one, for instance);
+3. throws `InvalidOperationException` for an unregistered interface or abstract type, naming `AddXEntityRepository`.
+
+A repository that implements `IDataContextReceiver<TContext>` (as `EntityRepository` and `EntityRepository<TContext>`
+do) then receives the unit of work's context, so every repository of a unit of work shares one context.
 
 ## Dependency Injection
 
@@ -85,14 +156,6 @@ Assembly scanning relies on reflection and is not suitable for trimmed or Native
 The reason is EF Core rather than anything in this assembly: EF Core compiles queries at run time, which Native AOT cannot do. That applies however this package is used, so no amount of care in the calling code removes it. The `DataContext` constructors are annotated `[RequiresDynamicCode]` and `[RequiresUnreferencedCode]` to make the cost visible at the call site.
 
 For a trimmed or Native AOT deployment, use `Xpandables.Data` instead — it is ADO.NET based, carries no EF dependency, and is covered by the AOT gate.
-
-## Entity Lifecycle
-
-`DataContext` sets:
-
-- `CreatedOn` when a non-query entity implementing `IEntity` is added.
-- `UpdatedOn` when an `IEntity` becomes modified.
-- `DeletedOn` when an `IEntity` becomes deleted.
 
 ## Package Namespace
 

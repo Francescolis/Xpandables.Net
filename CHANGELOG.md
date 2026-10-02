@@ -161,6 +161,20 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.EntityFramework — review
+
+- **Changed** version 10.1.0; `Remove()` soft-deletes an `IEntity` that maps `DeletedOn` (only `DeletedOn` is written,
+  dependents untouched); the named query filter `SoftDeleteQueryFilter.Name` hides soft-deleted rows.
+- **Fixed** `UpdatedOn` / `DeletedOn` were not set for an entity attached with `Update()` or removed without being
+  loaded; a pooled context lost its timestamp handlers on its next lease.
+- **Fixed** a commit failure retried by the execution strategy saved nothing (the unit of work's own transaction
+  accepted the changes before committing).
+- **Fixed** `DbUpdateConcurrencyException` was hidden behind `InvalidOperationException`.
+- **Fixed** `GetRepository<T>()` ignored a registered class and could not build one with only a parameterless
+  constructor; its error mentioned a nonexistent "InjectAmbientContext".
+- **Added** `SoftDeleteQueryFilter`; the System.EntityFramework.Tests project (SQLite in memory), with a public API
+  snapshot and the no-`[Obsolete]` guard.
+
 ### Xpandables.AspNetCore.Net — A2, Xpandables.AspNetCore.AsyncPaged 10.1.0
 
 - **Fixed** an exception handled by `UseExceptionHandler` was answered 500: `ResultProblemDetailsService` counted the

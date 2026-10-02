@@ -367,6 +367,18 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | `services.AddTransient<IValidator<T>, TValidator>()` | `services.AddXValidator<T, TValidator>()`: a plain registration is found by neither lookup |
 | A validator class that is private nested, file-local or without a public constructor (warning XVA001) | Make it internal or public with a public constructor, or register it by hand |
 
+## Migrating to Xpandables.EntityFramework 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| A delete expected from `Remove()` on an `IEntity` | `ExecuteDelete()` / `ExecuteDeleteAsync()` (or keep the soft delete) |
+| A query that must see soft-deleted rows | `IgnoreQueryFilters([SoftDeleteQueryFilter.Name])` |
+| `HasQueryFilter(e => …)` (anonymous) on an `IEntity` type: the model build fails | Name it: `HasQueryFilter("Tenant", e => …)`, and `IgnoreQueryFilters(["Tenant"])` to drop it |
+| `catch (InvalidOperationException)` around `SaveChanges` / `SaveChangesAsync` | Catch `DbUpdateConcurrencyException` / `DbUpdateException` |
+| A context overriding `ConfigureConventions` | Call `base.ConfigureConventions(configurationBuilder)` |
+| A user transaction with a retrying execution strategy | Run the whole transaction inside `context.Database.CreateExecutionStrategy().ExecuteAsync(…)` (EF Core's rule) |
+| `IEntityUnitOfWork<TContext>` with a context that is not a `DataContext` | Derive the context from `DataContext` |
+
 ## Migrating to Xpandables.Data 10.1.0
 
 | Changed | Do instead |
