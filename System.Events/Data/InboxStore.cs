@@ -291,6 +291,7 @@ public sealed partial class InboxStore<
 	{
 		TDataEventInbox entity = _converter.ConvertEventToData(@event);
 		entity.SetStatus(nameof(EventStatus.PROCESSING));
+		entity.CreatedOn = now;
 		entity.Consumer = consumer;
 		var claimId = Guid.NewGuid();
 		entity.ClaimId = claimId;
@@ -320,7 +321,14 @@ public sealed partial class InboxStore<
 
 		if (winner is not null)
 		{
-			return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = winner.NextAttemptOn };
+			// The winner may already have settled the event: its state, not a needless redelivery.
+			return winner.Status switch
+			{
+				nameof(EventStatus.PROCESSED) => new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE),
+				nameof(EventStatus.SUSPENDED) => new InboxReceiveResult(@event.EventId, EventStatus.SUSPENDED),
+				nameof(EventStatus.ONERROR) => new InboxReceiveResult(@event.EventId, EventStatus.ONERROR) { RetryAfter = winner.NextAttemptOn },
+				_ => new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = winner.NextAttemptOn }
+			};
 		}
 
 		// Under a snapshot the re-read cannot see the winner (see LostRace): the error itself says it.

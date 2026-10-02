@@ -165,3 +165,8 @@ iteration count stored in the hash, constant-time comparison); AreEqual removed.
 on Result<TValue>; encryption shared the password iteration count with no format version; ARCHITECTURE.md stale) and
 13 Minor (decorator checks at decoration time, a closed type served by an open registration, strict UTF-8, early
 platform check, hash format bounds, docs, tests, BOMs), all fixed.
+
+Batch 5 (Events, branch fix/defects-events): items 25-28 fixed. The batch publish propagates the failure as it is;
+IRequiresEventStorage removed; the stores stamp CreatedOn/DeletedOn with the injected clock (DataEvent keeps its
+DateTime.UtcNow default); a lost inbox race reports the winner's settled state. The unused internal
+GetServiceDescriptors copy in IEventExtensions removed.

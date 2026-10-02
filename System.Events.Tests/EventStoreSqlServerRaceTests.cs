@@ -109,6 +109,22 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 		await DisposeAbortedAsync(transaction);
 	}
 
+	[Theory] // the winner already settled the event: its state is reported, not a needless redelivery
+	[InlineData(nameof(EventStatus.PROCESSED), EventStatus.DUPLICATE)]
+	[InlineData(nameof(EventStatus.SUSPENDED), EventStatus.SUSPENDED)]
+	public async Task InboxReceive_LosingToASettledWinner_ReportsItsState(string winnerStatus, EventStatus expected)
+	{
+		var race = new RaceSwitch();
+		await using ServiceProvider provider = Build(race);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+		race.Arm("2627", winner: entity => ((DataEventInbox)entity).SetStatus(winnerStatus));
+		InboxReceiveResult result = await scope.ServiceProvider.GetRequiredService<IInboxStore>()
+			.ReceiveAsync(new SqliteShipped { Reference = "race" }, "billing");
+
+		Assert.Equal(expected, result.Status);
+	}
+
 	private ServiceProvider Build(RaceSwitch race) =>
 		_database.CreateProvider(configure: services =>
 		{
@@ -151,10 +167,13 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 	{
 		private string? _errorNumber;
 		private bool _abortTransaction;
+		private Action<object>? _winner;
 
-		public void Arm(string errorNumber, bool abortTransaction = false) => (_errorNumber, _abortTransaction) = (errorNumber, abortTransaction);
+		// winner: the refused rows are first written by a concurrent receiver, changed by this action.
+		public void Arm(string errorNumber, bool abortTransaction = false, Action<object>? winner = null) =>
+			(_errorNumber, _abortTransaction, _winner) = (errorNumber, abortTransaction, winner);
 
-		public (string Number, bool Abort)? Take()
+		public (string Number, bool Abort, Action<object>? Winner)? Take()
 		{
 			if (_errorNumber is not { } number)
 			{
@@ -162,7 +181,7 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 			}
 
 			_errorNumber = null;
-			return (number, _abortTransaction);
+			return (number, _abortTransaction, _winner);
 		}
 	}
 
@@ -190,6 +209,17 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 			if (race.Take() is not { } armed)
 			{
 				return await base.InsertAsync(entities, cancellationToken);
+			}
+
+			if (armed.Winner is { } winner)
+			{
+				TEntity[] rows = [.. entities];
+				foreach (TEntity row in rows)
+				{
+					winner(row);
+				}
+
+				_ = await base.InsertAsync(rows, cancellationToken);
 			}
 
 			if (armed.Abort)

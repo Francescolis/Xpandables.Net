@@ -93,11 +93,13 @@ public sealed class OutboxStore<
 
 		var list = new List<TDataEventOutbox>(countEvents.Count);
 		IIntegrationEvent[] enriched = [.. countEvents.Select(_eventEnricher.Enrich)];
+		DateTime now = UtcNow;
 
 		foreach (IIntegrationEvent? @event in enriched)
 		{
 			TDataEventOutbox entity = _converter.ConvertEventToData(@event);
 			entity.SetStatus(nameof(EventStatus.PENDING));
+			entity.CreatedOn = now;
 			list.Add(entity);
 		}
 

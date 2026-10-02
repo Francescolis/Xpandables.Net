@@ -51,7 +51,10 @@ public sealed class EventStore<
 	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IServiceScopeFactory? _scopeFactory;
 	private readonly ILogger _logger;
+	// Stamps CreatedOn and DeletedOn, and computes the all-streams commit lag: one clock for both.
 	private readonly TimeProvider _clock;
+
+	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
 	/// <summary>
@@ -120,6 +123,7 @@ public sealed class EventStore<
 		}
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);
+		DateTime now = UtcNow;
 		long first = (request.ExpectedVersion ?? current) + 1;
 		long next = first - 1;
 
@@ -133,6 +137,7 @@ public sealed class EventStore<
 				.WithStreamName(@event.StreamName);
 
 			TDataEventDomain entity = _domainConverter.ConvertEventToData(nextEvent);
+			entity.CreatedOn = now;
 			entities.Add(entity);
 		}
 
@@ -177,6 +182,7 @@ public sealed class EventStore<
 		ArgumentNullException.ThrowIfNull(@event);
 
 		TDataEventSnapshot entity = _snapshotConverter.ConvertEventToData(@event);
+		entity.CreatedOn = UtcNow;
 		await _snapshotRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
 	}
 
@@ -185,6 +191,7 @@ public sealed class EventStore<
 		DeleteStreamRequest request,
 		CancellationToken cancellationToken = default)
 	{
+		DateTime now = UtcNow;
 		DataQuery<TDataEventDomain, TDataEventDomain> query = DataQuery
 			.For<TDataEventDomain>()
 			.Where(e => e.StreamId == request.StreamId)
@@ -210,7 +217,7 @@ public sealed class EventStore<
 			DataUpdater<TDataEventDomain> updater = DataUpdater
 				.For<TDataEventDomain>()
 				.SetProperty(e => e.Status, DeletedStatus)
-				.SetProperty(e => e.DeletedOn, DateTime.UtcNow);
+				.SetProperty(e => e.DeletedOn, now);
 
 			await _domainRepository
 				.UpdateAsync(query, updater, cancellationToken)
@@ -224,7 +231,7 @@ public sealed class EventStore<
 			DataUpdater<TDataEventSnapshot> hideSnapshots = DataUpdater
 				.For<TDataEventSnapshot>()
 				.SetProperty(e => e.Status, DeletedStatus)
-				.SetProperty(e => e.DeletedOn, DateTime.UtcNow);
+				.SetProperty(e => e.DeletedOn, now);
 			await _snapshotRepository
 				.UpdateAsync(snapshots, hideSnapshots, cancellationToken)
 				.ConfigureAwait(false);
