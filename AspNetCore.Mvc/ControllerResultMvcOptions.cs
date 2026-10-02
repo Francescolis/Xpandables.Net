@@ -14,30 +14,39 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.Mvc;
 
 /// <summary>
-/// Provides configuration options for MVC controllers, customizing behavior such as endpoint routing and response
-/// formatting.
+/// Plugs the Xpandables result filters into MVC, and makes <c>[ApiController]</c>'s invalid-model response a
+/// <see cref="System.Results.Result"/> like every other failure.
 /// </summary>
-/// <remarks>This class is typically used to configure MVC options during application startup. It enforces respect
-/// for browser Accept headers, ensures that HTTP 406 Not Acceptable responses are returned when appropriate, and adds
-/// filters for controller result validation and processing. It no longer disables endpoint routing: that switched the
-/// whole application to legacy MVC routing, a decision that is not this library's to make.</remarks>
-public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>
+/// <remarks>It adds <see cref="ControllerResultValidationFilterAttribute"/> and <see cref="ControllerResultFilter"/>, and
+/// sets <see cref="ApiBehaviorOptions.InvalidModelStateResponseFactory"/>; <see cref="ControllerResultFilter"/> turns
+/// either failure into the same problem details. It changes nothing else: endpoint routing and content negotiation stay
+/// the application's.</remarks>
+public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>, IConfigureOptions<ApiBehaviorOptions>
 {
 	/// <inheritdoc/>
 	public void Configure(MvcOptions options)
 	{
 		ArgumentNullException.ThrowIfNull(options);
 
-		options.RespectBrowserAcceptHeader = true;
-		options.ReturnHttpNotAcceptable = true;
-
 		_ = options.Filters.Add<ControllerResultValidationFilterAttribute>();
 		_ = options.Filters.Add<ControllerResultFilter>(int.MinValue);
+	}
+
+	/// <inheritdoc/>
+	/// <remarks><c>[ApiController]</c> answers an invalid model before the action filters run: the answer is the model
+	/// state as a <see cref="System.Results.Result"/>, so it becomes the same problem details as every other failure.
+	/// Set the factory after <c>AddXControllerResultMvcOptions()</c> to keep MVC's own response.</remarks>
+	public void Configure(ApiBehaviorOptions options)
+	{
+		ArgumentNullException.ThrowIfNull(options);
+
+		options.InvalidModelStateResponseFactory = static context => new BadRequestObjectResult(context.ModelState.ToResult());
 	}
 }

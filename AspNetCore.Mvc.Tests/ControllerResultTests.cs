@@ -95,6 +95,68 @@ public sealed class ControllerResultTests
 	}
 
 
+	[Fact] // owner ruling: content negotiation is the application's
+	public void ControllerResultMvcOptions_LeavesContentNegotiationAlone()
+	{
+		MvcOptions options = new();
+
+		new ControllerResultMvcOptions().Configure(options);
+
+		Assert.False(options.RespectBrowserAcceptHeader);
+		Assert.False(options.ReturnHttpNotAcceptable);
+	}
+
+	[Fact] // review: a second registration added the filters twice; review focus 5
+	public void AddXControllerResultMvcOptions_CalledTwice_AddsEachFilterOnce()
+	{
+		var services = new ServiceCollection();
+		services.AddControllers();
+		services.AddXControllerResultMvcOptions().AddXControllerResultMvcOptions();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		MvcOptions options = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
+
+		Assert.Single(options.Filters, filter => filter is TypeFilterAttribute { ImplementationType.Name: "ControllerResultFilter" });
+		Assert.Single(options.Filters, filter => filter is TypeFilterAttribute { ImplementationType.Name: "ControllerResultValidationFilterAttribute" });
+	}
+
+	[Fact] // owner ruling: [ApiController]'s automatic 400 is the same problem details as every other failure
+	public async Task ApiControllerInvalidModel_IsTheResultProblemDetails()
+	{
+		var services = new ServiceCollection();
+		services.AddControllers();
+		services.AddXControllerResultMvcOptions();
+		using ServiceProvider provider = services.BuildServiceProvider();
+		ApiBehaviorOptions behavior = provider.GetRequiredService<IOptions<ApiBehaviorOptions>>().Value;
+		HttpContext context = CreateContext();
+		ActionContext actionContext = new(context, new RouteData(), new ActionDescriptor());
+		actionContext.ModelState.AddModelError("Name", "Name is required.");
+		actionContext.ModelState.AddModelError(string.Empty, "Start must precede End.");
+
+		IActionResult response = behavior.InvalidModelStateResponseFactory(actionContext);
+		ResultExecutingContext executing = new(actionContext, [], response, controller: new object());
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		ObjectResult objectResult = Assert.IsAssignableFrom<ObjectResult>(executing.Result);
+		HttpValidationProblemDetails problem = Assert.IsType<HttpValidationProblemDetails>(objectResult.Value);
+		Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
+		Assert.Equal(["Name is required."], problem.Errors["Name"]);
+		Assert.Equal(["Start must precede End."], problem.Errors["$"]);
+	}
+
+	[Fact] // review focus 2: the documented way back to MVC's own response
+	public void AnApplicationFactory_ConfiguredAfter_Wins()
+	{
+		Func<ActionContext, IActionResult> mine = static _ => new StatusCodeResult(StatusCodes.Status422UnprocessableEntity);
+		var services = new ServiceCollection();
+		services.AddControllers();
+		services.AddXControllerResultMvcOptions();
+		services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = mine);
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		Assert.Same(mine, provider.GetRequiredService<IOptions<ApiBehaviorOptions>>().Value.InvalidModelStateResponseFactory);
+	}
+
 	private static HttpContext CreateContext()
 	{
 		ServiceCollection services = new();

@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.Extensions.DependencyInjection;
@@ -25,18 +26,18 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class ControllerResultServiceCollectionExtensions
 {
 	/// <summary>
-	/// Adds Result MVC options configuration for Controller to the service collection.
+	/// Adds the MVC integration of Xpandables results: the result filters and <c>[ApiController]</c>'s invalid-model
+	/// response (see <see cref="ControllerResultMvcOptions"/>).
 	/// </summary>
-	/// <remarks>Call this method during application startup to enable custom MVC options for
-	/// XController. This method registers the necessary configuration as a singleton service.</remarks>
-	/// <returns>The service collection with Controller MVC options configured. The same instance as the input is returned
-	/// for chaining.</returns>
+	/// <remarks>Calling it again adds nothing more.</remarks>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection, for chaining.</returns>
 	public static IServiceCollection AddXControllerResultMvcOptions(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddSingleton<IConfigureOptions<MvcOptions>, ControllerResultMvcOptions>();
 
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MvcOptions>, ControllerResultMvcOptions>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<ApiBehaviorOptions>, ControllerResultMvcOptions>());
 		return services;
 	}
-
 }

@@ -10,9 +10,10 @@
 }
 namespace Microsoft.AspNetCore.Mvc
 {
-    public sealed class ControllerResultMvcOptions : Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.Mvc.MvcOptions>
+    public sealed class ControllerResultMvcOptions : Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>, Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.Mvc.MvcOptions>
     {
         public ControllerResultMvcOptions() { }
+        public void Configure(Microsoft.AspNetCore.Mvc.ApiBehaviorOptions options) { }
         public void Configure(Microsoft.AspNetCore.Mvc.MvcOptions options) { }
     }
 }
