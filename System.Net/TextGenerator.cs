@@ -29,8 +29,8 @@ public static class TextGenerator
 	/// <summary>  
 	/// The lookup characters used to generate random string.  
 	/// </summary>  
-	public const string LookupCharacters = "abcdefghijklmonpqrstuvwxyzABCDEFGH" +
-		"IJKLMNOPQRSTUVWXYZ0123456789,;!(-è_çàà)=@%µ£¨//?§/.?";
+	public const string LookupCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGH" +
+		"IJKLMNOPQRSTUVWXYZ0123456789,;!(-è_çà)=@%µ£¨§/.?";
 
 	/// <summary>  
 	/// Generates a random string of the specified length using the default   

@@ -34,12 +34,11 @@ public static class ElementCollectionExtensions
 		/// <summary>
 		/// Serializes the element collection to a JSON-formatted string.
 		/// </summary>
-		/// <remarks>The source is serialized with the <see cref="ElementCollection"/> metadata of
-		/// <see cref="ElementCollectionContext"/>: the JSON is an indented array of <c>{"key":…,"values":[…]}</c> objects.
-		/// The source must be an <see cref="ElementCollection"/> instance; any other <see cref="IEnumerable{T}"/> of
-		/// <see cref="ElementEntry"/> (an array, a list) fails at runtime because it cannot be cast to that type.</remarks>
+		/// <remarks>The source (an <see cref="ElementCollection"/>, an array, a list) is serialized with
+		/// <see cref="ElementCollectionContext"/>: the JSON is an indented array of <c>{"key":…,"values":[…]}</c>
+		/// objects.</remarks>
 		/// <returns>A string containing the JSON representation of the element collection.</returns>
-		public string ToJsonString() => JsonSerializer.Serialize(source, ElementCollectionContext.Default.ElementCollection);
+		public string ToJsonString() => JsonSerializer.Serialize(source, ElementCollectionContext.Default.IEnumerableElementEntry);
 
 		/// <summary>
 		/// Converts the current collection to a dictionary with string keys and object values, concatenating multiple

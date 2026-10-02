@@ -1,217 +1,183 @@
 ﻿using System.Security.Cryptography;
+using System.Text;
 
 namespace System.Tests;
 
 public sealed class TextCryptographyTests
 {
-	[Fact]
-	public void Encrypt_WithKeyAndSalt_ReturnsEncryptedValue()
-	{
-		EncryptedValue result = TextCryptography.Encrypt("hello world", "mykey", TextCryptography.GenerateSalt());
+	private const string Key = "a passphrase";
 
-		Assert.NotNull(result.Key);
-		Assert.NotNull(result.Value);
-		Assert.NotNull(result.Salt);
-		Assert.NotEqual("hello world", result.Value);
+	[Theory]
+	[InlineData("")]
+	[InlineData("hello world")]
+	[InlineData("The quick brown fox jumps over the lazy dog é€")]
+	public void Encrypt_Decrypt_RoundTrips(string plainText)
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt(plainText, Key);
+
+		Assert.Equal(plainText, TextCryptography.Decrypt(encrypted, Key));
+	}
+
+	[Fact] // a random nonce and salt: equal plain texts never give equal values
+	public void Encrypt_SameInput_GivesDifferentValues()
+	{
+		EncryptedValue first = TextCryptography.Encrypt("data", Key);
+		EncryptedValue second = TextCryptography.Encrypt("data", Key);
+
+		Assert.NotEqual(first.Value, second.Value);
+		Assert.NotEqual(first.Salt, second.Salt);
+	}
+
+	[Fact] // the key is the caller's: the encrypted value does not carry it
+	public void EncryptedValue_DoesNotCarryTheKey()
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
+
+		Assert.Equal(["Salt", "Value"], typeof(EncryptedValue).GetProperties().Select(property => property.Name).Order(StringComparer.Ordinal));
+		Assert.DoesNotContain(Key, encrypted.ToString(), StringComparison.Ordinal);
+	}
+
+	[Fact] // format 1: version byte, nonce (12 bytes), cipher text, tag (16 bytes); the key is PBKDF2-HMAC-SHA256, 600 000 iterations
+	public void Encrypt_Layout_IsVersionedAesGcmWithAPbkdf2Key()
+	{
+		const string plainText = "hello world";
+		EncryptedValue encrypted = TextCryptography.Encrypt(plainText, Key);
+
+		byte[] blob = Convert.FromBase64String(encrypted.Value);
+		byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(Key), Convert.FromBase64String(encrypted.Salt), 600_000, HashAlgorithmName.SHA256, 32);
+		byte[] plain = new byte[blob.Length - 1 - 12 - 16];
+		using var aes = new AesGcm(key, 16);
+		aes.Decrypt(blob.AsSpan(1, 12), blob.AsSpan(13, plain.Length), blob.AsSpan(13 + plain.Length), plain);
+
+		Assert.Equal(1, blob[0]);
+		Assert.Equal(plainText, Encoding.UTF8.GetString(plain));
+	}
+
+	[Fact] // a lone surrogate is not text: refused instead of decrypting to U+FFFD
+	public void Encrypt_InvalidText_ThrowsArgumentException() =>
+		Assert.ThrowsAny<ArgumentException>(() => TextCryptography.Encrypt("a\uD800", Key));
+
+	[Fact] // the first byte is the format version; another version does not decrypt
+	public void Decrypt_UnknownFormatVersion_ThrowsCryptographicException()
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
+		byte[] blob = Convert.FromBase64String(encrypted.Value);
+		blob[0] = 2;
+
+		Assert.Throws<CryptographicException>(() => TextCryptography.Decrypt(encrypted with { Value = Convert.ToBase64String(blob) }, Key));
 	}
 
 	[Fact]
-	public void Encrypt_WithDefaultKeyAndSalt_GeneratesKeyAndSalt()
+	public void Decrypt_WrongKey_ThrowsCryptographicException()
 	{
-		EncryptedValue result = TextCryptography.Encrypt("test");
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
 
-		Assert.NotNull(result.Key);
-		Assert.NotNull(result.Salt);
-		Assert.NotEmpty(result.Key);
-		Assert.NotEmpty(result.Salt);
+		Assert.ThrowsAny<CryptographicException>(() => TextCryptography.Decrypt(encrypted, "another passphrase"));
+	}
+
+	[Fact] // the tag authenticates the value: one altered byte is detected
+	public void Decrypt_AlteredValue_ThrowsCryptographicException()
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
+		byte[] blob = Convert.FromBase64String(encrypted.Value);
+		blob[13] ^= 1;
+
+		Assert.ThrowsAny<CryptographicException>(() => TextCryptography.Decrypt(encrypted with { Value = Convert.ToBase64String(blob) }, Key));
+	}
+
+	[Theory] // a value or a salt that cannot be what Encrypt wrote fails like a wrong key
+	[InlineData("not base64!", null)]
+	[InlineData("AAAA", null)]
+	[InlineData(null, "not base64!")]
+	public void Decrypt_MalformedInput_ThrowsCryptographicException(string? value, string? salt)
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
+		EncryptedValue malformed = encrypted with { Value = value ?? encrypted.Value, Salt = salt ?? encrypted.Salt };
+
+		Assert.Throws<CryptographicException>(() => TextCryptography.Decrypt(malformed, Key));
 	}
 
 	[Fact]
-	public void Decrypt_Roundtrip_ReturnsOriginalValue()
+	public void Decrypt_DefaultEncryptedValue_ThrowsArgumentException() =>
+		Assert.Throws<ArgumentException>(() => TextCryptography.Decrypt(default, Key));
+
+	[Fact]
+	public void Arguments_AreValidated()
 	{
-		const string original = "sensitive data";
-		EncryptedValue encrypted = TextCryptography.Encrypt(original);
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
 
-		var decrypted = TextCryptography.Decrypt(encrypted);
-
-		Assert.Equal(original, decrypted);
+		Assert.Throws<ArgumentNullException>(() => TextCryptography.Encrypt(null!, Key));
+		Assert.Throws<ArgumentNullException>(() => TextCryptography.Encrypt("data", null!));
+		Assert.Throws<ArgumentException>(() => TextCryptography.Encrypt("data", ""));
+		Assert.Throws<ArgumentNullException>(() => TextCryptography.Decrypt(encrypted, null!));
+		Assert.Throws<ArgumentException>(() => TextCryptography.Decrypt(encrypted, ""));
 	}
 
 	[Fact]
-	public void Decrypt_WithSpecificKeyAndSalt_Roundtrip_ReturnsOriginal()
+	public void HashPassword_VerifiesTheSamePasswordOnly()
 	{
-		const string original = "my secret message";
-		var salt = TextCryptography.GenerateSalt();
+		string hash = TextCryptography.HashPassword("correct horse");
 
-		EncryptedValue encrypted = TextCryptography.Encrypt(original, "mykey", salt);
-		var decrypted = TextCryptography.Decrypt(encrypted);
-
-		Assert.Equal(original, decrypted);
+		Assert.True(TextCryptography.VerifyPassword("correct horse", hash));
+		Assert.False(TextCryptography.VerifyPassword("correct horsf", hash));
+		Assert.False(TextCryptography.VerifyPassword("", hash));
 	}
 
-	[Fact]
-	public void AreEqual_SameValue_ReturnsTrue()
+	[Fact] // a random salt per hash: equal passwords never give equal hashes
+	public void HashPassword_SamePassword_GivesDifferentHashes() =>
+		Assert.NotEqual(TextCryptography.HashPassword("pw"), TextCryptography.HashPassword("pw"));
+
+	[Fact] // "pbkdf2-sha256$<iterations>$<salt>$<hash>": the count is stored, so a hash keeps verifying when it changes
+	public void VerifyPassword_ReadsTheIterationCountFromTheHash()
 	{
-		const string value = "password123";
-		EncryptedValue encrypted = TextCryptography.Encrypt(value);
+		byte[] salt = RandomNumberGenerator.GetBytes(16);
+		byte[] derived = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes("pw"), salt, 1_000, HashAlgorithmName.SHA256, 32);
+		string hash = $"pbkdf2-sha256$1000${Convert.ToBase64String(salt)}${Convert.ToBase64String(derived)}";
 
-		var result = TextCryptography.AreEqual(encrypted, value);
-
-		Assert.True(result);
-	}
-
-	[Fact]
-	public void AreEqual_DifferentValue_ReturnsFalse()
-	{
-		EncryptedValue encrypted = TextCryptography.Encrypt("original");
-
-		var result = TextCryptography.AreEqual(encrypted, "different");
-
-		Assert.False(result);
-	}
-
-	[Fact] // deferred minor N5: values of another length compare unequal
-	public void AreEqual_ValueOfAnotherLength_ReturnsFalse()
-	{
-		EncryptedValue encrypted = TextCryptography.Encrypt("short");
-
-		Assert.False(TextCryptography.AreEqual(encrypted, new string('x', 500)));
-		Assert.False(TextCryptography.AreEqual(encrypted, string.Empty));
-	}
-
-	[Fact] // deferred minor N5: a default value (no key, salt or cipher text) matches nothing
-	public void AreEqual_DefaultEncryptedValue_ReturnsFalse()
-	{
-		Assert.False(TextCryptography.AreEqual(default, "anything"));
-		Assert.False(TextCryptography.AreEqual(default, string.Empty));
-	}
-
-	[Fact]
-	public void AreEqual_NullValue_ThrowsArgumentNullException()
-	{
-		EncryptedValue encrypted = TextCryptography.Encrypt("test");
-
-		Assert.Throws<ArgumentNullException>(() => TextCryptography.AreEqual(encrypted, null!));
-	}
-
-	[Fact]
-	public void GenerateSalt_DefaultLength_ReturnsBase64String()
-	{
-		var salt = TextCryptography.GenerateSalt();
-
-		Assert.NotNull(salt);
-		Assert.NotEmpty(salt);
-	}
-
-	[Fact]
-	public void GenerateSalt_SpecificLength_ReturnsBase64String()
-	{
-		var salt = TextCryptography.GenerateSalt(16);
-
-		Assert.NotNull(salt);
-		Assert.NotEmpty(salt);
-	}
-
-	[Fact]
-	public void GenerateSalt_LengthZero_ThrowsArgumentOutOfRangeException()
-	{
-		Assert.Throws<ArgumentOutOfRangeException>(() => TextCryptography.GenerateSalt(0));
-	}
-
-	[Fact]
-	public void GenerateSalt_NegativeLength_ThrowsArgumentOutOfRangeException()
-	{
-		Assert.Throws<ArgumentOutOfRangeException>(() => TextCryptography.GenerateSalt(-1));
-	}
-
-	[Fact]
-	public void GenerateSalt_ProducesDifferentSaltsEachCall()
-	{
-		var salt1 = TextCryptography.GenerateSalt();
-		var salt2 = TextCryptography.GenerateSalt();
-
-		Assert.NotEqual(salt1, salt2);
-	}
-
-	[Fact]
-	public void EncryptedValue_RecordStruct_Equality()
-	{
-		var salt = TextCryptography.GenerateSalt();
-		EncryptedValue encrypted1 = TextCryptography.Encrypt("value", "key", salt);
-		EncryptedValue encrypted2 = TextCryptography.Encrypt("value", "key", salt);
-
-		Assert.Equal(encrypted1, encrypted2);
-	}
-
-	[Fact]
-	public void EncryptedValue_RecordStruct_Inequality()
-	{
-		EncryptedValue encrypted1 = TextCryptography.Encrypt("value1");
-		EncryptedValue encrypted2 = TextCryptography.Encrypt("value2");
-
-		Assert.NotEqual(encrypted1, encrypted2);
-	}
-
-	[Fact]
-	public void Encrypt_MultipleCalls_SameInput_SameKeySalt_ProducesSameResult()
-	{
-		var salt = TextCryptography.GenerateSalt();
-		EncryptedValue encrypted1 = TextCryptography.Encrypt("same", "fixedkey", salt);
-		EncryptedValue encrypted2 = TextCryptography.Encrypt("same", "fixedkey", salt);
-
-		Assert.Equal(encrypted1, encrypted2);
-	}
-
-	[Fact]
-	public void Encrypt_DifferentKeys_ProducesDifferentResults()
-	{
-		var salt = TextCryptography.GenerateSalt();
-		EncryptedValue encrypted1 = TextCryptography.Encrypt("data", "key1", salt);
-		EncryptedValue encrypted2 = TextCryptography.Encrypt("data", "key2", salt);
-
-		Assert.NotEqual(encrypted1, encrypted2);
-	}
-
-	[Fact]
-	public void Encrypt_KnownKeyAndSalt_Uses600000Pbkdf2Iterations()
-	{
-		// Expected value computed independently: PBKDF2-HMAC-SHA256(SHA256(UTF8(key)), salt, 600000, 48 bytes),
-		// bytes 0-31 as the AES-256 key, bytes 32-47 as the IV, AES-CBC with PKCS7 over UTF8("hello world").
-		// With 100000 iterations the same inputs give "iIV7A2wPwPGbDnfzoEUt2A==".
-		const string salt = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
-
-		EncryptedValue encrypted = TextCryptography.Encrypt("hello world", "fixed-key", salt);
-
-		Assert.Equal("1JNYcux8odlGEeLMp2fFFw==", encrypted.Value);
-		Assert.Equal("hello world", TextCryptography.Decrypt(encrypted));
-		Assert.True(TextCryptography.AreEqual(encrypted, "hello world"));
-		Assert.False(TextCryptography.AreEqual(encrypted, "hello worle"));
+		Assert.True(TextCryptography.VerifyPassword("pw", hash));
+		Assert.StartsWith("pbkdf2-sha256$600000$", TextCryptography.HashPassword("pw"), StringComparison.Ordinal);
 	}
 
 	[Theory]
-	[InlineData("", "AKtzOZEKFLTcR7W2EOVpPw==")]
-	[InlineData("0123456789abcdef", "yymPV3jtgJwzKvBWg4DsB7LCs01igxT0lQZRL3lm6KM=")]
-	[InlineData("The quick brown fox jumps over the lazy dog é€", "fZDxEEI8FaRAoEqKrovvGgZw5FL7y+gkMe5kXZJXoOwS6KW9xO/IGxJxEnBOAm/1KaMCqtqHLbZ6yBuOpPLkTw==")]
-	public void Encrypt_FixedKeyAndSalt_ProducesTheKnownCipherText(string plainText, string expectedCipherText)
+	[InlineData("")]
+	[InlineData("plain text")]
+	[InlineData("md5$1$AAAA$AAAA")]
+	[InlineData("pbkdf2-sha256$0$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$x$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$not base64$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$10000001$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$0600000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$AAAAAAAAAAA=$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAA")]
+	[InlineData("pbkdf2-sha256$1000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	public void VerifyPassword_NotAHash_ThrowsFormatException(string hash) =>
+		Assert.Throws<FormatException>(() => TextCryptography.VerifyPassword("pw", hash));
+
+	[Fact]
+	public void PasswordArguments_AreValidated()
 	{
-		// 32 bytes 0x00..0x1F, base64-encoded: a fixed salt makes the output deterministic.
-		const string salt = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
-
-		EncryptedValue encrypted = TextCryptography.Encrypt(plainText, "fixed-key", salt);
-
-		Assert.Equal(expectedCipherText, encrypted.Value);
-		Assert.Equal(plainText, TextCryptography.Decrypt(encrypted));
+		Assert.Throws<ArgumentNullException>(() => TextCryptography.HashPassword(null!));
+		Assert.Throws<ArgumentNullException>(() => TextCryptography.VerifyPassword(null!, "x"));
+		Assert.Throws<ArgumentNullException>(() => TextCryptography.VerifyPassword("pw", null!));
 	}
 
 	[Fact]
-	public void Decrypt_EmptyCipherText_ThrowsCryptographicException()
-	{
-		// Valid PKCS7-CBC ciphertext is never empty (it is always a positive multiple of the block size), so an
-		// empty cipher-text fails the padding check and surfaces as a raw CryptographicException, unlike other
-		// malformed inputs which TextCryptography wraps in InvalidOperationException.
-		EncryptedValue encrypted = TextCryptography.Encrypt("some value");
-		EncryptedValue emptyCipherText = encrypted with { Value = "" };
+	public void GenerateSalt_DefaultLength_Is32Base64Bytes() =>
+		Assert.Equal(32, Convert.FromBase64String(TextCryptography.GenerateSalt()).Length);
 
-		Assert.Throws<CryptographicException>(() => TextCryptography.Decrypt(emptyCipherText));
-	}
+	[Fact]
+	public void GenerateSalt_SpecificLength_ReturnsThatManyBytes() =>
+		Assert.Equal(16, Convert.FromBase64String(TextCryptography.GenerateSalt(16)).Length);
+
+	[Theory]
+	[InlineData(0)]
+	[InlineData(-1)]
+	[InlineData(65536)]
+	public void GenerateSalt_LengthOutOfRange_Throws(int length) =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => TextCryptography.GenerateSalt(length));
+
+	[Fact]
+	public void GenerateSalt_ProducesDifferentSaltsEachCall() =>
+		Assert.NotEqual(TextCryptography.GenerateSalt(), TextCryptography.GenerateSalt());
 }

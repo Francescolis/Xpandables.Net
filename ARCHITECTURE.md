@@ -160,14 +160,14 @@ public partial class Result : IEquatable<Result>
 	public bool IsFailure { get; }
 	public bool IsInformational { get; }
 
-	public HttpStatusCode StatusCode { get; internal set; } // HttpStatusCode.OK by default
-	public string? Title { get; internal set; }
-	public string? Detail { get; internal set; }
-	public Uri? Location { get; internal set; }
+	public HttpStatusCode StatusCode { get; init; }         // HttpStatusCode.OK by default
+	public string? Title { get; init; }
+	public string? Detail { get; init; }
+	public Uri? Location { get; init; }
 
 	public ElementCollection Errors { get; init; }          // key → multi-values
-	public ElementCollection Headers { get; internal set; } // HTTP-style headers
-	public ElementCollection Extensions { get; internal set; } // custom metadata
+	public ElementCollection Headers { get; init; }         // HTTP-style headers
+	public ElementCollection Extensions { get; init; }      // custom metadata
 
 	[JsonIgnore]
 	public Exception? Exception { get; internal set; }      // preserves the stack trace
@@ -224,6 +224,7 @@ Benefits: Flexible aggregation, predictable duplicate handling
 Input: Result X, Result Y
 Process:
   Compare:
+	Same runtime type?         (a Result never equals a Result<TValue>)
 	StatusCode == StatusCode?
 	Title == Title?
 	Detail == Detail?
@@ -231,7 +232,7 @@ Process:
 	Errors == Errors?          (same entries, any order)
 	Headers == Headers?
 	Extensions == Extensions?
-	Value == Value?
+	Value == Value?            (Result<TValue>: typed, a value never set is the default one)
 Output: bool
 ```
 
