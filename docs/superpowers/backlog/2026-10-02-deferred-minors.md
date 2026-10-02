@@ -26,7 +26,7 @@ each on its own branch with TDD and one final review.
 | Batch | Scope | Status |
 |---|---|---|
 | 1 | System.AsyncPaged: AP1b–d, AP2, AP6a/b, AP8, AP10–AP15, AP18, AP21, AP23; X1 for every csproj | Done on `review/deferred-minors-asyncpaged` |
-| 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8 | Open |
+| 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8 | Done on `review/deferred-minors-generators` |
 | 3 | System.Net: N1–N7b, N9b/c, N16b, N17, N18, N20, NR1–NR4, NR6a | Open |
 | 4 | System.Handlers: H6, H7, HR1, HR3 | Open |
 | 5 | System.Events: E1-2, E1-4, E1-5, E2b-4 | Open |
@@ -39,6 +39,15 @@ Batch 1 notes:
   AP18's synchronous-dispose test hid a leak of an `IAsyncDisposable`-only inner sequence; it is fixed.
 - X1: the inventory listed 6 csproj files; 15 carried a BOM. All 15 are fixed here, and `.editorconfig` now gives
   project files `charset = utf-8`, since its `[*]` rule (`utf-8-bom`) would add the BOM back.
+
+Batch 2 notes:
+
+- AP9: the paged-operator diagnostics now carry their descriptor (the shared `DiagnosticInfo`), so the id switch and its
+  untested arm are gone; the existing XPG001–XPG004 tests cover them.
+- AP16, N10 (contract types once per compilation) and N14b (accessibility checked once) change no output: no test.
+- N10's empty catch in the test references (kept by ruling D3) is removed: a missing assembly now fails the test.
+- Beyond the inventory: `[Experimental]` services and routes, and the handler generator's `new()` constraint over a
+  request with required members (the same cause as E1-6), broke the generated code; both are fixed and tested.
 
 ## Inventory (master 8c78b76e, read-only)
 

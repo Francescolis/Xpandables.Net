@@ -161,6 +161,30 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.Generators — deferred minors
+
+- **Added** `XGN001` (warning): a referenced assembly whose name maps to the same identifier (`My.App`, `MyApp`)
+  already declares the generated `{Assembly}HandlerRegistrations`, `{Assembly}EventConsumerRegistrations` or
+  `{Assembly}ValidatorRegistrations` class. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `UseXServicesGeneratedAsync` throws `ArgumentNullException` before returning its task and observes the
+  token between services. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `XSR001` names why a service is not registered (no usable parameterless constructor, required members,
+  `[Obsolete]`, `[Experimental]`); it said "no accessible parameterless constructor" for an `[Obsolete]` type.
+  `XHG001` names why too, and is reported for a handler nested in a generic type (it was skipped silently).
+- **Fixed** generated code that did not compile:
+  - an `[Experimental]` service or endpoint route was instantiated (now `XSR001`/`XSR002`);
+  - a cache type behind an `[Experimental]` id or an `[Obsolete]` `DiagnosticId` was not suppressed;
+  - an open behavior named by a keyword (`@struct<,>`) was written unescaped;
+  - open behaviors and event consumers were closed over arguments their constraints reject: `int?` for `struct`,
+    a nullable type for `notnull` or a non-nullable `class`, a type with required members for `new()`.
+- **Fixed** an open event consumer constrained on the event (`where TEvent : IEquatable<TEvent>`) matched no event.
+- **Changed** the service-registration files use CRLF line endings throughout; the Optional converter registration file
+  is an implementation output (built at compile time only, its diagnostics still live in the IDE); the paged-operator
+  diagnostics are reported in the source tree, so a `#pragma` can suppress the warning ones.
+- **Changed** the service-registration generator looks the contract types up once per compilation and checks a
+  referenced type's accessibility once; the paged-operator generator observes cancellation in every loop.
+- **Added** tests: exact generated sets, caching of the paged-operator plan and the event consumers, type shapes.
+
 ### Xpandables.AsyncPaged — deferred minors
 
 - **Changed** a sequence made without a pagination factory (`AsyncPagedEnumerable.Create(source)`,

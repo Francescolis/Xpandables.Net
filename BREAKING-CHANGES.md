@@ -629,6 +629,28 @@ factory.
 
 **Migration.** Read `TotalCount`. To report pages, pass a pagination factory. See [MIGRATION.md](./MIGRATION.md).
 
+### `UseXServicesGeneratedAsync` validates its argument before returning its task
+
+| Before | After |
+|---|---|
+| `UseXServicesGeneratedAsync(null)` returned a faulted task | it throws `ArgumentNullException` at the call |
+| a cancelled token was seen only by the services that observe it | it is checked before each service: `OperationCanceledException` |
+
+**Why.** Argument validation belongs to the call, not to the task; cancellation is observed between services.
+
+**Migration.** Catch `ArgumentNullException` at the call, if you relied on the faulted task.
+
+### Generators report `XGN001` for a registration class a referenced assembly already declares
+
+| Before | After |
+|---|---|
+| `My.App` and `MyApp` both generated `MyAppHandlerRegistrations` (and the event consumer and validator registrations) silently; a project seeing both got CS0121 on `AddXMyAppHandlers` | the second one built gets warning `XGN001` naming the other assembly |
+
+**Why.** The class names come from the assembly name with its dots and symbols removed; two names can map to one
+identifier, and the error only surfaced where both were referenced.
+
+**Migration.** Rename one of the assemblies. In a build that treats warnings as errors, the warning fails it.
+
 ### A factory sequence's synchronous `Dispose` releases its inner sequence through `DisposeAsync`
 
 | Before | After |
