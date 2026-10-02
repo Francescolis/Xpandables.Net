@@ -26,7 +26,8 @@ namespace System;
 /// </summary>
 /// <remarks>The service is resolved with <c>GetRequiredService&lt;T&gt;()</c> on the first access to
 /// <see cref="Lazy{T}.Value"/>, once, thread-safely: a missing registration throws
-/// <see cref="InvalidOperationException"/> from that access (and from every later one).</remarks>
+/// <see cref="InvalidOperationException"/> from that access (and from every later one). Read the value while the
+/// provider is alive: after its scope is disposed, the read throws <see cref="ObjectDisposedException"/>.</remarks>
 /// <typeparam name="T">The type of the service to be resolved.</typeparam>
 /// <param name="provider">The service provider that resolves <typeparamref name="T"/>.</param>
 /// <exception cref="ArgumentNullException"><paramref name="provider"/> is <see langword="null"/>.</exception>

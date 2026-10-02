@@ -33,7 +33,8 @@ namespace System;
 public readonly record struct EncryptedValue
 {
 	/// <summary>
-	/// Gets the encrypted value, base64: the nonce (12 bytes), the cipher text and the authentication tag (16 bytes).
+	/// Gets the encrypted value, base64: the format version (one byte, 1), the nonce (12 bytes), the cipher text and the
+	/// authentication tag (16 bytes).
 	/// </summary>
 	public required string Value { get; init; }
 
@@ -49,23 +50,38 @@ public readonly record struct EncryptedValue
 /// <remarks>
 /// <para><see cref="Encrypt(string, string)"/> uses AES-256-GCM with a random nonce, under a key derived from the
 /// passphrase by PBKDF2-HMAC-SHA256 (600 000 iterations) over a random salt: equal plain texts give different values,
-/// and an altered value or a wrong passphrase is detected when decrypting. The platform must support AES-GCM
-/// (<see cref="AesGcm.IsSupported"/>); otherwise both methods throw <see cref="PlatformNotSupportedException"/>.</para>
+/// and an altered value or a wrong passphrase is detected when decrypting. Each call derives the key again, so it costs
+/// the 600 000 iterations (a fraction of a second): encrypt a few secrets, not every row of a table. The first byte of a
+/// value is its format version, which fixes the algorithm and the iteration count it was written with. The platform
+/// must support AES-GCM (<see cref="AesGcm.IsSupported"/>).</para>
 /// <para><see cref="HashPassword(string)"/> stores a password as PBKDF2-HMAC-SHA256 (600 000 iterations, random salt);
-/// <see cref="VerifyPassword(string, string)"/> compares in constant time. A password is hashed, never encrypted.</para>
+/// <see cref="VerifyPassword(string, string)"/> compares in constant time. A password is hashed, never encrypted.
+/// Encryption and hashing have their own iteration counts: the hash stores its count, the encrypted value its format
+/// version.</para>
 /// <para>All methods are static and thread-safe.</para>
 /// </remarks>
 public static class TextCryptography
 {
-	// OWASP Password Storage Cheat Sheet recommendation for PBKDF2-HMAC-SHA256.
-	private const int Pbkdf2Iterations = 600_000;
+	// OWASP Password Storage Cheat Sheet recommendation for PBKDF2-HMAC-SHA256. A hash stores the count it was made
+	// with, so this value can change; the values already stored keep verifying.
+	private const int PasswordIterations = 600_000;
+
+	// Fixed by format version 1: changing it makes every value written with version 1 undecryptable. A new count is a
+	// new format version, which Decrypt must keep reading.
+	private const int EncryptionIterations = 600_000;
+	private const byte FormatVersion = 1;
+	private const int VersionSize = 1;
 	private const int KeySize = 32; // AES-256
 	private const int NonceSize = 12;
 	private const int TagSize = 16;
 	private const int SaltSize = 16;
 	private const int HashSize = 32;
 	private const int MaxIterations = 10_000_000;
+	private const int MinSaltSize = 16;
 	private const string HashPrefix = "pbkdf2-sha256";
+
+	// Throws on a lone surrogate instead of writing U+FFFD: what is decrypted is what was encrypted.
+	private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
 	/// <summary>
 	/// Encrypts the specified value with a key derived from the specified passphrase.
@@ -75,23 +91,31 @@ public static class TextCryptography
 	/// <returns>The encrypted value and the salt of the key derivation.</returns>
 	/// <exception cref="ArgumentNullException"><paramref name="value"/> or <paramref name="key"/> is
 	/// <see langword="null"/>.</exception>
-	/// <exception cref="ArgumentException"><paramref name="key"/> is empty.</exception>
+	/// <exception cref="ArgumentException"><paramref name="key"/> is empty, or <paramref name="value"/> is not valid text
+	/// (a lone surrogate).</exception>
+	/// <exception cref="PlatformNotSupportedException">The platform does not support AES-GCM.</exception>
 	public static EncryptedValue Encrypt(string value, string key)
 	{
 		ArgumentNullException.ThrowIfNull(value);
 		ArgumentException.ThrowIfNullOrEmpty(key);
+		EnsureAesGcm();
 
+		byte[] plain = s_strictUtf8.GetBytes(value);
 		byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
-		byte[] plain = Encoding.UTF8.GetBytes(value);
 		byte[] derived = DeriveKey(key, salt);
 		try
 		{
-			byte[] blob = new byte[NonceSize + plain.Length + TagSize];
-			Span<byte> nonce = blob.AsSpan(0, NonceSize);
+			byte[] blob = new byte[VersionSize + NonceSize + plain.Length + TagSize];
+			blob[0] = FormatVersion;
+			Span<byte> nonce = blob.AsSpan(VersionSize, NonceSize);
 			RandomNumberGenerator.Fill(nonce);
 
 			using var aes = new AesGcm(derived, TagSize);
-			aes.Encrypt(nonce, plain, blob.AsSpan(NonceSize, plain.Length), blob.AsSpan(NonceSize + plain.Length));
+			aes.Encrypt(
+				nonce,
+				plain,
+				blob.AsSpan(VersionSize + NonceSize, plain.Length),
+				blob.AsSpan(VersionSize + NonceSize + plain.Length));
 
 			return new EncryptedValue { Value = Convert.ToBase64String(blob), Salt = Convert.ToBase64String(salt) };
 		}
@@ -113,9 +137,11 @@ public static class TextCryptography
 	/// value (no cipher text or salt).</exception>
 	/// <exception cref="CryptographicException">The value does not decrypt with this passphrase: the passphrase is wrong,
 	/// or the value or its salt was altered or is not what <see cref="Encrypt(string, string)"/> wrote.</exception>
+	/// <exception cref="PlatformNotSupportedException">The platform does not support AES-GCM.</exception>
 	public static string Decrypt(EncryptedValue encrypted, string key)
 	{
 		ArgumentException.ThrowIfNullOrEmpty(key);
+		EnsureAesGcm();
 		if (encrypted.Value is null || encrypted.Salt is null)
 		{
 			throw new ArgumentException("The encrypted value has no cipher text or salt.", nameof(encrypted));
@@ -133,20 +159,24 @@ public static class TextCryptography
 			throw new CryptographicException(Undecryptable, exception);
 		}
 
-		if (blob.Length < NonceSize + TagSize)
+		if (blob.Length < VersionSize + NonceSize + TagSize || blob[0] != FormatVersion)
 		{
 			throw new CryptographicException(Undecryptable);
 		}
 
 		byte[] derived = DeriveKey(key, salt);
-		byte[] plain = new byte[blob.Length - NonceSize - TagSize];
+		byte[] plain = new byte[blob.Length - VersionSize - NonceSize - TagSize];
 		try
 		{
 			// A wrong passphrase or an altered value fails the tag check (AuthenticationTagMismatchException).
 			using var aes = new AesGcm(derived, TagSize);
-			aes.Decrypt(blob.AsSpan(0, NonceSize), blob.AsSpan(NonceSize, plain.Length), blob.AsSpan(NonceSize + plain.Length), plain);
+			aes.Decrypt(
+				blob.AsSpan(VersionSize, NonceSize),
+				blob.AsSpan(VersionSize + NonceSize, plain.Length),
+				blob.AsSpan(VersionSize + NonceSize + plain.Length),
+				plain);
 
-			return Encoding.UTF8.GetString(plain);
+			return s_strictUtf8.GetString(plain);
 		}
 		finally
 		{
@@ -167,18 +197,19 @@ public static class TextCryptography
 		ArgumentNullException.ThrowIfNull(password);
 
 		byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
-		byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, HashSize);
+		byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, PasswordIterations, HashAlgorithmName.SHA256, HashSize);
 
 		return string.Create(
 			CultureInfo.InvariantCulture,
-			$"{HashPrefix}${Pbkdf2Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}");
+			$"{HashPrefix}${PasswordIterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}");
 	}
 
 	/// <summary>
 	/// Determines whether the specified password matches a hash produced by <see cref="HashPassword(string)"/>.
 	/// </summary>
 	/// <remarks>The iteration count is read from the hash, so a hash keeps verifying when the count of new hashes
-	/// changes. The comparison runs in constant time.</remarks>
+	/// changes. The comparison runs in constant time. The hash must come from trusted storage: its iteration count (up
+	/// to 10 000 000) sets the cost of the call.</remarks>
 	/// <param name="password">The password to check.</param>
 	/// <param name="passwordHash">The stored hash.</param>
 	/// <returns><see langword="true"/> if the password matches; otherwise, <see langword="false"/>.</returns>
@@ -194,6 +225,7 @@ public static class TextCryptography
 		string[] parts = passwordHash.Split('$');
 		if (parts.Length != 4
 			|| parts[0] != HashPrefix
+			|| parts[1].StartsWith('0')
 			|| !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int iterations)
 			|| iterations is < 1 or > MaxIterations)
 		{
@@ -212,7 +244,7 @@ public static class TextCryptography
 			throw new FormatException(NotAHash, exception);
 		}
 
-		if (expected.Length is < 16 or > 64)
+		if (salt.Length < MinSaltSize || expected.Length is < 16 or > 64)
 		{
 			throw new FormatException(NotAHash);
 		}
@@ -243,5 +275,14 @@ public static class TextCryptography
 	private const string NotAHash = "The value is not a password hash produced by TextCryptography.HashPassword.";
 
 	private static byte[] DeriveKey(string key, byte[] salt) =>
-		Rfc2898DeriveBytes.Pbkdf2(key, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, KeySize);
+		Rfc2898DeriveBytes.Pbkdf2(key, salt, EncryptionIterations, HashAlgorithmName.SHA256, KeySize);
+
+	// Before the key derivation: an unsupported platform fails at once, not after 600 000 iterations.
+	private static void EnsureAesGcm()
+	{
+		if (!AesGcm.IsSupported)
+		{
+			throw new PlatformNotSupportedException("AES-GCM is not supported on this platform.");
+		}
+	}
 }

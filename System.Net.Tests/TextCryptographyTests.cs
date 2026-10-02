@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 
 namespace System.Tests;
@@ -37,19 +37,34 @@ public sealed class TextCryptographyTests
 		Assert.DoesNotContain(Key, encrypted.ToString(), StringComparison.Ordinal);
 	}
 
-	[Fact] // AES-256-GCM: nonce (12 bytes), cipher text, tag (16 bytes); the key is PBKDF2-HMAC-SHA256, 600 000 iterations
-	public void Encrypt_Layout_IsAesGcmWithAPbkdf2Key()
+	[Fact] // format 1: version byte, nonce (12 bytes), cipher text, tag (16 bytes); the key is PBKDF2-HMAC-SHA256, 600 000 iterations
+	public void Encrypt_Layout_IsVersionedAesGcmWithAPbkdf2Key()
 	{
 		const string plainText = "hello world";
 		EncryptedValue encrypted = TextCryptography.Encrypt(plainText, Key);
 
 		byte[] blob = Convert.FromBase64String(encrypted.Value);
 		byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(Key), Convert.FromBase64String(encrypted.Salt), 600_000, HashAlgorithmName.SHA256, 32);
-		byte[] plain = new byte[blob.Length - 12 - 16];
+		byte[] plain = new byte[blob.Length - 1 - 12 - 16];
 		using var aes = new AesGcm(key, 16);
-		aes.Decrypt(blob.AsSpan(0, 12), blob.AsSpan(12, plain.Length), blob.AsSpan(12 + plain.Length), plain);
+		aes.Decrypt(blob.AsSpan(1, 12), blob.AsSpan(13, plain.Length), blob.AsSpan(13 + plain.Length), plain);
 
+		Assert.Equal(1, blob[0]);
 		Assert.Equal(plainText, Encoding.UTF8.GetString(plain));
+	}
+
+	[Fact] // a lone surrogate is not text: refused instead of decrypting to U+FFFD
+	public void Encrypt_InvalidText_ThrowsArgumentException() =>
+		Assert.ThrowsAny<ArgumentException>(() => TextCryptography.Encrypt("a\uD800", Key));
+
+	[Fact] // the first byte is the format version; another version does not decrypt
+	public void Decrypt_UnknownFormatVersion_ThrowsCryptographicException()
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
+		byte[] blob = Convert.FromBase64String(encrypted.Value);
+		blob[0] = 2;
+
+		Assert.Throws<CryptographicException>(() => TextCryptography.Decrypt(encrypted with { Value = Convert.ToBase64String(blob) }, Key));
 	}
 
 	[Fact]
@@ -65,7 +80,7 @@ public sealed class TextCryptographyTests
 	{
 		EncryptedValue encrypted = TextCryptography.Encrypt("data", Key);
 		byte[] blob = Convert.FromBase64String(encrypted.Value);
-		blob[12] ^= 1;
+		blob[13] ^= 1;
 
 		Assert.ThrowsAny<CryptographicException>(() => TextCryptography.Decrypt(encrypted with { Value = Convert.ToBase64String(blob) }, Key));
 	}
@@ -130,6 +145,12 @@ public sealed class TextCryptographyTests
 	[InlineData("pbkdf2-sha256$0$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
 	[InlineData("pbkdf2-sha256$x$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
 	[InlineData("pbkdf2-sha256$1000$not base64$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$10000001$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$0600000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$AAAAAAAAAAA=$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
+	[InlineData("pbkdf2-sha256$1000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAA")]
+	[InlineData("pbkdf2-sha256$1000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]
 	public void VerifyPassword_NotAHash_ThrowsFormatException(string hash) =>
 		Assert.Throws<FormatException>(() => TextCryptography.VerifyPassword("pw", hash));
 

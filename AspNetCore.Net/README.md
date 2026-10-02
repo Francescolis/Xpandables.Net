@@ -474,7 +474,7 @@ status (so `.Produces<T>().ProducesProblem(500)` gives a success the type of `Pr
 none for that status; without an endpoint, the response's content type.
 
 `AddXLazyResolved()` registers `Lazy<>` as `LazyResolved<>` (transient): the value is taken from the container on the
-first read of `Lazy<T>.Value`.
+first read of `Lazy<T>.Value`, which must happen while the resolving scope is alive.
 
 ---
 

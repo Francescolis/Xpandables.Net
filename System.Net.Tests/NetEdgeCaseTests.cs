@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Results;
 using System.Text.Json;
 
@@ -158,7 +158,7 @@ public sealed class NetEdgeCaseTests
 		Assert.False(plain == typed);
 	}
 
-	[Fact] // an empty header list adds no entry (an entry needs a value)
+	[Fact] // HttpHeaders does not store a header without a value: this pins the observable result (ToElementCollection also skips one)
 	public void ToElementCollection_EmptyHeader_IsSkipped()
 	{
 		using var response = new HttpResponseMessage();
@@ -168,6 +168,122 @@ public sealed class NetEdgeCaseTests
 		ElementCollection headers = response.Headers.ToElementCollection();
 
 		Assert.Equal(["X-One"], headers.Select(entry => entry.Key));
+	}
+
+	[Fact] // == and Equals agree: a value never set equals the default value
+	public void Equality_OperatorAndEquals_Agree()
+	{
+		Result<int> created = Result.Failure<int>();
+		Result<int> converted = Result.Failure().ToResult<int>();
+
+		Assert.True(created.Equals(converted));
+		Assert.True(created == converted);
+	}
+
+	[Fact]
+	public void ResultOfInt_JsonRoundTrip_EqualsThroughTheOperator()
+	{
+		Result<int> failure = Result.Failure<int>(HttpStatusCode.NotFound);
+
+		Result<int> back = JsonSerializer.Deserialize(JsonSerializer.Serialize(failure, ResultJsonContext.Default.ResultInt32), ResultJsonContext.Default.ResultInt32)!;
+
+		Assert.True(failure == back);
+	}
+
+	[Fact]
+	public void LazyResolved_NullProvider_Throws() =>
+		Assert.Throws<ArgumentNullException>(() => new LazyResolved<Counter>(null!));
+
+	[Fact] // a closed generic registered only as an open generic cannot be decorated: refused, not silently skipped
+	public void Decorate_ClosedTypeOfAnOpenRegistration_Throws()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton(typeof(IBox<>), typeof(Box<>));
+
+		Assert.Throws<InvalidOperationException>(() => services.XTryDecorate<IBox<int>>(inner => inner));
+	}
+
+	[Fact] // a decorator type that does not implement the service is refused when decorating
+	public void Decorate_DecoratorOfAnotherService_ThrowsWhenDecorating()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<IGreeter, Greeter>();
+
+		Assert.Throws<ArgumentException>(() => services.XTryDecorate(typeof(IGreeter), typeof(Box<int>)));
+		using ServiceProvider provider = services.BuildServiceProvider();
+		Assert.IsType<Greeter>(provider.GetRequiredService<IGreeter>());
+	}
+
+	[Fact] // a decorator type without a constructor taking the service is refused when decorating
+	public void Decorate_DecoratorWithoutAFittingConstructor_ThrowsWhenDecorating()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<IGreeter, Greeter>();
+
+		Assert.Throws<InvalidOperationException>(() => services.XTryDecorate(typeof(IGreeter), typeof(Greeter)));
+	}
+
+	[Fact] // an instance registration stays the caller's: the container does not dispose it
+	public void Decorate_InstanceRegistration_IsNotDisposedByTheContainer()
+	{
+		var instance = new DisposableGreeter();
+		var services = new ServiceCollection();
+		services.AddSingleton<IGreeter>(instance);
+		services.XTryDecorate<IGreeter, LoudGreeter>();
+
+		using (ServiceProvider provider = services.BuildServiceProvider())
+		{
+			Assert.Same(instance, Assert.IsType<LoudGreeter>(provider.GetRequiredService<IGreeter>()).Inner);
+		}
+
+		Assert.False(instance.Disposed);
+	}
+
+	[Fact] // a factory registration is wrapped, and its instance is the container's
+	public void Decorate_FactoryRegistration_IsWrappedAndDisposed()
+	{
+		var services = new ServiceCollection();
+		services.AddScoped<IGreeter>(_ => new DisposableGreeter());
+		services.XTryDecorate<IGreeter, LoudGreeter>();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		DisposableGreeter inner;
+		using (IServiceScope scope = provider.CreateScope())
+		{
+			inner = Assert.IsType<DisposableGreeter>(Assert.IsType<LoudGreeter>(scope.ServiceProvider.GetRequiredService<IGreeter>()).Inner);
+		}
+
+		Assert.True(inner.Disposed);
+	}
+
+	[Fact] // a transient original gives a new wrapped service on every resolution
+	public void Decorate_TransientRegistration_GivesANewInnerEachTime()
+	{
+		var services = new ServiceCollection();
+		services.AddTransient<IGreeter, Greeter>();
+		services.XTryDecorate<IGreeter, LoudGreeter>();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		var first = Assert.IsType<LoudGreeter>(provider.GetRequiredService<IGreeter>());
+		var second = Assert.IsType<LoudGreeter>(provider.GetRequiredService<IGreeter>());
+
+		Assert.NotSame(first.Inner, second.Inner);
+	}
+
+	[Fact] // several registrations: each is wrapped, in registration order
+	public void Decorate_SeveralRegistrations_WrapsEachInOrder()
+	{
+		var services = new ServiceCollection();
+		services.AddSingleton<IGreeter, Greeter>();
+		services.AddSingleton<IGreeter, DisposableGreeter>();
+		services.XTryDecorate<IGreeter, LoudGreeter>();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		IGreeter[] all = [.. provider.GetServices<IGreeter>()];
+
+		Assert.Equal(2, all.Length);
+		Assert.IsType<Greeter>(Assert.IsType<LoudGreeter>(all[0]).Inner);
+		Assert.IsType<DisposableGreeter>(Assert.IsType<LoudGreeter>(all[1]).Inner);
 	}
 
 	[Fact] // every character is drawn with the same probability

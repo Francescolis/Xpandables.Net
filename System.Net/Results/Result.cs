@@ -280,8 +280,12 @@ public partial class Result : IEquatable<Result>
 			&& Errors.Equals(other.Errors)
 			&& Headers.Equals(other.Headers)
 			&& Extensions.Equals(other.Extensions)
-			&& EqualityComparer<object?>.Default.Equals(Value, other.Value);
+			&& ValueEquals(other);
 	}
+
+	// The value, compared as the type declares it: Result<TValue> compares its typed Value, where a value never set is
+	// the default one. Called with a result of the same runtime type only.
+	private protected virtual bool ValueEquals(Result other) => EqualityComparer<object?>.Default.Equals(Value, other.Value);
 
 	/// <inheritdoc/>
 	public override int GetHashCode() =>
@@ -355,22 +359,10 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 	/// <summary>Determines whether the specified Result{TValue} is equal to the current Result{TValue} (IEquatable implementation).</summary>
 	/// <remarks>As <see cref="Result.Equals(Result?)"/>: the same type, and the values compared with
 	/// <see cref="EqualityComparer{T}.Default"/>.</remarks>
-	public bool Equals(Result<TValue>? other)
-	{
-		if (other is null || other.GetType() != GetType())
-		{
-			return false;
-		}
+	public bool Equals(Result<TValue>? other) => base.Equals(other);
 
-		return StatusCode == other.StatusCode
-			&& Title == other.Title
-			&& Detail == other.Detail
-			&& Location == other.Location
-			&& Errors.Equals(other.Errors)
-			&& Headers.Equals(other.Headers)
-			&& Extensions.Equals(other.Extensions)
-			&& EqualityComparer<TValue>.Default.Equals(Value, other.Value);
-	}
+	private protected override bool ValueEquals(Result other) =>
+		EqualityComparer<TValue>.Default.Equals(Value, ((Result<TValue>)other).Value);
 
 	/// <summary>Determines whether the specified object is equal to the current Result{TValue}.</summary>
 	public override bool Equals(object? obj) => Equals(obj as Result<TValue>);

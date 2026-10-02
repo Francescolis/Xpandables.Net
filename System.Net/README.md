@@ -33,7 +33,7 @@ code path, and is Native AOT and trimming safe.
 | 🎁 **Decorators** | `XTryDecorate` wraps existing service registrations, in registration order |
 | 🧭 **Ambient Context** | `CorrelationContext` with an `AsyncLocal` accessor, and `RequestScopeAccessor` for the current request scope |
 | 🔄 **State Pattern** | `State<TContext>` / `StateContext<TState>` with lock-free, compare-and-swap transitions and events |
-| 🧰 **Utilities** | MIME types, weak-reference cache, PBKDF2 text encryption, random text, culture-aware formatting, `Disposable` / `DisposableAsync` |
+| 🧰 **Utilities** | MIME types, weak-reference cache, AES-256-GCM text encryption, PBKDF2 password hashing, random text, culture-aware formatting, `Disposable` / `DisposableAsync` |
 | 🚀 **AOT Ready** | Source-generated JSON contexts and source-generated registrations, no reflection fallback |
 
 ---
@@ -123,7 +123,7 @@ order of their full names), so no reflection or assembly scanning is involved.
 
 ### Decorators
 
-`XTryDecorate` replaces every existing registration of a service with one that wraps it. Decorators apply in
+`XTryDecorate` replaces every non-keyed registration of a service with one that wraps it. Decorators apply in
 registration order (the first registered wraps the original service, the next wraps the first, and so on). The
 decorated registration keeps the lifetime of the registration it wraps. When the service is not registered, nothing
 happens. An open generic service type (`typeof(IHandler<>)`) decorates every closed registration of it.
@@ -142,8 +142,13 @@ every registered type.
 
 - Each registration is replaced by a factory registration, and the original is registered again under a key of its
   own (an object no other code holds). The container builds the wrapped service from it, with its lifetime, and
-  tracks and disposes it like any other service. The container must support keyed services (Microsoft's does); a
-  `GetKeyedServices(type, KeyedService.AnyKey)` call sees these keyed originals.
+  tracks and disposes it like any other service (an instance you registered stays yours and is not disposed). The
+  container must support keyed services (Microsoft's does); a `GetKeyedServices(type, KeyedService.AnyKey)` call sees
+  these keyed originals, and a later `Replace` or `RemoveAll` of the service type leaves them registered.
+- A decorator type is checked when decorating: it must implement the service type (`ArgumentException`) and have a
+  constructor taking it (`InvalidOperationException`). Its constructor is found once, not on each resolution.
+- Decorating a service that is not registered does nothing; decorating a closed generic service (`IHandler<Order>`)
+  served only by an open generic registration throws `InvalidOperationException`.
 - Keyed registrations of the service type are not decorated: they keep their key and their implementation.
 - With an open generic service type, the decorator must be a delegate or a closed type that fits every closed
   registration. An open generic decorator type (`typeof(LoggingHandler<>)`) throws `ArgumentException`, and an open
@@ -155,7 +160,9 @@ every registered type.
 `LazyResolved<T>` is a `Lazy<T>` built from an `IServiceProvider`, for registering `Lazy<>` as an open generic
 service. It resolves `T` with `GetRequiredService<T>()` on the first read of `Value`, once and thread-safely: resolving
 `Lazy<T>` creates nothing (`IsValueCreated` is `false`), and a missing registration of `T` throws
-`InvalidOperationException` from `Value`.
+`InvalidOperationException` from `Value`. `T` comes from the provider that resolved the `Lazy<T>`: read `Value` while
+that scope is alive, or it throws `ObjectDisposedException`. Like any `Lazy<T>`, a failed first read is cached and
+every later read throws the same exception.
 
 ```csharp
 services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
@@ -756,13 +763,17 @@ string salt = TextCryptography.GenerateSalt(32);                         // base
 
 - **Encryption.** The AES-256 key is derived from the passphrase by PBKDF2-HMAC-SHA256 (600 000 iterations) over a
   random salt, and every value gets a random nonce, so equal texts give different values. `EncryptedValue` holds the
-  `Value` (base64 of the nonce, the cipher text and the 16-byte authentication tag) and the `Salt`; the passphrase is
-  never part of it. `Decrypt` throws `CryptographicException` when the passphrase is wrong or the value or salt was
+  `Value` (base64 of the format version byte, the nonce, the cipher text and the 16-byte authentication tag) and the
+  `Salt`; the passphrase is never part of it. The format version fixes the algorithm and the iteration count, so values
+  stay decryptable. Each call derives the key (a fraction of a second): encrypt a few secrets, not every row. A text
+  with a lone surrogate throws `ArgumentException`. `Decrypt` throws `CryptographicException` when the passphrase is wrong or the value or salt was
   altered or malformed, and `ArgumentException` for a default `EncryptedValue`. The platform must support AES-GCM
   (`AesGcm.IsSupported`).
 - **Passwords** are hashed, not encrypted. `HashPassword` returns `pbkdf2-sha256$<iterations>$<salt>$<hash>` (600 000
   iterations, a random 16-byte salt, a 32-byte hash). `VerifyPassword` reads the iteration count from the stored hash
-  and compares in constant time; a value that is not such a hash throws `FormatException`.
+  (so changing the count of new hashes keeps old ones valid) and compares in constant time; a value that is not such a
+  hash (salt under 16 bytes, count above 10 000 000) throws `FormatException`. The hash must come from trusted
+  storage.
 
 ### Random text
 

@@ -623,7 +623,8 @@ bool sameValue = r1 == r2;             // true
 
 - **StatusCode**: Compared by value
 - **Title, Detail, Location**: Compared by value (null-safe)
-- **Value**: Compared with the default equality comparer
+- **Value**: Compared with the default equality comparer of `TValue` on `Result<TValue>` (a value never set is the
+  default one), of `object` on `Result`
 - **Errors, Headers, Extensions**: Same entries in any order; keys case-insensitive, values ordinal and in order
 - **Exception**: Not compared
 - **Type**: Compared: a `Result` never equals a `Result<TValue>`, through `Equals` or `==`, in either order.
@@ -652,8 +653,9 @@ options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
 ```
 
 `ElementCollection` serializes as an array of `{ "key": ..., "values": [...] }` objects. A result read back from JSON
-keeps its status code, title, detail, location, errors, headers, extensions and value; the exception is not
-serialized.
+keeps its status code, title, detail, location, errors, headers, extensions and, on `Result<TValue>`, the value (always
+set after reading: the default one when the original had none); the exception and the value of a non-generic `Result`
+are not serialized.
 
 ---
 

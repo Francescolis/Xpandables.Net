@@ -161,4 +161,7 @@ Batch 4 (System.Net, branch fix/defects-net): items 1-9 and 43 fixed. LazyResolv
 (Lazy<T> requires it). Item 8 cannot be reached through HttpHeaders (an empty header is not stored); the guard stays.
 TextCryptography: AES-256-GCM with a random nonce and salt, the passphrase not stored, Decrypt(value, key) throws
 CryptographicException for any value that does not decrypt; HashPassword/VerifyPassword (PBKDF2-HMAC-SHA256, the
-iteration count stored in the hash, constant-time comparison); AreEqual removed.
+iteration count stored in the hash, constant-time comparison); AreEqual removed. Final review: 3 Important (== and Equals disagreed
+on Result<TValue>; encryption shared the password iteration count with no format version; ARCHITECTURE.md stale) and
+13 Minor (decorator checks at decoration time, a closed type served by an open registration, strict UTF-8, early
+platform check, hash format bounds, docs, tests, BOMs), all fixed.

@@ -27,7 +27,7 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// controlled order.
 /// </summary>
 /// <remarks>Decorators registered using these extensions are applied in the order of registration: the first
-/// registered decorator wraps the original service, the second wraps the first decorator, and so on. Every existing
+/// registered decorator wraps the original service, the second wraps the first decorator, and so on. Every non-keyed
 /// registration of the service type is replaced by a factory registration with the same lifetime as the registration
 /// it wraps; when the service type is not registered, nothing happens. The original registration is kept under a key
 /// of its own, so the container builds, tracks and disposes the wrapped service; the container must support keyed
@@ -111,7 +111,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			typeof(TService),
-			(provider, inner) => decorator((TService)inner, provider));
+			_ => (provider, inner) => decorator((TService)inner, provider));
 	}
 
 	/// <summary>
@@ -156,7 +156,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			serviceType,
-			(provider, inner) => decorator(inner, provider));
+			_ => (provider, inner) => decorator(inner, provider));
 	}
 
 	/// <summary>
@@ -196,7 +196,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			typeof(TService),
-			(_, inner) => decorator((TService)inner));
+			_ => (_, inner) => decorator((TService)inner));
 	}
 
 	/// <summary>
@@ -241,7 +241,7 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 			serviceType,
-			(_, inner) => decorator(inner));
+			_ => (_, inner) => decorator(inner));
 	}
 
 	/// <summary>
@@ -296,19 +296,38 @@ public static class IServiceDecoratorExtensions
 
 		return services.DecorateDescriptors(
 				serviceType,
-				(provider, inner) => ActivatorUtilities.CreateInstance(provider, decoratorType, inner));
+				registeredType =>
+				{
+					if (!registeredType.IsAssignableFrom(decoratorType))
+					{
+						throw new ArgumentException(
+							$"The decorator type '{decoratorType.Name}' does not implement '{registeredType.Name}'.",
+							nameof(decoratorType));
+					}
+
+					// The constructor is found once, here (it throws when none takes the service), not on each resolution.
+					ObjectFactory factory = ActivatorUtilities.CreateFactory(decoratorType, [registeredType]);
+					return (provider, inner) => factory(provider, [inner]);
+				});
 	}
 
 	// Every non-keyed registration of the service type is replaced by a factory registration with its lifetime, and the
 	// original is registered again under a key of its own: the container builds, tracks and disposes the wrapped
 	// service, whatever the original is (an instance, a factory or a type).
+	// decorateFor builds the decoration of one registered service type; every one is built (and may throw) before the
+	// collection changes, so a refused decoration leaves it as it was.
 	internal static IServiceCollection DecorateDescriptors(
 		this IServiceCollection services,
 		Type serviceType,
-		Func<IServiceProvider, object, object> decorate)
+		Func<Type, Func<IServiceProvider, object, object>> decorateFor)
 	{
-		foreach (ServiceDescriptor descriptor in services.GetServiceDescriptors(serviceType))
+		ServiceDescriptor[] descriptors = services.GetServiceDescriptors(serviceType);
+		Func<IServiceProvider, object, object>[] decorations = [.. descriptors.Select(descriptor => decorateFor(descriptor.ServiceType))];
+
+		for (int i = 0; i < descriptors.Length; i++)
 		{
+			ServiceDescriptor descriptor = descriptors[i];
+			Func<IServiceProvider, object, object> decorate = decorations[i];
 			object key = new();
 			Type type = descriptor.ServiceType;
 
@@ -335,7 +354,15 @@ public static class IServiceDecoratorExtensions
 				&& service.ServiceType.GetGenericTypeDefinition() == serviceType)]
 			: [.. services.Where(service => !service.IsKeyedService && service.ServiceType == serviceType)];
 
-		if (descriptors.FirstOrDefault(static descriptor => descriptor.ServiceType.IsGenericTypeDefinition) is { } open)
+		// A closed generic service registered only as an open generic (IBox<int> from IBox<>) is served by that open
+		// registration, which cannot be decorated either: refused, not silently left undecorated.
+		ServiceDescriptor? open = descriptors.FirstOrDefault(static descriptor => descriptor.ServiceType.IsGenericTypeDefinition)
+			?? (descriptors.Length == 0 && serviceType.IsConstructedGenericType
+				? services.FirstOrDefault(service =>
+					!service.IsKeyedService && service.ServiceType == serviceType.GetGenericTypeDefinition())
+				: null);
+
+		if (open is not null)
 		{
 			throw new InvalidOperationException(
 				$"The open generic registration of '{open.ServiceType.Name}' cannot be decorated: a decorator is a factory " +
