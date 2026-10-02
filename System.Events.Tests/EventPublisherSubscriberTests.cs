@@ -299,6 +299,7 @@ public sealed class EventPublisherSubscriberTests
     private sealed record EventA(string Value) : EventBase;
     private sealed record EventB(string Value) : EventBase;
 
+#pragma warning disable XEC001 // private test doubles, registered by hand: the generated registration cannot name them
     private sealed class ListConsumer(List<string> captured) : IEventConsumer<TestEvent>
     {
         public Task ConsumeAsync(TestEvent @event, CancellationToken cancellationToken = default)
@@ -325,4 +326,5 @@ public sealed class EventPublisherSubscriberTests
             return Task.CompletedTask;
         }
     }
+#pragma warning restore XEC001
 }

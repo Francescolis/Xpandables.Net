@@ -102,7 +102,7 @@ public sealed class SqlServerEventsFixture : EventsFixture
 
 	protected override IEventTableScriptProvider Scripts { get; } = new SqlServerEventTableScripts();
 
-	protected override IContainer CreateContainer() => new MsSqlBuilder().WithImage("mcr.microsoft.com/mssql/server:2022-latest").Build();
+	protected override IContainer CreateContainer() => new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
 
 	protected override string GetConnectionString(IContainer container) => ((MsSqlContainer)container).GetConnectionString();
 
@@ -115,7 +115,7 @@ public sealed class PostgreSqlEventsFixture : EventsFixture
 
 	protected override IEventTableScriptProvider Scripts { get; } = new PostgreSqlEventTableScripts();
 
-	protected override IContainer CreateContainer() => new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+	protected override IContainer CreateContainer() => new PostgreSqlBuilder("postgres:16-alpine").Build();
 
 	protected override string GetConnectionString(IContainer container) => ((PostgreSqlContainer)container).GetConnectionString();
 

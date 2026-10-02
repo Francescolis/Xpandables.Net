@@ -131,7 +131,7 @@ public sealed class PostgreSqlFixture : DatabaseFixture
 
 	protected override DbProviderFactory Factory => NpgsqlFactory.Instance;
 
-	protected override IContainer CreateContainer() => new PostgreSqlBuilder().WithImage("postgres:16-alpine").Build();
+	protected override IContainer CreateContainer() => new PostgreSqlBuilder("postgres:16-alpine").Build();
 
 	protected override string ConnectionString(IContainer container) => ((PostgreSqlContainer)container).GetConnectionString();
 }
@@ -150,7 +150,7 @@ public sealed class MySqlFixture : DatabaseFixture
 
 	protected override DbProviderFactory Factory => MySqlConnectorFactory.Instance;
 
-	protected override IContainer CreateContainer() => new MySqlBuilder().WithImage("mysql:8.4").Build();
+	protected override IContainer CreateContainer() => new MySqlBuilder("mysql:8.4").Build();
 
 	protected override string ConnectionString(IContainer container) => ((MySqlContainer)container).GetConnectionString();
 }
@@ -173,7 +173,7 @@ public sealed class OracleFixture : DatabaseFixture
 
 	protected override DbProviderFactory Factory => OracleClientFactory.Instance;
 
-	protected override IContainer CreateContainer() => new OracleBuilder().WithImage("gvenzl/oracle-free:23-slim-faststart").Build();
+	protected override IContainer CreateContainer() => new OracleBuilder("gvenzl/oracle-free:23-slim-faststart").Build();
 
 	protected override string ConnectionString(IContainer container) => ((OracleContainer)container).GetConnectionString();
 }
@@ -192,7 +192,7 @@ public sealed class SqlServerFixture : DatabaseFixture
 
 	protected override DbProviderFactory Factory => SqlClientFactory.Instance;
 
-	protected override IContainer CreateContainer() => new MsSqlBuilder().WithImage("mcr.microsoft.com/mssql/server:2022-latest").Build();
+	protected override IContainer CreateContainer() => new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
 
 	protected override string ConnectionString(IContainer container) => ((MsSqlContainer)container).GetConnectionString();
 }

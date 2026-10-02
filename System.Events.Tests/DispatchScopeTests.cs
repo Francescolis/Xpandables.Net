@@ -42,6 +42,7 @@ public sealed class DispatchScopeTests
 		Assert.Equal(0, scopes.Created);
 	}
 
+#pragma warning disable XEC001 // private test doubles, registered by hand: the generated registration cannot name them
 	private sealed class Recording<TEvent>(ConcurrentQueue<IEvent> consumed) : IEventConsumer<TEvent>
 		where TEvent : class, IEvent
 	{
@@ -51,6 +52,7 @@ public sealed class DispatchScopeTests
 			return Task.CompletedTask;
 		}
 	}
+#pragma warning restore XEC001
 
 	private sealed class CountingScopeFactory(IServiceScopeFactory inner) : IServiceScopeFactory
 	{

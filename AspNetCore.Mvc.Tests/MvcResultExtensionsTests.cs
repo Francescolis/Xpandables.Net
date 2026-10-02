@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace AspNetCore.Mvc.Tests;
 
@@ -212,7 +213,7 @@ public sealed class MvcResultExtensionsTests
 
 		Result result = modelState.ToResult();
 
-		Assert.True(result.Errors.TryGetEntry(ValidationResultExtensions.ObjectLevelKey, out ElementEntry entry));
+		Assert.True(result.Errors.TryGetEntry(ValidationResultExtensions.ObjectLevelKey, out ElementEntry? entry));
 		Assert.Equal("Start must precede End.", entry.Values.ToString());
 	}
 
@@ -224,7 +225,7 @@ public sealed class MvcResultExtensionsTests
 
 		Result result = modelState.ToResult();
 
-		Assert.True(result.Errors.TryGetEntry("Quantity", out ElementEntry entry));
+		Assert.True(result.Errors.TryGetEntry("Quantity", out ElementEntry? entry));
 		Assert.Equal("The input was not valid.", entry.Values.ToString());
 	}
 
@@ -236,7 +237,7 @@ public sealed class MvcResultExtensionsTests
 
 		Result result = modelState.ToResult();
 
-		Assert.True(result.Errors.TryGetEntry("Name", out ElementEntry entry));
+		Assert.True(result.Errors.TryGetEntry("Name", out ElementEntry? entry));
 		Assert.Equal("The input was not valid.", entry.Values.ToString());
 	}
 
@@ -249,9 +250,9 @@ public sealed class MvcResultExtensionsTests
 
 		Result result = modelState.ToResult();
 
-		Assert.True(result.Errors.TryGetEntry(ValidationResultExtensions.ObjectLevelKey, out ElementEntry entry));
+		Assert.True(result.Errors.TryGetEntry(ValidationResultExtensions.ObjectLevelKey, out ElementEntry? entry));
 		// In the model state's enumeration order (a prefix tree: the model level comes first), not insertion order.
-		Assert.Equal(["Start must precede End.", "The JSON value could not be converted."], entry.Values.ToArray());
+		Assert.Equal(new StringValues(["Start must precede End.", "The JSON value could not be converted."]), entry.Values);
 	}
 
 	[Fact] // review focus 3
@@ -263,8 +264,8 @@ public sealed class MvcResultExtensionsTests
 
 		Result result = modelState.ToResult();
 
-		Assert.True(result.Errors.TryGetEntry("Name", out ElementEntry entry));
-		Assert.Equal(["Name is required.", "The input was not valid."], entry.Values.ToArray());
+		Assert.True(result.Errors.TryGetEntry("Name", out ElementEntry? entry));
+		Assert.Equal(new StringValues(["Name is required.", "The input was not valid."]), entry.Values);
 	}
 
 	[Fact] // review: the object-level key went back as "$", which a view's model-level summary does not show

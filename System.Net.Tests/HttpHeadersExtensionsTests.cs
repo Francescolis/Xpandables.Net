@@ -1,4 +1,6 @@
-using System.Collections;
+﻿using System.Collections;
+
+using Microsoft.Extensions.Primitives;
 
 namespace System.Net.Tests;
 
@@ -13,7 +15,7 @@ public sealed class HttpHeadersExtensionsTests
 
 		ElementCollection headers = response.Headers.ToElementCollection();
 
-		Assert.Equal(["no-store,no-cache"], headers.GetStringValues("Cache-Control").ToArray());
-		Assert.Equal(["a", "b"], headers.GetStringValues("X-Multi").ToArray());
+		Assert.Equal(new StringValues("no-store,no-cache"), headers.GetStringValues("Cache-Control"));
+		Assert.Equal(new StringValues(["a", "b"]), headers.GetStringValues("X-Multi"));
 	}
 }

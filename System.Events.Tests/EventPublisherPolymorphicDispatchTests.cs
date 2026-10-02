@@ -1,4 +1,4 @@
-/*******************************************************************************
+﻿/*******************************************************************************
  * Copyright (C) 2025-2026 Kamersoft
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -134,6 +134,7 @@ public sealed class EventPublisherPolymorphicDispatchTests
         Assert.Equal(0, count);
     }
 
+#pragma warning disable XEC001 // private test doubles, registered by hand: the generated registration cannot name them
     private sealed class CountingConsumer : IEventConsumer<BaseEvent>
     {
         public int Count { get; private set; }
@@ -144,6 +145,7 @@ public sealed class EventPublisherPolymorphicDispatchTests
             return Task.CompletedTask;
         }
     }
+#pragma warning restore XEC001
 
     private sealed class NoWrapperRegistry : IEventConsumerRegistry
     {

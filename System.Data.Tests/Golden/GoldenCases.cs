@@ -19,6 +19,10 @@ internal static class GoldenCases
 	private static readonly string[] EmptyAndX = ["", "x"];
 	private static readonly DateTime Day = new(2024, 1, 1);
 
+	private static readonly OrderKey Key = new(9);
+	private static readonly OrderKey[] Keys = [new(1), new(2)];
+	private static readonly ValueOrder ValueRow = new() { Id = new OrderKey(9), Parent = new OrderKey(1), Name = "v" };
+
 	internal static string Shout(string value) => value.ToUpperInvariant();
 
 	private static readonly GoldenOrder Order = new()
@@ -271,10 +275,6 @@ internal static class GoldenCases
 		new("value.insert", b => b.BuildInsert(ValueRow)),
 		new("value.update.bykey", b => b.BuildUpdateByKey(ValueRow)),
 	];
-
-	private static readonly OrderKey Key = new(9);
-	private static readonly OrderKey[] Keys = [new(1), new(2)];
-	private static readonly ValueOrder ValueRow = new() { Id = new OrderKey(9), Parent = new OrderKey(1), Name = "v" };
 
 	private static DataSqlBuilderOptions TableTypes()
 	{

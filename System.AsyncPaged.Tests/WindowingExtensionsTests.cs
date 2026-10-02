@@ -105,8 +105,10 @@ public sealed class WindowingExtensionsTests
 		// NullReferenceException. Comparer<string>.Default orders null first.
 		IAsyncPagedEnumerable<string?> source = Paged<string?>("b", null, "a");
 
+#pragma warning disable CS8621, CS8631 // a null value on purpose: string? is not IComparable<string?> to the compiler
 		Assert.Equal([null, null], await source.WindowedMin(2, s => s).ToListAsync());
 		Assert.Equal(["b", "a"], await source.WindowedMax(2, s => s).ToListAsync());
+#pragma warning restore CS8621, CS8631
 	}
 
 	[Fact]

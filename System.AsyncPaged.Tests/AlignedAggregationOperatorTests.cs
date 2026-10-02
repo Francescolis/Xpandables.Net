@@ -30,9 +30,9 @@ public sealed class AlignedAggregationOperatorTests
 		IAsyncPagedEnumerable<string?> source = Paged<string?>("a", null);
 
 		ArgumentNullException withSeed = await Assert.ThrowsAsync<ArgumentNullException>(
-			async () => await source.AggregateBy(s => s, 0, (count, s) => count + 1).ToListAsync());
+			async () => await source.AggregateBy(s => s!, 0, (count, s) => count + 1).ToListAsync());
 		ArgumentNullException withSeedSelector = await Assert.ThrowsAsync<ArgumentNullException>(
-			async () => await source.AggregateBy(s => s, key => 0, (count, s) => count + 1).ToListAsync());
+			async () => await source.AggregateBy(s => s!, key => 0, (count, s) => count + 1).ToListAsync());
 
 		Assert.Equal("key", withSeed.ParamName);
 		Assert.Equal("key", withSeedSelector.ParamName);
