@@ -27,7 +27,10 @@ Roadmap step 5: the review of Xpandables.EntityFramework (System.EntityFramework
 `StampEntities()` walks `ChangeTracker.Entries<IEntity>()` once. It reads the clock once per save (`DateTime.UtcNow`) and handles each entry by state:
 - **Added:** sets `CreatedOn`.
 - **Modified:** sets `UpdatedOn`.
-- **Deleted:** sets the entry's state to `Modified` and `DeletedOn` to now. The row is updated, not deleted.
+- **Deleted:** when the type maps a `DeletedOn` property, sets the entry back to `Unchanged`, sets `DeletedOn` to now
+  and marks only that property modified. The row is updated, not deleted, and removing an untracked stub
+  (`Remove(new Order { KeyId = 1 })`) does not blank its other columns; a concurrency token is still checked. A type
+  without a mapped `DeletedOn` is deleted as before.
 
 **The old approach failed in four ways:**
 - An entity attached with `Update()` or `Remove()` without being tracked first fired `Tracked` with its final state. `StateChanged` never fired for it, so it got no stamp.
@@ -46,7 +49,10 @@ Roadmap step 5: the review of Xpandables.EntityFramework (System.EntityFramework
 
   The README documents both outcomes.
 
-**Cascades.** An `IEntity` dependent that EF Core marks `Deleted` through a cascade is soft-deleted too. A dependent that is not an `IEntity` is deleted, and its principal is kept. The README documents both.
+**Cascades.** `DataContext` sets `ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges`. A cascade applied
+when `Remove()` is called (EF Core's default) would already have nulled the foreign keys of the dependents of an entity
+that soft delete keeps. Soft delete therefore affects the removed entity only: its dependents are untouched, foreign
+keys included. A principal that is not soft-deletable still cascades, at save time. The README documents both.
 
 **Public surface:** `SoftDeleteQueryFilter.Name` is a public constant on a new public static class `SoftDeleteQueryFilter`.
 
@@ -103,7 +109,7 @@ Whatever the path, a repository that implements `IDataContextReceiver<TContext>`
     - queries hide it;
     - `IgnoreQueryFilters()` shows it;
     - the named overload shows it;
-    - an `IEntity` cascade dependent is soft-deleted.
+    - the dependents of a soft-deleted entity keep their foreign key.
   - **Pooling:** a pooled context still stamps on its second lease.
   - **Saving:**
     - without a transaction;
