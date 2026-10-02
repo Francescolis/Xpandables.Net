@@ -68,7 +68,12 @@ public sealed class RestHeaderComposer : IRestRequestComposer
                 _ = headerValue.Append(entry.Key).Append(',').Append(entry.Values.ToString());
             }
 
-            _ = context.Message.Headers.Remove(modelName);
+            // Remove throws for a name of the body's scope; such a name is refused by the add, without throwing.
+            if (context.Message.Headers.NonValidated.Contains(modelName))
+            {
+                _ = context.Message.Headers.Remove(modelName);
+            }
+
             _ = context.Message.Headers.TryAddWithoutValidation(modelName, headerValue.ToString());
         }
         else

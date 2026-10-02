@@ -60,13 +60,19 @@ public sealed class RestResponseFactory : IRestResponseFactory
 			throw new RestConfigurationException($"{nameof(CreateResponseAsync)}: No composer found for the provided context.");
 		}
 
+		// Interceptors are registered as transient and may hold per-caller state: resolved for this response from the
+		// caller's services, never captured once in this singleton. Resolved before composing, so a container failure
+		// leaves no composed response behind.
+		IRestResponseInterceptor[] interceptors = RestOrdering.ResolveSorted<IRestResponseInterceptor>(
+			services, static interceptor => interceptor.Order);
+
 		try
 		{
 			RestResponse response = await composer
 				.ComposeAsync(context, cancellationToken)
 				.ConfigureAwait(false);
 
-			return await ExecuteResponseInterceptorsAsync(context, services, response, cancellationToken)
+			return await ExecuteResponseInterceptorsAsync(context, interceptors, response, cancellationToken)
 				.ConfigureAwait(false);
 		}
 		catch (Exception exception)
@@ -84,15 +90,11 @@ public sealed class RestResponseFactory : IRestResponseFactory
 
 	private static async ValueTask<RestResponse> ExecuteResponseInterceptorsAsync(
 		RestResponseContext context,
-		IServiceProvider services,
+		IRestResponseInterceptor[] interceptors,
 		RestResponse response,
 		CancellationToken cancellationToken)
 	{
 		RestResponse currentResponse = response;
-		// Interceptors are registered as transient and may hold per-caller state: resolved for this
-		// response from the caller's services, never captured once in this singleton.
-		IRestResponseInterceptor[] interceptors = RestOrdering.ResolveSorted<IRestResponseInterceptor>(
-			services, static interceptor => interceptor.Order);
 
 		foreach (IRestResponseInterceptor interceptor in interceptors)
 		{

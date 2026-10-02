@@ -164,7 +164,8 @@ public sealed partial class RestClientCorrectnessTests
 
 		Assert.Equal(HttpStatusCode.RequestTimeout, response.Result.StatusCode);
 		TimeoutException timeout = Assert.IsType<TimeoutException>(response.Result.Exception);
-		Assert.Contains("00:00:00.1", timeout.Message, StringComparison.Ordinal);
+		Assert.Contains("HttpClient.Timeout", timeout.Message, StringComparison.Ordinal);
+		Assert.IsType<TaskCanceledException>(timeout.InnerException);
 	}
 
 	[Theory]
@@ -383,6 +384,44 @@ public sealed partial class RestClientCorrectnessTests
 
 		Assert.Contains("AddXJsonSerializerContext", exception.Message, StringComparison.Ordinal);
 		Assert.Equal(0, sent);
+	}
+
+	[Fact] // another construction failure keeps its own message, without the JSON context hint
+	public async Task InterceptorThatCannotBeBuilt_ThrowsAConfigurationExceptionWithItsOwnMessage()
+	{
+		await using ServiceProvider provider = BuildProvider(
+			new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)),
+			configureServices: services => services.AddTransient<IRestRequestInterceptor, UnbuildableInterceptor>());
+
+		RestConfigurationException exception = await Assert.ThrowsAsync<RestConfigurationException>(
+			() => SendAsync(provider, new GetItemRequest()));
+
+		Assert.Contains("cannot be built here", exception.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("AddXJsonSerializerContext", exception.Message, StringComparison.Ordinal);
+	}
+
+	[Fact] // a client used after its scope ended is not a configuration error
+	public async Task ClientUsedAfterItsScopeEnded_IsNotReportedAsAConfigurationError()
+	{
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
+		AsyncServiceScope scope = provider.CreateAsyncScope();
+		IRestClient client = scope.ServiceProvider.GetRequiredService<IRestClient>();
+		await scope.DisposeAsync();
+
+		Exception? thrown = await Record.ExceptionAsync(async () =>
+		{
+			using RestResponse response = await client.SendAsync(new GetItemRequest());
+			Assert.IsType<ObjectDisposedException>(response.Result.Exception);
+		});
+
+		Assert.False(thrown is RestConfigurationException, thrown?.Message);
+	}
+
+	private sealed class UnbuildableInterceptor : IRestRequestInterceptor
+	{
+		public UnbuildableInterceptor() => throw new InvalidOperationException("The interceptor cannot be built here.");
+
+		public ValueTask InterceptAsync(RestRequestContext context, CancellationToken cancellationToken = default) => ValueTask.CompletedTask;
 	}
 
 	[Fact] // two bodies cannot both be sent: the string body replaced the patch without a word

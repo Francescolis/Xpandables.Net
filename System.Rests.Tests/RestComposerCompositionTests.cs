@@ -147,6 +147,24 @@ public sealed class RestComposerCompositionTests
         Assert.Equal(["Authorization,token"], context.Message.Headers.GetValues("X-Model"));
     }
 
+    [Fact] // a model name of the body's scope is refused by the request's headers without throwing, as before
+    public async Task HeaderModel_WithAContentScopedName_DoesNotThrow()
+    {
+        var request = new ContentScopedModelHeaderRequest();
+        RestRequestContext context = Context(request, "/resource", RestSettings.Location.Header);
+
+        await new RestHeaderComposer().ComposeAsync(context);
+
+        Assert.False(context.Message.Headers.NonValidated.Contains("Content-Language"));
+    }
+
+    private sealed class ContentScopedModelHeaderRequest : IRestHeader
+    {
+        public IReadOnlyCollection<ElementEntry> GetHeaders() => new ElementCollection { { "a", "1" } };
+
+        public string? GetHeaderModelName() => "Content-Language";
+    }
+
     [Fact]
     public async Task Headers_MultipleValues_AreAllEmitted()
     {

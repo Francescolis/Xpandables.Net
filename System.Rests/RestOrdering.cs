@@ -23,7 +23,8 @@ namespace System.Rests;
 internal static class RestOrdering
 {
 	/// <summary>Resolves every registered <typeparamref name="T"/>. A service the container cannot build (the JSON
-	/// serializer context a composer needs, for example) is a configuration error, reported before anything is sent.</summary>
+	/// serializer context a composer needs, an interceptor's missing dependency) is a configuration error, reported
+	/// before anything is sent; a provider already disposed is not.</summary>
 	internal static T[] Resolve<T>(IServiceProvider services)
 		where T : notnull
 	{
@@ -31,19 +32,34 @@ internal static class RestOrdering
 		{
 			return [.. services.GetServices<T>()];
 		}
-		catch (InvalidOperationException exception)
+		catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
 		{
-			throw new RestConfigurationException(
-				$"The {typeof(T).Name} services could not be built: {exception.Message} The built-in composers need the " +
-				"JSON serializer context: register it with AddXJsonSerializerContext().",
-				exception);
+			throw NotBuilt<T>(services, exception);
 		}
 	}
 
 	/// <summary>Resolves every registered <typeparamref name="T"/> (see <see cref="Resolve{T}"/>) in ascending order.</summary>
 	internal static T[] ResolveSorted<T>(IServiceProvider services, Func<T, int> order)
-		where T : notnull =>
-		Sort(Resolve<T>(services), order);
+		where T : notnull
+	{
+		try
+		{
+			return Sort(services.GetServices<T>(), order);
+		}
+		catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
+		{
+			throw NotBuilt<T>(services, exception);
+		}
+	}
+
+	// The JSON context hint only when it is the missing piece; otherwise the container's message says what is wrong.
+	private static RestConfigurationException NotBuilt<T>(IServiceProvider services, InvalidOperationException exception) =>
+		new(
+			services.GetService<IJsonSerializerContext>() is null
+				? $"The {typeof(T).Name} services could not be built: {exception.Message} The built-in composers need the " +
+					"JSON serializer context: register it with AddXJsonSerializerContext()."
+				: $"The {typeof(T).Name} services could not be built: {exception.Message}",
+			exception);
 
 	/// <summary>A stable insertion sort into a new array (never the container's): the lists hold a handful of items,
 	/// and LINQ's OrderBy would allocate an ordered enumerable, keys and a map on every send.</summary>

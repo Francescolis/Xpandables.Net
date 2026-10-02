@@ -45,8 +45,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 	/// </remarks>
 	/// <exception cref="ArgumentException">The context carries no <see cref="RestRequestContext.Services"/>.</exception>
 	/// <exception cref="RestConfigurationException">The request's <see cref="RestAttribute.Location"/> or
-	/// <see cref="RestAttribute.BodyFormat"/> disagrees with the interfaces it implements, its path is not a valid URI, or
-	/// it has parts to send that no registered composer handles.</exception>
+	/// <see cref="RestAttribute.BodyFormat"/> disagrees with the interfaces it implements, it implements several body
+	/// interfaces, its path is not a valid URI, it has parts to send that no registered composer handles, or a composer or
+	/// interceptor cannot be built by the container (no JSON serializer context, for example).</exception>
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
 		Justification = "The message is returned to the caller inside the RestRequest, which disposes it; it is disposed here on every failure path.")]
 	public async ValueTask<RestRequest> CreateRequestAsync(

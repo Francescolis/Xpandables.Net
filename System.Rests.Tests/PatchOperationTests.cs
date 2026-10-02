@@ -30,6 +30,23 @@ public sealed class PatchOperationTests
         Assert.Equal(("replace", "/name", null, (object?)"Jane"), (op.Op, op.Path, op.From, op.Value));
     }
 
+    [Fact] // read back through the generated metadata: the constructor takes op and path, the initializers the rest
+    public void JsonRoundTrip_KeepsFromAndValue()
+    {
+        Collection<PatchOperation> operations =
+        [
+            (PatchOperation)RestSettings.Patch.Move("/source", "/dest"),
+            (PatchOperation)RestSettings.Patch.Replace("/name", "Jane"),
+        ];
+
+        string json = JsonSerializer.Serialize(operations, PatchOperationJsonContext.Default.CollectionPatchOperation);
+        Collection<PatchOperation> read = JsonSerializer.Deserialize(json, PatchOperationJsonContext.Default.CollectionPatchOperation)!;
+
+        Assert.Equal(("move", "/dest", "/source"), (read[0].Op, read[0].Path, read[0].From));
+        Assert.Equal(("replace", "/name"), (read[1].Op, read[1].Path));
+        Assert.Equal("Jane", Assert.IsType<JsonElement>(read[1].Value).GetString());
+    }
+
     [Fact]
     public void Patch_Move_SetsTheSource()
     {

@@ -357,7 +357,8 @@ RestResponse nonGeneric = typed.ToRestResponse();
 A conversion (`ToRestResponse`, `ToRestResponse<T>`, `ToRestResponseValidated<T>`, or the implicit conversions between
 `RestResponse` and `RestResponse<T>`) hands over what the response owns — its result value and, for a streaming or
 binary response, the HTTP response behind it — to the converted response, keeping headers and extensions. Dispose the
-converted response; the original then releases nothing.
+converted response. A value that `ToRestResponse<T>` does not carry over (it is not a `T`; the converted result holds
+`default`) stays with the original, which disposes it when disposed.
 
 The response composer is chosen by the response and the request:
 
@@ -502,8 +503,11 @@ builder.Services
 
 `RestAuthorizationHandler` is an `HttpClientHandler`, used as the primary handler. It is created and pooled by
 `IHttpClientFactory`, outside the caller's scope. `ApplySecurityAsync` is called for every secured request without
-credentials, and again for each retry attempt; a request that carries its own (an `IRestBasicAuthentication` request
-under `[RestPost]`, a builder request with `RequiresAuthentication(...)`) is not passed to it. Without a handler, a
+credentials, and again for each retry attempt (the message of a retried attempt carries what the previous attempt set);
+a request that carries its own (an `IRestBasicAuthentication` request under `[RestPost]`, a builder request with
+`RequiresAuthentication(...)`) is not passed to it. Credentials are a header with a parameter (`scheme parameter`): a
+header holding a single token (`Authorization: <api-key>`) reads as a scheme without a parameter, so it is still passed
+to the handler. Without a handler, a
 secured request without credentials is sent with the bare scheme (`Authorization: Bearer`); set `IsSecured = false` on
 endpoints that need no authorization.
 

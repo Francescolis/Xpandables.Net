@@ -143,3 +143,9 @@ hashing API; removals of item 45 (AsyncPaged aliases, keeping the explicit inter
 Batch 1 (Data + Handlers, branch fix/defects-data-handlers): items 21-24 fixed. Final review: 1 Important (a custom
 resolver returning a delegate of another shape crashed in the covariance check) and 6 Minor, all fixed; on the
 reviewer's note the repository also refuses a limited query before reaching a custom IDataSqlBuilder.
+
+Batch 2 (Rests, branch fix/defects-rests): items 29-34 and 44 fixed. Final review: 3 Important (the configuration
+wrapper misreported a disposed provider and unrelated construction failures with the JSON context hint; the widened
+timeout catch named the wrong duration for a ConnectTimeout; the model-header Remove could throw for a content-scoped
+name) and 5 Minor (README ownership, response interceptors resolved after composing, per-send allocations, JSON
+round-trip test, doc gaps), all fixed.

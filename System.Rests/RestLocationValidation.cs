@@ -70,16 +70,18 @@ internal static class RestLocationValidation
 		RequireInterface(request is IRestCookie, location, Location.Cookie, nameof(IRestCookie), request);
 		RequireInterface(request is IRestBasicAuthentication, location, Location.BasicAuth, nameof(IRestBasicAuthentication), request);
 
-		string[] bodyInterfaces = BodyInterfaces(request);
-		if (bodyInterfaces.Length == 0)
+		int bodyInterfaces = (request is IRestString ? 1 : 0) + (request is IRestPatch ? 1 : 0)
+			+ (request is IRestByteArray ? 1 : 0) + (request is IRestMultipart ? 1 : 0)
+			+ (request is IRestStream ? 1 : 0) + (request is IRestFormUrlEncoded ? 1 : 0);
+		if (bodyInterfaces == 0)
 		{
 			return;
 		}
 
-		if (bodyInterfaces.Length > 1)
+		if (bodyInterfaces > 1)
 		{
 			throw new RestConfigurationException(
-				$"The request '{request.GetType().Name}' implements several body interfaces ({string.Join(", ", bodyInterfaces)}), " +
+				$"The request '{request.GetType().Name}' implements several body interfaces ({string.Join(", ", BodyInterfaces(request))}), " +
 				"but a request has one body; only one of them would be sent.");
 		}
 
@@ -109,6 +111,7 @@ internal static class RestLocationValidation
 		}
 	}
 
+	// Built only for the error message.
 	private static string[] BodyInterfaces(IRestRequest request) =>
 	[
 		.. request is IRestString ? [nameof(IRestString)] : Array.Empty<string>(),

@@ -232,16 +232,25 @@ public partial class RestClient(
 			when (!cancellationToken.IsCancellationRequested
 				&& (timeoutCts is { IsCancellationRequested: true } || exception.InnerException is TimeoutException))
 		{
-			// A timeout of the whole send, not the caller's cancellation: RestClientOptions.Timeout, or HttpClient.Timeout
-			// (HttpClient throws a TaskCanceledException wrapping a TimeoutException when it fires first).
-			TimeSpan elapsed = timeoutCts is { IsCancellationRequested: true } ? _options.Timeout : httpClient.Timeout;
-			LogRequestTimeout(_logger, request.Name, elapsed);
+			// A timeout of the whole send, not the caller's cancellation: RestClientOptions.Timeout, or a timeout of the HTTP
+			// stack (HttpClient.Timeout, a handler's ConnectTimeout), which throws a cancellation wrapping a TimeoutException
+			// (its message names it).
+			TimeoutException timeout;
+			if (timeoutCts is { IsCancellationRequested: true })
+			{
+				LogRequestTimeout(_logger, request.Name, _options.Timeout);
+				timeout = new TimeoutException($"Request timed out after {_options.Timeout}.");
+			}
+			else
+			{
+				LogRequestTimedOut(_logger, exception, request.Name);
+				timeout = new TimeoutException(exception.Message, exception);
+			}
 
 			return new RestResponse
 			{
 				Version = httpClient.DefaultRequestVersion,
-				Result = Result.Failure(HttpStatusCode.RequestTimeout)
-					.WithException(new TimeoutException($"Request timed out after {elapsed}.")),
+				Result = Result.Failure(HttpStatusCode.RequestTimeout).WithException(timeout),
 			};
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -354,6 +363,9 @@ public partial class RestClient(
 
 	[LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Request {RequestName} timed out after {Timeout}")]
 	private static partial void LogRequestTimeout(ILogger logger, string requestName, TimeSpan timeout);
+
+	[LoggerMessage(EventId = 9, Level = LogLevel.Warning, Message = "Request {RequestName} timed out in the HTTP stack")]
+	private static partial void LogRequestTimedOut(ILogger logger, Exception exception, string requestName);
 
 	[LoggerMessage(EventId = 8, Level = LogLevel.Debug, Message = "Request {RequestName} was aborted by a request interceptor")]
 	private static partial void LogRequestAborted(ILogger logger, string requestName);
