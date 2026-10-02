@@ -29,7 +29,7 @@ each on its own branch with TDD and one final review.
 | 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8 | Done on `review/deferred-minors-generators` |
 | 3 | System.Net: N1–N7b, N9b/c, N16b, N17, N18, N20, NR1–NR4, NR6a | Done on `review/deferred-minors-net` |
 | 4 | System.Handlers: H6, H7, HR1, HR3 | Done on `review/deferred-minors-handlers` |
-| 5 | System.Events: E1-2, E1-4, E1-5, E2b-4, and the batch-4 review's M8 (`AddXEventConsumer` with a factory) | Open |
+| 5 | System.Events: E1-2, E1-4, E1-5, E2b-4, and the batch-4 review's M8 (`AddXEventConsumer` with a factory) | Done on `review/deferred-minors-events` |
 
 Batch 1 notes:
 
@@ -78,6 +78,15 @@ Batch 4 notes:
 - Final review (1 Important, 8 Minor): the Important was the H6 remarks pasted onto an exception-handler registration;
   fixed with the docs, the generated method's summary, MIGRATION and the test. M8 (the factory overload of
   `AddXEventConsumer` still adds a second descriptor) belongs to System.Events: added to batch 5.
+
+Batch 5 notes:
+
+- E2b-4: SqlClient sets no `SqlState`; its `SqlException` writes the server's error number into
+  `Data["HelpLink.EvtID"]` (with `Data["HelpLink.EvtSrc"]` = `"MSSQLServer"`, checked in SqlClient's source), read without
+  any reference to SqlClient or reflection. Besides 3960 (the owner's decision), 2601 and 2627 count: under SNAPSHOT an
+  insert that loses the race fails on the duplicate key, the PostgreSQL 23505 case. Tested over SQLite with a repository
+  that throws the exception SqlClient would; no SQL Server container run.
+- E1-2: the rollback failure is logged (the store's logger), the append's failure rethrown.
 
 ## Inventory (master 8c78b76e, read-only)
 

@@ -462,7 +462,8 @@ public static class IEventExtensions
 	/// <remarks>
 	/// The event consumer is registered with a transient lifetime. Use this method to register a consumer for a
 	/// specific event type by hand; the generated <c>AddX{Assembly}EventConsumers()</c> (Xpandables.Generators) registers
-	/// every consumer of an assembly.
+	/// every consumer of an assembly. A consumer type is registered once for an event, with or without a factory: a later
+	/// registration of the same consumer, even with another factory, adds nothing.
 	/// </remarks>
 	public static IServiceCollection AddXEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
 		where TEvent : class, IEvent
@@ -470,19 +471,11 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		if (factory is not null)
-		{
-			services.Add(
-				new ServiceDescriptor(
-					typeof(IEventConsumer<TEvent>),
-					factory,
-					ServiceLifetime.Transient));
-		}
-		else
-		{
-			// The same consumer registered twice would run twice.
-			services.TryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, TEventConsumer>());
-		}
+		// The same consumer registered twice would run twice. The factory's own type (Func<IServiceProvider,
+		// TEventConsumer>) names the consumer, so TryAddEnumerable recognizes it as well as a type registration.
+		services.TryAddEnumerable(factory is not null
+			? new ServiceDescriptor(typeof(IEventConsumer<TEvent>), factory, ServiceLifetime.Transient)
+			: ServiceDescriptor.Transient<IEventConsumer<TEvent>, TEventConsumer>());
 
 		return services.AddXEventConsumerWrapper<TEvent>();
 	}

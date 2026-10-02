@@ -71,7 +71,8 @@ public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedEvent>
     }
 }
 
-// Register every consumer of the assembly (generated for the assembly "MyApp")
+// Register every consumer of the assembly (generated for the assembly "MyApp", in System.Events.Generated:
+// using System.Events.Generated;)
 services.AddXMyAppEventConsumers();
 
 // ... or one consumer by hand

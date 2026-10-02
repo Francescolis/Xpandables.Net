@@ -161,6 +161,18 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.Events — deferred minors
+
+- **Fixed** a failing rollback after a failed append replaced the append's failure: the original exception is rethrown
+  and the rollback's is logged.
+- **Changed** under SQL Server SNAPSHOT isolation, an append that lost the race throws `EventStreamConcurrencyException`
+  (error 2601, 2627 or 3960, read from the exception's `Data` as SqlClient writes it). See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `AddXEventConsumer` with a factory registers the consumer once, like the type registration: a second
+  registration of the same consumer ran it twice.
+- **Fixed** the docs: the generated consumer registration needs `using System.Events.Generated;`; BREAKING-CHANGES says
+  that the generated registration also takes non-sealed consumers (the scan took sealed ones only).
+
 ### Xpandables.Handlers — deferred minors
 
 - **Changed** `AddXPipelineBehavior`, `AddXPipelinePreBehavior`, `AddXPipelinePostBehavior`,

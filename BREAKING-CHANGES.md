@@ -630,6 +630,16 @@ factory.
 
 **Migration.** Read `TotalCount`. To report pages, pass a pagination factory. See [MIGRATION.md](./MIGRATION.md).
 
+### A lost race under SQL Server SNAPSHOT isolation is an `EventStreamConcurrencyException` (Xpandables.Events)
+
+| Before | After |
+|---|---|
+| under SQL Server SNAPSHOT, an append refused because another writer appended first rethrew the provider's `DbException` (the re-read sees the snapshot, and SqlClient sets no `SqlState`) | `EventStreamConcurrencyException`, as under READ COMMITTED and under PostgreSQL: the duplicate key (2601, 2627) or the snapshot update conflict (3960) says the version moved |
+
+**Why.** A lost race must be the same exception whatever the isolation level, so that a retry policy can catch it.
+
+**Migration.** Catch `EventStreamConcurrencyException` rather than the SQL Server exception.
+
 ### Pipeline behaviors are registered once (Xpandables.Handlers)
 
 | Before | After |
@@ -1018,6 +1028,10 @@ An open consumer (`Audit<TEvent> : IEventConsumer<TEvent>`), which the scan regi
 container closed for any event, is now closed over the events declared in its own assembly only: an event of a referenced
 assembly is not delivered to it unless registered by hand (`AddXEventConsumer<OrderPlaced, Audit<OrderPlaced>>(null)`).
 A consumer that is `file`-local or nested in a generic type is not registered (`XEC001`).
+
+The scan registered sealed classes only; the generated registration takes every non-abstract class. A non-sealed consumer
+is now registered, and a non-abstract consumer with a non-abstract subclass registers both: the event reaches each of
+them. Seal the classes, or make the base abstract, to keep one.
 
 **Why.** They scanned assemblies, closed generics at run time or invoked delegates by reflection
 (`[RequiresUnreferencedCode]`, `[RequiresDynamicCode]`, `Delegate.DynamicInvoke`); the library has no reflection path.

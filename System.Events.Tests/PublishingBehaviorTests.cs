@@ -146,6 +146,22 @@ public sealed class PublishingBehaviorTests
 	}
 }
 
+/// <summary>The batch-4 review's M8: the factory overload of AddXEventConsumer added a descriptor on every call.</summary>
+public sealed class EventConsumerRegistrationIdempotenceTests
+{
+	[Fact]
+	public void AddXEventConsumer_SameConsumerTwice_WithOrWithoutAFactory_RegistersOnce()
+	{
+		var services = new ServiceCollection();
+
+		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(_ => new PlacedConsumer(new DispatchLog()));
+		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(_ => new PlacedConsumer(new DispatchLog()));
+		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(factory: null);
+
+		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>));
+	}
+}
+
 public sealed class DispatchLog
 {
 	public ConcurrentQueue<string> Entries { get; } = new();

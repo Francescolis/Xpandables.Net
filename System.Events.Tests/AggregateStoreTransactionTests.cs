@@ -27,6 +27,25 @@ public sealed class AggregateStoreTransactionTests
 		Assert.False(unitOfWork.Last.RollbackToken.CanBeCanceled);
 	}
 
+	[Fact] // deferred minor E1-2: a failing rollback after a failed commit no longer replaces the commit's failure
+	public async Task AppendAsync_CommitAndRollbackFail_ThrowsTheCommitFailure()
+	{
+		var commitFailure = new InvalidOperationException("commit failed");
+		var unitOfWork = new FakeUnitOfWork(active: false)
+		{
+			CommitFailure = commitFailure,
+			RollbackFailure = new InvalidOperationException("rollback failed"),
+		};
+		AggregateStore<ProbeCounter> store = Create(unitOfWork, new CountingTrigger(), new ListOutbox());
+		var counter = new ProbeCounter();
+		counter.Increment(Guid.CreateVersion7());
+
+		InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(() => store.AppendAsync(counter));
+
+		Assert.Same(commitFailure, thrown);
+		Assert.NotEmpty(counter.GetUncommittedEvents());
+	}
+
 	[Fact]
 	public async Task AppendAsync_InsideAnActiveTransaction_SignalsOnlyAfterTheOuterCommit()
 	{
@@ -92,6 +111,10 @@ public sealed class AggregateStoreTransactionTests
 	{
 		private readonly List<Action> _callbacks = [];
 
+		public Exception? CommitFailure { get; init; }
+
+		public Exception? RollbackFailure { get; init; }
+
 		public CancellationToken RollbackToken { get; private set; }
 
 		public void OnCommitted(Action callback)
@@ -121,6 +144,11 @@ public sealed class AggregateStoreTransactionTests
 
 		public Task CommitAsync(CancellationToken cancellationToken = default)
 		{
+			if (CommitFailure is not null)
+			{
+				throw CommitFailure;
+			}
+
 			IsCommitted = true;
 			return Task.CompletedTask;
 		}
@@ -132,6 +160,11 @@ public sealed class AggregateStoreTransactionTests
 			// Like ADO.NET: a cancelled token fails the rollback itself.
 			RollbackToken = cancellationToken;
 			cancellationToken.ThrowIfCancellationRequested();
+			if (RollbackFailure is not null)
+			{
+				throw RollbackFailure;
+			}
+
 			IsRolledBack = true;
 			return Task.CompletedTask;
 		}
@@ -149,6 +182,10 @@ public sealed class AggregateStoreTransactionTests
 	{
 		public RecordingTransaction? Last { get; private set; }
 
+		public Exception? CommitFailure { get; init; }
+
+		public Exception? RollbackFailure { get; init; }
+
 		public IDataConnectionScope ConnectionScope => throw new NotSupportedException();
 
 		public IDataTransaction? CurrentTransaction => Last;
@@ -160,7 +197,7 @@ public sealed class AggregateStoreTransactionTests
 
 		public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.Unspecified, CancellationToken cancellationToken = default)
 		{
-			Last = new RecordingTransaction(joined: active);
+			Last = new RecordingTransaction(joined: active) { CommitFailure = CommitFailure, RollbackFailure = RollbackFailure };
 			return Task.FromResult<IDataTransaction>(Last);
 		}
 

@@ -189,10 +189,8 @@ public sealed partial class AggregateStore<TAggregate>(
 					_pendingIntegrationEvents.AddRange(carried);
 				}
 
-				// A cancelled operation must still roll back.
-				await transaction
-					.RollbackAsync(CancellationToken.None)
-					.ConfigureAwait(false);
+				// A cancelled operation must still roll back; a failing rollback must not hide the failure that caused it.
+				await RollbackKeepingTheFailureAsync(transaction).ConfigureAwait(false);
 
 				throw;
 			}
@@ -230,6 +228,27 @@ public sealed partial class AggregateStore<TAggregate>(
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "The scheduler signal failed after a committed append; its next poll delivers the integration events")]
 	private static partial void LogSignalFailed(ILogger logger, Exception exception);
+
+	/// <summary>
+	/// Rolls back after a failed append without letting a failing rollback replace the failure: the caller rethrows the
+	/// original exception, and the rollback's is logged.
+	/// </summary>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types",
+		Justification = "The original failure is rethrown by the caller; a failing rollback must not hide it.")]
+	private async Task RollbackKeepingTheFailureAsync(IDataTransaction transaction)
+	{
+		try
+		{
+			await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception rollbackFailure)
+		{
+			LogRollbackFailed(_logger, rollbackFailure);
+		}
+	}
+
+	[LoggerMessage(Level = LogLevel.Error, Message = "Rolling back a failed append failed; the append's own failure is rethrown")]
+	private static partial void LogRollbackFailed(ILogger logger, Exception exception);
 
 	/// <summary>
 	/// Appends a snapshot when the append crosses a multiple of <see cref="SnapshotOptions.SnapshotFrequency"/> events

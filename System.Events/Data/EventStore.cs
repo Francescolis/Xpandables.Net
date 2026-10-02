@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Data;
+using System.Data.Common;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -143,9 +144,9 @@ public sealed class EventStore<
 			// index refused this batch. Any other failure is rethrown as it is.
 			long actual = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
 
-			// Under PostgreSQL REPEATABLE READ or SERIALIZABLE the re-read sees the transaction's snapshot, not the winner:
-			// the unique violation (23505) or the serialization failure (40001) itself says the version moved.
-			if (actual != current || failure.SqlState is "23505" or "40001")
+			// Under PostgreSQL REPEATABLE READ or SERIALIZABLE, or SQL Server SNAPSHOT, the re-read sees the transaction's
+			// snapshot, not the winner: the error itself says the version moved.
+			if (actual != current || IsLostRace(failure))
 			{
 				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure);
 			}
@@ -156,6 +157,16 @@ public sealed class EventStore<
 		Guid[] guids = [.. entities.ConvertAll(e => e.KeyId)];
 		return AppendResult.Create(guids, first, next);
 	}
+
+	/// <summary>
+	/// Whether the provider's error itself says another writer appended: PostgreSQL's unique violation (23505) or
+	/// serialization failure (40001); SQL Server's duplicate key (2601, 2627) or snapshot update conflict (3960). SqlClient
+	/// sets no <c>SqlState</c>: it puts the server's error number in <c>Data["HelpLink.EvtID"]</c>, with
+	/// <c>Data["HelpLink.EvtSrc"]</c> = <c>"MSSQLServer"</c>, which needs no reference to it.
+	/// </summary>
+	private static bool IsLostRace(DbException failure) =>
+		failure.SqlState is "23505" or "40001"
+		|| (failure.Data["HelpLink.EvtSrc"] is "MSSQLServer" && failure.Data["HelpLink.EvtID"] is "2601" or "2627" or "3960");
 
 	/// <inheritdoc/>
 	public async Task AppendSnapshotAsync(
