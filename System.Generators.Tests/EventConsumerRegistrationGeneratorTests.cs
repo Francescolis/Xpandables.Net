@@ -176,6 +176,95 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain("Hidden", run.Output);
 	}
 
+	[Fact] // deferred minor E1-6: a constraint mentioning the event (IEquatable<TEvent>) matched nothing
+	public void OpenConsumer_ConstraintMentioningTheEvent_IsClosed()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public sealed class Dedup<TEvent> : IEventConsumer<TEvent> where TEvent : class, IEvent, IEquatable<TEvent>
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("AddXEventConsumer<global::Shop.Paid, global::Shop.Dedup<global::Shop.Paid>>(services, null)", run.Output);
+		Assert.Contains("AddXEventConsumer<global::Shop.Placed, global::Shop.Dedup<global::Shop.Placed>>(services, null)", run.Output);
+	}
+
+	[Fact] // deferred minor E1-6: new() over an event with required members does not compile (CS9040)
+	public void OpenConsumer_NewConstraint_SkipsAnEventWithRequiredMembers()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public sealed record Tagged : IntegrationEvent { public required string Tag { get; init; } }
+
+			public sealed record Stamped : IntegrationEvent
+			{
+				[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
+				public Stamped() => Stamp = "now";
+
+				public required string Stamp { get; init; }
+			}
+
+			public sealed class Fresh<TEvent> : IEventConsumer<TEvent> where TEvent : class, IIntegrationEvent, new()
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Shop.Fresh<global::Shop.Paid>", run.Output);
+		Assert.Contains("global::Shop.Fresh<global::Shop.Stamped>", run.Output);
+		Assert.DoesNotContain("global::Shop.Fresh<global::Shop.Tagged>", run.Output);
+	}
+
+	[Fact] // deferred minor E1-3: no caching test
+	public void UnrelatedEdit_KeepsOutputCached()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"Shop.Orders",
+			[CSharpSyntaxTree.ParseText(Shapes)],
+			GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new EventConsumerRegistrationGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		GeneratorRunResult result = driver
+			.RunGenerators(compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other { public sealed class Unrelated { } }")))
+			.GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. result.TrackedSteps["EventConsumerTypes"], .. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
+	}
+
+	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppEventConsumerRegistrations
+	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
+	{
+		MetadataReference library = Run(Shapes, "Shop.Orders").Reference;
+
+		GeneratorRun app = Run(Usings + """
+			namespace App;
+			public sealed record Shipped : IntegrationEvent;
+			public sealed class ShippedConsumer : IEventConsumer<Shipped>
+			{
+				public Task ConsumeAsync(Shipped @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "ShopOrders", library);
+
+		Diagnostic collision = Assert.Single(app.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
+		Assert.Equal(DiagnosticSeverity.Warning, collision.Severity);
+		Assert.Contains("Shop.Orders", collision.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("ShopOrdersEventConsumerRegistrations", collision.GetMessage(), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void TwoAssemblies_GetTheirOwnRegistration()
 	{

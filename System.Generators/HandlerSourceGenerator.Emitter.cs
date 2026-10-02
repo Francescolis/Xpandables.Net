@@ -66,7 +66,15 @@ public sealed partial class HandlerSourceGenerator
 		private const string Behaviors = "global::System.Handlers.HandlerBehaviors";
 		private const string AspNetCoreExtensions = "global::Microsoft.Extensions.DependencyInjection.AspNetCoreBehaviorServiceCollectionExtensions";
 
-		public static void Emit(SourceProductionContext context, string assemblyName, ImmutableArray<TypeModel> types, BuiltInAvailability availability)
+		internal static string MetadataName(string assemblyName) =>
+			"System.Handlers.Generated." + Identifiers.Assembly(assemblyName) + "HandlerRegistrations";
+
+		public static void Emit(
+			SourceProductionContext context,
+			string assemblyName,
+			EquatableArray<string> colliding,
+			ImmutableArray<TypeModel> types,
+			BuiltInAvailability availability)
 		{
 			var requests = new Dictionary<string, RequestModel>(StringComparer.Ordinal);
 			var services = new List<ServiceModel>();
@@ -143,6 +151,8 @@ public sealed partial class HandlerSourceGenerator
 					context.ReportDiagnostic(Diagnostic.Create(UnmatchedOpenBehavior, openBehavior.Location?.ToLocation() ?? Location.None, openBehavior.Name));
 				}
 			}
+
+			GeneratedNames.Report(context, MetadataName(assemblyName), colliding);
 
 			string name = Identifiers.Assembly(assemblyName);
 			var source = new Source();

@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Generators;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -77,7 +79,8 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 				compilation.AssemblyName ?? "Assembly",
 				compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication,
 				compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
-					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly)));
+					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly),
+				GeneratedNames.Colliding(compilation, Emitter.MetadataName(compilation.AssemblyName ?? "Assembly"))));
 
 		context.RegisterSourceOutput(
 			types.Collect().Combine(compilation),

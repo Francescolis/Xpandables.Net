@@ -728,6 +728,61 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "CS8714");
 	}
 
+	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppHandlerRegistrations
+	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
+	{
+		const string source = Usings + """
+			namespace Twin;
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed class PingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+			}
+			""";
+		MetadataReference library = Run(source, "Twin.App").Reference;
+
+		GeneratorRun app = Run(source.Replace("namespace Twin;", "namespace Other;", StringComparison.Ordinal), "TwinApp", library);
+
+		Diagnostic collision = Assert.Single(app.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
+		Assert.Contains("Twin.App", collision.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("TwinAppHandlerRegistrations", collision.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // new() over a request with required members does not compile (CS9040), as for event consumers (E1-6)
+	public void OpenBehaviorNewConstraint_SkipsARequestWithRequiredMembers()
+	{
+		const string source = Usings + """
+			namespace Required;
+
+			public sealed record Plain : IRequest<int>;
+			public sealed record Tagged : IRequest<int> { public required string Tag { get; init; } }
+
+			public sealed class PlainHandler : IRequestHandler<Plain, int>
+			{
+				public ValueTask<int> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new(1);
+			}
+
+			public sealed class TaggedHandler : IRequestHandler<Tagged, int>
+			{
+				public ValueTask<int> HandleAsync(Tagged request, CancellationToken cancellationToken = default) => new(2);
+			}
+
+			public sealed class Fresh<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>, new()
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Required");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Required.Fresh<global::Required.Plain, int>", run.Output);
+		Assert.DoesNotContain("global::Required.Fresh<global::Required.Tagged, int>", run.Output);
+	}
+
 	[Fact]
 	public void PrivateNestedRequest_IsNeverReferenced()
 	{

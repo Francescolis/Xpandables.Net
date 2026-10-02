@@ -58,8 +58,12 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 			.Select(static (model, _) => model!)
 			.WithTrackingName(TypesStep);
 
-		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
-			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
+		IncrementalValueProvider<(string Name, EquatableArray<string> Colliding)> assemblyName = context.CompilationProvider
+			.Select(static (compilation, _) =>
+			{
+				string name = compilation.AssemblyName ?? "Assembly";
+				return (name, GeneratedNames.Colliding(compilation, Emitter.MetadataName(name)));
+			});
 
 		// AspNetCore.Net's closed registrations of its Validation and DataUnitOfWork behaviors, when the compilation
 		// references it (the HandlerBehaviors.Validation / DataUnitOfWork flags call them), with the marked requests of the
@@ -69,7 +73,7 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 
 		context.RegisterSourceOutput(
 			types.Collect().Combine(assemblyName).Combine(availability),
-			static (sourceContext, input) => Emitter.Emit(sourceContext, input.Left.Right, input.Left.Left, input.Right));
+			static (sourceContext, input) => Emitter.Emit(sourceContext, input.Left.Right.Name, input.Left.Right.Colliding, input.Left.Left, input.Right));
 	}
 
 	private static bool IsCandidate(SyntaxNode node) =>

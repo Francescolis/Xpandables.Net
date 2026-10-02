@@ -109,7 +109,11 @@ namespace System.Handlers.Generated
   Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`.
 - Behaviors and exception handlers are registered even when the request's handler lives in another assembly.
 - The class and method carry the assembly name, so several assemblies using the generator coexist in one application.
+  Two assembly names that map to one identifier (`My.App`, `MyApp`) generate the same class: the generator reports
+  `XGN001` when a referenced assembly already declares it (the event consumer and validator registrations too).
   The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are no longer emitted.
+- A generic behavior's `new()` constraint skips a request with required members unless its parameterless constructor
+  is `[SetsRequiredMembers]`; `struct`, `notnull` and non-nullable `class` constraints skip nullable type arguments.
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|
@@ -117,6 +121,7 @@ namespace System.Handlers.Generated
 | `XHG002` | Warning | A generic behavior matches no request of the assembly and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered. |
 | `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
+| `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the generated registration class; calls to its methods are ambiguous where both are visible. Rename one of the assemblies. Reported with no source location. |
 
 ---
 

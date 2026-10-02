@@ -265,7 +265,6 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
 
 	private const string ObsoleteAttributeMetadataName = "System.ObsoleteAttribute";
-	private const string SetsRequiredMembersAttributeMetadataName = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
 	private const string ExperimentalAttributeMetadataName = "System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
 
 	/// <summary>
@@ -282,7 +281,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return problem;
 		}
 
-		bool hasRequiredMembers = HasRequiredMembers(type);
+		bool hasRequiredMembers = System.Generators.RequiredMembers.Any(type);
 
 		// A struct without a declared parameterless constructor uses the implicit one, which carries none of the
 		// attributes checked below and so is always usable — unless required members force the issue anyway.
@@ -295,7 +294,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			c.Parameters.Length == 0
 			&& compilation.IsSymbolAccessibleWithin(c, compilation.Assembly)
 			&& !HasAttribute(c, ObsoleteAttributeMetadataName)
-			&& (!hasRequiredMembers || HasAttribute(c, SetsRequiredMembersAttributeMetadataName))))
+			&& (!hasRequiredMembers || System.Generators.RequiredMembers.SetBy(c))))
 		{
 			return null;
 		}
@@ -387,28 +386,6 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			if (obsolete is { ConstructorArguments.Length: 2 } && obsolete.ConstructorArguments[1].Value is true)
 			{
 				return true;
-			}
-		}
-
-		return false;
-	}
-
-	/// <summary>
-	/// True when <paramref name="type"/> or a base type declares a <c>required</c> member. The compiler only
-	/// attaches <c>RequiredMemberAttribute</c> to metadata at emit time, so it is not visible on a source symbol
-	/// while the generator runs; <see cref="IPropertySymbol.IsRequired"/> and <see cref="IFieldSymbol.IsRequired"/>
-	/// are the live equivalents and work before emission.
-	/// </summary>
-	private static bool HasRequiredMembers(INamedTypeSymbol type)
-	{
-		for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
-		{
-			foreach (ISymbol member in current.GetMembers())
-			{
-				if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
-				{
-					return true;
-				}
 			}
 		}
 

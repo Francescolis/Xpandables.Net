@@ -341,6 +341,26 @@ public sealed class ValidatorGeneratorTests
 		Assert.Empty(consumer.Errors);
 	}
 
+	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppValidatorRegistrations
+	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
+	{
+		static string Library(string name) => Usings + $$"""
+			namespace {{name}};
+
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+			""";
+
+		GeneratorRun library = Run(Library("Twin"), "Twin.Lib");
+		GeneratorRun app = Run(Library("Other"), "TwinLib", OutputKind.DynamicallyLinkedLibrary, library.Compilation.ToMetadataReference());
+
+		Diagnostic collision = Assert.Single(app.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
+		Assert.Contains("Twin.Lib", collision.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("TwinLibValidatorRegistrations", collision.GetMessage(), StringComparison.Ordinal);
+	}
+
 	[Fact] // final review: typeof(X<>) is writable C#, not an unbuildable argument
 	public void UnboundGenericTypeof_IsRebuilt()
 	{

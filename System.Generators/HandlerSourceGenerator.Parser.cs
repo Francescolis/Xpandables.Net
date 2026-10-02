@@ -391,8 +391,7 @@ public sealed partial class HandlerSourceGenerator
 				convertible.Add(Format(contract));
 			}
 
-			bool constructible = type is INamedTypeSymbol named && !named.IsAbstract
-				&& (named.IsValueType || named.InstanceConstructors.Any(ctor => ctor.Parameters.Length == 0 && ctor.DeclaredAccessibility == Accessibility.Public));
+			bool constructible = type is INamedTypeSymbol named && RequiredMembers.SatisfiesNew(named);
 
 			return new TypeArgument(
 				Format(type),

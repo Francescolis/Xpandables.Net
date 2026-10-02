@@ -16,6 +16,7 @@
  ********************************************************************************/
 using System.Collections.Immutable;
 using System.Generators;
+using System.Globalization;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -81,13 +82,20 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			.Select(static (model, _) => model!)
 			.WithTrackingName(TypesStep);
 
-		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
-			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
+		IncrementalValueProvider<(string Name, EquatableArray<string> Colliding)> assembly = context.CompilationProvider
+			.Select(static (compilation, _) =>
+			{
+				string name = compilation.AssemblyName ?? "Assembly";
+				return (name, GeneratedNames.Colliding(compilation, MetadataName(name)));
+			});
 
 		context.RegisterSourceOutput(
-			types.Collect().Combine(assemblyName),
-			static (sourceContext, input) => Emit(sourceContext, input.Right, input.Left));
+			types.Collect().Combine(assembly),
+			static (sourceContext, input) => Emit(sourceContext, input.Right.Name, input.Right.Colliding, input.Left));
 	}
+
+	private static string MetadataName(string assemblyName) =>
+		"System.Events.Generated." + Identifiers.Assembly(assemblyName) + "EventConsumerRegistrations";
 
 	private static bool IsCandidate(SyntaxNode node) =>
 		node switch
@@ -131,7 +139,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			? new EventModel(
 				type.ToDisplayString(NameFormat),
 				Supertypes(type).ToEquatableArray(),
-				type.InstanceConstructors.Any(constructor => constructor.Parameters.IsEmpty && constructor.DeclaredAccessibility == Accessibility.Public),
+				RequiredMembers.SatisfiesNew(type),
 				integrationContract is not null && Implements(type, integrationContract))
 			: null;
 
@@ -163,7 +171,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			ITypeParameterSymbol parameter = type.TypeParameters[0];
 			var open = new OpenConsumer(
 				type.ToDisplayString(DefinitionFormat),
-				parameter.ConstraintTypes.Select(constraint => constraint.ToDisplayString(NameFormat)).ToEquatableArray(),
+				parameter.ConstraintTypes.Select(constraint => ConstraintTemplate(constraint, parameter)).ToEquatableArray(),
 				parameter.HasConstructorConstraint,
 				parameter.HasValueTypeConstraint);
 			return new TypeModel(@event, new ConsumerModel(name, inbox, default, open, location), null);
@@ -178,7 +186,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		return new TypeModel(@event, new ConsumerModel(name, inbox, events, null, location), null);
 	}
 
-	private static void Emit(SourceProductionContext context, string assemblyName, ImmutableArray<TypeModel> types)
+	private static void Emit(SourceProductionContext context, string assemblyName, EquatableArray<string> colliding, ImmutableArray<TypeModel> types)
 	{
 		var registrations = new SortedSet<string>(StringComparer.Ordinal);
 		EventModel[] events = [.. types.Select(type => type.Event).OfType<EventModel>().OrderBy(@event => @event.Name, StringComparer.Ordinal)];
@@ -222,6 +230,8 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		{
 			return;
 		}
+
+		GeneratedNames.Report(context, MetadataName(assemblyName), colliding);
 
 		string name = Identifiers.Assembly(assemblyName);
 		string escaped = assemblyName.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
@@ -269,8 +279,29 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	private static bool Satisfies(EventModel @event, OpenConsumer open) =>
 		!open.RequiresStruct
-		&& (!open.RequiresNew || @event.HasPublicParameterlessConstructor)
-		&& open.Constraints.Items.All(constraint => @event.Supertypes.Items.Contains(constraint, StringComparer.Ordinal));
+		&& (!open.RequiresNew || @event.SatisfiesNew)
+		&& open.Constraints.Items.All(constraint =>
+			@event.Supertypes.Items.Contains(string.Format(CultureInfo.InvariantCulture, constraint, @event.Name), StringComparer.Ordinal));
+
+	/// <summary>
+	/// A constraint as a template, <c>{0}</c> standing for the event: <c>IEquatable&lt;TEvent&gt;</c> becomes
+	/// <c>global::System.IEquatable&lt;{0}&gt;</c>. A constraint mentioning the event elsewhere than in the type
+	/// arguments of a top-level generic type (a tuple, a nested type) keeps the parameter's name and matches nothing.
+	/// </summary>
+	private static string ConstraintTemplate(ITypeSymbol constraint, ITypeParameterSymbol parameter) =>
+		constraint switch
+		{
+			_ when SymbolEqualityComparer.Default.Equals(constraint, parameter) => "{0}",
+			INamedTypeSymbol { IsGenericType: true, IsTupleType: false, ContainingType: null } named when Mentions(named, parameter) =>
+				named.ConstructedFrom.ToDisplayString(DefinitionFormat)
+					+ "<" + string.Join(", ", named.TypeArguments.Select(argument => ConstraintTemplate(argument, parameter))) + ">",
+			_ => constraint.ToDisplayString(NameFormat),
+		};
+
+	private static bool Mentions(ITypeSymbol type, ITypeParameterSymbol parameter) =>
+		SymbolEqualityComparer.Default.Equals(type, parameter)
+		|| (type is INamedTypeSymbol named && named.TypeArguments.Any(argument => Mentions(argument, parameter)))
+		|| (type is IArrayTypeSymbol array && Mentions(array.ElementType, parameter));
 
 	private static IEnumerable<string> Supertypes(INamedTypeSymbol type)
 	{
@@ -309,7 +340,7 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	private sealed record TypeModel(EventModel? Event, ConsumerModel? Consumer, DiagnosticInfo? Diagnostic);
 
-	private sealed record EventModel(string Name, EquatableArray<string> Supertypes, bool HasPublicParameterlessConstructor, bool IsIntegration);
+	private sealed record EventModel(string Name, EquatableArray<string> Supertypes, bool SatisfiesNew, bool IsIntegration);
 
 	private sealed record ConsumerModel(string Name, bool IsInbox, EquatableArray<ConsumedEvent> Events, OpenConsumer? Open, LocationInfo? Location);
 

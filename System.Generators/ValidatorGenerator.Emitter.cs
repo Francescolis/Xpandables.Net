@@ -37,6 +37,9 @@ public sealed partial class ValidatorGenerator
 		private const string ServiceCollection = "global::Microsoft.Extensions.DependencyInjection.IServiceCollection";
 		private const string Extensions = "global::Microsoft.Extensions.DependencyInjection.ValidatorServiceCollectionExtensions";
 
+		internal static string MetadataName(string assemblyName) =>
+			"Microsoft.Extensions.DependencyInjection." + Identifiers.Assembly(assemblyName) + "ValidatorRegistrations";
+
 		public static void EmitRegistration(SourceProductionContext context, ImmutableArray<TypeModel> types, CompilationModel compilation)
 		{
 			if (!compilation.HasContracts)
@@ -57,6 +60,8 @@ public sealed partial class ValidatorGenerator
 			{
 				return;
 			}
+
+			GeneratedNames.Report(context, MetadataName(compilation.AssemblyName), compilation.Colliding);
 
 			string name = Identifiers.Assembly(compilation.AssemblyName);
 			StringBuilder source = new();

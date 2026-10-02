@@ -62,5 +62,6 @@ public sealed partial class ValidatorGenerator
 	/// <param name="AssemblyName">The assembly name.</param>
 	/// <param name="IsExecutable">Whether the compilation is an application (the method is emitted, empty if need be).</param>
 	/// <param name="HasContracts">Whether Xpandables.Validations is referenced (and is not the compilation itself).</param>
-	private sealed record CompilationModel(string AssemblyName, bool IsExecutable, bool HasContracts);
+	/// <param name="Colliding">The referenced assemblies that declare the same registration type.</param>
+	private sealed record CompilationModel(string AssemblyName, bool IsExecutable, bool HasContracts, EquatableArray<string> Colliding);
 }
