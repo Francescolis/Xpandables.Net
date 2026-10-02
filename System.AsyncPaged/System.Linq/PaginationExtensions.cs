@@ -88,5 +88,4 @@ public static partial class PaginationExtensions
 
 		return source.SkipWhile((item, _) => predicate(item));
 	}
-
 }

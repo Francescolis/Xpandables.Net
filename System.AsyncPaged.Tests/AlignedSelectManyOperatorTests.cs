@@ -39,6 +39,30 @@ public sealed class AlignedSelectManyOperatorTests
 			async () => await source.SelectMany((int x, int i) => (IEnumerable<int>)null!).ToListAsync());
 		_ = await Assert.ThrowsAsync<NullReferenceException>(
 			async () => await source.SelectMany(x => (IAsyncEnumerable<int>)null!, (x, c) => x + c).ToListAsync());
+
+		// Deferred minor AP12: the other shapes.
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany((int x, int i, CancellationToken _) => ValueTask.FromResult<IEnumerable<int>>(null!)).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany((int x) => (IEnumerable<int>)null!, (int x, int c) => x + c).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany((int x, int i) => (IEnumerable<int>)null!, (int x, int c) => x + c).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany(
+				(int x, CancellationToken _) => ValueTask.FromResult<IEnumerable<int>>(null!),
+				(int x, int c, CancellationToken _) => ValueTask.FromResult(x + c)).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany(
+				(int x) => (IAsyncEnumerable<int>)null!,
+				(int x, int c, CancellationToken _) => ValueTask.FromResult(x + c)).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany(
+				(int x, int i, CancellationToken _) => ValueTask.FromResult<IEnumerable<int>>(null!),
+				(int x, int c, CancellationToken _) => ValueTask.FromResult(x + c)).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany(
+				(int x, int i) => (IAsyncEnumerable<int>)null!,
+				(int x, int c, CancellationToken _) => ValueTask.FromResult(x + c)).ToListAsync());
 	}
 
 	[Fact]

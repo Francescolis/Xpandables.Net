@@ -79,6 +79,51 @@ public sealed class FactoryViewTests
 		Assert.Equal(1, factory.Calls);
 	}
 
+	[Fact] // deferred minor AP18: the factory still running when every view asks
+	public async Task ConcurrentFirstUse_PendingFactory_OneFactoryCall()
+	{
+		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		int calls = 0;
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(async token =>
+		{
+			_ = Interlocked.Increment(ref calls);
+			await gate.Task;
+			return new TrackingPagedSource<int>([1, 2, 3]);
+		});
+		IAsyncPagedEnumerable<int>[] views = [root, .. Enumerable.Range(0, 9).Select(i => root.WithStrategy(i % 2 == 0 ? PaginationStrategy.PerItem : PaginationStrategy.PerPage))];
+
+		// Every view asks while the factory is still running.
+		Task<Pagination>[] waiting = [.. views.Select(view => view.GetPaginationAsync())];
+		gate.SetResult();
+		_ = await Task.WhenAll(waiting).WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.Equal(1, Volatile.Read(ref calls));
+	}
+
+	[Fact] // deferred minor AP18: the synchronous Dispose of an initialised factory sequence releases its inner sequence
+	public async Task SyncDispose_AfterFirstUse_DisposesTheInnerSequence()
+	{
+		var inner = new TrackingPagedSource<int>([1, 2, 3]);
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(_ => new ValueTask<IAsyncPagedEnumerable<int>>(inner));
+		_ = await root.GetPaginationAsync();
+
+		((IDisposable)root).Dispose();
+
+		Assert.Equal(1, inner.DisposeCount + inner.SyncDisposeCount);
+	}
+
+	[Fact] // deferred minor AP21: the exception named the private nested Source type
+	public async Task Disposed_ObjectDisposedException_NamesThePublicSequenceType()
+	{
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(_ => new ValueTask<IAsyncPagedEnumerable<int>>(new TrackingPagedSource<int>([1])));
+		await root.DisposeAsync();
+
+		ObjectDisposedException exception = await Assert.ThrowsAsync<ObjectDisposedException>(() => root.GetPaginationAsync());
+
+		Assert.DoesNotContain("+Source", exception.ObjectName, StringComparison.Ordinal);
+		Assert.Contains("AsyncPagedFactoryEnumerable", exception.ObjectName, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task DisposedView_OtherViewThrows()
 	{

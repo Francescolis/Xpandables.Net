@@ -47,7 +47,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
 	/// If null, the source is materialized and its count becomes the pagination.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <param name="owner">An optional sequence this instance owns: disposed after <paramref name="source"/>.</param>
+	/// <param name="owner">An optional sequence this instance owns instead of <paramref name="source"/>: when set,
+	/// disposing this instance disposes it and not <paramref name="source"/>, an operator's result built over it
+	/// (disposing a running BCL iterator throws).</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	internal AsyncPagedEnumerable(
 		IAsyncEnumerable<T> source,
@@ -150,7 +152,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 	/// <inheritdoc/>
 	/// <remarks>Cancels the in-flight pagination computation and releases the source once that computation has
-	/// ended. If the computation ignores cancellation, the source is released only once it eventually does. A
+	/// ended. If the computation ignores cancellation, the source is released only once it eventually does. When no
+	/// computation is in flight, the release runs inline, and a failure of the source's disposal is thrown from this
+	/// call. A
 	/// call on another view returned by <see cref="WithStrategy"/> - which shares the same source and
 	/// computation as this one - shares that same release instead of starting its own, independent one; like
 	/// this call, it still just returns immediately, without waiting for that release to actually end.</remarks>
@@ -167,8 +171,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// wait never ends either, so neither call ever does.</remarks>
 	public ValueTask DisposeAsync() => _core.DisposeAsync();
 
-	private static State Materialized(List<T> items) =>
-		new(Pagination.Create(pageSize: items.Count, currentPage: items.Count > 0 ? 1 : 0, totalCount: items.Count), items);
+	// Without a pagination factory, the sequence knows its total only: it was not read in pages.
+	private static State Materialized(List<T> items) => new(Pagination.FromTotalCount(items.Count), items);
 
 	private static async IAsyncEnumerable<T> EnumerateMaterializedAsync(
 		Task<State> state,
@@ -228,6 +232,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <summary>
 	/// The state shared by an instance and the views returned by <see cref="WithStrategy"/>.
 	/// </summary>
+	/// <remarks>Its disposal releases <c>owner</c> when set, otherwise <c>source</c>.</remarks>
 	private sealed class Core(
 		IAsyncEnumerable<T>? source,
 		IQueryable<T>? queryable,
@@ -294,10 +299,11 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		/// </summary>
 		/// <remarks>
 		/// <see cref="Dispose"/> and <see cref="DisposeAsync"/> share one <see cref="TaskCompletionSource"/>:
-		/// whichever call wins the exchange owns completing it once its own release work ends; every other
-		/// call - through either method, from this instance or from another view returned by
+		/// whichever call wins the exchange owns completing it once its own release work ends. Every later
+		/// <see cref="DisposeAsync"/> call - from this instance or from another view returned by
 		/// <see cref="AsyncPagedEnumerable{T}.WithStrategy"/>, since every view shares this <c>Core</c> - joins
-		/// that same task instead of returning as soon as its own check finds disposal already under way.
+		/// that same task instead of returning as soon as its own check finds disposal already under way; a later
+		/// <see cref="Dispose"/> call returns at once, as a synchronous disposal cannot wait.
 		/// Without this join, a second view's <see cref="DisposeAsync"/> could return while the first view's
 		/// release was still waiting out an in-flight pagination computation still reading the shared source -
 		/// letting a caller downstream of it (an owning wrapper completing a reader, for example) race that
@@ -370,7 +376,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				// A registered token callback that throws makes CancelAsync itself throw (an AggregateException,
 				// unwrapped to its single inner exception by await) only after every callback has run, so the
 				// token still ends up genuinely cancelled and the wait and release below must still happen -
-				// skipping them would leak the source/owner/lifetime, same as Dispose()'s own Cancel() failure.
+				// skipping them would leak the source/lifetime, same as Dispose()'s own Cancel() failure.
 				pending = exception;
 			}
 
@@ -383,41 +389,17 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 			try
 			{
-				switch (source)
-				{
-					case IAsyncDisposable asyncDisposable:
-						await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-						break;
-					case IDisposable disposable:
-						disposable.Dispose();
-						break;
-					default:
-						break;
-				}
+				await StartRelease(owner ?? (object?)source).ConfigureAwait(false);
 			}
 			catch (Exception exception)
 			{
 				// The first failure wins - matching Cancel/Release's own precedence on the synchronous
-				// Dispose() path - but owner and the lifetime below still always get their turn.
+				// Dispose() path - but the lifetime below still always gets its turn.
 				pending ??= exception;
 			}
 			finally
 			{
-				try
-				{
-					if (owner is not null)
-					{
-						await owner.DisposeAsync().ConfigureAwait(false);
-					}
-				}
-				catch (Exception exception)
-				{
-					pending ??= exception;
-				}
-				finally
-				{
-					_lifetime.Dispose();
-				}
+				_lifetime.Dispose();
 			}
 
 			if (pending is not null)
@@ -452,7 +434,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			{
 				// A registered token callback that throws makes Cancel itself throw (an AggregateException)
 				// only after every callback has run, so the token still ends up genuinely cancelled and the
-				// release below must still happen - skipping it would leak the source/owner/lifetime.
+				// release below must still happen - skipping it would leak the source/lifetime.
 				// Capturing rather than handling it here also keeps "owned" open a little longer: completing
 				// it before the release below has actually run (or, for an in-flight computation, before it
 				// has even been scheduled to) would let a concurrent joiner see disposal as "done" while the
@@ -504,8 +486,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
 		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
 
-		// The synchronous release: the source, then the owner, then the lifetime, each once the previous one has
-		// ended. Its DisposeAsync is started, never blocked on, so an owning AsyncPagedEnumerable hands back its own
+		// The synchronous release: the source (or the owner standing for it), then the lifetime, once the source
+		// has ended. Its DisposeAsync is started, never blocked on, so an owning AsyncPagedEnumerable hands back its own
 		// shared disposal: when a step does not complete synchronously, the rest of the release runs as its
 		// continuation. Every step runs even when an earlier one fails. The first failure is returned rather than
 		// thrown, so an OperationCanceledException is not turned into a cancelled task and lost.
@@ -520,20 +502,11 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			Exception? failure = null;
 			try
 			{
-				await StartRelease(source).ConfigureAwait(false);
+				await StartRelease(owner ?? (object?)source).ConfigureAwait(false);
 			}
 			catch (Exception exception)
 			{
 				failure = exception;
-			}
-
-			try
-			{
-				await StartRelease(owner).ConfigureAwait(false);
-			}
-			catch (Exception exception)
-			{
-				failure ??= exception;
 			}
 
 			_lifetime.Dispose();
@@ -691,7 +664,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public async ValueTask<IAsyncPagedEnumerable<T>> GetInnerAsync(CancellationToken cancellationToken)
 		{
-			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+			ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, typeof(AsyncPagedFactoryEnumerable<T>));
 			if (Volatile.Read(ref _inner) is { } ready)
 			{
 				return ready;
@@ -700,7 +673,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 			await _initializationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
 			try
 			{
-				ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+				ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, typeof(AsyncPagedFactoryEnumerable<T>));
 				if (_inner is null)
 				{
 					IAsyncPagedEnumerable<T> created = await factory(cancellationToken).ConfigureAwait(false)
@@ -710,7 +683,7 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 					if (Volatile.Read(ref _disposed) != 0)
 					{
 						await created.DisposeAsync().ConfigureAwait(false);
-						ObjectDisposedException.ThrowIf(true, this);
+						ObjectDisposedException.ThrowIf(true, typeof(AsyncPagedFactoryEnumerable<T>));
 					}
 
 					Volatile.Write(ref _inner, created);

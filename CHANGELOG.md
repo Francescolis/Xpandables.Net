@@ -161,6 +161,25 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.AsyncPaged — deferred minors
+
+- **Changed** a sequence made without a pagination factory (`AsyncPagedEnumerable.Create(source)`) reports its
+  total only: `PageSize` and `CurrentPage` are 0. It reported one page as large as the sequence. See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** disposing a paged operator's result disposes its paged source only, no longer the operator's own
+  iterator, which belongs to its enumerator. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Fixed** the windowed minimum and maximum overflowed after `int.MaxValue` items: their index is a `long`.
+- **Fixed** the `ObjectDisposedException` of a disposed factory sequence named the private nested type instead of
+  `AsyncPagedFactoryEnumerable<T>`.
+- **Fixed** the `NotSupportedException` of an asynchronous `ThenByDescending` key over an unordered implementation
+  named `ThenBy`.
+- **Fixed** the XML docs: a pagination or sequence factory runs again after a failed attempt (once per successful
+  attempt); the default strategy of the factory overload is `Manual`; a synchronous `Dispose` with nothing in
+  flight releases inline and can throw; a later synchronous `Dispose` does not wait for a pending disposal.
+- **Added** tests for cancellation honoured during disposal, a joiner observing a failed release, forced overlap of
+  concurrent pagination callers, the remaining `SelectMany` shapes with a `null` inner collection, and concurrent
+  first use of a factory sequence.
+
 ### Xpandables.AspNetCore.Mvc — review
 
 - **Fixed** an invalid model with a model-level error was answered 500: `ModelState.ToResult()` threw on the empty key;

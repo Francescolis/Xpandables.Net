@@ -21,7 +21,7 @@ namespace System.AsyncPaged.Tests;
 
 /// <summary>
 /// Covers <c>System.Linq.PagedOperators.Wrap</c>, the helper every derived paged sequence is built with: it
-/// forwards the source's pagination unchanged, owns (disposes) the source, and returns the source itself when the
+/// forwards the source's pagination unchanged, owns (disposes) the source but not the operator's result, and returns the source itself when the
 /// operator did (<c>Skip(0)</c>).
 /// </summary>
 /// <remarks>
@@ -39,6 +39,45 @@ public sealed class PagedOperatorsTests
 			.MakeGenericMethod(typeof(TSource), typeof(TResult));
 
 		return (IAsyncPagedEnumerable<TResult>)wrap.Invoke(null, [source, result])!;
+	}
+
+	[Fact] // deferred minor AP13 (owner): the operator's iterator is not the wrapper's to dispose (disposing a running BCL iterator throws)
+	public async Task Wrap_Disposal_DoesNotDisposeTheOperatorResult()
+	{
+		var source = new TrackingPagedSource<int>([1, 2, 3]);
+		var result = new DisposalProbe<int>();
+		IAsyncPagedEnumerable<int> wrapped = Wrap(source, result);
+
+		await wrapped.DisposeAsync();
+
+		Assert.Equal(0, result.DisposeCount);
+		Assert.Equal(1, source.DisposeCount);
+	}
+
+	[Fact] // deferred minor AP8: the message named ThenBy on the ThenByDescending path
+	public void ThenByDescending_AsyncKeyOnAnUnorderedImplementation_NamesThenByDescending()
+	{
+		IOrderedAsyncPagedEnumerable<int> source = new NotOrdered(new TrackingPagedSource<int>([1]));
+
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(() =>
+			source.ThenByDescending((x, _) => ValueTask.FromResult(x)));
+
+		Assert.Contains("ThenByDescending", exception.Message, StringComparison.Ordinal);
+	}
+
+	/// <summary>An ordered paged sequence that is not an IOrderedAsyncEnumerable.</summary>
+	private sealed class NotOrdered(IAsyncPagedEnumerable<int> inner) : IOrderedAsyncPagedEnumerable<int>
+	{
+		public IAsyncPagedEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default) => inner.GetAsyncEnumerator(cancellationToken);
+
+		public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) => inner.GetPaginationAsync(cancellationToken);
+
+		public IAsyncPagedEnumerable<int> WithStrategy(PaginationStrategy strategy) => inner.WithStrategy(strategy);
+
+		public ValueTask DisposeAsync() => inner.DisposeAsync();
+
+		public IOrderedAsyncPagedEnumerable<int> CreateOrderedEnumerable<TKey>(Func<int, TKey> keySelector, IComparer<TKey>? comparer, bool descending) =>
+			throw new NotSupportedException();
 	}
 
 	[Fact]
@@ -124,43 +163,34 @@ public sealed class PagedOperatorsTests
 	}
 
 	[Fact]
-	public async Task Wrap_SyncDispose_SourceDisposalStillRunning_ReleasesTheOwnerAndCompletesJoinersAfterIt()
+	public async Task Wrap_SyncDispose_SourceDisposalStillRunning_CompletesJoinersAfterIt()
 	{
 		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		var owner = new TrackingPagedSource<int>([1]);
-		int ownerReleasesWhenTheSourceEnded = -1;
-		var result = new DisposalProbe<int>
-		{
-			OnDispose = async () =>
-			{
-				await gate.Task;
-				ownerReleasesWhenTheSourceEnded = owner.DisposeCount;
-			},
-		};
-		IAsyncPagedEnumerable<int> wrapped = Wrap(owner, result);
+		var tracking = new TrackingPagedSource<int>([1]);
+		IAsyncPagedEnumerable<int> source = new AsyncOnlyPagedSource<int>(tracking) { OnDispose = async () => await gate.Task };
+		var result = new DisposalProbe<int>();
+		IAsyncPagedEnumerable<int> wrapped = Wrap(source, result);
 
 		((IDisposable)wrapped).Dispose();
 		Task joiner = wrapped.DisposeAsync().AsTask();
 
-		Assert.Equal(0, owner.DisposeCount);
+		Assert.Equal(0, tracking.DisposeCount);
 		Assert.False(joiner.IsCompleted);
 
 		gate.SetResult();
 		await joiner.WaitAsync(TimeSpan.FromSeconds(5));
 
-		Assert.Equal(0, ownerReleasesWhenTheSourceEnded);
-		Assert.Equal(1, owner.DisposeCount);
-		Assert.Equal(1, result.DisposeCount);
+		Assert.Equal(1, tracking.DisposeCount);
+		Assert.Equal(0, result.DisposeCount);
 	}
 
 	[Fact]
 	public async Task Wrap_SyncDispose_SourceDisposalThrowsSynchronously_RecordsAndRethrowsTheFailure()
 	{
 		var failure = new InvalidOperationException("source release boom");
-		var owner = new TrackingPagedSource<int>([1]);
 		IAsyncPagedEnumerable<int>? wrapped = null;
 		Task? joiner = null;
-		var result = new DisposalProbe<int>
+		IAsyncPagedEnumerable<int> source = new AsyncOnlyPagedSource<int>(new TrackingPagedSource<int>([1]))
 		{
 			OnDispose = () =>
 			{
@@ -169,11 +199,10 @@ public sealed class PagedOperatorsTests
 				throw failure;
 			},
 		};
-		wrapped = Wrap(owner, result);
+		wrapped = Wrap(source, new DisposalProbe<int>());
 
 		Assert.Same(failure, Assert.Throws<InvalidOperationException>(() => ((IDisposable)wrapped).Dispose()));
 		Assert.Same(failure, await Assert.ThrowsAsync<InvalidOperationException>(() => joiner!));
-		Assert.Equal(1, owner.DisposeCount);
 	}
 
 	[Fact]
@@ -194,8 +223,7 @@ public sealed class PagedOperatorsTests
 		try
 		{
 			var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			var owner = new TrackingPagedSource<int>([1]);
-			var result = new DisposalProbe<int>
+			IAsyncPagedEnumerable<int> source = new AsyncOnlyPagedSource<int>(new TrackingPagedSource<int>([1]))
 			{
 				OnDispose = async () =>
 				{
@@ -203,7 +231,7 @@ public sealed class PagedOperatorsTests
 					throw failure;
 				},
 			};
-			IAsyncPagedEnumerable<int> wrapped = Wrap(owner, result);
+			IAsyncPagedEnumerable<int> wrapped = Wrap(source, new DisposalProbe<int>());
 
 			((IDisposable)wrapped).Dispose();
 			Task joiner = wrapped.DisposeAsync().AsTask();
@@ -212,7 +240,6 @@ public sealed class PagedOperatorsTests
 			Assert.Same(
 				failure,
 				await Assert.ThrowsAsync<InvalidOperationException>(() => joiner.WaitAsync(TimeSpan.FromSeconds(5))));
-			Assert.Equal(1, owner.DisposeCount);
 
 			for (int i = 0; i < 3; i++)
 			{
@@ -249,10 +276,9 @@ public sealed class PagedOperatorsTests
 	public async Task Wrap_SyncDispose_SourceDisposalCancelsSynchronously_RethrowsAndRecordsTheCancellation()
 	{
 		var cancellation = new OperationCanceledException("release cancelled");
-		var owner = new TrackingPagedSource<int>([1]);
 		IAsyncPagedEnumerable<int>? wrapped = null;
 		Task? joiner = null;
-		var result = new DisposalProbe<int>
+		IAsyncPagedEnumerable<int> source = new AsyncOnlyPagedSource<int>(new TrackingPagedSource<int>([1]))
 		{
 			OnDispose = () =>
 			{
@@ -260,11 +286,10 @@ public sealed class PagedOperatorsTests
 				throw cancellation;
 			},
 		};
-		wrapped = Wrap(owner, result);
+		wrapped = Wrap(source, new DisposalProbe<int>());
 
 		Assert.Same(cancellation, Assert.Throws<OperationCanceledException>(() => ((IDisposable)wrapped).Dispose()));
 		Assert.Same(cancellation, await Assert.ThrowsAsync<OperationCanceledException>(() => joiner!));
-		Assert.Equal(1, owner.DisposeCount);
 	}
 
 	[Fact]
@@ -272,8 +297,7 @@ public sealed class PagedOperatorsTests
 	{
 		var cancellation = new OperationCanceledException("late release cancelled");
 		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		var owner = new TrackingPagedSource<int>([1]);
-		var result = new DisposalProbe<int>
+		IAsyncPagedEnumerable<int> source = new AsyncOnlyPagedSource<int>(new TrackingPagedSource<int>([1]))
 		{
 			OnDispose = async () =>
 			{
@@ -281,7 +305,7 @@ public sealed class PagedOperatorsTests
 				throw cancellation;
 			},
 		};
-		IAsyncPagedEnumerable<int> wrapped = Wrap(owner, result);
+		IAsyncPagedEnumerable<int> wrapped = Wrap(source, new DisposalProbe<int>());
 
 		((IDisposable)wrapped).Dispose();
 		Task joiner = wrapped.DisposeAsync().AsTask();
@@ -290,26 +314,17 @@ public sealed class PagedOperatorsTests
 		Assert.Same(
 			cancellation,
 			await Assert.ThrowsAsync<OperationCanceledException>(() => joiner.WaitAsync(TimeSpan.FromSeconds(5))));
-		Assert.Equal(1, owner.DisposeCount);
 	}
 
 	[Fact]
 	public async Task Wrap_SyncDispose_ChainOverAGatedAsyncOnlyRoot_AJoinerWaitsForTheRoot()
 	{
 		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		ConcurrentQueue<string> log = [];
 		var tracking = new TrackingPagedSource<int>([1]);
-		IAsyncPagedEnumerable<int> root = new AsyncOnlyPagedSource<int>(tracking)
-		{
-			OnDispose = async () =>
-			{
-				await gate.Task;
-				log.Enqueue("root");
-			},
-		};
-		var firstResult = new DisposalProbe<int> { OnDispose = () => { log.Enqueue("first"); return default; } };
+		IAsyncPagedEnumerable<int> root = new AsyncOnlyPagedSource<int>(tracking) { OnDispose = async () => await gate.Task };
+		var firstResult = new DisposalProbe<int>();
 		IAsyncPagedEnumerable<int> first = Wrap(root, firstResult);
-		var secondResult = new DisposalProbe<int> { OnDispose = () => { log.Enqueue("second"); return default; } };
+		var secondResult = new DisposalProbe<int>();
 		IAsyncPagedEnumerable<int> second = Wrap(first, secondResult);
 
 		((IDisposable)second).Dispose();
@@ -321,9 +336,8 @@ public sealed class PagedOperatorsTests
 		gate.SetResult();
 		await joiner.WaitAsync(TimeSpan.FromSeconds(5));
 
-		Assert.Equal(["second", "first", "root"], log);
-		Assert.Equal(1, secondResult.DisposeCount);
-		Assert.Equal(1, firstResult.DisposeCount);
+		Assert.Equal(0, secondResult.DisposeCount);
+		Assert.Equal(0, firstResult.DisposeCount);
 		Assert.Equal(1, tracking.DisposeCount);
 		Assert.Equal(0, tracking.SyncDisposeCount);
 	}
@@ -377,7 +391,7 @@ public sealed class PagedOperatorsTests
 	// Implements only what the interface requires: asynchronous disposal, no IDisposable.
 	private sealed class AsyncOnlyPagedSource<T>(IAsyncPagedEnumerable<T> inner) : IAsyncPagedEnumerable<T>
 	{
-		// Runs before the inner disposal, so a test can hold the disposal open.
+		// Runs before the inner disposal, so a test can hold the disposal open or fail it.
 		public Func<ValueTask>? OnDispose { get; init; }
 
 		public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
@@ -389,13 +403,17 @@ public sealed class PagedOperatorsTests
 		public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
 			new AsyncOnlyPagedSource<T>(inner.WithStrategy(strategy));
 
-		public async ValueTask DisposeAsync()
+		// Not async: an OnDispose that throws synchronously throws from DisposeAsync itself, as a non-async
+		// disposal does.
+		public ValueTask DisposeAsync()
 		{
-			if (OnDispose is not null)
-			{
-				await OnDispose();
-			}
+			ValueTask before = OnDispose?.Invoke() ?? default;
+			return before.IsCompletedSuccessfully ? inner.DisposeAsync() : ThenAsync(before);
+		}
 
+		private async ValueTask ThenAsync(ValueTask before)
+		{
+			await before;
 			await inner.DisposeAsync();
 		}
 	}

@@ -80,8 +80,9 @@ public static class AsyncPagedEnumerable
     /// </summary>
     /// <remarks><paramref name="totalCountAsync"/> receives the query with its <c>Skip</c>/<c>Take</c> removed, as
     /// the synchronous path counts it, for example <c>(q, ct) =&gt; new ValueTask&lt;long&gt;(q.LongCountAsync(ct))</c>
-    /// with Entity Framework Core. It is called once, when the pagination is first requested, with a token that is
-    /// cancelled when the returned sequence is disposed. The page size, current page and continuation token are
+    /// with Entity Framework Core. It is called when the pagination is first requested, and again on the next request
+    /// only if it failed (once per successful attempt), with a token that is cancelled when the returned sequence is
+    /// disposed. The page size, current page and continuation token are
     /// derived from the query as in
     /// <see cref="Create{T}(IQueryable{T}, CursorOptions{T}?, Func{CancellationToken, ValueTask{Pagination}}?, PaginationStrategy)"/>.
     /// </remarks>
@@ -109,13 +110,15 @@ public static class AsyncPagedEnumerable
     /// Creates a new asynchronous paged enumerable using the specified factory and pagination strategy.
     /// </summary>
     /// <remarks>Use this method to construct an <see cref="IAsyncPagedEnumerable{T}"/> when you need to defer creation or
-    /// customize pagination behavior. The factory function is invoked once, on first use (enumeration or a pagination
-    /// request) by the returned enumerable or any view <c>WithStrategy</c> returns, and its result is shared by all of them;
-    /// disposing any of them disposes it.</remarks>
+    /// customize pagination behavior. The factory function is invoked on first use (enumeration or a pagination
+    /// request) by the returned enumerable or any view <c>WithStrategy</c> returns, and again on the next use only if
+    /// it failed (once per successful attempt); its result is shared by all of them, and disposing any of them disposes
+    /// it.</remarks>
     /// <typeparam name="T">The type of the elements in the paged enumerable.</typeparam>
     /// <param name="factory">A factory function that, given a cancellation token, returns a task that produces an asynchronous paged
     /// enumerable of type T. Cannot be null.</param>
-    /// <param name="strategy">The pagination strategy to use when enumerating pages. The default is PaginationStrategy.None.</param>
+    /// <param name="strategy">The pagination strategy to use when enumerating pages. The default is
+    /// <see cref="PaginationStrategy.Manual"/>.</param>
     /// <returns>An asynchronous paged enumerable of type T created by the specified factory and pagination strategy.</returns>
     public static IAsyncPagedEnumerable<T> Create<T>(
         Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory,

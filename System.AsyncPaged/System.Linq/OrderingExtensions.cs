@@ -233,7 +233,8 @@ public static partial class OrderingExtensions
 		if (source is not IOrderedAsyncEnumerable<TSource> ordered)
 		{
 			throw new NotSupportedException(
-				$"'{source.GetType()}' does not implement IOrderedAsyncEnumerable<T>, which an asynchronous ThenBy key requires.");
+				$"'{source.GetType()}' does not implement IOrderedAsyncEnumerable<T>, which an asynchronous " +
+				$"{(descending ? "ThenByDescending" : "ThenBy")} key requires.");
 		}
 
 		// The BCL delegates to ordered.CreateOrderedAsyncEnumerable, so for this library's ordered type the result

@@ -470,11 +470,12 @@ public static class WindowingExtensions
 		// windowSize), oldest first; their values strictly increase (minimum) or decrease (maximum), so the
 		// front holds the extremum of the current window. Every live slot belongs to the current window, so
 		// there are at most windowSize of them: both arrays are allocated once and never grow.
-		int[] indices = new int[windowSize];
+		// The index is a long: an int overflowed (and threw, checked arithmetic) after int.MaxValue items.
+		long[] indices = new long[windowSize];
 		TValue[] values = new TValue[windowSize];
 		int head = 0;
 		int count = 0;
-		int index = 0;
+		long index = 0;
 
 		await foreach (TSource item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
 		{

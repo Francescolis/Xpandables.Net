@@ -602,6 +602,29 @@ with one internal helper that owns its source (spec 3.5).
 **Migration.** When several results share one paged source, do not dispose each branch: dispose the source once,
 after every branch is done, or give each branch its own source.
 
+### Paged operator results no longer dispose the operator's iterator
+
+| Before | After |
+|---|---|
+| disposing a paged operator's result disposed the `AsyncEnumerable` operator's sequence, then the paged source | it disposes the paged source only |
+
+**Why.** The operator's sequence is the BCL iterator its enumerator runs; disposing it from the wrapper, possibly
+while another enumeration is running, is not the wrapper's to do. Ordered results already disposed only their
+source.
+
+**Migration.** None: the source is still disposed exactly once.
+
+### A sequence without a pagination factory reports its total only
+
+| Before | After |
+|---|---|
+| `AsyncPagedEnumerable.Create(source)` reported `PageSize` = the item count and `CurrentPage` = 1 (0 when empty) | `PageSize` = 0 and `CurrentPage` = 0; `TotalCount` is still the item count (`Pagination.FromTotalCount`) |
+| with `PaginationStrategy.ItemAware`, the enumerator's `PageSize` stayed the item count | it becomes 1, as for any pagination without a page size |
+
+**Why.** The sequence was counted, not read in pages: a page as large as the sequence was invented.
+
+**Migration.** Read `TotalCount`. To report pages, pass a pagination factory.
+
 ### Paged `Select` with an asynchronous selector: parameter `selectorAsync` renamed `selector`
 
 | Overload | Before | After |

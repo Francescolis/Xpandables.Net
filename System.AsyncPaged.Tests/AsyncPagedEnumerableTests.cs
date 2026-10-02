@@ -27,8 +27,8 @@ public sealed class AsyncPagedEnumerableTests
 		Pagination pagination = await paged.GetPaginationAsync();
 
 		Assert.Equal(5, pagination.TotalCount);
-		Assert.Equal(5, pagination.PageSize);
-		Assert.Equal(1, pagination.CurrentPage);
+		Assert.Equal(0, pagination.PageSize);
+		Assert.Equal(0, pagination.CurrentPage);
 	}
 
 	[Fact]

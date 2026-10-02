@@ -47,6 +47,7 @@ internal static class PagedOperators
 			return (IAsyncPagedEnumerable<TResult>)(object)source;
 		}
 
+		// The source is owned, not the operator's result: disposing a BCL iterator while it runs throws.
 		return new AsyncPagedEnumerable<TResult>(
 			result,
 			ct => new ValueTask<Pagination>(source.GetPaginationAsync(ct)),
