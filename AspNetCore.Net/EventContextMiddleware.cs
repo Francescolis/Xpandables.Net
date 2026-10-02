@@ -96,7 +96,7 @@ public sealed class EventContextMiddleware : IMiddleware
 	/// <see langword="null"/>: a longer header failed every event append, and is not echoed back either.
 	/// </summary>
 	private static string? Identifier(string? value) =>
-		value is { Length: > 0 and <= MaxIdentifierLength } && value.All(static c => c is > ' ' and <= '~')
+		value is { Length: > 0 and <= MaxIdentifierLength } && !value.AsSpan().ContainsAnyExceptInRange('!', '~')
 			? value
 			: null;
 }

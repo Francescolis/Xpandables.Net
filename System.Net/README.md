@@ -225,7 +225,8 @@ catch (Exception ex)
 ```
 
 The title is the status title, or the `reason` you pass (`ex.ToResult(reason: ex.Message)`): the exception message
-never reaches a result by itself, and no environment variable is read. The exception stays on the result.
+never becomes the title by itself, and no environment variable is read. The exception stays on the result, and a
+problem-details `errors` object carried by the message (a downstream API's failure) is copied into its errors.
 
 ### Merge Results
 

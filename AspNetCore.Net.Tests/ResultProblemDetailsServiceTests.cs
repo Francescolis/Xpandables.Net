@@ -220,6 +220,15 @@ public sealed class ResultProblemDetailsServiceTests
         Assert.Equal(400, binding.Status);
     }
 
+    [Fact] // final review: ExceptionHandlerOptions.StatusCodeSelector or an IExceptionHandler chose 409; the mapping overrode it
+    public async Task TryWriteAsync_StatusChosenByTheApplication_IsKept()
+    {
+        (ProblemDetails problem, HttpContext context) = await WriteAsync(new ProblemDetails { Status = 409 }, new KeyNotFoundException("no order 42"));
+
+        Assert.Equal(409, problem.Status);
+        Assert.Equal(409, context.Response.StatusCode);
+    }
+
     [Fact] // A2 review focus: a problem the application described is its own
     public async Task TryWriteAsync_ProblemWithATitle_IsKept()
     {

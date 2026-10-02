@@ -69,7 +69,8 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 	/// </summary>
 	/// <remarks>Any validation result, and any validation or result exception, is a failure — whether or not it
 	/// names a member; the first status other than 400 is kept (a <see cref="ResultException"/> carrying 409 stays
-	/// 409 whatever its position) and every failure adds its errors.</remarks>
+	/// 409 whatever its position), with the title and detail of the failure that set it, and every failure adds its
+	/// errors.</remarks>
 	private static async Task<Result?> ApplyValidationAsync(
 		List<ValidatorDescriptor> validators,
 		CancellationToken cancellationToken)
@@ -123,8 +124,9 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		return failureResult;
 	}
 
-	/// <summary>Merges <paramref name="failure"/> into the failures so far: errors accumulate; the status is the first
-	/// one other than 400 — the generic status of a rule gives way to a validator's specific 403, 404 or 409.</summary>
+	/// <summary>Merges <paramref name="failure"/> into the failures so far: errors, headers and extensions accumulate;
+	/// the status is the first one other than 400 — the generic status of a rule gives way to a validator's specific
+	/// 403, 404 or 409 — and the title and detail are those of the failure that set it (or the status texts).</summary>
 	private static Result Combine(Result? current, Result failure)
 	{
 		if (current is null)
@@ -132,10 +134,28 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			return failure;
 		}
 
+		Result owner = current.StatusCode == HttpStatusCode.BadRequest && failure.StatusCode != HttpStatusCode.BadRequest
+			? failure
+			: current;
 		Result merged = current.Merge(failure);
-		return current.StatusCode == HttpStatusCode.BadRequest && failure.StatusCode != HttpStatusCode.BadRequest
-			? merged.WithStatusCode(failure.StatusCode)
-			: merged;
+
+		Result combined = Result
+			.Failure(owner.StatusCode)
+			.WithErrors(merged.Errors)
+			.WithHeaders(merged.Headers)
+			.WithExtensions(merged.Extensions);
+
+		if (!string.IsNullOrEmpty(owner.Title))
+		{
+			combined = combined.WithTitle(owner.Title);
+		}
+
+		if (!string.IsNullOrEmpty(owner.Detail))
+		{
+			combined = combined.WithDetail(owner.Detail);
+		}
+
+		return merged.Exception is { } exception ? combined.WithException(exception) : combined;
 	}
 
 	private static List<ArgumentDescriptor> GetArgumentDescriptors(EndpointFilterInvocationContext context)

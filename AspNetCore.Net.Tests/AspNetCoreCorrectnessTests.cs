@@ -68,6 +68,26 @@ public sealed class AspNetCoreCorrectnessTests
 		Assert.Equal(expected, context.Response.StatusCode);
 	}
 
+	[Theory] // final review: the status came from one failure and the title from another (a 403 titled as a bad request)
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Validator_SeveralFailures_TheTitleFollowsTheStatus(bool attributeFirst)
+	{
+		HttpContext context = CreateContext();
+		IValidator attribute = new FixedValidator([new ValidationResult("Name is required.", ["Name"])]);
+		IValidator forbidden = new ThrowingValidator(new ResultException(Result.Failure(HttpStatusCode.Forbidden)));
+		ResultEndpointValidator sut = new(new SequenceValidatorProvider(attributeFirst ? [attribute, forbidden] : [forbidden, attribute]));
+
+		object? outcome = await sut.ValidateAsync(
+			new DefaultEndpointFilterInvocationContext(context, new ValidatedArgument(), new ValidatedArgument()),
+			_ => ValueTask.FromResult<object?>("endpoint"));
+
+		string body = await ExecuteAsync(outcome, context);
+		Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+		Assert.Contains($"\"title\":\"{HttpStatusCode.Forbidden.Title}\"", body, StringComparison.Ordinal);
+		Assert.DoesNotContain("validation errors", body, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task Validator_ResultExceptionWithAStatus_KeepsTheStatus()
 	{
@@ -267,6 +287,30 @@ public sealed class AspNetCoreCorrectnessTests
 		Assert.Equal(expected, context.Response.StatusCode);
 	}
 
+	[Fact] // final review: a client reset surfaces as IOException; it was logged as unhandled and answered on a dead connection
+	public async Task ResultMiddleware_RequestAbortedWithAnIOException_RethrowsWithoutAnswering()
+	{
+		HttpContext context = CreateContext();
+		context.RequestAborted = new CancellationToken(canceled: true);
+
+		await Assert.ThrowsAsync<IOException>(() =>
+			CreateMiddleware(context).InvokeAsync(context, _ => throw new IOException("connection reset")));
+
+		Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+	}
+
+	[Fact] // final review: the status texts of an exception failure ignored the registered IHttpStatusCodeExtension
+	public async Task ResultMiddleware_UsesTheRegisteredStatusTexts()
+	{
+		HttpContext context = CreateContext(configure: services => services.AddSingleton<IHttpStatusCodeExtension>(new LocalizedStatusTexts()));
+
+		await CreateMiddleware(context).InvokeAsync(context, _ => throw new KeyNotFoundException("no order 42"));
+
+		string body = await ReadBodyAsync(context);
+		Assert.Contains("\"title\":\"Introuvable\"", body, StringComparison.Ordinal);
+		Assert.Contains("\"detail\":\"Ressource introuvable\"", body, StringComparison.Ordinal);
+	}
+
 	[Fact] // A2: pins the System.Net 10.1.0 mapping through the middleware
 	public async Task ResultMiddleware_UnauthorizedAccess_IsForbidden()
 	{
@@ -289,8 +333,10 @@ public sealed class AspNetCoreCorrectnessTests
 
 		string body = await ReadBodyAsync(context);
 		Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
-		Assert.Contains("\"Order order\"", body, StringComparison.Ordinal);
+		// Keyed by the parameter name, as validation errors are by member (final review: the key carried the CLR type).
+		Assert.Contains("\"order\":[", body, StringComparison.Ordinal);
 		Assert.Equal(echoed, body.Contains("Failed to read", StringComparison.Ordinal));
+		Assert.Equal(echoed, body.Contains("Order order", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -575,6 +621,13 @@ public sealed class AspNetCoreCorrectnessTests
 		public int Order => 0;
 
 		public IReadOnlyCollection<ValidationResult> Validate(object instance) => throw exception;
+	}
+
+	internal sealed class LocalizedStatusTexts : HttpStatusCodeExtension
+	{
+		public override string GetTitle(HttpStatusCode httpStatusCode) => httpStatusCode == HttpStatusCode.NotFound ? "Introuvable" : base.GetTitle(httpStatusCode);
+
+		public override string GetDetail(HttpStatusCode httpStatusCode) => httpStatusCode == HttpStatusCode.NotFound ? "Ressource introuvable" : base.GetDetail(httpStatusCode);
 	}
 
 	internal sealed class CustomHeaderWriter : IResultHeaderWriter

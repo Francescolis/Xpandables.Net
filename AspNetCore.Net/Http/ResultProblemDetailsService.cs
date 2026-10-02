@@ -101,11 +101,13 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 	/// <remarks>
 	/// ASP.NET Core's own exception handling supplies a bare instance alongside the exception; a caller that
 	/// derived one from a <see cref="Result"/> supplies a fully populated one. Only the former should be
-	/// replaced. A status alone is not information: ASP.NET Core's exception handler supplies 500 with every
-	/// exception.
+	/// replaced. A status other than 500 is information — one the application chose, through
+	/// <c>ExceptionHandlerOptions.StatusCodeSelector</c> or an <c>IExceptionHandler</c> — but 500 alone is not:
+	/// ASP.NET Core's exception handler supplies it with every exception it did not map.
 	/// </remarks>
 	private static bool IsPopulated(Mvc.ProblemDetails problemDetails) =>
-		!string.IsNullOrEmpty(problemDetails.Title)
+		problemDetails.Status is not null and not StatusCodes.Status500InternalServerError
+		|| !string.IsNullOrEmpty(problemDetails.Title)
 		|| !string.IsNullOrEmpty(problemDetails.Detail)
 		|| problemDetails.Extensions.Count > 0
 		|| problemDetails is HttpValidationProblemDetails { Errors.Count: > 0 };

@@ -165,7 +165,11 @@
 
 - **Fixed** an exception handled by `UseExceptionHandler` was answered 500: `ResultProblemDetailsService` counted the
   handler's bare `Status` as populated details; it now maps the exception (unwrapping `TargetInvocationException`,
-  binding errors included) through the one mapping the middleware uses.
+  binding errors included) through the one mapping the middleware uses, with the registered status texts. A status
+  the application chose (`StatusCodeSelector`, `IExceptionHandler`) is kept.
+- **Fixed** a validation failure's status and title could come from different validators.
+- **Fixed** a client reset (`IOException` on an aborted request) was logged as unhandled and answered.
+- **Changed** a binding error is keyed by the parameter name, not "type name".
 - **Fixed** `ResultMiddleware` and `ResultEndpointFilter` could not be resolved without `AddXResultProblemDetails()`;
   `ToProblemDetails` threw without an `IWebHostEnvironment`.
 - **Fixed** every `OperationCanceledException` escaped the middleware: one the request did not cause is answered 504
@@ -181,7 +185,9 @@
   handler's).
 - **Fixed** `EventContextMiddleware` subscribed to option changes on every request and copied unbounded headers into
   the events (100-character columns, so every append failed); `EventContextOptions` could not be configured.
-- **Changed** `WithXResultSupport()` describes the value of a `Result<T>` in the endpoint metadata (OpenAPI).
+- **Changed** `WithXResultSupport()` describes the value of a `Result<T>` in the endpoint metadata (OpenAPI), keeping
+  a declared non-JSON type and the description; a string is sent as `text/plain; charset=utf-8`.
+- **Fixed** a header name that is not an RFC 9110 token made Kestrel throw; it is dropped.
 - **Changed** Xpandables.AspNetCore.AsyncPaged 10.1.0: a late failure aborts the connection instead of ending a
   truncated page; a non-request cancellation before the response starts is answered 500; docs corrected (no
   pagination headers; the serializer context is required; the Native AOT return-type metadata).

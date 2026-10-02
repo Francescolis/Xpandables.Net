@@ -340,6 +340,8 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | `DateOnlyJsonConverter` / `TimeOnlyJsonConverter` added to the HTTP JSON options (old README sample) | Delete them: System.Text.Json reads `DateOnly` and `TimeOnly` natively |
 | A client relying on the `WWW-Authenticate` header of a 401 returned as a `Result` | Let the authentication handler challenge (`Results.Challenge()`, or the handler's `OnChallenge` event) |
 | Reading the `errors` of a validation error that names no member | It is under the key `$` (it used to be absent) |
+| Reading the `errors` of a binding failure (`BadHttpRequestException`) under `"int id"` | Read it under the parameter name, `"id"` |
+| An exception handler answering 500 for every exception and relying on it | Map the statuses you want with `ExceptionHandlerOptions.StatusCodeSelector` (kept), or expect the exception's mapped status |
 | An exception message expected in `Result.Title` from `Try`/`TryAsync`/`exception.ToResult()` | Pass it: `exception.ToResult(reason: exception.Message)`, where the audience may see it |
 | `using` / `Dispose()` on an `EventContextMiddleware` | Remove it: the middleware holds nothing to dispose |
 | A correlation header longer than 100 characters (now ignored) | Send a W3C `traceparent` (55 characters) or an identifier of at most 100 visible ASCII characters |

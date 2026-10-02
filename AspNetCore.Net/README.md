@@ -95,14 +95,16 @@ A failure is written the same way from the middleware, the endpoint filter and t
 3. when no writer accepts the request, `TypedResults.Problem` writes them as `application/problem+json`.
 
 An exception caught by `ResultMiddleware` becomes a result with the mapped status (403 for
-`UnauthorizedAccessException`, 404 for `KeyNotFoundException`…). A request the client aborted is not answered (the
-exception goes back to the host); any other cancellation is 504 when it wraps a `TimeoutException`, 500 otherwise. The
-exception message reaches the problem title — and a `BadHttpRequestException`'s message its error — only when the
-host's `IWebHostEnvironment.IsDevelopment()`; a host without one is production.
+`UnauthorizedAccessException`, 404 for `KeyNotFoundException`…) and the registered status texts
+(`IHttpStatusCodeExtension`). A request the client aborted is not answered (the exception goes back to the host);
+any other cancellation is 504 when it wraps a `TimeoutException`, 500 otherwise. The exception message reaches the
+problem title — and a `BadHttpRequestException`'s message its error, keyed by the parameter name — only when the host's
+`IWebHostEnvironment.IsDevelopment()`; a host without one is production.
 
 `ResultMiddleware` and `ResultEndpointFilter` work without `AddXResultProblemDetails()`: the problem details are then
 written as JSON. With it, `UseExceptionHandler` is answered with the exception's mapped status too (ASP.NET Core
-supplies a bare 500, which the service replaces), while problem details the application fills itself are kept.
+supplies a bare 500, which the service replaces), while a status the application chose
+(`ExceptionHandlerOptions.StatusCodeSelector`, an `IExceptionHandler`) and problem details it filled itself are kept.
 
 ### Result Endpoint Filter
 
@@ -123,8 +125,8 @@ builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // replaces it
 ```
 
 `ResultHeaderWriter` writes the status, the `Location` of a success (escaped: non-ASCII characters percent-encoded, the
-host in IDN form) and the result's headers; a header whose name or value is not visible ASCII is dropped (Kestrel
-rejects it). It writes no `WWW-Authenticate` challenge: a 401 from a result carries none, the authentication handler
+host in IDN form) and the result's headers; a header whose name is not an RFC 9110 token, or whose value holds
+anything but visible ASCII, space and tab, is dropped (Kestrel rejects it). It writes no `WWW-Authenticate` challenge: a 401 from a result carries none, the authentication handler
 owns the challenge (`Results.Challenge()`).
 
 ### Result to Problem Details
@@ -219,10 +221,7 @@ app.MapGet("/api/users/{id}", handler)
 ```csharp
 // Register with W3C trace context support (traceparent header)
 builder.Services.AddXEventContextMiddleware();
-builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
-
-var app = builder.Build();
-app.UseXEventContextMiddleware();
+// or: builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
 
 // Configure header names (read on each request)
 builder.Services.Configure<EventContextOptions>(options =>
@@ -230,6 +229,9 @@ builder.Services.Configure<EventContextOptions>(options =>
     options.CorrelationIdHeaderName = "traceparent"; // default
     options.CausationIdHeaderName = "X-Causation-Id"; // default
 });
+
+var app = builder.Build();
+app.UseXEventContextMiddleware();
 
 // Access in endpoints
 app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
@@ -241,7 +243,7 @@ app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
 
 The identifiers are written to the event tables, whose columns hold 100 characters: a header longer than that, or with
 characters outside visible ASCII, is ignored (the correlation falls back to `Activity.Current.Id`, the causation is
-empty) and not echoed back.
+`null`) and not echoed back.
 
 ---
 

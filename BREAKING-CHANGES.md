@@ -340,19 +340,18 @@ payload that cannot form an entry is a JSON error, not an argument error.
 consumer that parsed `values` as a string for single-value entries must accept an array. Catch `JsonException`
 (not `ArgumentOutOfRangeException`) around deserialization of untrusted entries.
 
-### `ToResult(Exception)` treats an unset environment as Production
+### `ToResult(Exception)` no longer puts the exception message in `Title`
 
 | Before | After |
 |---|---|
-| Neither `DOTNET_ENVIRONMENT` nor `ASPNETCORE_ENVIRONMENT` set → Development: `Title` = `exception.Message` | → Production: `Title` = the status code's generic title |
-| `DOTNET_ENVIRONMENT=development` (lower case) → not Development | → Development |
+| `DOTNET_ENVIRONMENT` / `ASPNETCORE_ENVIRONMENT` unset or `Development` → `Title` = `exception.Message` | No environment variable is read: `Title` = `reason`, else the status code's generic title |
 
-**Why.** ASP.NET Core defaults to Production when no environment is configured and compares environment names
-case-insensitively. Defaulting to Development leaked exception messages to HTTP clients of every host that did not
-set the variable, which is the usual case in production.
+**Why.** Defaulting to Development leaked exception messages to HTTP clients of every host that did not set the
+variable, which is the usual case in production; a library cannot know who reads the result (AspNetCore.Net A2 made
+the caller decide).
 
-**Migration.** Set `DOTNET_ENVIRONMENT=Development` (or `ASPNETCORE_ENVIRONMENT=Development`) on machines where
-exception messages should appear in `Title`.
+**Migration.** Pass the message where its audience may see it: `exception.ToResult(reason: exception.Message)`.
+Xpandables.AspNetCore.Net does so in development (the host's `IWebHostEnvironment`).
 
 ### `ThrowInvalidOperationException` no longer wraps cancellation
 
@@ -1283,23 +1282,30 @@ No member is `[Obsolete]`: a replaced member is removed.
   header value that is not visible ASCII (`\t` and `' '`–`'~'`), as it dropped CR/LF; writes `Location` escaped
   (`AbsoluteUri` with the host in IDN form; a relative URI percent-encoded as UTF-8). `WriteAsync` completes
   synchronously.
-- `ResultProblemDetailsService`: a supplied problem details object with only a `Status` is no longer kept — with an
-  exception, it is replaced by the exception's mapping (ASP.NET Core's exception handler supplies 500 for every
-  exception, so every handled exception was answered 500). The service unwraps `TargetInvocationException` and maps
-  `BadHttpRequestException` as the middleware does.
+- `ResultProblemDetailsService`: a supplied problem details object whose only information is `Status = 500` is no
+  longer kept — with an exception, it is replaced by the exception's mapping (ASP.NET Core's exception handler
+  supplies 500 for every exception it does not map, so every handled exception was answered 500). Another status (one
+  the application chose with `StatusCodeSelector` or an `IExceptionHandler`) is kept. The service unwraps
+  `TargetInvocationException` and maps `BadHttpRequestException` as the middleware does.
+- An exception failure takes its title and detail from the registered `IHttpStatusCodeExtension` (it used System.Net's
+  built-in texts).
 - `ResultMiddleware`: an `OperationCanceledException` is rethrown only when the request was aborted; any other is
   answered 504 (it wraps a `TimeoutException`) or 500. `ResultMiddleware` and `ResultEndpointFilter` take an optional
   `IProblemDetailsService`.
-- `BadHttpRequestException`: outside development the per-parameter error is the status's generic detail, not the
-  framework's message.
+- `BadHttpRequestException`: the error is keyed by the parameter name (`id`, was `int id`); outside development it is
+  the status's generic detail, not the framework's message.
 - Endpoint validation: when several validators fail, the first status other than 400 wins (a validator's 403 or 404
-  is no longer hidden by an earlier 400); errors still accumulate.
+  is no longer hidden by an earlier 400), with the title and detail of the failure that set it; errors still
+  accumulate.
 - `EventContextMiddleware` no longer derives from `Disposable` (it subscribed to option changes on every request; it
   reads `IOptionsMonitor.CurrentValue` per request). A correlation or causation identifier longer than 100 characters
   or outside visible ASCII is ignored. `EventContextOptions` properties are settable (they were init-only, so
   `Configure<EventContextOptions>(…)` could not set them).
 - `WithXResultSupport()` rewrites the endpoint's response metadata: `Result<T>` is described as `T` (`text/plain` for a
-  string), `Result` as no body.
+  string unless a non-JSON type is declared; the description is kept), `Result` as no body. A string value declared
+  as a text type without charset is sent with `charset=utf-8`.
+- `ResultMiddleware` rethrows an `IOException` raised after the client aborted the request (a reset while reading the
+  body) instead of logging it as unhandled and answering it.
 - Xpandables.AspNetCore.AsyncPaged 10.0.15 → 10.1.0. `AsyncPagedResult<T>`: a failure after the response started
   aborts the connection (the client used to receive a truncated page that looked complete); a cancellation the
   request did not cause is answered 500 before the response starts.

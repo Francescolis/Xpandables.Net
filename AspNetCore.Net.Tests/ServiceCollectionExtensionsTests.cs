@@ -79,6 +79,41 @@ public sealed class ServiceCollectionExtensionsTests
 		Assert.Contains(provider.GetServices<IMinimalEndpointRoute>(), route => route is GeneratedRegistrationRoute);
 	}
 
+	[Fact] // final review: the unwrapped metadata declared text/plain, so the writer stopped adding charset=utf-8
+	public async Task WithXResultSupport_StringValue_IsWrittenAsUtf8Text()
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		using WebApplication app = builder.Build();
+		app.MapGet("/text", () => Result.Success("été")).WithXResultSupport();
+		RouteEndpoint endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+			.OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == "/text");
+		DefaultHttpContext context = new() { RequestServices = app.Services };
+		context.Response.Body = new MemoryStream();
+		context.SetEndpoint(endpoint);
+
+		await endpoint.RequestDelegate!(context);
+
+		Assert.Equal("text/plain; charset=utf-8", context.Response.ContentType);
+	}
+
+	[Fact] // final review: a declared non-JSON type and the description were replaced
+	public void WithXResultSupport_KeepsADeclaredTextTypeAndTheDescription()
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		using WebApplication app = builder.Build();
+		app.MapGet("/html", () => Result.Success("<p/>"))
+			.WithXResultSupport()
+			.WithMetadata(new ProducesResponseTypeMetadata(StatusCodes.Status200OK, typeof(Result<string>), ["text/html"]) { Description = "A fragment." });
+
+		IProducesResponseTypeMetadata[] produced = [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+			.Single(endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/html" })
+			.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>()];
+
+		Assert.Contains(produced, metadata => metadata.Type == typeof(string)
+			&& metadata.ContentTypes.SequenceEqual(["text/html"])
+			&& metadata.Description == "A fragment.");
+	}
+
 	[Fact] // A2: the inferred metadata described Result<T>'s members as the response body
 	public void WithXResultSupport_DescribesTheValueNotTheResult()
 	{

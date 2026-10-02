@@ -38,12 +38,15 @@ internal static class ResultResponseMetadata
 			if (metadata[index] is IProducesResponseTypeMetadata { Type: { } type } produces
 				&& TryGetValueType(type, out Type? valueType))
 			{
-				// A string value is written as text (ResultHeaderWriter), whatever the endpoint declared.
+				// A string value is written as text (ResultHeaderWriter) unless the endpoint declares a non-JSON type.
 				string[] contentTypes = valueType is null ? []
-					: valueType == typeof(string) ? ["text/plain"]
+					: valueType == typeof(string) && produces.ContentTypes.All(ResultHeaderWriter.IsJson) ? ["text/plain"]
 					: [.. produces.ContentTypes];
 
-				metadata[index] = new ProducesResponseTypeMetadata(produces.StatusCode, valueType, contentTypes);
+				metadata[index] = new ProducesResponseTypeMetadata(produces.StatusCode, valueType, contentTypes)
+				{
+					Description = produces.Description
+				};
 			}
 		}
 	}

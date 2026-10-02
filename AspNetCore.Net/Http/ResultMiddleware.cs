@@ -56,10 +56,10 @@ public sealed class ResultMiddleware : IMiddleware
 		{
 			await next(context).ConfigureAwait(false);
 		}
-		catch (OperationCanceledException)
-			when (context.RequestAborted.IsCancellationRequested)
+		catch (Exception exception)
+			when (exception is OperationCanceledException or IOException && context.RequestAborted.IsCancellationRequested)
 		{
-			// The client is gone: there is no one to answer.
+			// The client is gone (a reset surfaces as an IOException while reading the body): there is no one to answer.
 			throw;
 		}
 		catch (Exception exception)

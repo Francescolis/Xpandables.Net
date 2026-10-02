@@ -122,7 +122,7 @@ internal sealed partial class AppJsonContext : JsonSerializerContext;
 
 The serializer flushes the page in batches, so the response starts before the sequence is fully read:
 
-- a failure before the first flush is answered 500, and the exception reaches `ResultMiddleware`, which writes the problem details;
+- a failure before the first flush clears the response (500) and the exception reaches `ResultMiddleware`, which answers with the status it maps the exception to and the problem details;
 - a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks complete;
 - a request the client aborted is not answered.
 

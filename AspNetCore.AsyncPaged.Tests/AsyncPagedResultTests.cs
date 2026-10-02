@@ -188,6 +188,19 @@ public sealed class AsyncPagedResultTests
         Assert.False(lifetime.Aborted);
     }
 
+    [Fact] // final review: review focus 5 before the response started — no 500 for a client that is gone
+    public async Task ExecuteAsync_RequestAbortedBeforeTheResponseStarted_IsNotAnswered500()
+    {
+        var sut = new AsyncPagedResult<string>(new FaultingAsyncPagedEnumerable<string>(new OperationCanceledException()), new FakeJsonSerializerContext());
+        (DefaultHttpContext httpContext, TrackingLifetimeFeature lifetime) = CreateContext(started: false);
+        lifetime.RequestAborted = new CancellationToken(canceled: true);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.Equal(StatusCodes.Status200OK, httpContext.Response.StatusCode);
+        Assert.False(lifetime.Aborted);
+    }
+
     private static (DefaultHttpContext Context, TrackingLifetimeFeature Lifetime) CreateContext(bool started)
     {
         var httpContext = new DefaultHttpContext();

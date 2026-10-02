@@ -43,7 +43,8 @@ internal static class HttpResultContext
 	internal static IHttpStatusCodeExtension StatusCodeExtension(HttpContext context) =>
 		context.RequestServices.GetService<IHttpStatusCodeExtension>() ?? s_statusCodeExtension;
 
-	/// <summary>The failure <paramref name="exception"/> becomes; its message only in development.</summary>
+	/// <summary>The failure <paramref name="exception"/> becomes, with the registered status texts; its message (as
+	/// title) only in development.</summary>
 	internal static Result ToResult(Exception exception, HttpContext context)
 	{
 		if (exception is TargetInvocationException { InnerException: { } inner })
@@ -70,6 +71,9 @@ internal static class HttpResultContext
 			statusCode = HttpStatusCode.InternalServerError;
 		}
 
-		return exception.ToResult(statusCode, IsDevelopment(context) ? exception.Message : null);
+		IHttpStatusCodeExtension statusTexts = StatusCodeExtension(context);
+		return exception
+			.ToResult(statusCode, IsDevelopment(context) ? exception.Message : statusTexts.GetTitle(statusCode))
+			.WithDetail(statusTexts.GetDetail(statusCode));
 	}
 }

@@ -94,6 +94,19 @@ public sealed class ResultHeaderWriterTests
         Assert.Equal(written, context.Response.Headers.ContainsKey("X-Name"));
     }
 
+    [Theory] // final review: Kestrel requires a token as header name; "(" or "/" made it throw
+    [InlineData("X(Bad)", false)]
+    [InlineData("X/Bad", false)]
+    [InlineData("X-Good_1.v2~", true)]
+    public async Task WriteAsync_HeaderName_IsWrittenOnlyWhenAToken(string name, bool written)
+    {
+        var context = new DefaultHttpContext();
+
+        await new ResultHeaderWriter().WriteAsync(context, Result.Success().WithHeader(name, "value"));
+
+        Assert.Equal(written, context.Response.Headers.ContainsKey(name));
+    }
+
     [Theory] // A2: Uri.ToString() is unescaped (the kind is explicit: on Unix "/x" with RelativeOrAbsolute is a file URI)
     [InlineData("https://exämple.com/commandes/é?q=ü", UriKind.Absolute, "https://xn--exmple-cua.com/commandes/%C3%A9?q=%C3%BC")]
     [InlineData("/commandes/é", UriKind.Relative, "/commandes/%C3%A9")]

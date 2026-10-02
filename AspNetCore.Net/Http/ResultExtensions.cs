@@ -66,9 +66,12 @@ public static class ResultExtensions
 				return CreateFallbackResult(exception, statusCode, isDevelopment, statusCodeExtension);
 			}
 
-			string parameterName = exception
+			// The quoted text is "<type> <name>": the error is keyed by the name, as validation errors are by member,
+			// and the type stays on the server.
+			string quoted = exception
 				.Message[startParameterNameIndex..endParameterNameIndex]
 				.Trim();
+			string parameterName = quoted[(quoted.LastIndexOf(' ') + 1)..];
 
 			if (string.IsNullOrWhiteSpace(parameterName))
 			{

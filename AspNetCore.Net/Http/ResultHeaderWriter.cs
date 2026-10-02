@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Buffers;
 using System.Collections;
 using System.Globalization;
 using System.Net;
@@ -29,10 +30,18 @@ namespace Microsoft.AspNetCore.Http;
 /// Provides functionality to write HTTP response headers for a result in an ASP.NET Core context.
 /// </summary>
 /// <remarks>Writes the status, the content type of a success with a body, the location and the result's headers;
-/// header values that are not visible ASCII are dropped. It writes no authentication challenge: that is the
+/// a header whose name is not a token, or whose value is not visible ASCII (space and tab allowed), is dropped. It writes no authentication challenge: that is the
 /// authentication handler's (a 401 from a result carries none).</remarks>
 public sealed class ResultHeaderWriter : IResultHeaderWriter
 {
+	// RFC 9110 token characters: the header names Kestrel accepts.
+	private static readonly SearchValues<char> s_tokenChars =
+		SearchValues.Create("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+
+	// Tab and visible ASCII with the space: the header values Kestrel accepts.
+	private static readonly SearchValues<char> s_valueChars =
+		SearchValues.Create("\t !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+
 	/// <inheritdoc/>
 	public Task WriteAsync(HttpContext context, Result result)
 	{
@@ -59,11 +68,10 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		{
 			string? declared = context.GetContentType();
 
-			// A string is written as is, never serialized: a declared JSON type would mislabel it, and the Request
-			// Delegate Generator sets no content type for it.
-			context.Response.ContentType ??= value is string && (declared is null || IsJson(declared))
-				? "text/plain; charset=utf-8"
-				: declared;
+			// A string is written as is, never serialized, in UTF-8: a declared JSON type would mislabel it, the
+			// Request Delegate Generator sets no content type for it, and a text type without charset would be read
+			// as ASCII or windows-1252 by clients.
+			context.Response.ContentType ??= value is string ? TextContentType(declared) : declared;
 		}
 
 		if (info.Location is not null)
@@ -74,8 +82,8 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		foreach (ElementEntry header in info.Headers)
 		{
 			// Result.Headers is application-supplied and may carry values derived from user input.
-			// A name or value containing CR/LF would split the response (header injection), and a value
-			// outside visible ASCII makes Kestrel throw, so anything malformed is dropped rather than written.
+			// A name or value containing CR/LF would split the response (header injection), and a name that is
+			// not a token or a value outside visible ASCII makes Kestrel throw: anything malformed is dropped.
 			if (!IsValidHeaderName(header.Key) || !header.Values.All(IsValidHeaderValue))
 			{
 				continue;
@@ -89,17 +97,26 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		return Task.CompletedTask;
 	}
 
-	private static bool IsJson(string contentType) =>
+	private static string TextContentType(string? declared) =>
+		declared is null || IsJson(declared)
+			? "text/plain; charset=utf-8"
+			: MediaTypeHeaderValue.TryParse(declared, out MediaTypeHeaderValue? mediaType)
+				&& mediaType.Charset.Length == 0
+				&& mediaType.Type.Equals("text", StringComparison.OrdinalIgnoreCase)
+				? declared + "; charset=utf-8"
+				: declared;
+
+	/// <summary>Whether <paramref name="contentType"/> is JSON (<c>application/json</c> or a <c>+json</c> type).</summary>
+	internal static bool IsJson(string contentType) =>
 		MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? mediaType)
 		&& (mediaType.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
 			|| mediaType.Suffix.Equals("json", StringComparison.OrdinalIgnoreCase));
 
 	private static bool IsValidHeaderName(string? name) =>
-		!string.IsNullOrEmpty(name)
-		&& name.All(static c => c > 32 && c < 127 && c != ':');
+		!string.IsNullOrEmpty(name) && !name.AsSpan().ContainsAnyExcept(s_tokenChars);
 
 	private static bool IsValidHeaderValue(string? value) =>
-		value is null || value.All(static c => c is '\t' or (>= ' ' and <= '~'));
+		value is null || !value.AsSpan().ContainsAnyExcept(s_valueChars);
 
 	/// <summary>
 	/// <paramref name="location"/> as a header value: visible ASCII only, as Kestrel requires. An absolute URI is its
@@ -110,13 +127,13 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 	{
 		if (location.IsAbsoluteUri)
 		{
-			return location.Host.All(char.IsAscii)
+			return Ascii.IsValid(location.Host)
 				? location.AbsoluteUri
 				: new UriBuilder(location) { Host = location.IdnHost }.Uri.AbsoluteUri;
 		}
 
 		string value = location.OriginalString;
-		if (value.All(static c => c is > ' ' and <= '~'))
+		if (!value.AsSpan().ContainsAnyExceptInRange('!', '~'))
 		{
 			return value;
 		}
