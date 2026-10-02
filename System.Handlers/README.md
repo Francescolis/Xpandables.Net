@@ -155,7 +155,9 @@ public sealed class OrderPolicyEvaluator : IPipelinePolicyEvaluator
 For streams and paged streams, authentication and roles are checked when the pipeline is composed — when the stream
 is created, or on the first `MoveNextAsync` (or `GetPaginationAsync`) when the request has pre-behaviors; a policy is
 evaluated on the first `MoveNextAsync` (or `GetPaginationAsync`), before the handler's sequence is requested. For a
-paged stream, a passed check is kept, while a denied or cancelled one is evaluated again on the next use.
+paged stream, once the check passes and the handler's sequence is obtained, the returned sequence keeps it (its views
+and later enumerations share it); a denied, cancelled or failed attempt is evaluated again on the next use of that
+sequence. Each request builds its own sequence and checks again.
 
 ### Caching
 
@@ -265,7 +267,8 @@ services.AddXCachingBehavior<GetProductQuery, Product>();
 services.AddSingleton<IPipelinePolicyEvaluator, OrderPolicyEvaluator>();
 ```
 
-Every built-in registration adds its behavior once, however often it is called. There is no assembly scanning and no
+Every behavior registration, built-in or yours, adds a behavior type once, however often it is called: a second call
+of the generated `AddX{Assembly}Handlers` registers nothing more. There is no assembly scanning and no
 open-generic registration of the built-ins: both needed run-time reflection, which trimming and Native AOT break. The
 generated method covers what they did.
 

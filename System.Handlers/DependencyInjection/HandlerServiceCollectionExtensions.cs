@@ -431,10 +431,6 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TExceptionHandler">The exception handler type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
-	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
-	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
-	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
-	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXStreamPagedRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 		where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
@@ -454,6 +450,11 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a stream request handler in the dependency injection container.
 	/// </summary>
+	/// <typeparam name="TRequest">The stream request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <typeparam name="THandler">The handler implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXStreamRequestHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
 		where TRequest : class, IStreamRequest<TResponse>
 		where THandler : class, IStreamRequestHandler<TRequest, TResponse>
@@ -467,6 +468,11 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a paged stream request handler in the dependency injection container.
 	/// </summary>
+	/// <typeparam name="TRequest">The paged stream request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <typeparam name="THandler">The handler implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
 	public static IServiceCollection AddXStreamPagedRequestHandler<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(this IServiceCollection services)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 		where THandler : class, IStreamPagedRequestHandler<TRequest, TResponse>
@@ -480,6 +486,12 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a scoped stream pipeline behavior.
 	/// </summary>
+	/// <typeparam name="TRequest">The stream request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <typeparam name="TBehavior">The behavior implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXStreamPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IStreamRequest<TResponse>
 		where TBehavior : class, IStreamPipelineBehavior<TRequest, TResponse>
@@ -492,6 +504,12 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a scoped paged stream pipeline behavior.
 	/// </summary>
+	/// <typeparam name="TRequest">The paged stream request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <typeparam name="TBehavior">The behavior implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXStreamPagedPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 		where TBehavior : class, IStreamPagedPipelineBehavior<TRequest, TResponse>
@@ -504,6 +522,12 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a scoped stream pipeline post-behavior.
 	/// </summary>
+	/// <typeparam name="TRequest">The stream request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <typeparam name="TBehavior">The post-behavior implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXStreamPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IStreamRequest<TResponse>
 		where TBehavior : class, IStreamPipelinePostBehavior<TRequest, TResponse>
@@ -516,6 +540,12 @@ public static class HandlerServiceCollectionExtensions
 	/// <summary>
 	/// Registers a scoped paged stream pipeline post-behavior.
 	/// </summary>
+	/// <typeparam name="TRequest">The paged stream request type.</typeparam>
+	/// <typeparam name="TResponse">The item type.</typeparam>
+	/// <typeparam name="TBehavior">The post-behavior implementation type.</typeparam>
+	/// <param name="services">The service collection.</param>
+	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXStreamPagedPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 		where TBehavior : class, IStreamPagedPipelinePostBehavior<TRequest, TResponse>

@@ -29,7 +29,7 @@ each on its own branch with TDD and one final review.
 | 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8 | Done on `review/deferred-minors-generators` |
 | 3 | System.Net: N1–N7b, N9b/c, N16b, N17, N18, N20, NR1–NR4, NR6a | Done on `review/deferred-minors-net` |
 | 4 | System.Handlers: H6, H7, HR1, HR3 | Done on `review/deferred-minors-handlers` |
-| 5 | System.Events: E1-2, E1-4, E1-5, E2b-4 | Open |
+| 5 | System.Events: E1-2, E1-4, E1-5, E2b-4, and the batch-4 review's M8 (`AddXEventConsumer` with a factory) | Open |
 
 Batch 1 notes:
 
@@ -68,6 +68,16 @@ Batch 3 notes:
   exception directly. Asynchronous argument validation (the batch-2 N12 class): the owner chose to fix it here; the 24
   asynchronous public methods throw `ArgumentNullException` at the call (each validates, then returns the task of a
   private `…CoreAsync` holding the original body).
+
+Batch 4 notes:
+
+- H6: the nine behavior registrations use `TryAddEnumerable`; tested by direct double calls and by a double call of
+  the generated `AddX{Assembly}Handlers`.
+- H7: the request pipelines call the shared `RunPreBehaviorsAsync` (not ruled a deliberate inline); no test, the
+  pipeline tests cover the order.
+- Final review (1 Important, 8 Minor): the Important was the H6 remarks pasted onto an exception-handler registration;
+  fixed with the docs, the generated method's summary, MIGRATION and the test. M8 (the factory overload of
+  `AddXEventConsumer` still adds a second descriptor) belongs to System.Events: added to batch 5.
 
 ## Inventory (master 8c78b76e, read-only)
 

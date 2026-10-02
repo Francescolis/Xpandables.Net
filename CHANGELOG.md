@@ -163,12 +163,14 @@
 
 ### Xpandables.Handlers — deferred minors
 
-- **Changed** `AddXPipelineBehavior`, `AddXPipelinePreBehavior`, `AddXPipelinePostBehavior` and their stream and
-  paged forms register with `TryAddEnumerable`: a second registration of the same behavior, or a second call of the
+- **Changed** `AddXPipelineBehavior`, `AddXPipelinePreBehavior`, `AddXPipelinePostBehavior`,
+  `AddXStreamPipelineBehavior`, `AddXStreamPagedPipelineBehavior`, `AddXStreamPipelinePostBehavior` and
+  `AddXStreamPagedPipelinePostBehavior` register with `TryAddEnumerable`: a second registration of the same behavior, or a second call of the
   generated `AddX{Assembly}Handlers`, adds nothing (the behavior ran twice per request). See
   [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** the request pipelines run their pre-behaviors through the same helper as the stream pipelines.
-- **Fixed** the docs of the paged authorization check: a denied or cancelled check is evaluated again on the next use.
+- **Fixed** the docs of the paged authorization check: a denied, cancelled or failed attempt is evaluated again on the
+  next use of the sequence; the generated `AddX{Assembly}Handlers` says that a second call registers nothing more.
 
 ### Xpandables.Net — deferred minors
 

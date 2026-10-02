@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using System.Handlers.Generated;
+
+using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Handlers.Tests;
 
@@ -28,6 +30,19 @@ public sealed class BehaviorRegistrationIdempotenceTests
 
 		Assert.Equal(9, services.Count);
 		Assert.Equal(9, services.Select(descriptor => (descriptor.ServiceType, descriptor.ImplementationType)).Distinct().Count());
+	}
+
+	[Fact]
+	public void GeneratedRegistration_CalledTwice_RegistersNothingMore()
+	{
+		var services = new ServiceCollection();
+		HandlerBehaviors behaviors = HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching;
+
+		services.AddXSystemHandlersTestsHandlers(behaviors);
+		int registered = services.Count;
+		services.AddXSystemHandlersTestsHandlers(behaviors);
+
+		Assert.Equal(registered, services.Count);
 	}
 
 	[Fact]

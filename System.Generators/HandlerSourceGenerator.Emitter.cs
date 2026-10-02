@@ -405,7 +405,7 @@ public sealed partial class HandlerSourceGenerator
 			source.Indent++;
 			source.Line("/// <summary>");
 			source.Line($"/// Registers the request handlers, pipeline behaviors and exception handlers of the {Escape(assemblyName)} assembly with");
-			source.Line("/// closed types, and the selected built-in behaviors for each of its requests.");
+			source.Line("/// closed types, and the selected built-in behaviors for each of its requests. Calling it again registers nothing more.");
 			source.Line("/// </summary>");
 			source.Line("/// <param name=\"services\">The service collection.</param>");
 			source.Line("/// <param name=\"behaviors\">The built-in behaviors to register for each request of the assembly.</param>");
