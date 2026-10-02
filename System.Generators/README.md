@@ -121,7 +121,12 @@ namespace System.Handlers.Generated
 | `XHG002` | Warning | A generic behavior matches no request of the assembly and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered. |
 | `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
-| `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the generated registration class; calls to its methods are ambiguous where both are visible. Rename one of the assemblies. Reported with no source location. |
+| `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the generated registration class; calls to its methods are ambiguous where both are visible. Rename one of the assemblies. Reported with no source location; not reported through an extern alias, nor in a project that references two such assemblies without generating the class itself (CS0121 at the call). |
+
+A handler, behavior or request marked `[Obsolete]` (warning form) or `[Experimental]` is registered, the generated file
+disabling the ids it raises; the error form of `[Obsolete]` cannot be suppressed: the type is reported (`XHG001`) and
+not registered. The same rule holds for event consumers and events (`XEC001`) and for validators and validated types
+(`XVA001`).
 
 ---
 
@@ -183,8 +188,8 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 
 | ID | Severity | Meaning |
 |----|----------|---------|
-| `XSR001` | Warning | An `IAddService` or `IUseService` implementation cannot be instantiated by the generated code and is not registered: no accessible, non-`[Obsolete]` parameterless constructor (marked `[SetsRequiredMembers]` when the type has required members), or the type, a containing type or its assembly is `[Obsolete]` or `[Experimental]`. The message says which. For a type of a referenced assembly the warning has no source location. |
-| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, a struct, `[Obsolete]` or `[Experimental]`, or no public constructor); the message says which. |
+| `XSR001` | Warning | An `IAddService` or `IUseService` implementation cannot be instantiated by the generated code and is not registered: no accessible, non-`[Obsolete]` parameterless constructor (marked `[SetsRequiredMembers]` when the type has required members), the type or a containing type is `[Obsolete]`, or it is nested in a generic type (reported where it is declared). The message says which. An `[Experimental]` one is registered, its id disabled in the generated file. For a type of a referenced assembly the warning has no source location. |
+| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, nested in a generic type, a struct, `[Obsolete]`, or no public constructor); the message says which. An `[Experimental]` route is registered, its id disabled in the generated file. |
 | `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
 | `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
 

@@ -328,6 +328,8 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | A handler returning a failed `Result` inside `DataUnitOfWorkBehavior` whose changes were committed | Nothing to do: they are rolled back now; return a success to commit |
 | `using Microsoft.AspNetCore.Mvc…` with `AddXControllerResultMvcOptions()`, `ControllerResultFilter`, `ControllerResultValidationFilterAttribute`, `ToActionResult()`, `ToModelStateDictionary()`, `ModelStateDictionary.ToResult()`, `GetMvcJsonSerializerOptions()` | `dotnet add package Xpandables.AspNetCore.Mvc`; namespaces are unchanged |
 | An MVC app relying on `ControllerResultMvcOptions` turning endpoint routing off | Set `options.EnableEndpointRouting = false` yourself if you need it |
+| `UseXServicesGeneratedAsync(null)` observed as a faulted task | Catch `ArgumentNullException` at the call |
+| Two assemblies whose names map to one identifier (`My.App`, `MyApp`), now warned with `XGN001` | Rename one of them |
 | Handlers in a library without ASP.NET Core, with `HandlerBehaviors.Validation` / `DataUnitOfWork` passed to its `AddX{Library}Handlers` (nothing registered) | Pass the flags to the web host's generated `AddX{Host}Handlers(...)`: it closes the behaviors for the library's public marked requests |
 | A validated or transactional command without a response (`IRequest`), with no behavior | Nothing to do: `ValidationBehavior<TRequest>` and `DataUnitOfWorkBehavior<TRequest>` are registered by the same flags |
 | `IRequiresDataUnitOfWork` on a stream or paged request (warning `XHG004`) | Open the transaction in the handler: a transaction cannot span a lazily enumerated stream |

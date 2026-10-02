@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Collections.Immutable;
+
 using Microsoft.CodeAnalysis;
 
 namespace System.Generators;
@@ -32,14 +34,34 @@ internal static class GeneratedNames
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
 
-	/// <summary>The names of the referenced assemblies declaring <paramref name="metadataName"/> as a type this compilation can see, sorted.</summary>
-	public static EquatableArray<string> Colliding(Compilation compilation, string metadataName) =>
-		compilation.SourceModule.ReferencedAssemblySymbols
-			.Where(assembly => assembly.GetTypeByMetadataName(metadataName) is { } type
-				&& compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
-			.Select(static assembly => assembly.Name)
-			.OrderBy(static name => name, StringComparer.Ordinal)
-			.ToEquatableArray();
+	/// <summary>
+	/// The names of the referenced assemblies declaring <paramref name="metadataName"/> as a type this compilation can
+	/// see, sorted. A reference bound only through an extern alias is skipped: its types are not in the global
+	/// namespace, so nothing is ambiguous. Not detected: a project that references two such assemblies but generates
+	/// nothing itself (it gets CS0121 at the call).
+	/// </summary>
+	public static EquatableArray<string> Colliding(Compilation compilation, string metadataName, CancellationToken cancellationToken)
+	{
+		var names = new List<string>();
+
+		foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+
+			ImmutableArray<string> aliases = compilation.GetMetadataReference(assembly)?.Properties.Aliases ?? [];
+			if (!aliases.IsEmpty && !aliases.Contains("global"))
+			{
+				continue;
+			}
+
+			if (assembly.GetTypeByMetadataName(metadataName) is { } type && compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+			{
+				names.Add(assembly.Name);
+			}
+		}
+
+		return names.OrderBy(static name => name, StringComparer.Ordinal).ToEquatableArray();
+	}
 
 	/// <summary>Reports <see cref="Collision"/> once per colliding assembly.</summary>
 	public static void Report(SourceProductionContext context, string metadataName, EquatableArray<string> colliding)

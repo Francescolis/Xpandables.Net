@@ -521,7 +521,7 @@ internal static class GeneratedServiceRegistrationExtensions
 	// ids they raise (see Usage.SuppressedIds) right after its header.
 	private static string Crlf(StringBuilder sb, IEnumerable<ServiceTypeInfo> entries)
 	{
-		string text = sb.Replace("\r\n", "\n").Replace("\n", "\r\n").ToString();
+		string text = GeneratedText.Crlf(sb.ToString());
 		string pragma = Usage.Pragma(
 			entries.SelectMany(static entry => entry.DiagnosticIds.Split(_idSeparator, StringSplitOptions.RemoveEmptyEntries)),
 			"\r\n");

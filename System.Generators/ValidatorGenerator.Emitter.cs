@@ -95,7 +95,7 @@ public sealed partial class ValidatorGenerator
 			source.AppendLine("\t}");
 			source.AppendLine("}");
 
-			context.AddSource($"{name}.ValidatorRegistrations.g.cs", SourceText.From(source.ToString(), Encoding.UTF8));
+			context.AddSource($"{name}.ValidatorRegistrations.g.cs", SourceText.From(GeneratedText.Crlf(source.ToString()), Encoding.UTF8));
 		}
 
 		public static void EmitValidator(SourceProductionContext context, TypeModel type)
@@ -110,7 +110,7 @@ public sealed partial class ValidatorGenerator
 				return;
 			}
 
-			context.AddSource($"{validated.ClassName}.AttributeValidator.g.cs", SourceText.From(Write(validated), Encoding.UTF8));
+			context.AddSource($"{validated.ClassName}.AttributeValidator.g.cs", SourceText.From(GeneratedText.Crlf(Write(validated)), Encoding.UTF8));
 		}
 
 		private static string Write(ValidatedTypeModel type)

@@ -491,7 +491,6 @@ public sealed partial class PagedOperatorGenerator
 			_ => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 		};
 
-		private static string Escape(string name) =>
-			SyntaxFacts.GetKeywordKind(name) == SyntaxKind.None ? name : "@" + name;
+		private static string Escape(string name) => Identifiers.Member(name);
 	}
 }

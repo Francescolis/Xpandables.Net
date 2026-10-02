@@ -60,7 +60,7 @@ public sealed partial class DataQueryArgsGenerator : IIncrementalGenerator
 				return;
 			}
 
-			sourceContext.AddSource($"{model.HintName}.DataQueryArgs.g.cs", Emitter.Emit(model));
+			sourceContext.AddSource($"{model.HintName}.DataQueryArgs.g.cs", GeneratedText.Crlf(Emitter.Emit(model)));
 		});
 	}
 }

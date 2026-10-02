@@ -649,7 +649,21 @@ factory.
 **Why.** The class names come from the assembly name with its dots and symbols removed; two names can map to one
 identifier, and the error only surfaced where both were referenced.
 
-**Migration.** Rename one of the assemblies. In a build that treats warnings as errors, the warning fails it.
+**Migration.** Rename one of the assemblies. In a build that treats warnings as errors, the warning fails it. A
+reference bound only through an extern alias is not reported (nothing is ambiguous). A project that references two
+such assemblies but generates none of these classes itself gets no `XGN001`, only CS0121 at the call.
+
+### `[Experimental]` and `[Obsolete]` types are registered by the generated code with their ids suppressed
+
+| Before | After |
+|---|---|
+| a handler, behavior, event consumer, event, validator or validated type marked `[Obsolete]` (warning form) or `[Experimental]` made the generated registration warn (CS0612/CS0618/its `DiagnosticId`) or fail (the `[Experimental]` id) | it is registered and the generated file disables the ids it raises; the error form of `[Obsolete]` (CS0619) is reported (`XHG001`, `XEC001`, `XVA001`) and the type is not registered |
+| an `[Experimental]` `IAddService`, `IUseService` or `IMinimalEndpointRoute` broke the generated code | it is registered the same way; `[Obsolete]` ones are still reported (`XSR001`/`XSR002`) and not registered |
+
+**Why.** The generated code only references what the application declared; the warning belongs to the declaration,
+where the application already chose to keep the type in use.
+
+**Migration.** None. Expect the registration of a deprecated or experimental type that used to break the build.
 
 ### A factory sequence's synchronous `Dispose` releases its inner sequence through `DisposeAsync`
 

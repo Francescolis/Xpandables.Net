@@ -77,13 +77,13 @@ public sealed partial class DataRecordGenerator : IIncrementalGenerator
 				continue;
 			}
 
-			context.AddSource(record.HintName, Emitter.EmitRecord(record));
+			context.AddSource(record.HintName, GeneratedText.Crlf(Emitter.EmitRecord(record)));
 			emitted.Add(record);
 		}
 
 		if (emitted.Count > 0)
 		{
-			context.AddSource("DataRecords.Registrations.g.cs", Emitter.EmitRegistrations(emitted, assemblyName));
+			context.AddSource("DataRecords.Registrations.g.cs", GeneratedText.Crlf(Emitter.EmitRegistrations(emitted, assemblyName)));
 		}
 	}
 }

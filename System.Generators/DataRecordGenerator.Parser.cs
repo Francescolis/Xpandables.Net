@@ -35,7 +35,6 @@ public sealed partial class DataRecordGenerator
 		private const string NotMappedAttribute = "System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute";
 		private const string DatabaseGeneratedAttribute = "System.ComponentModel.DataAnnotations.Schema.DatabaseGeneratedAttribute";
 		private const string MaybeNullAttribute = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
-		private const string SetsRequiredMembersAttribute = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
 
 		private static readonly DiagnosticDescriptor _noConstructor = new(
 			"XDR001",
@@ -123,10 +122,10 @@ public sealed partial class DataRecordGenerator
 				return Model([], [], hasParameterless: false, parameterlessIsUnsafe: false);
 			}
 
-			bool hasRequiredMembers = HasRequiredMembers(type);
+			bool hasRequiredMembers = RequiredMembers.Any(type);
 			if (type.IsValueType
 				&& hasRequiredMembers
-				&& !type.InstanceConstructors.Any(constructor => constructor.DeclaredAccessibility == Accessibility.Public && HasAttribute(constructor, SetsRequiredMembersAttribute)))
+				&& !type.InstanceConstructors.Any(constructor => constructor.DeclaredAccessibility == Accessibility.Public && RequiredMembers.SetBy(constructor)))
 			{
 				// A struct's default value is created without a constructor call an unsafe accessor could reach.
 				diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, location, displayName, "a struct with required members needs a constructor marked [SetsRequiredMembers]"));
@@ -153,7 +152,7 @@ public sealed partial class DataRecordGenerator
 					continue;
 				}
 
-				bool isUnsafe = !type.IsValueType && hasRequiredMembers && !HasAttribute(constructor, SetsRequiredMembersAttribute);
+				bool isUnsafe = !type.IsValueType && hasRequiredMembers && !RequiredMembers.SetBy(constructor);
 				if (constructor.Parameters.Length == 0)
 				{
 					hasParameterless = true;
@@ -395,19 +394,6 @@ public sealed partial class DataRecordGenerator
 				!candidate.IsValueType,
 				nullableStruct,
 				RegisterHere: !DataValueShape.IsDeclaredOn(candidate) && !ownValues().Contains(name));
-		}
-
-		private static bool HasRequiredMembers(INamedTypeSymbol type)
-		{
-			for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
-			{
-				if (current.GetMembers().Any(static member => member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true }))
-				{
-					return true;
-				}
-			}
-
-			return false;
 		}
 
 		private static AttributeData? FindAttribute(ISymbol symbol, string metadataName) =>

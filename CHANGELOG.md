@@ -168,22 +168,31 @@
   `{Assembly}ValidatorRegistrations` class. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** `UseXServicesGeneratedAsync` throws `ArgumentNullException` before returning its task and observes the
   token between services. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
-- **Changed** `XSR001` names why a service is not registered (no usable parameterless constructor, required members,
-  `[Obsolete]`, `[Experimental]`); it said "no accessible parameterless constructor" for an `[Obsolete]` type.
-  `XHG001` names why too, and is reported for a handler nested in a generic type (it was skipped silently).
-- **Fixed** generated code that did not compile:
-  - an `[Experimental]` service or endpoint route was instantiated (now `XSR001`/`XSR002`);
-  - a cache type behind an `[Experimental]` id or an `[Obsolete]` `DiagnosticId` was not suppressed;
-  - an open behavior named by a keyword (`@struct<,>`) was written unescaped;
-  - open behaviors and event consumers were closed over arguments their constraints reject: `int?` for `struct`,
-    a nullable type for `notnull` or a non-nullable `class`, a type with required members for `new()`.
-- **Fixed** an open event consumer constrained on the event (`where TEvent : IEquatable<TEvent>`) matched no event.
-- **Changed** the service-registration files use CRLF line endings throughout; the Optional converter registration file
-  is an implementation output (built at compile time only, its diagnostics still live in the IDE); the paged-operator
-  diagnostics are reported in the source tree, so a `#pragma` can suppress the warning ones.
-- **Changed** the service-registration generator looks the contract types up once per compilation and checks a
-  referenced type's accessibility once; the paged-operator generator observes cancellation in every loop.
-- **Added** tests: exact generated sets, caching of the paged-operator plan and the event consumers, type shapes.
+- **Changed** `XSR001`, `XSR002`, `XHG001`, `XEC001` and `XVA001` name why a type is not registered; `XSR001` said
+  "no accessible parameterless constructor" for an `[Obsolete]` type. A service, route, handler or event consumer
+  nested in a generic type is reported (it was skipped silently). `XHG001` and `XEC001` are retitled "… cannot be
+  referenced by generated code".
+- **Fixed** generated code that did not compile, or not under warnings as errors:
+  - a service, route, handler, behavior, event consumer, event, validator or validated type marked `[Obsolete]`
+    (warning form, `DiagnosticId` included) or `[Experimental]` — on the type, a containing type, a type argument or its
+    assembly — is registered with the ids it raises suppressed in the generated file; the error form (CS0619, which no
+    pragma suppresses) is reported and not registered; services and routes keep their earlier rule: `[Obsolete]` ones
+    are reported and not registered;
+  - an open behavior named by a keyword (`@struct<,>`), and a class marked for the compiled-query overloads named by
+    one (`@class`, in `App.@event`), were written unescaped;
+  - open behaviors and event consumers were closed over arguments their constraints reject: `int?` for `struct`, a
+    nullable type for `notnull`, a non-nullable `class` or a non-nullable type constraint, a managed struct for
+    `unmanaged`, a type with required members for `new()`.
+- **Fixed** an open event consumer constrained on the event (`IEquatable<TEvent>`, `IBox<TEvent[]>`,
+  `Holder.IMark<TEvent>`) matched no event.
+- **Changed** every generated file uses CRLF line endings, whatever the build machine; the Optional converter
+  registration file is an implementation output (built at compile time only, its diagnostics still live in the IDE);
+  the paged-operator diagnostics are reported in the source tree.
+- **Changed** the service-registration generator looks the contract types up once per compilation, checks a referenced
+  type's accessibility once, and keeps a value-equal per-declaration model (it was recomputed on every edit); the
+  paged-operator generator and the `XGN001` check observe cancellation.
+- **Added** tests: exact generated sets, caching of the paged-operator plan, the service, data-repository and
+  compiled-query steps and the event consumers, type shapes, run-time argument validation.
 
 ### Xpandables.AsyncPaged — deferred minors
 

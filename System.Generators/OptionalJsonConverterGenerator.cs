@@ -83,7 +83,7 @@ public sealed partial class OptionalJsonConverterGenerator : IIncrementalGenerat
 
 		if (registered.Count > 0)
 		{
-			context.AddSource("OptionalJsonConverters.Registrations.g.cs", Emitter.EmitRegistrations(registered, assemblyName));
+			context.AddSource("OptionalJsonConverters.Registrations.g.cs", GeneratedText.Crlf(Emitter.EmitRegistrations(registered, assemblyName)));
 		}
 	}
 }

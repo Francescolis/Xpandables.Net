@@ -80,7 +80,7 @@ public sealed partial class DataValueGenerator : IIncrementalGenerator
 
 		if (emitted.Count > 0)
 		{
-			context.AddSource("DataValues.Registrations.g.cs", Emitter.EmitRegistrations(emitted, assemblyName));
+			context.AddSource("DataValues.Registrations.g.cs", GeneratedText.Crlf(Emitter.EmitRegistrations(emitted, assemblyName)));
 		}
 	}
 }

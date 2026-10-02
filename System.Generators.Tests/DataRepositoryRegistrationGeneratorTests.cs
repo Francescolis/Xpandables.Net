@@ -36,6 +36,7 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::App.IOrderRepository), typeof(global::App.OrderRepository), lifetime)", output);
 		Assert.Contains("new global::Microsoft.Extensions.DependencyInjection.ServiceDescriptor(typeof(global::System.Data.IDataRepository<global::App.Order>), typeof(global::App.OrderRepository), lifetime)", output);
 		Assert.DoesNotContain("typeof(global::System.Data.IDataRepository),", output);
+		Assert.DoesNotMatch(@"(?<!\r)\n", output); // final review M12: CRLF
 	}
 
 	[Fact]
@@ -67,7 +68,45 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 		Assert.Empty(output);
 	}
 
+	[Fact] // final review M11: the step had no tracking name, so its caching could not be checked
+	public void UnrelatedEdit_KeepsTheRepositoriesCached()
+	{
+		CSharpCompilation compilation = Compile(Usings + """
+			namespace App;
+
+			public sealed class Order { public int Id { get; set; } }
+
+			public sealed class OrderRepository(IDataConnectionScope scope, IDataSqlServiceAccessor accessor)
+				: DataRepository<Order>(scope, accessor);
+			""");
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new DataRepositoryRegistrationGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		GeneratorRunResult result = driver
+			.RunGenerators(compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other { public sealed class Unrelated { } }")))
+			.GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. result.TrackedSteps["DataRepositoryTypes"], .. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
+	}
+
 	private static (string Output, IReadOnlyList<Diagnostic> Errors) Run(string source)
+	{
+		CSharpGeneratorDriver.Create(new DataRepositoryRegistrationGenerator())
+			.RunGeneratorsAndUpdateCompilation(Compile(source), out Compilation updated, out _);
+
+		string output = string.Concat(updated.SyntaxTrees.Skip(1).Select(tree => tree.ToString()));
+		return (output, [.. updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)]);
+	}
+
+	private static CSharpCompilation Compile(string source)
 	{
 		string runtimeDirectory = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!;
 		MetadataReference[] references = [.. new[]
@@ -85,15 +124,10 @@ public sealed class DataRepositoryRegistrationGeneratorTests
 			System.IO.Path.Combine(runtimeDirectory, "netstandard.dll"),
 		}.Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path))];
 
-		var compilation = CSharpCompilation.Create(
+		return CSharpCompilation.Create(
 			"App",
 			[CSharpSyntaxTree.ParseText(source)],
 			references,
 			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-		CSharpGeneratorDriver.Create(new DataRepositoryRegistrationGenerator())
-			.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out _);
-
-		string output = string.Concat(updated.SyntaxTrees.Skip(1).Select(tree => tree.ToString()));
-		return (output, [.. updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)]);
 	}
 }

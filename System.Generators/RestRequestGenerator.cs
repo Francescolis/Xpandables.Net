@@ -253,7 +253,7 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 
 		if (request.File is { } file)
 		{
-			context.AddSource(file.HintName, file.Source);
+			context.AddSource(file.HintName, GeneratedText.Crlf(file.Source));
 		}
 	}
 

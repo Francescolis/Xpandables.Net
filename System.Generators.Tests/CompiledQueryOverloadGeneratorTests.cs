@@ -20,6 +20,55 @@ public sealed class CompiledQueryOverloadGeneratorTests
 
 		""";
 
+	[Fact] // final review M10, M12: a keyword-named class or namespace, and CRLF output
+	public void KeywordNamedClass_Compiles_WithCrlfLineEndings()
+	{
+		(string output, IReadOnlyList<Diagnostic> errors) = Run(Marker + """
+			namespace App.@event
+			{
+				[System.Data.GenerateCompiledQueryOverloads]
+				public static partial class @class { }
+			}
+			""");
+
+		Assert.Empty(errors);
+		Assert.Contains("namespace App.@event;", output);
+		Assert.Contains("public static partial class @class", output);
+		Assert.DoesNotMatch(@"(?<!\r)\n", output);
+	}
+
+	[Fact] // final review M11: the step had no tracking name, so its caching could not be checked
+	public void UnrelatedEdit_KeepsTheTargetCached()
+	{
+		CSharpCompilation compilation = CSharpCompilation.Create(
+			"App",
+			[CSharpSyntaxTree.ParseText(Marker + """
+				namespace App
+				{
+					[System.Data.GenerateCompiledQueryOverloads]
+					public static partial class Extensions { }
+				}
+				""")],
+			[MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new CompiledQueryOverloadGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		GeneratorRunResult result = driver
+			.RunGenerators(compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other { public sealed class Unrelated { } }")))
+			.GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. result.TrackedSteps["CompiledQueryTargets"], .. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
+	}
+
 	[Fact]
 	public void Marker_EmitsThe36Overloads()
 	{

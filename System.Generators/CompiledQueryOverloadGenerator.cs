@@ -14,6 +14,8 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Generators;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -31,6 +33,13 @@ public sealed partial class CompiledQueryOverloadGenerator : IIncrementalGenerat
 {
 	private const string MarkerMetadataName = "System.Data.GenerateCompiledQueryOverloadsAttribute";
 
+	/// <summary>The tracking name of the step that turns the marked class into its model.</summary>
+	internal const string TargetsStep = "CompiledQueryTargets";
+
+	// Keywords escaped (namespace App.@event, class @class), no global:: prefix.
+	private static readonly SymbolDisplayFormat NamespaceFormat =
+		SymbolDisplayFormat.FullyQualifiedFormat.WithGlobalNamespaceStyle(SymbolDisplayGlobalNamespaceStyle.Omitted);
+
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -38,14 +47,20 @@ public sealed partial class CompiledQueryOverloadGenerator : IIncrementalGenerat
 			MarkerMetadataName,
 			static (node, _) => node is ClassDeclarationSyntax,
 			static (syntaxContext, _) => new TargetModel(
-				syntaxContext.TargetSymbol.ContainingNamespace.IsGlobalNamespace ? null : syntaxContext.TargetSymbol.ContainingNamespace.ToDisplayString(),
+				syntaxContext.TargetSymbol.ContainingNamespace.IsGlobalNamespace ? null : syntaxContext.TargetSymbol.ContainingNamespace.ToDisplayString(NamespaceFormat),
 				syntaxContext.TargetSymbol.Name,
-				SyntaxFacts.GetText(syntaxContext.TargetSymbol.DeclaredAccessibility)));
+				Identifiers.Member(syntaxContext.TargetSymbol.Name),
+				SyntaxFacts.GetText(syntaxContext.TargetSymbol.DeclaredAccessibility)))
+			.WithTrackingName(TargetsStep);
 
 		context.RegisterSourceOutput(targets, static (sourceContext, target) =>
-			sourceContext.AddSource($"{target.Name}.CompiledQueryOverloads.g.cs", Emitter.Emit(target)));
+			sourceContext.AddSource($"{target.Name}.CompiledQueryOverloads.g.cs", GeneratedText.Crlf(Emitter.Emit(target))));
 	}
 
 	/// <summary>The partial class the overloads go into.</summary>
-	private sealed record TargetModel(string? Namespace, string Name, string Accessibility);
+	/// <param name="Namespace">Its namespace, keywords escaped.</param>
+	/// <param name="Name">Its name, for the hint name.</param>
+	/// <param name="Identifier">Its name as an identifier (<c>@class</c>).</param>
+	/// <param name="Accessibility">Its accessibility keywords.</param>
+	private sealed record TargetModel(string? Namespace, string Name, string Identifier, string Accessibility);
 }

@@ -29,6 +29,9 @@ namespace System.Data;
 [Generator]
 public sealed partial class DataRepositoryRegistrationGenerator : IIncrementalGenerator
 {
+	/// <summary>The tracking name of the step that turns one class declaration into its model.</summary>
+	internal const string TypesStep = "DataRepositoryTypes";
+
 	/// <inheritdoc/>
 	public void Initialize(IncrementalGeneratorInitializationContext context)
 	{
@@ -37,7 +40,8 @@ public sealed partial class DataRepositoryRegistrationGenerator : IIncrementalGe
 				static (node, _) => node is ClassDeclarationSyntax { BaseList: not null },
 				static (syntaxContext, cancellationToken) => Parser.Parse(syntaxContext, cancellationToken))
 			.Where(static model => model is not null)
-			.Select(static (model, _) => model!);
+			.Select(static (model, _) => model!)
+			.WithTrackingName(TypesStep);
 
 		context.RegisterSourceOutput(repositories.Collect(), static (sourceContext, models) =>
 		{
@@ -47,7 +51,7 @@ public sealed partial class DataRepositoryRegistrationGenerator : IIncrementalGe
 			}
 
 			RepositoryModel[] distinct = [.. models.Distinct().OrderBy(static model => model.Implementation, StringComparer.Ordinal)];
-			sourceContext.AddSource("Services.DataRepositories.g.cs", Emitter.Emit(distinct));
+			sourceContext.AddSource("Services.DataRepositories.g.cs", GeneratedText.Crlf(Emitter.Emit(distinct)));
 		});
 	}
 

@@ -360,7 +360,7 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.DoesNotContain(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC002");
 	}
 
-	[Fact] // final review M13: no XGN001 when the identifiers differ, nor when this assembly emits nothing
+	[Fact] // final review M4, M13: no XGN001 when the identifiers differ, when this assembly emits nothing, or through an extern alias
 	public void DistinctIdentifiersOrNothingEmitted_ReportNoXGN001()
 	{
 		MetadataReference library = Run(Shapes, "Shop.Orders").Reference;
@@ -374,9 +374,18 @@ public sealed class EventConsumerRegistrationGeneratorTests
 			}
 			""", "App", library);
 		GeneratorRun empty = Run(Usings + "namespace Quiet; public sealed record Nothing : IntegrationEvent;", "ShopOrders", library);
+		GeneratorRun aliased = Run(Usings + """
+			namespace Aliased;
+			public sealed record Shipped : IntegrationEvent;
+			public sealed class ShippedConsumer : IEventConsumer<Shipped>
+			{
+				public Task ConsumeAsync(Shipped @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "ShopOrders", library.WithAliases(["lib"]));
 
 		Assert.DoesNotContain(other.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
 		Assert.DoesNotContain(empty.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
+		Assert.DoesNotContain(aliased.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
 	}
 
 	[Fact]

@@ -83,10 +83,10 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			.WithTrackingName(TypesStep);
 
 		IncrementalValueProvider<(string Name, EquatableArray<string> Colliding)> assembly = context.CompilationProvider
-			.Select(static (compilation, _) =>
+			.Select(static (compilation, cancellationToken) =>
 			{
 				string name = compilation.AssemblyName ?? "Assembly";
-				return (name, GeneratedNames.Colliding(compilation, MetadataName(name)));
+				return (name, GeneratedNames.Colliding(compilation, MetadataName(name), cancellationToken));
 			});
 
 		context.RegisterSourceOutput(

@@ -59,10 +59,10 @@ public sealed partial class HandlerSourceGenerator : IIncrementalGenerator
 			.WithTrackingName(TypesStep);
 
 		IncrementalValueProvider<(string Name, EquatableArray<string> Colliding)> assemblyName = context.CompilationProvider
-			.Select(static (compilation, _) =>
+			.Select(static (compilation, cancellationToken) =>
 			{
 				string name = compilation.AssemblyName ?? "Assembly";
-				return (name, GeneratedNames.Colliding(compilation, Emitter.MetadataName(name)));
+				return (name, GeneratedNames.Colliding(compilation, Emitter.MetadataName(name), cancellationToken));
 			});
 
 		// AspNetCore.Net's closed registrations of its Validation and DataUnitOfWork behaviors, when the compilation

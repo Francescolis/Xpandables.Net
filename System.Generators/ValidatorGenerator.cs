@@ -75,12 +75,12 @@ public sealed partial class ValidatorGenerator : IIncrementalGenerator
 		context.RegisterSourceOutput(types, static (sourceContext, type) => Emitter.EmitValidator(sourceContext, type));
 
 		IncrementalValueProvider<CompilationModel> compilation = context.CompilationProvider
-			.Select(static (compilation, _) => new CompilationModel(
+			.Select(static (compilation, cancellationToken) => new CompilationModel(
 				compilation.AssemblyName ?? "Assembly",
 				compilation.Options.OutputKind is OutputKind.ConsoleApplication or OutputKind.WindowsApplication,
 				compilation.GetTypeByMetadataName(Parser.RequiresValidationName) is { } contract
 					&& !SymbolEqualityComparer.Default.Equals(contract.ContainingAssembly, compilation.Assembly),
-				GeneratedNames.Colliding(compilation, Emitter.MetadataName(compilation.AssemblyName ?? "Assembly"))));
+				GeneratedNames.Colliding(compilation, Emitter.MetadataName(compilation.AssemblyName ?? "Assembly"), cancellationToken)));
 
 		context.RegisterSourceOutput(
 			types.Collect().Combine(compilation),

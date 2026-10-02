@@ -46,7 +46,7 @@ public sealed partial class CompiledQueryOverloadGenerator
 				sb.Append("namespace ").Append(target.Namespace).Append(";\n\n");
 			}
 
-			sb.Append(target.Accessibility).Append(" static partial class ").Append(target.Name).Append("\n{\n");
+			sb.Append(target.Accessibility).Append(" static partial class ").Append(target.Identifier).Append("\n{\n");
 
 			bool first = true;
 			for (int arity = 0; arity <= MaxArity; arity++)
