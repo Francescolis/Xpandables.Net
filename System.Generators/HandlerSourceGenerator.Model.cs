@@ -50,7 +50,9 @@ public sealed partial class HandlerSourceGenerator
 		bool IsValueType,
 		bool HasParameterlessConstructor,
 		bool IsAccessible,
-		bool IsNonNullable);
+		bool IsNonNullable,
+		bool IsUnmanaged,
+		EquatableArray<string> SuppressedIds);
 
 	/// <summary>One shape of one request type.</summary>
 	/// <param name="Shape">The shape.</param>
@@ -80,15 +82,32 @@ public sealed partial class HandlerSourceGenerator
 	private sealed record BuiltInAvailability(bool AspNetCore, EquatableArray<RequestModel> Imported);
 
 	/// <summary>A closed service a concrete class provides for one request.</summary>
-	private sealed record ServiceModel(ServiceKind Kind, RequestModel Request, string Implementation, LocationInfo? Location);
+	/// <param name="Kind">The pipeline role.</param>
+	/// <param name="Request">The request it serves.</param>
+	/// <param name="Implementation">The closed implementation type.</param>
+	/// <param name="Location">The declaration.</param>
+	/// <param name="SuppressedIds">The ids a reference to the implementation raises (see <c>Usage.SuppressedIds</c>).</param>
+	private sealed record ServiceModel(
+		ServiceKind Kind,
+		RequestModel Request,
+		string Implementation,
+		LocationInfo? Location,
+		EquatableArray<string> SuppressedIds);
 
 	/// <summary>The constraints of one type parameter of an open-generic behavior.</summary>
 	/// <param name="ReferenceType">The <c>class</c> constraint.</param>
 	/// <param name="ValueType">The <c>struct</c> constraint.</param>
 	/// <param name="Constructor">The <c>new()</c> constraint.</param>
 	/// <param name="Types">The type constraints, with <c>{0}</c> for the request and <c>{1}</c> for the response.</param>
-	/// <param name="NotNull">The <c>notnull</c> constraint, or a non-nullable <c>class</c> one.</param>
-	private sealed record TypeParameterModel(bool ReferenceType, bool ValueType, bool Constructor, EquatableArray<string> Types, bool NotNull);
+	/// <param name="NotNull">The <c>notnull</c> constraint, a non-nullable <c>class</c> one, or a non-nullable type constraint.</param>
+	/// <param name="Unmanaged">The <c>unmanaged</c> constraint.</param>
+	private sealed record TypeParameterModel(
+		bool ReferenceType,
+		bool ValueType,
+		bool Constructor,
+		EquatableArray<string> Types,
+		bool NotNull,
+		bool Unmanaged);
 
 	/// <summary>A generic behavior forwarding its type parameters to its pipeline interface.</summary>
 	/// <param name="Kind">The pipeline role.</param>
@@ -97,13 +116,15 @@ public sealed partial class HandlerSourceGenerator
 	/// <param name="Name">The display name, for diagnostics.</param>
 	/// <param name="Parameters">The constraints of each type parameter, request first.</param>
 	/// <param name="Location">The declaration.</param>
+	/// <param name="SuppressedIds">The ids a reference to the behavior raises (see <c>Usage.SuppressedIds</c>).</param>
 	private sealed record OpenBehaviorModel(
 		ServiceKind Kind,
 		RequestShape Shape,
 		string Template,
 		string Name,
 		EquatableArray<TypeParameterModel> Parameters,
-		LocationInfo? Location);
+		LocationInfo? Location,
+		EquatableArray<string> SuppressedIds);
 
 	/// <summary>What one type declaration contributes.</summary>
 	/// <param name="Name">The fully qualified type name.</param>

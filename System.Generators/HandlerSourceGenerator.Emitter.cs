@@ -28,7 +28,7 @@ public sealed partial class HandlerSourceGenerator
 {
 	private static readonly DiagnosticDescriptor InaccessibleType = new(
 		"XHG001",
-		"Handler type not accessible from generated code",
+		"Handler type cannot be referenced by generated code",
 		"'{0}' cannot be referenced by the generated registration and is not registered: {1}",
 		"Usage",
 		DiagnosticSeverity.Warning,
@@ -141,7 +141,7 @@ public sealed partial class HandlerSourceGenerator
 				{
 					if (TryClose(openBehavior, request) is { } implementation)
 					{
-						services.Add(new ServiceModel(openBehavior.Kind, request, implementation, openBehavior.Location));
+						services.Add(new ServiceModel(openBehavior.Kind, request, implementation, openBehavior.Location, openBehavior.SuppressedIds));
 						closed++;
 					}
 				}
@@ -197,7 +197,19 @@ public sealed partial class HandlerSourceGenerator
 				availability);
 			WriteFooter(source);
 
-			context.AddSource($"{name}HandlerRegistrations.g.cs", source.ToString());
+			// A written type may be [Obsolete] (warning form), carry a DiagnosticId, or be [Experimental]: the file disables
+			// the ids they raise (see Usage.SuppressedIds) right after its header.
+			IEnumerable<string> suppressed = services.SelectMany(static service => service.SuppressedIds.Items)
+				.Concat(openBehaviors.SelectMany(static behavior => behavior.SuppressedIds.Items))
+				.Concat(builtInRequests.Values.SelectMany(static request =>
+					request.Request.SuppressedIds.Items.Concat(request.Response?.SuppressedIds.Items ?? [])))
+				.Concat(services.SelectMany(static service =>
+					service.Request.Request.SuppressedIds.Items.Concat(service.Request.Response?.SuppressedIds.Items ?? [])));
+			const string header = "#nullable enable\r\n";
+			string text = source.ToString();
+			text = text.Insert(text.IndexOf(header, StringComparison.Ordinal) + header.Length, Usage.Pragma(suppressed, "\r\n"));
+
+			context.AddSource($"{name}HandlerRegistrations.g.cs", text);
 		}
 
 		/// <summary>The closed behavior type, when <paramref name="request"/> satisfies the behavior's shape and constraints.</summary>
@@ -233,6 +245,7 @@ public sealed partial class HandlerSourceGenerator
 			(!parameter.ReferenceType || argument.IsReferenceType)
 			&& (!parameter.ValueType || (argument.IsValueType && argument.IsNonNullable))
 			&& (!parameter.NotNull || argument.IsNonNullable)
+			&& (!parameter.Unmanaged || argument.IsUnmanaged)
 			&& (!parameter.Constructor || argument.HasParameterlessConstructor)
 			&& parameter.Types.Items.All(constraint =>
 				argument.ConvertibleTo.Items.Contains(string.Format(CultureInfo.InvariantCulture, constraint, names), StringComparer.Ordinal));

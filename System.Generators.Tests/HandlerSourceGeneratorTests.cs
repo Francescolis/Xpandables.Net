@@ -492,11 +492,12 @@ public sealed class HandlerSourceGeneratorTests
 			}
 			""";
 
-		GeneratorRun lib = Run(library, "AppLib", DataReference());
+		// Referenced explicitly: from the loaded assemblies only, it is missing when this test runs alone.
+		GeneratorRun lib = Run(library, "AppLib", DataReference(), ValidationsReference());
 		Assert.Empty(lib.Errors);
 		Assert.DoesNotContain("AddXDataUnitOfWorkBehavior", lib.Output);
 
-		GeneratorRun host = Run(Usings + AspNetCoreRegistrationStubs, "WebHost", DataReference(), lib.Reference);
+		GeneratorRun host = Run(Usings + AspNetCoreRegistrationStubs, "WebHost", DataReference(), ValidationsReference(), lib.Reference);
 
 		Assert.Empty(host.Errors);
 		Assert.Contains("public static global::Microsoft.Extensions.DependencyInjection.IServiceCollection AddXWebHostHandlers(", host.Output);
@@ -546,6 +547,9 @@ public sealed class HandlerSourceGeneratorTests
 
 	private static MetadataReference DataReference() =>
 		MetadataReference.CreateFromFile(typeof(System.Data.IRequiresDataUnitOfWork).Assembly.Location);
+
+	private static MetadataReference ValidationsReference() =>
+		MetadataReference.CreateFromFile(typeof(System.ComponentModel.DataAnnotations.IRequiresValidation).Assembly.Location);
 
 	[Fact]
 	public void BuiltIns_EmittedClosed_PerMarker()
@@ -783,6 +787,130 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.DoesNotContain("global::Required.Fresh<global::Required.Tagged, int>", run.Output);
 	}
 
+	[Fact] // final review I1: [Obsolete]/[Experimental] handlers and requests were written unguarded
+	public void ObsoleteAndExperimentalTypes_AreRegisteredWithTheirIdsSuppressed()
+	{
+		const string source = Usings + """
+			namespace Deprecated;
+
+			[Obsolete("v2")]
+			public sealed record OldQuery : IRequest<string>;
+
+			[Obsolete("v2", DiagnosticId = "XPOBS10")]
+			public sealed class OldQueryHandler : IRequestHandler<OldQuery, string>
+			{
+				public ValueTask<string> HandleAsync(OldQuery request, CancellationToken cancellationToken = default) => new("o");
+			}
+
+			public sealed record Ping : IRequest<string>;
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPEXP10")]
+			public sealed class PreviewPingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+			}
+
+			public sealed class Logging<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Deprecated");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic =>
+			diagnostic.Severity >= DiagnosticSeverity.Warning
+			&& diagnostic.Location.SourceTree is { } tree
+			&& run.Result.GeneratedTrees.Contains(tree));
+		Assert.Contains("global::Deprecated.OldQueryHandler", run.Output);
+		Assert.Contains("global::Deprecated.PreviewPingHandler", run.Output);
+		Assert.Contains("global::Deprecated.Logging<global::Deprecated.OldQuery, string>", run.Output);
+	}
+
+	[Fact] // final review I1: an error-form [Obsolete] (CS0619) cannot be suppressed: the type is reported, not written
+	public void ErrorFormObsoleteHandler_IsSkippedWithXHG001()
+	{
+		const string source = Usings + """
+			namespace Gone;
+
+			public sealed record Ping : IRequest<string>;
+
+			[Obsolete("gone", true)]
+			public sealed class PingHandler : IRequestHandler<Ping, string>
+			{
+				public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Gone");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Result.GeneratedTrees, tree => tree.ToString().Contains("PingHandler", StringComparison.Ordinal));
+		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
+		Assert.Contains("[Obsolete] as an error", skipped.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // final review M1: type constraints and unmanaged against nullable or managed arguments
+	public void OpenBehaviorConstraints_HonourTypeConstraintNullabilityAndUnmanaged()
+	{
+		const string source = Usings + """
+			namespace Strict;
+
+			public sealed record Plain : IRequest<int>;
+			public sealed record Name : IRequest<string?>;
+			public readonly record struct Holder(string Value);
+			public sealed record Held : IRequest<Holder>;
+
+			public sealed class PlainHandler : IRequestHandler<Plain, int>
+			{
+				public ValueTask<int> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new(1);
+			}
+
+			public sealed class NameHandler : IRequestHandler<Name, string?>
+			{
+				public ValueTask<string?> HandleAsync(Name request, CancellationToken cancellationToken = default) => new((string?)null);
+			}
+
+			public sealed class HeldHandler : IRequestHandler<Held, Holder>
+			{
+				public ValueTask<Holder> HandleAsync(Held request, CancellationToken cancellationToken = default) => new(new Holder("h"));
+			}
+
+			public sealed class Comparable<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+				where TResponse : IComparable
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class MaybeComparable<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+				where TResponse : IComparable?
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class Blittable<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+				where TResponse : unmanaged
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Strict");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Strict.Comparable<global::Strict.Plain, int>", run.Output);
+		Assert.DoesNotContain("Comparable<global::Strict.Name", run.Output.Replace("MaybeComparable", "Maybe", StringComparison.Ordinal));
+		Assert.Contains("global::Strict.MaybeComparable<global::Strict.Name, string?>", run.Output);
+		Assert.Contains("global::Strict.Blittable<global::Strict.Plain, int>", run.Output);
+		Assert.DoesNotContain("Blittable<global::Strict.Held", run.Output);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id is "CS8631" or "CS8377");
+	}
+
 	[Fact]
 	public void PrivateNestedRequest_IsNeverReferenced()
 	{
@@ -814,6 +942,31 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains("AddXExceptionBehavior<global::Nested.Visible, string>(services)", run.Output);
 		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
 		Assert.Contains("PingHandler", skipped.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("make it internal or public", skipped.GetMessage(), StringComparison.Ordinal);
+	}
+
+	[Fact] // final review M2: hidden by its request, the handler is told so (not "make it internal or public")
+	public void HandlerOfAnErrorFormObsoleteRequest_IsSkippedWithXHG001NamingTheRequest()
+	{
+		const string source = Usings + """
+			namespace GoneRequest;
+
+			[Obsolete("gone", true)]
+			public sealed record Gone : IRequest<string>;
+
+			[Obsolete("old")]
+			public sealed class GoneHandler : IRequestHandler<Gone, string>
+			{
+				public ValueTask<string> HandleAsync(Gone request, CancellationToken cancellationToken = default) => new("g");
+			}
+			""";
+
+		GeneratorRun run = Run(source, "GoneRequest");
+
+		Assert.Empty(run.Errors);
+		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
+		Assert.Contains("GoneHandler", skipped.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("request or response type", skipped.GetMessage(), StringComparison.Ordinal);
 	}
 
 	[Fact]

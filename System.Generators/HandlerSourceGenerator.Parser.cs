@@ -119,7 +119,7 @@ public sealed partial class HandlerSourceGenerator
 				else if (request is not null)
 				{
 					requests.Add(request);
-					services.Add(new ServiceModel(kind, request, Format(type), location));
+					services.Add(new ServiceModel(kind, request, Format(type), location, Usage.SuppressedIds(type)));
 				}
 			}
 
@@ -129,16 +129,19 @@ public sealed partial class HandlerSourceGenerator
 			}
 
 			string name = type.ToDisplayString(NameFormat);
+			bool provides = hidden || services.Count > 0 || openBehaviors.Count > 0;
 
-			if (hidden || ((services.Count > 0 || openBehaviors.Count > 0) && !IsAccessible(type)))
+			// Why generated code cannot reference the type, the first reason that applies; null when it can.
+			string? hiddenReason =
+				insideGeneric && hidden ? "it is nested in a generic type; move it out"
+				: provides && Usage.IsErrorObsolete(type) ? "it is [Obsolete] as an error, which generated code cannot reference"
+				: provides && !IsAccessible(type) ? "make it internal or public"
+				: hidden ? "its request or response type cannot be referenced by generated code (not accessible, or [Obsolete] as an error)"
+				: null;
+
+			if (hiddenReason is not null)
 			{
-				return new TypeModel(
-					name,
-					default,
-					default,
-					default,
-					location,
-					insideGeneric ? "it is nested in a generic type; move it out" : "make it internal or public");
+				return new TypeModel(name, default, default, default, location, hiddenReason);
 			}
 
 			return new TypeModel(
@@ -399,9 +402,11 @@ public sealed partial class HandlerSourceGenerator
 				type.IsReferenceType,
 				type.IsValueType,
 				constructible,
-				IsAccessible(type),
+				IsAccessible(type) && !Usage.IsErrorObsolete(type),
 				type.NullableAnnotation != NullableAnnotation.Annotated
-					&& type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
+					&& type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T,
+				type.IsUnmanagedType,
+				Usage.SuppressedIds(type));
 		}
 
 		/// <summary>
@@ -429,13 +434,18 @@ public sealed partial class HandlerSourceGenerator
 				}
 			}
 
+			// A constraint type is matched without its nullable annotation (the argument's supertypes carry none); a
+			// non-annotated one, like notnull, rejects a nullable argument (CS8631 / CS8714 otherwise).
 			ImmutableArray<TypeParameterModel> parameters = [.. type.TypeParameters.Select(parameter => new TypeParameterModel(
 				parameter.HasReferenceTypeConstraint,
 				parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint,
 				parameter.HasConstructorConstraint,
-				new EquatableArray<string>([.. parameter.ConstraintTypes.Select(constraint => Format(constraint, type.TypeParameters))]),
+				new EquatableArray<string>([.. parameter.ConstraintTypes.Select(constraint =>
+					Format(constraint.WithNullableAnnotation(NullableAnnotation.NotAnnotated), type.TypeParameters))]),
 				parameter.HasNotNullConstraint
-					|| (parameter.HasReferenceTypeConstraint && parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated)))];
+					|| (parameter.HasReferenceTypeConstraint && parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated)
+					|| parameter.ConstraintTypes.Any(static constraint => constraint.NullableAnnotation == NullableAnnotation.NotAnnotated),
+				parameter.HasUnmanagedTypeConstraint))];
 
 			string arguments = type.TypeParameters.Length == 1 ? "<{0}>" : "<{0}, {1}>";
 
@@ -445,7 +455,8 @@ public sealed partial class HandlerSourceGenerator
 				Head(type) + arguments,
 				type.ToDisplayString(NameFormat),
 				new EquatableArray<TypeParameterModel>(parameters),
-				location);
+				location,
+				Usage.SuppressedIds(type));
 		}
 
 		private static bool IsAccessible(RequestModel request) =>
