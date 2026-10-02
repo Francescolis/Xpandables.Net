@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
+using System.Events.Tests.Support;
 
 using Microsoft.Extensions.Options;
 
@@ -36,7 +37,8 @@ public sealed class AggregateStoreTransactionTests
 			CommitFailure = commitFailure,
 			RollbackFailure = new InvalidOperationException("rollback failed"),
 		};
-		AggregateStore<ProbeCounter> store = Create(unitOfWork, new CountingTrigger(), new ListOutbox());
+		var logger = new ListLogger<AggregateStore<ProbeCounter>>();
+		AggregateStore<ProbeCounter> store = Create(unitOfWork, new CountingTrigger(), new ListOutbox(), logger);
 		var counter = new ProbeCounter();
 		counter.Increment(Guid.CreateVersion7());
 
@@ -44,6 +46,7 @@ public sealed class AggregateStoreTransactionTests
 
 		Assert.Same(commitFailure, thrown);
 		Assert.NotEmpty(counter.GetUncommittedEvents());
+		Assert.Single(logger.Entries, entry => entry.Level == Microsoft.Extensions.Logging.LogLevel.Error);
 	}
 
 	[Fact]
@@ -95,7 +98,11 @@ public sealed class AggregateStoreTransactionTests
 		Assert.Equal(1, trigger.Signals);
 	}
 
-	private static AggregateStore<ProbeCounter> Create(FakeUnitOfWork unitOfWork, CountingTrigger trigger, ListOutbox outbox) =>
+	private static AggregateStore<ProbeCounter> Create(
+		FakeUnitOfWork unitOfWork,
+		CountingTrigger trigger,
+		ListOutbox outbox,
+		Microsoft.Extensions.Logging.ILogger<AggregateStore<ProbeCounter>>? logger = null) =>
 		new(
 			new FakeEventStore(),
 			new IdentityEnricher(),
@@ -104,7 +111,8 @@ public sealed class AggregateStoreTransactionTests
 			new NoPublisher(),
 			unitOfWork,
 			new PendingIntegrationEvents(),
-			trigger);
+			trigger,
+			logger: logger);
 
 	// Joined, it behaves as a participant: its callbacks wait for the outer transaction's outcome.
 	private sealed class RecordingTransaction(bool joined) : IDataTransaction

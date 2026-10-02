@@ -83,10 +83,15 @@ Batch 5 notes:
 
 - E2b-4: SqlClient sets no `SqlState`; its `SqlException` writes the server's error number into
   `Data["HelpLink.EvtID"]` (with `Data["HelpLink.EvtSrc"]` = `"MSSQLServer"`, checked in SqlClient's source), read without
-  any reference to SqlClient or reflection. Besides 3960 (the owner's decision), 2601 and 2627 count: under SNAPSHOT an
-  insert that loses the race fails on the duplicate key, the PostgreSQL 23505 case. Tested over SQLite with a repository
-  that throws the exception SqlClient would; no SQL Server container run.
+  any reference to SqlClient or reflection. Besides 3960 (the owner's decision), the unique index's 2601 counts for the
+  event store and the primary key's 2627 for the inbox (an event's 2627 is a duplicate event id, not a race). The final
+  review found the first fix inert inside a transaction (SQL Server rolls the transaction back on 3960, so the savepoint
+  rollback failed) and too broad at READ COMMITTED: the codes now count only under a snapshot (SNAPSHOT, REPEATABLE READ,
+  SERIALIZABLE) or when the transaction was rolled back, `ActualVersion` became `long?`, and the inbox reports
+  `PROCESSING`. Tested over SQLite and against real SQL Server 2022 and PostgreSQL containers.
 - E1-2: the rollback failure is logged (the store's logger), the append's failure rethrown.
+- E1-5: `AddXEventConsumer` with a factory replaces the same consumer's earlier registration (generated or not); a factory
+  typed as the interface or an abstract class is always added.
 
 ## Inventory (master 8c78b76e, read-only)
 

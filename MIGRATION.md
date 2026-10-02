@@ -83,7 +83,9 @@ This guide documents breaking changes introduced in version 2.0 of Xpandables.Ne
 | Snapshots | Mark mementos `[CacheType]`, add them to the JSON context, add the `StreamVersion` column, delete old snapshot rows |
 | `AddXEventTypes(assemblies)` (removed) | `services.AddXCacheTypesGenerated()` (generated; the event name is `[EventName]`, else the type name) |
 | `AddXEventConsumers(assemblies)` (removed) | The generated `services.AddX{Assembly}EventConsumers()`, or `AddXEventConsumer<TEvent, TConsumer>(factory: null)` per consumer |
-| A non-sealed consumer, or a consumer with a non-abstract subclass, that the scan skipped | It is registered now (both classes of a hierarchy, each receiving the event): seal the classes, or make the base abstract |
+| A non-sealed consumer, or a consumer with a non-abstract subclass, that the scan skipped | It is registered now (both classes of a hierarchy, each receiving the event): make the base abstract, or keep the interface on one class |
+| Catching the provider's exception (`SqlException`, `AggregateException`) for a lost append race under SQL Server SNAPSHOT | Catch `EventStreamConcurrencyException`; its `ActualVersion` is `long?` (`null` when the snapshot or a rolled-back transaction hides the version) |
+| A consumer registered twice with `AddXEventConsumer`, or with a factory after `AddX{Assembly}EventConsumers()` | It is registered once: with a factory, the factory is used |
 | `AddXEventConsumerInboxBehavior()` (removed) | Nothing with the generated method (it wraps inbox consumers); by hand `AddXInboxEventConsumer<TEvent, TConsumer>()` |
 | `AddXEventConverters(assemblies)` | `AddXEventConverters()` for the built-in converters; `AddXEventConverter<TDataEvent, TEvent, TConverter>()` for a custom one |
 | `On<TEvent>(Delegate)` / `On(Type, Delegate)` in an aggregate | `On<TEvent>(Action<TEvent>)` |
@@ -157,9 +159,8 @@ services.AddXEventTypes(typeof(OrderPlaced).Assembly);
 services.AddXEventConsumers(typeof(OrderPlacedConsumer).Assembly);
 services.AddXEventConsumerInboxBehavior();
 
-// after (the generators come with Xpandables.Events; the consumer registration is in System.Events.Generated)
-using System.Events.Generated;
-
+// after (the generators come with Xpandables.Events; add `using System.Events.Generated;` at the top of the file for the
+// generated consumer registration)
 services.AddXCacheTypesGenerated();
 services.AddXMyAppEventConsumers();
 ```

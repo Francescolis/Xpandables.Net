@@ -462,8 +462,10 @@ public static class IEventExtensions
 	/// <remarks>
 	/// The event consumer is registered with a transient lifetime. Use this method to register a consumer for a
 	/// specific event type by hand; the generated <c>AddX{Assembly}EventConsumers()</c> (Xpandables.Generators) registers
-	/// every consumer of an assembly. A consumer type is registered once for an event, with or without a factory: a later
-	/// registration of the same consumer, even with another factory, adds nothing.
+	/// every consumer of an assembly. A consumer type is registered once for an event, so that it runs once: a
+	/// registration without a factory adds nothing when the consumer is already registered, and one with a factory
+	/// replaces the consumer's earlier registration — generated or not, in whatever order — so the factory is used. A
+	/// factory typed as an abstract class or an interface cannot name its consumer: it is always added.
 	/// </remarks>
 	public static IServiceCollection AddXEventConsumer<TEvent, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventConsumer>(this IServiceCollection services, Func<IServiceProvider, TEventConsumer>? factory)
 		where TEvent : class, IEvent
@@ -471,11 +473,33 @@ public static class IEventExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		// The same consumer registered twice would run twice. The factory's own type (Func<IServiceProvider,
-		// TEventConsumer>) names the consumer, so TryAddEnumerable recognizes it as well as a type registration.
-		services.TryAddEnumerable(factory is not null
-			? new ServiceDescriptor(typeof(IEventConsumer<TEvent>), factory, ServiceLifetime.Transient)
-			: ServiceDescriptor.Transient<IEventConsumer<TEvent>, TEventConsumer>());
+		// The same consumer registered twice would run twice. A factory's own type (Func<IServiceProvider, TEventConsumer>)
+		// names its consumer, which TryAddEnumerable compares like a type registration.
+		if (factory is null)
+		{
+			services.TryAddEnumerable(ServiceDescriptor.Transient<IEventConsumer<TEvent>, TEventConsumer>());
+		}
+		else if (typeof(TEventConsumer).IsAbstract || typeof(TEventConsumer).IsInterface)
+		{
+			services.Add(new ServiceDescriptor(typeof(IEventConsumer<TEvent>), factory, ServiceLifetime.Transient));
+		}
+		else
+		{
+			// The factory wins over a registration of the same consumer made before it (the generated one, say).
+			for (int index = services.Count - 1; index >= 0; index--)
+			{
+				ServiceDescriptor existing = services[index];
+				if (existing.ServiceType == typeof(IEventConsumer<TEvent>)
+					&& !existing.IsKeyedService
+					&& (existing.ImplementationType == typeof(TEventConsumer)
+						|| existing.ImplementationFactory is Func<IServiceProvider, TEventConsumer>))
+				{
+					services.RemoveAt(index);
+				}
+			}
+
+			services.Add(new ServiceDescriptor(typeof(IEventConsumer<TEvent>), factory, ServiceLifetime.Transient));
+		}
 
 		return services.AddXEventConsumerWrapper<TEvent>();
 	}

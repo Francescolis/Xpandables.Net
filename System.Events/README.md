@@ -121,8 +121,8 @@ await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, Har
 
 An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`, `ExpectedVersion`,
 `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the database's unique
-`(StreamId, StreamVersion)` index refuses the loser (a PostgreSQL unique violation or serialization failure is recognized
-under REPEATABLE READ and SERIALIZABLE too; SQL Server SNAPSHOT isolation surfaces the provider's exception). Reload and retry:
+`(StreamId, StreamVersion)` index refuses the loser, under any isolation level: under a snapshot (SQL Server SNAPSHOT,
+REPEATABLE READ, SERIALIZABLE) the winner cannot be read, so `ActualVersion` is `null`. Reload and retry:
 
 ```csharp
 try

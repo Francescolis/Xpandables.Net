@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Data;
-using System.Data.Common;
 using System.Events.DomainEvents;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -137,36 +136,38 @@ public sealed class EventStore<
 			entities.Add(entity);
 		}
 
-		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _domainRepository, entities, cancellationToken).ConfigureAwait(false)
+		// The unique (StreamId, StreamVersion) index raises 2601 on SQL Server.
+		if (await SavepointInsert.TryInsertAsync(_unitOfWork, _domainRepository, entities, "2601", cancellationToken).ConfigureAwait(false)
 			is { } failure)
 		{
 			// A lost race: another writer appended since the version was read, and the unique (StreamId, StreamVersion)
-			// index refused this batch. Any other failure is rethrown as it is.
-			long actual = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
-
-			// Under PostgreSQL REPEATABLE READ or SERIALIZABLE, or SQL Server SNAPSHOT, the re-read sees the transaction's
-			// snapshot, not the winner: the error itself says the version moved.
-			if (actual != current || IsLostRace(failure))
+			// index refused this batch. Any other failure is rethrown as it is. The database already rolled back the whole
+			// transaction: the version cannot be read any more.
+			if (failure.TransactionAborted)
 			{
-				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure);
+				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actualVersion: null, failure.Exception);
 			}
 
-			ExceptionDispatchInfo.Throw(failure);
+			long actual = await GetStreamVersionCoreAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+
+			if (actual != current)
+			{
+				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actual, failure.Exception);
+			}
+
+			// A re-read sees the winner, except under a snapshot (see LostRace): then the error itself says the version moved,
+			// to a version the snapshot cannot show.
+			if (LostRace.ReadsASnapshot(_unitOfWork) && LostRace.IsReportedBy(failure.Exception, "2601"))
+			{
+				throw new EventStreamConcurrencyException(request.StreamId, request.ExpectedVersion ?? current, actualVersion: null, failure.Exception);
+			}
+
+			ExceptionDispatchInfo.Throw(failure.Exception);
 		}
 
 		Guid[] guids = [.. entities.ConvertAll(e => e.KeyId)];
 		return AppendResult.Create(guids, first, next);
 	}
-
-	/// <summary>
-	/// Whether the provider's error itself says another writer appended: PostgreSQL's unique violation (23505) or
-	/// serialization failure (40001); SQL Server's duplicate key (2601, 2627) or snapshot update conflict (3960). SqlClient
-	/// sets no <c>SqlState</c>: it puts the server's error number in <c>Data["HelpLink.EvtID"]</c>, with
-	/// <c>Data["HelpLink.EvtSrc"]</c> = <c>"MSSQLServer"</c>, which needs no reference to it.
-	/// </summary>
-	private static bool IsLostRace(DbException failure) =>
-		failure.SqlState is "23505" or "40001"
-		|| (failure.Data["HelpLink.EvtSrc"] is "MSSQLServer" && failure.Data["HelpLink.EvtID"] is "2601" or "2627" or "3960");
 
 	/// <inheritdoc/>
 	public async Task AppendSnapshotAsync(

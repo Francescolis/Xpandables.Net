@@ -160,6 +160,46 @@ public sealed class EventConsumerRegistrationIdempotenceTests
 
 		Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>));
 	}
+
+	[Fact] // final review I3: a factory registered after the generated (type) registration of its consumer is used
+	public void AddXEventConsumer_FactoryAfterATypeRegistration_ReplacesIt()
+	{
+		var services = new ServiceCollection();
+		Func<IServiceProvider, PlacedConsumer> factory = _ => new PlacedConsumer(new DispatchLog());
+
+		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(factory: null);
+		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(factory);
+
+		ServiceDescriptor descriptor = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>));
+		Assert.Same(factory, descriptor.ImplementationFactory);
+	}
+
+	[Fact] // final review M6: two consumers of one event, each with its factory, are both kept
+	public void AddXEventConsumer_TwoConsumersWithFactories_AreBothKept()
+	{
+		var services = new ServiceCollection();
+
+		services.AddXEventConsumer<OrderPlacedProbe, PlacedConsumer>(_ => new PlacedConsumer(new DispatchLog()));
+		services.AddXEventConsumer<OrderPlacedProbe, OtherPlacedConsumer>(_ => new OtherPlacedConsumer());
+
+		Assert.Equal(2, services.Count(descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>)));
+	}
+
+	[Fact] // final review M1: a factory typed as the interface names no consumer: it is added, not refused
+	public void AddXEventConsumer_FactoryTypedAsTheInterface_IsAdded()
+	{
+		var services = new ServiceCollection();
+
+		services.AddXEventConsumer<OrderPlacedProbe, IEventConsumer<OrderPlacedProbe>>(_ => new OtherPlacedConsumer());
+		services.AddXEventConsumer<OrderPlacedProbe, IEventConsumer<OrderPlacedProbe>>(_ => new PlacedConsumer(new DispatchLog()));
+
+		Assert.Equal(2, services.Count(descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>)));
+	}
+
+	private sealed class OtherPlacedConsumer : IEventConsumer<OrderPlacedProbe>
+	{
+		public Task ConsumeAsync(OrderPlacedProbe @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+	}
 }
 
 public sealed class DispatchLog

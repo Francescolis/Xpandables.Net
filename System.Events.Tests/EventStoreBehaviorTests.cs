@@ -155,7 +155,7 @@ public sealed class EventStoreBehaviorTests : IDisposable
 		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
 			store.Events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
 
-		Assert.Equal((id, 0L, 1L), (conflict.StreamId, conflict.ExpectedVersion, conflict.ActualVersion));
+		Assert.Equal((id, 0L, (long?)1L), (conflict.StreamId, conflict.ExpectedVersion, conflict.ActualVersion));
 		Assert.IsAssignableFrom<InvalidOperationException>(conflict);
 	}
 

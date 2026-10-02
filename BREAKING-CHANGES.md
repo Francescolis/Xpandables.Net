@@ -630,15 +630,32 @@ factory.
 
 **Migration.** Read `TotalCount`. To report pages, pass a pagination factory. See [MIGRATION.md](./MIGRATION.md).
 
-### A lost race under SQL Server SNAPSHOT isolation is an `EventStreamConcurrencyException` (Xpandables.Events)
+### Lost races under a snapshot (Xpandables.Events)
 
 | Before | After |
 |---|---|
-| under SQL Server SNAPSHOT, an append refused because another writer appended first rethrew the provider's `DbException` (the re-read sees the snapshot, and SqlClient sets no `SqlState`) | `EventStreamConcurrencyException`, as under READ COMMITTED and under PostgreSQL: the duplicate key (2601, 2627) or the snapshot update conflict (3960) says the version moved |
+| under SQL Server SNAPSHOT, an append refused because another writer appended first rethrew the provider's `SqlException`, or an `AggregateException` when SQL Server had rolled the transaction back (the re-read sees the snapshot, and SqlClient sets no `SqlState`) | `EventStreamConcurrencyException`, as under READ COMMITTED and PostgreSQL: the unique index's duplicate key (2601) or the snapshot conflict (3960) says the version moved |
+| `EventStreamConcurrencyException.ActualVersion` was a `long` | `long?`: `null` when the version cannot be read (the snapshot hides the winner, or the transaction was rolled back) |
+| a PostgreSQL 23505 at READ COMMITTED (an event id already stored, say) was reported as a concurrency conflict | the error code counts only under a snapshot (REPEATABLE READ, SERIALIZABLE, SNAPSHOT); otherwise the re-read decides, and a duplicate event id is rethrown as it is |
+| the inbox's receive under a snapshot rethrew the duplicate key of a concurrent receive | it reports `PROCESSING` (the winner's retry time unknown) |
 
-**Why.** A lost race must be the same exception whatever the isolation level, so that a retry policy can catch it.
+**Why.** A lost race must be the same exception, or the same inbox status, whatever the isolation level, and a
+duplicate event id is not a race. SqlClient's error number is read from `Exception.Data["HelpLink.EvtID"]`, where
+`SqlException` writes it, without referencing SqlClient.
 
-**Migration.** Catch `EventStreamConcurrencyException` rather than the SQL Server exception.
+**Migration.** Catch `EventStreamConcurrencyException` rather than the provider's exception, and read `ActualVersion` as
+nullable. See [MIGRATION.md](./MIGRATION.md).
+
+### `AddXEventConsumer` registers a consumer once; a factory wins (Xpandables.Events)
+
+| Before | After |
+|---|---|
+| `AddXEventConsumer<TEvent, TConsumer>(factory)` added a descriptor on every call: the consumer ran once per registration | a registration with a factory replaces the same consumer's earlier registrations (the generated one included), so it runs once and through the factory; one without a factory adds nothing when the consumer is registered |
+| a factory typed as an interface or an abstract class | still added on every call: it names no consumer |
+
+**Why.** A consumer that runs twice handles each event twice; the factory is what the caller asked for.
+
+**Migration.** None, unless a consumer was meant to run twice: register two distinct consumer types.
 
 ### Pipeline behaviors are registered once (Xpandables.Handlers)
 
@@ -1031,7 +1048,7 @@ A consumer that is `file`-local or nested in a generic type is not registered (`
 
 The scan registered sealed classes only; the generated registration takes every non-abstract class. A non-sealed consumer
 is now registered, and a non-abstract consumer with a non-abstract subclass registers both: the event reaches each of
-them. Seal the classes, or make the base abstract, to keep one.
+them. Make the base abstract (or keep the interface on one class only) to keep one.
 
 **Why.** They scanned assemblies, closed generics at run time or invoked delegates by reflection
 (`[RequiresUnreferencedCode]`, `[RequiresDynamicCode]`, `Delegate.DynamicInvoke`); the library has no reflection path.

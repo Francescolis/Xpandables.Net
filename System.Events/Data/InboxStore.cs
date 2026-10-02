@@ -296,8 +296,9 @@ public sealed partial class InboxStore<
 		entity.NextAttemptOn = now.Add(lease);
 		entity.AttemptCount = 1;
 
-		DbException? failure = await SavepointInsert
-			.TryInsertAsync(_unitOfWork, _inboxRepository, [entity], cancellationToken)
+		// The (KeyId, Consumer) primary key raises 2627 on SQL Server.
+		InsertFailure? failure = await SavepointInsert
+			.TryInsertAsync(_unitOfWork, _inboxRepository, [entity], "2627", cancellationToken)
 			.ConfigureAwait(false);
 
 		if (failure is null)
@@ -306,16 +307,29 @@ public sealed partial class InboxStore<
 		}
 
 		// Another receiver of the same event and consumer inserted first (a unique-key violation): it is processing it.
+		// The database already rolled back the whole transaction: the winner cannot be read, so its retry time is unknown.
+		if (failure.TransactionAborted)
+		{
+			return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
+		}
+
 		TDataEventInbox? winner = await _inboxRepository
 			.QueryFirstOrDefaultAsync(query, cancellationToken)
 			.ConfigureAwait(false);
 
-		if (winner is null)
+		if (winner is not null)
 		{
-			ExceptionDispatchInfo.Throw(failure);
+			return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = winner.NextAttemptOn };
 		}
 
-		return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = winner.NextAttemptOn };
+		// Under a snapshot the re-read cannot see the winner (see LostRace): the error itself says it.
+		if (LostRace.ReadsASnapshot(_unitOfWork) && LostRace.IsReportedBy(failure.Exception, "2627"))
+		{
+			return new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING);
+		}
+
+		ExceptionDispatchInfo.Throw(failure.Exception);
+		return default!;
 	}
 
 	[LoggerMessage(Level = LogLevel.Warning, Message = "Inbox event {EventId} for consumer {Consumer} is suspended after {Attempts} attempts; it will not be processed again")]

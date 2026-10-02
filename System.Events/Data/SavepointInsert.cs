@@ -22,6 +22,12 @@ namespace System.Events.Data;
 /// <summary>
 /// Inserts rows whose unique key another writer may have taken, so that the caller can read the winner.
 /// </summary>
+/// <summary>An insert the database refused.</summary>
+/// <param name="Exception">The provider's exception.</param>
+/// <param name="TransactionAborted">Whether the database rolled the whole transaction back with it: nothing can be read
+/// in that transaction any more.</param>
+internal sealed record InsertFailure(DbException Exception, bool TransactionAborted);
+
 internal static class SavepointInsert
 {
 	/// <summary>
@@ -29,10 +35,22 @@ internal static class SavepointInsert
 	/// insert runs under a savepoint, so a constraint violation rolls back only the insert: the caller can still read
 	/// (PostgreSQL refuses every statement of a transaction after an error) and the outer transaction can still commit.
 	/// </summary>
-	public static async Task<DbException?> TryInsertAsync<TEntity>(
+	/// <remarks>When the database rolled the whole transaction back (a SQL Server snapshot conflict, or a constraint
+	/// violation under <c>XACT_ABORT</c>), the savepoint cannot be rolled back: a lost race (see <see cref="LostRace"/>)
+	/// is then returned with <see cref="InsertFailure.TransactionAborted"/>, and any other failure is thrown with the
+	/// rollback's.</remarks>
+	/// <param name="unitOfWork">The unit of work whose transaction, if any, the insert runs in.</param>
+	/// <param name="repository">The repository to insert with.</param>
+	/// <param name="entities">The entities to insert.</param>
+	/// <param name="sqlServerUniqueError">The SQL Server error the contested key raises (see
+	/// <see cref="LostRace.IsReportedBy"/>).</param>
+	/// <param name="cancellationToken">The token to observe.</param>
+	/// <returns>The refused insert, or <see langword="null"/> when it succeeded.</returns>
+	public static async Task<InsertFailure?> TryInsertAsync<TEntity>(
 		IDataUnitOfWork unitOfWork,
 		IDataRepository<TEntity> repository,
 		IReadOnlyList<TEntity> entities,
+		string sqlServerUniqueError,
 		CancellationToken cancellationToken)
 		where TEntity : class
 	{
@@ -47,7 +65,7 @@ internal static class SavepointInsert
 			}
 			catch (DbException exception)
 			{
-				return exception;
+				return new InsertFailure(exception, TransactionAborted: false);
 			}
 		}
 
@@ -68,10 +86,16 @@ internal static class SavepointInsert
 				{
 					await savepoint.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
 				}
-#pragma warning disable CA1031 // Not swallowed: both failures are thrown together.
+#pragma warning disable CA1031 // Not swallowed: a lost race is returned, any other failure thrown with the rollback's.
 				catch (Exception rollbackFailure)
 #pragma warning restore CA1031
 				{
+					// The database rolled the whole transaction back with the lost race: nothing can be read any more.
+					if (LostRace.IsReportedBy(exception, sqlServerUniqueError))
+					{
+						return new InsertFailure(exception, TransactionAborted: true);
+					}
+
 					// The insert failure is the cause; the rollback failure alone would hide it.
 					throw new AggregateException(
 						"The insert failed and its savepoint could not be rolled back.",
@@ -79,7 +103,7 @@ internal static class SavepointInsert
 						rollbackFailure);
 				}
 
-				return exception;
+				return new InsertFailure(exception, TransactionAborted: false);
 			}
 		}
 	}

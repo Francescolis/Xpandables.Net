@@ -146,7 +146,7 @@ public abstract class DeliveryTests(EventsFixture fixture)
 			EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
 				scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
 					new AppendRequest { StreamId = id, Events = [Deposit(id, 2m)], ExpectedVersion = -1 }));
-			Assert.Equal((-1L, 0L), (conflict.ExpectedVersion, conflict.ActualVersion));
+			Assert.Equal((-1L, (long?)0L), (conflict.ExpectedVersion, conflict.ActualVersion));
 			await scope.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([outgoing]);
 			await transaction.CommitAsync();
 		}
@@ -165,7 +165,72 @@ public abstract class DeliveryTests(EventsFixture fixture)
 	private static IntegrationDeposited Deposit(Guid id, decimal amount) => new() { StreamId = id, Amount = amount };
 }
 
-public sealed class SqlServerDeliveryTests(SqlServerEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<SqlServerEventsFixture>;
+public sealed class SqlServerDeliveryTests(SqlServerEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<SqlServerEventsFixture>
+{
+	// The fixture's database is master, where snapshot isolation is always allowed.
+	[Fact] // deferred minor E2b-4: under SNAPSHOT the re-read sees the snapshot; the server's error says the version moved
+	public async Task LostRace_UnderSnapshot_ThrowsTheConcurrencyException()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		Guid id = Guid.CreateVersion7();
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventDomain"), async () =>
+		{
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+				new AppendRequest { StreamId = id, Events = [new IntegrationDeposited { StreamId = id, Amount = 1m }], ExpectedVersion = -1 });
+		});
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+		IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(IsolationLevel.Snapshot);
+
+		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
+			scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
+				new AppendRequest { StreamId = id, Events = [new IntegrationDeposited { StreamId = id, Amount = 2m }], ExpectedVersion = -1 }));
+
+		Assert.Null(conflict.ActualVersion);
+		await DisposeQuietlyAsync(transaction);
+	}
+
+	[Fact] // final review M3: the inbox's winner is hidden by the snapshot too
+	public async Task InboxInsertRace_UnderSnapshot_ReportsProcessing()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		var received = new IntegrationShipped { Reference = "snapshot-race" };
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventInbox"), async () =>
+		{
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+		});
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+		IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(IsolationLevel.Snapshot);
+
+		InboxReceiveResult result = await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+
+		Assert.Equal(EventStatus.PROCESSING, result.Status);
+		await DisposeQuietlyAsync(transaction);
+	}
+
+	// SQL Server may already have rolled the transaction back with the conflict.
+	private static async Task DisposeQuietlyAsync(IDataTransaction transaction)
+	{
+		try
+		{
+			await transaction.DisposeAsync();
+		}
+		catch (InvalidOperationException)
+		{
+		}
+	}
+}
 
 public sealed class PostgreSqlDeliveryTests(PostgreSqlEventsFixture fixture) : DeliveryTests(fixture), IClassFixture<PostgreSqlEventsFixture>
 {
@@ -192,5 +257,28 @@ public sealed class PostgreSqlDeliveryTests(PostgreSqlEventsFixture fixture) : D
 		await Assert.ThrowsAsync<EventStreamConcurrencyException>(() =>
 			scope.ServiceProvider.GetRequiredService<IEventStore>().AppendToStreamAsync(
 				new AppendRequest { StreamId = id, Events = [new IntegrationDeposited { StreamId = id, Amount = 2m }], ExpectedVersion = -1 }));
+	}
+
+	[Fact] // final review M3: the inbox's winner is hidden by REPEATABLE READ too
+	public async Task InboxInsertRace_UnderRepeatableRead_ReportsProcessing()
+	{
+		var hook = new CommandHook();
+		await using ServiceProvider provider = Fixture.CreateProvider(
+			configure: services => services.AddSingleton(hook),
+			configureData: data => data.AddInterceptor<HookInterceptor>());
+		var received = new IntegrationShipped { Reference = "repeatable-read-race" };
+		hook.Once(context => CommandHook.IsInsertInto(context, "EventInbox"), async () =>
+		{
+			await using AsyncServiceScope rival = provider.CreateAsyncScope();
+			await rival.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+		});
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+		await using IDataTransaction transaction = await unitOfWork.BeginTransactionAsync(IsolationLevel.RepeatableRead);
+
+		InboxReceiveResult result = await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(received, "billing");
+
+		Assert.Equal(EventStatus.PROCESSING, result.Status);
 	}
 }

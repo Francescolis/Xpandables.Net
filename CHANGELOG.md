@@ -165,11 +165,13 @@
 
 - **Fixed** a failing rollback after a failed append replaced the append's failure: the original exception is rethrown
   and the rollback's is logged.
-- **Changed** under SQL Server SNAPSHOT isolation, an append that lost the race throws `EventStreamConcurrencyException`
-  (error 2601, 2627 or 3960, read from the exception's `Data` as SqlClient writes it). See
-  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
-- **Changed** `AddXEventConsumer` with a factory registers the consumer once, like the type registration: a second
-  registration of the same consumer ran it twice.
+- **Changed** under a snapshot (SQL Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), an append that lost
+  the race throws `EventStreamConcurrencyException` (SQL Server's 2601 or 3960, read from the exception's `Data` as
+  SqlClient writes it), also when SQL Server rolled the transaction back, and the inbox reports `PROCESSING`;
+  `ActualVersion` is `long?`; outside a snapshot the re-read decides, so a duplicate event id is no longer a concurrency
+  conflict. Tested against SQL Server 2022 and PostgreSQL. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** `AddXEventConsumer` registers a consumer once; with a factory, it replaces the consumer's earlier
+  registration (the generated one included). See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Fixed** the docs: the generated consumer registration needs `using System.Events.Generated;`; BREAKING-CHANGES says
   that the generated registration also takes non-sealed consumers (the scan took sealed ones only).
 

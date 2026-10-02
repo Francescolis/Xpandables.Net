@@ -1,18 +1,21 @@
-﻿using System.Data;
+using System.Data;
 using System.Data.Common;
 using System.Events.Data;
 using System.Events.DomainEvents;
+using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace System.Events.Tests;
 
 /// <summary>
-/// Deferred minor E2b-4 (owner: detect the SQL Server errors). Under SQL Server SNAPSHOT isolation the re-read after a
-/// refused insert sees the transaction's snapshot, not the winner, and SqlClient sets no <c>SqlState</c>: the error
-/// number SqlClient puts in <c>Exception.Data["HelpLink.EvtID"]</c> says the version moved. The provider's exception is
-/// simulated over SQLite, with the same <c>Data</c> entries SqlClient writes.
+/// Deferred minor E2b-4 (owner: detect the SQL Server errors). Under a snapshot (SQL Server SNAPSHOT, PostgreSQL
+/// REPEATABLE READ or SERIALIZABLE) the re-read after a refused insert cannot see the winner, and SqlClient sets no
+/// <c>SqlState</c>: the error number SqlClient puts in <c>Exception.Data["HelpLink.EvtID"]</c> says the key was taken.
+/// The provider's exception is simulated over SQLite, with the <c>Data</c> entries SqlClient writes; SQLite's SERIALIZABLE
+/// stands for the snapshot level. The integration tests run the real SQL Server race.
 /// </summary>
 public sealed class EventStoreSqlServerRaceTests : IDisposable
 {
@@ -21,38 +24,89 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 	public void Dispose() => _database.Dispose();
 
 	[Theory]
-	[InlineData("2601")] // duplicate key in a unique index: the insert lost the race
-	[InlineData("2627")] // unique constraint violation
+	[InlineData("2601")] // duplicate key in the (StreamId, StreamVersion) unique index
 	[InlineData("3960")] // snapshot isolation update conflict
-	public async Task Append_RefusedWithASqlServerConflict_ThrowsTheConcurrencyException(string errorNumber)
+	public async Task Append_UnderASnapshot_RefusedWithTheRaceError_ThrowsTheConcurrencyException(string errorNumber)
 	{
 		var race = new RaceSwitch();
 		await using ServiceProvider provider = Build(race);
+		Guid id = await StreamAtVersionZeroAsync(provider);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
-		IEventStore events = scope.ServiceProvider.GetRequiredService<IEventStore>();
-		Guid id = Guid.CreateVersion7();
-		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		IDataTransaction transaction = await EventUnitOfWork(scope).BeginTransactionAsync(IsolationLevel.Serializable);
 
-		race.ErrorNumber = errorNumber;
-		EventStreamConcurrencyException thrown = await Assert.ThrowsAsync<EventStreamConcurrencyException>(
-			() => events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
+		race.Arm(errorNumber);
+		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(
+			() => Events(scope).AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
 
-		Assert.IsType<SqlServerLikeException>(thrown.InnerException);
+		Assert.IsType<SqlServerLikeException>(conflict.InnerException);
+		Assert.Null(conflict.ActualVersion); // the snapshot cannot show the winner's version
+		await transaction.DisposeAsync();
 	}
 
 	[Fact]
-	public async Task Append_RefusedWithAnotherSqlServerError_RethrowsIt()
+	public async Task Append_UnderASnapshot_RefusedByThePrimaryKey_RethrowsIt()
+	{
+		var race = new RaceSwitch();
+		await using ServiceProvider provider = Build(race);
+		Guid id = await StreamAtVersionZeroAsync(provider);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataTransaction transaction = await EventUnitOfWork(scope).BeginTransactionAsync(IsolationLevel.Serializable);
+
+		race.Arm("2627"); // the event's KeyId collides: a duplicate event, not a lost race
+		await Assert.ThrowsAsync<SqlServerLikeException>(
+			() => Events(scope).AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
+		await transaction.DisposeAsync();
+	}
+
+	[Fact]
+	public async Task Append_OutsideASnapshot_TrustsTheReRead()
+	{
+		var race = new RaceSwitch();
+		await using ServiceProvider provider = Build(race);
+		Guid id = await StreamAtVersionZeroAsync(provider);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+		// The re-read would see a winner; it sees none, so the error is not a lost race.
+		race.Arm("2601");
+		await Assert.ThrowsAsync<SqlServerLikeException>(
+			() => Events(scope).AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
+	}
+
+	[Fact]
+	public async Task Append_WhenTheDatabaseRolledTheTransactionBack_ThrowsTheConcurrencyException()
+	{
+		var race = new RaceSwitch();
+		await using ServiceProvider provider = Build(race);
+		Guid id = await StreamAtVersionZeroAsync(provider);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataTransaction transaction = await EventUnitOfWork(scope).BeginTransactionAsync(IsolationLevel.Serializable);
+
+		// SQL Server rolls the whole transaction back on a snapshot conflict: the savepoint cannot be rolled back.
+		race.Arm("3960", abortTransaction: true);
+		EventStreamConcurrencyException conflict = await Assert.ThrowsAsync<EventStreamConcurrencyException>(
+			() => Events(scope).AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
+
+		Assert.Null(conflict.ActualVersion);
+		await DisposeAbortedAsync(transaction);
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task InboxReceive_UnderASnapshot_RefusedByThePrimaryKey_ReportsProcessing(bool abortTransaction)
 	{
 		var race = new RaceSwitch();
 		await using ServiceProvider provider = Build(race);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
-		IEventStore events = scope.ServiceProvider.GetRequiredService<IEventStore>();
-		Guid id = Guid.CreateVersion7();
-		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		IDataTransaction transaction = await EventUnitOfWork(scope).BeginTransactionAsync(IsolationLevel.Serializable);
 
-		race.ErrorNumber = "547"; // a foreign-key violation says nothing about the version
-		await Assert.ThrowsAsync<SqlServerLikeException>(
-			() => events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = 0 }));
+		race.Arm("2627", abortTransaction);
+		InboxReceiveResult result = await scope.ServiceProvider.GetRequiredService<IInboxStore>()
+			.ReceiveAsync(new SqliteShipped { Reference = "race" }, "billing");
+
+		Assert.Equal(EventStatus.PROCESSING, result.Status);
+		Assert.Null(result.RetryAfter); // the winner cannot be read
+		await DisposeAbortedAsync(transaction);
 	}
 
 	private ServiceProvider Build(RaceSwitch race) =>
@@ -66,14 +120,53 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 				race));
 		});
 
+	private static async Task<Guid> StreamAtVersionZeroAsync(ServiceProvider provider)
+	{
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		Guid id = Guid.CreateVersion7();
+		await Events(scope).AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+		return id;
+	}
+
+	private static IEventStore Events(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<IEventStore>();
+
+	private static IDataUnitOfWork EventUnitOfWork(AsyncServiceScope scope) =>
+		scope.ServiceProvider.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork);
+
+	// A transaction the simulated server already rolled back: SQLite refuses to roll it back again.
+	private static async Task DisposeAbortedAsync(IDataTransaction transaction)
+	{
+		try
+		{
+			await transaction.DisposeAsync();
+		}
+		catch (SqliteException)
+		{
+		}
+	}
+
 	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
 
 	private sealed class RaceSwitch
 	{
-		public string? ErrorNumber { get; set; }
+		private string? _errorNumber;
+		private bool _abortTransaction;
+
+		public void Arm(string errorNumber, bool abortTransaction = false) => (_errorNumber, _abortTransaction) = (errorNumber, abortTransaction);
+
+		public (string Number, bool Abort)? Take()
+		{
+			if (_errorNumber is not { } number)
+			{
+				return null;
+			}
+
+			_errorNumber = null;
+			return (number, _abortTransaction);
+		}
 	}
 
-	/// <summary>The exception SqlClient throws, as the event store sees it: a <see cref="DbException"/> with no
+	/// <summary>The exception SqlClient throws, as the stores see it: a <see cref="DbException"/> with no
 	/// <c>SqlState</c>, its error number in <c>Data</c>.</summary>
 	private sealed class SqlServerLikeException : DbException
 	{
@@ -86,19 +179,30 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 		}
 	}
 
-	/// <summary>Refuses the next domain-event insert, once, with the armed error.</summary>
-	private sealed class RacingRepository(IDataConnectionScope scope, IDataSqlServiceAccessor accessor, RaceSwitch race)
-		: DataRepository<DataEventDomain>(scope, accessor)
+	/// <summary>Refuses the next insert, once, with the armed error; can roll the transaction back first, as SQL Server
+	/// does on a snapshot conflict.</summary>
+	private sealed class RacingRepository<TEntity>(IDataConnectionScope scope, IDataSqlServiceAccessor accessor, RaceSwitch race)
+		: DataRepository<TEntity>(scope, accessor)
+		where TEntity : class
 	{
-		public override Task<int> InsertAsync(IEnumerable<DataEventDomain> entities, CancellationToken cancellationToken = default)
+		public override async Task<int> InsertAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
 		{
-			if (race.ErrorNumber is not { } number)
+			if (race.Take() is not { } armed)
 			{
-				return base.InsertAsync(entities, cancellationToken);
+				return await base.InsertAsync(entities, cancellationToken);
 			}
 
-			race.ErrorNumber = null;
-			return Task.FromException<int>(new SqlServerLikeException(number));
+			if (armed.Abort)
+			{
+				DbCommand rollback = scope.CreateCommand();
+				await using (rollback)
+				{
+					rollback.CommandText = "ROLLBACK";
+					_ = await rollback.ExecuteNonQueryAsync(cancellationToken);
+				}
+			}
+
+			throw new SqlServerLikeException(armed.Number);
 		}
 	}
 
@@ -112,8 +216,8 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 
 		public IDataRepository<TEntity> GetRepository<TEntity>()
 			where TEntity : class =>
-			typeof(TEntity) == typeof(DataEventDomain)
-				? (IDataRepository<TEntity>)(object)new RacingRepository(inner.ConnectionScope, accessor, race)
+			typeof(TEntity) == typeof(DataEventDomain) || typeof(TEntity) == typeof(DataEventInbox)
+				? new RacingRepository<TEntity>(inner.ConnectionScope, accessor, race)
 				: inner.GetRepository<TEntity>();
 
 		public Task<IDataTransaction> BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.Unspecified, CancellationToken cancellationToken = default) =>

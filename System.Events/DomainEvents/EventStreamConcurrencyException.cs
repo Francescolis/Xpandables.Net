@@ -31,11 +31,12 @@ public sealed class EventStreamConcurrencyException : InvalidOperationException
 	/// </summary>
 	/// <param name="streamId">The stream appended to.</param>
 	/// <param name="expectedVersion">The version the append was based on.</param>
-	/// <param name="actualVersion">The version the stream is at.</param>
+	/// <param name="actualVersion">The version the stream is at; <see langword="null"/> when it could not be read (a
+	/// snapshot hides the winner, or the database rolled the transaction back with the lost race).</param>
 	/// <param name="innerException">The provider exception of a lost race, if any.</param>
-	public EventStreamConcurrencyException(Guid streamId, long expectedVersion, long actualVersion, Exception? innerException = null)
+	public EventStreamConcurrencyException(Guid streamId, long expectedVersion, long? actualVersion, Exception? innerException = null)
 		: base(string.Create(CultureInfo.InvariantCulture,
-			$"Concurrency conflict on stream {streamId}: expected version {expectedVersion}, found {actualVersion}."), innerException)
+			$"Concurrency conflict on stream {streamId}: expected version {expectedVersion}, found {(actualVersion is { } actual ? actual.ToString(CultureInfo.InvariantCulture) : "a later one")}."), innerException)
 	{
 		StreamId = streamId;
 		ExpectedVersion = expectedVersion;
@@ -75,6 +76,7 @@ public sealed class EventStreamConcurrencyException : InvalidOperationException
 	/// <summary>Gets the version the append was based on.</summary>
 	public long ExpectedVersion { get; }
 
-	/// <summary>Gets the version the stream is at.</summary>
-	public long ActualVersion { get; }
+	/// <summary>Gets the version the stream is at; <see langword="null"/> when it could not be read: the transaction reads a
+	/// snapshot that hides the winner, or the database rolled the transaction back with the lost race.</summary>
+	public long? ActualVersion { get; }
 }
