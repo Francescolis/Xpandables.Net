@@ -38,6 +38,7 @@ public sealed partial class ValidatorGenerator
 	/// <param name="Properties">The properties with validation attributes, in validation order.</param>
 	/// <param name="TypeAttributes">The C# expressions that build the type's validation attributes.</param>
 	/// <param name="IsValidatableObject">Whether the type implements <c>IValidatableObject</c>.</param>
+	/// <param name="SuppressedIds">The ids a reference to the type raises (see <c>Usage.SuppressedIds</c>).</param>
 	private sealed record ValidatedTypeModel(
 		string FullName,
 		string ClassName,
@@ -45,12 +46,14 @@ public sealed partial class ValidatorGenerator
 		DisplayModel? Display,
 		EquatableArray<PropertyModel> Properties,
 		EquatableArray<string> TypeAttributes,
-		bool IsValidatableObject);
+		bool IsValidatableObject,
+		EquatableArray<string> SuppressedIds);
 
 	/// <summary>A validator class, for one validated type it implements <c>IValidator&lt;T&gt;</c> for.</summary>
 	/// <param name="Argument">The validated type (<c>global::…</c>).</param>
 	/// <param name="Implementation">The validator class (<c>global::…</c>).</param>
-	private sealed record ValidatorClassModel(string Argument, string Implementation);
+	/// <param name="SuppressedIds">The ids references to both raise (see <c>Usage.SuppressedIds</c>).</param>
+	private sealed record ValidatorClassModel(string Argument, string Implementation, EquatableArray<string> SuppressedIds);
 
 	/// <summary>One declaration: the validated type it is (when it has rules), the validator classes it is, its diagnostics.</summary>
 	private sealed record TypeModel(

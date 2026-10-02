@@ -82,17 +82,22 @@ public sealed partial class ValidatorGenerator
 			bool generic = HasTypeParameters(type);
 			bool accessible = IsAccessible(type, compilation);
 
+			// CS0619, which no pragma suppresses: the generated code cannot name the type.
+			string? notRegistered = !accessible ? InaccessibleReason
+				: System.Generators.Usage.IsErrorObsolete(type) ? "it is [Obsolete] as an error, which generated code cannot reference"
+				: null;
+
 			ValidatedTypeModel? validated = null;
 			if (type.AllInterfaces.Contains(requiresValidation, SymbolEqualityComparer.Default))
 			{
-				if (generic || !accessible)
+				if (generic || notRegistered is not null)
 				{
 					// A type with rules the generated code cannot name is reported; one without rules needs nothing.
 					if (HasRules(type, known))
 					{
 						diagnostics.Add(generic
 							? DiagnosticInfo.Create(GenericNotRegistered, location, name)
-							: DiagnosticInfo.Create(NotRegistered, location, name, InaccessibleReason));
+							: DiagnosticInfo.Create(NotRegistered, location, name, notRegistered!));
 					}
 				}
 				else
@@ -118,9 +123,14 @@ public sealed partial class ValidatorGenerator
 					{
 						diagnostics.Add(DiagnosticInfo.Create(GenericNotRegistered, location, name));
 					}
-					else if (!accessible || contracts.Any(contract => !Reachability.IsReachable(contract.TypeArguments[0], compilation)))
+					else if (notRegistered is not null)
 					{
-						diagnostics.Add(DiagnosticInfo.Create(NotRegistered, location, name, InaccessibleReason));
+						diagnostics.Add(DiagnosticInfo.Create(NotRegistered, location, name, notRegistered));
+					}
+					else if (contracts.Any(contract =>
+						!Reachability.IsReachable(contract.TypeArguments[0], compilation) || System.Generators.Usage.IsErrorObsolete(contract.TypeArguments[0])))
+					{
+						diagnostics.Add(DiagnosticInfo.Create(NotRegistered, location, name, "a validated type cannot be referenced by generated code"));
 					}
 					else if (!type.InstanceConstructors.Any(constructor => constructor.DeclaredAccessibility == Accessibility.Public))
 					{
@@ -131,7 +141,10 @@ public sealed partial class ValidatorGenerator
 						string implementation = type.ToDisplayString(NameFormat);
 						foreach (INamedTypeSymbol contract in contracts)
 						{
-							validators.Add(new ValidatorClassModel(contract.TypeArguments[0].ToDisplayString(NameFormat), implementation));
+							validators.Add(new ValidatorClassModel(
+								contract.TypeArguments[0].ToDisplayString(NameFormat),
+								implementation,
+								System.Generators.Usage.SuppressedIds(type).Items.Concat(System.Generators.Usage.SuppressedIds(contract.TypeArguments[0]).Items).ToEquatableArray()));
 						}
 					}
 				}
@@ -247,7 +260,8 @@ public sealed partial class ValidatorGenerator
 				typeDisplay,
 				properties.ToEquatableArray(),
 				typeRules.ToEquatableArray(),
-				validatable);
+				validatable,
+				System.Generators.Usage.SuppressedIds(type));
 		}
 
 		/// <summary>A property's attributes, with those its overridden declarations pass on (inheritable, and only when
@@ -479,8 +493,7 @@ public sealed partial class ValidatorGenerator
 				_ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "null",
 			};
 
-		private static string Escape(string name) =>
-			SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+		private static string Escape(string name) => Identifiers.Member(name);
 
 		/// <summary>An attribute the generated code cannot rebuild: reported on the attribute when <paramref name="type"/>
 		/// declares it, on <paramref name="type"/> when it is inherited (so each derived type is reported where it is).</summary>

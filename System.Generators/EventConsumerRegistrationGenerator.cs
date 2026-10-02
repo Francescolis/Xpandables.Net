@@ -57,8 +57,8 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	private static readonly DiagnosticDescriptor InaccessibleConsumer = new(
 		"XEC001",
-		"Event consumer not accessible from generated code",
-		"'{0}' is not accessible from the generated registration and is not registered; make it internal or public",
+		"Event consumer cannot be referenced by generated code",
+		"'{0}' cannot be referenced by the generated registration and is not registered: {1}",
 		"Usage",
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
@@ -135,12 +135,14 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		INamedTypeSymbol? inboxContract = compilation.GetTypeByMetadataName(InboxConsumerMetadataName);
 		bool accessible = IsAccessible(type);
 
-		EventModel? @event = eventContract is not null && accessible && !type.IsGenericType && Implements(type, eventContract)
+		bool errorObsolete = Usage.IsErrorObsolete(type);
+		EventModel? @event = eventContract is not null && accessible && !errorObsolete && !type.IsGenericType && Implements(type, eventContract)
 			? new EventModel(
 				type.ToDisplayString(NameFormat),
 				Supertypes(type).ToEquatableArray(),
 				RequiredMembers.SatisfiesNew(type),
-				integrationContract is not null && Implements(type, integrationContract))
+				integrationContract is not null && Implements(type, integrationContract),
+				Usage.SuppressedIds(type))
 			: null;
 
 		INamedTypeSymbol[] consumed = [.. type.AllInterfaces.Where(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, consumerContract))];
@@ -150,10 +152,18 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		}
 
 		string name = type.ToDisplayString(NameFormat);
-		if (!accessible)
+		string? hiddenReason =
+			type.ContainingType?.IsGenericType ?? false ? "it is nested in a generic type; move it out"
+			: !accessible ? "make it internal or public"
+			: errorObsolete ? "it is [Obsolete] as an error, which generated code cannot reference"
+			: consumed.Any(contract => Usage.IsErrorObsolete(contract.TypeArguments[0])) ? "its event type is [Obsolete] as an error"
+			: null;
+		if (hiddenReason is not null)
 		{
-			return new TypeModel(@event, null, DiagnosticInfo.Create(InaccessibleConsumer, type.Locations.FirstOrDefault(), name));
+			return new TypeModel(@event, null, DiagnosticInfo.Create(InaccessibleConsumer, type.Locations.FirstOrDefault(), name, hiddenReason));
 		}
+
+		EquatableArray<string> suppressed = Usage.SuppressedIds(type);
 
 		bool inbox = inboxContract is not null && Implements(type, inboxContract);
 		LocationInfo? location = LocationInfo.From(type.Locations.FirstOrDefault());
@@ -174,21 +184,23 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 				parameter.ConstraintTypes.Select(constraint => ConstraintTemplate(constraint, parameter)).ToEquatableArray(),
 				parameter.HasConstructorConstraint,
 				parameter.HasValueTypeConstraint);
-			return new TypeModel(@event, new ConsumerModel(name, inbox, default, open, location), null);
+			return new TypeModel(@event, new ConsumerModel(name, inbox, default, open, location, suppressed), null);
 		}
 
 		EquatableArray<ConsumedEvent> events = consumed
 			.Select(contract => new ConsumedEvent(
 				contract.TypeArguments[0].ToDisplayString(NameFormat),
-				integrationContract is not null && Implements(contract.TypeArguments[0], integrationContract)))
+				integrationContract is not null && Implements(contract.TypeArguments[0], integrationContract),
+				Usage.SuppressedIds(contract.TypeArguments[0])))
 			.ToEquatableArray();
 
-		return new TypeModel(@event, new ConsumerModel(name, inbox, events, null, location), null);
+		return new TypeModel(@event, new ConsumerModel(name, inbox, events, null, location, suppressed), null);
 	}
 
 	private static void Emit(SourceProductionContext context, string assemblyName, EquatableArray<string> colliding, ImmutableArray<TypeModel> types)
 	{
 		var registrations = new SortedSet<string>(StringComparer.Ordinal);
+		var suppressed = new List<string>();
 		EventModel[] events = [.. types.Select(type => type.Event).OfType<EventModel>().OrderBy(@event => @event.Name, StringComparer.Ordinal)];
 
 		foreach (TypeModel type in types)
@@ -209,6 +221,8 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 				foreach (EventModel @event in events.Where(@event => Satisfies(@event, open)))
 				{
 					_ = registrations.Add(Registration(@event.Name, open.Definition + "<" + @event.Name + ">", consumer.IsInbox && @event.IsIntegration));
+					suppressed.AddRange(consumer.SuppressedIds.Items);
+					suppressed.AddRange(@event.SuppressedIds.Items);
 					closed++;
 				}
 
@@ -223,6 +237,8 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			foreach (ConsumedEvent @event in consumer.Events)
 			{
 				_ = registrations.Add(Registration(@event.Name, consumer.Name, consumer.IsInbox && @event.IsIntegration));
+				suppressed.AddRange(consumer.SuppressedIds.Items);
+				suppressed.AddRange(@event.SuppressedIds.Items);
 			}
 		}
 
@@ -241,6 +257,8 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 		_ = source
 			.Append("// <auto-generated/>\r\n")
 			.Append("#nullable enable\r\n")
+			// An [Obsolete] (warning form) or [Experimental] consumer or event: the ids its references raise.
+			.Append(Usage.Pragma(suppressed, "\r\n"))
 			.Append("\r\n")
 			.Append("namespace System.Events.Generated\r\n")
 			.Append("{\r\n")
@@ -285,14 +303,18 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	/// <summary>
 	/// A constraint as a template, <c>{0}</c> standing for the event: <c>IEquatable&lt;TEvent&gt;</c> becomes
-	/// <c>global::System.IEquatable&lt;{0}&gt;</c>. A constraint mentioning the event elsewhere than in the type
-	/// arguments of a top-level generic type (a tuple, a nested type) keeps the parameter's name and matches nothing.
+	/// <c>global::System.IEquatable&lt;{0}&gt;</c>, <c>IBox&lt;TEvent[]&gt;</c> <c>global::N.IBox&lt;{0}[]&gt;</c>. A
+	/// constraint mentioning the event in a tuple or in a type argument of a generic container keeps the parameter's
+	/// name and matches nothing (XEC002).
 	/// </summary>
 	private static string ConstraintTemplate(ITypeSymbol constraint, ITypeParameterSymbol parameter) =>
 		constraint switch
 		{
 			_ when SymbolEqualityComparer.Default.Equals(constraint, parameter) => "{0}",
-			INamedTypeSymbol { IsGenericType: true, IsTupleType: false, ContainingType: null } named when Mentions(named, parameter) =>
+			IArrayTypeSymbol array when Mentions(array, parameter) =>
+				ConstraintTemplate(array.ElementType, parameter) + "[" + new string(',', array.Rank - 1) + "]",
+			INamedTypeSymbol { IsGenericType: true, IsTupleType: false } named
+				when Mentions(named, parameter) && named.ContainingType is not { IsGenericType: true } =>
 				named.ConstructedFrom.ToDisplayString(DefinitionFormat)
 					+ "<" + string.Join(", ", named.TypeArguments.Select(argument => ConstraintTemplate(argument, parameter))) + ">",
 			_ => constraint.ToDisplayString(NameFormat),
@@ -340,11 +362,17 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 
 	private sealed record TypeModel(EventModel? Event, ConsumerModel? Consumer, DiagnosticInfo? Diagnostic);
 
-	private sealed record EventModel(string Name, EquatableArray<string> Supertypes, bool SatisfiesNew, bool IsIntegration);
+	private sealed record EventModel(string Name, EquatableArray<string> Supertypes, bool SatisfiesNew, bool IsIntegration, EquatableArray<string> SuppressedIds);
 
-	private sealed record ConsumerModel(string Name, bool IsInbox, EquatableArray<ConsumedEvent> Events, OpenConsumer? Open, LocationInfo? Location);
+	private sealed record ConsumerModel(
+		string Name,
+		bool IsInbox,
+		EquatableArray<ConsumedEvent> Events,
+		OpenConsumer? Open,
+		LocationInfo? Location,
+		EquatableArray<string> SuppressedIds);
 
-	private sealed record ConsumedEvent(string Name, bool IsIntegration);
+	private sealed record ConsumedEvent(string Name, bool IsIntegration, EquatableArray<string> SuppressedIds);
 
 	private sealed record OpenConsumer(string Definition, EquatableArray<string> Constraints, bool RequiresNew, bool RequiresStruct);
 }

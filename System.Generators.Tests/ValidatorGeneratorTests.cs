@@ -341,6 +341,55 @@ public sealed class ValidatorGeneratorTests
 		Assert.Empty(consumer.Errors);
 	}
 
+	[Fact] // final review I1: [Obsolete]/[Experimental] validated types and validators were written unguarded
+	public void ObsoleteAndExperimentalTypes_AreRegisteredWithTheirIdsSuppressed()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace Legacy;
+
+			[Obsolete("v2")]
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+
+			public sealed class Ticket : IRequiresValidation { }
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPEXP30")]
+			public sealed class TicketValidator : Validator<Ticket>
+			{
+				public override IReadOnlyCollection<ValidationResult> Validate(Ticket instance) => [];
+			}
+			""", "Legacy");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Compilation.GetDiagnostics(), diagnostic =>
+			diagnostic.Severity >= DiagnosticSeverity.Warning
+			&& diagnostic.Location.SourceTree is { } tree
+			&& run.Result.GeneratedTrees.Contains(tree));
+		string registration = run.Result.GeneratedTrees.Single(tree => tree.FilePath.EndsWith("ValidatorRegistrations.g.cs", StringComparison.Ordinal)).ToString();
+		Assert.Contains("global::Legacy.TicketValidator", registration, StringComparison.Ordinal);
+		Assert.Contains("OrderAttributeValidator", registration, StringComparison.Ordinal);
+	}
+
+	[Fact] // final review I1: an error-form [Obsolete] validated type (CS0619) is reported, not written
+	public void ErrorFormObsoleteValidatedType_ReportsXVA001()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace Gone;
+
+			[Obsolete("gone", true)]
+			public sealed class Order : IRequiresValidation
+			{
+				[Required] public string? Name { get; set; }
+			}
+			""", "Gone");
+
+		Assert.Empty(run.Errors);
+		Diagnostic skipped = Assert.Single(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XVA001");
+		Assert.Contains("[Obsolete] as an error", skipped.GetMessage(), StringComparison.Ordinal);
+	}
+
 	[Fact] // deferred minor E1-8: My.App and MyApp both generate MyAppValidatorRegistrations
 	public void ReferencedAssemblyWithTheSameIdentifier_ReportsXGN001()
 	{

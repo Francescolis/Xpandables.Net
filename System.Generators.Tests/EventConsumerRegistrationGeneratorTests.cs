@@ -265,6 +265,120 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.Contains("ShopOrdersEventConsumerRegistrations", collision.GetMessage(), StringComparison.Ordinal);
 	}
 
+	[Fact] // final review I1: [Obsolete]/[Experimental] events and consumers were written unguarded
+	public void ObsoleteAndExperimentalTypes_AreRegisteredWithTheirIdsSuppressed()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace Legacy;
+
+			[Obsolete("v2")]
+			public sealed record Moved : IntegrationEvent;
+
+			[Obsolete("v2", DiagnosticId = "XPOBS20")]
+			public sealed class MovedConsumer : IEventConsumer<Moved>
+			{
+				public Task ConsumeAsync(Moved @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+
+			public sealed record Fresh : IntegrationEvent;
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPEXP20")]
+			public sealed class PreviewConsumer : IEventConsumer<Fresh>
+			{
+				public Task ConsumeAsync(Fresh @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+
+			public sealed class Audit<TEvent> : IEventConsumer<TEvent> where TEvent : class, IIntegrationEvent
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Legacy");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic =>
+			diagnostic.Severity >= DiagnosticSeverity.Warning
+			&& diagnostic.Location.SourceTree is { } tree
+			&& run.Result.GeneratedTrees.Contains(tree));
+		Assert.Contains("global::Legacy.MovedConsumer", run.Output);
+		Assert.Contains("global::Legacy.PreviewConsumer", run.Output);
+		Assert.Contains("global::Legacy.Audit<global::Legacy.Moved>", run.Output);
+	}
+
+	[Fact] // final review I1 and M3: CS0619 cannot be suppressed, and XEC001 says why a consumer is skipped
+	public void ErrorFormObsoleteOrGenericNestedConsumer_ReportsXEC001WithTheReason()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			[Obsolete("gone", true)]
+			public sealed class GoneConsumer : IEventConsumer<Paid>
+			{
+				public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+
+			public sealed class Outer<T>
+			{
+				public sealed class NestedConsumer : IEventConsumer<Paid>
+				{
+					public Task ConsumeAsync(Paid @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+				}
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		string[] messages = [.. run.Result.Diagnostics.Where(diagnostic => diagnostic.Id == "XEC001").Select(diagnostic => diagnostic.GetMessage()).Order()];
+		Assert.Equal(2, messages.Length);
+		Assert.Contains(messages, message => message.Contains("GoneConsumer", StringComparison.Ordinal) && message.Contains("[Obsolete] as an error", StringComparison.Ordinal));
+		Assert.Contains(messages, message => message.Contains("NestedConsumer", StringComparison.Ordinal) && message.Contains("generic type", StringComparison.Ordinal));
+		Assert.DoesNotContain("GoneConsumer", run.Output);
+	}
+
+	[Fact] // final review M14: a constraint mentioning the event inside an array or a nested interface
+	public void OpenConsumer_ArrayAndNestedConstraints_AreClosed()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace Boxes;
+
+			public interface IBox<T> { }
+			public static class Holder { public interface IMark<T> { } }
+
+			public sealed record Packed : IntegrationEvent, IBox<Packed[]>, Holder.IMark<Packed>;
+
+			public sealed class ArrayBox<TEvent> : IEventConsumer<TEvent> where TEvent : class, IEvent, IBox<TEvent[]>
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+
+			public sealed class Marked<TEvent> : IEventConsumer<TEvent> where TEvent : class, IEvent, Holder.IMark<TEvent>
+			{
+				public Task ConsumeAsync(TEvent @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "Boxes");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Boxes.ArrayBox<global::Boxes.Packed>", run.Output);
+		Assert.Contains("global::Boxes.Marked<global::Boxes.Packed>", run.Output);
+		Assert.DoesNotContain(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC002");
+	}
+
+	[Fact] // final review M13: no XGN001 when the identifiers differ, nor when this assembly emits nothing
+	public void DistinctIdentifiersOrNothingEmitted_ReportNoXGN001()
+	{
+		MetadataReference library = Run(Shapes, "Shop.Orders").Reference;
+
+		GeneratorRun other = Run(Usings + """
+			namespace App;
+			public sealed record Shipped : IntegrationEvent;
+			public sealed class ShippedConsumer : IEventConsumer<Shipped>
+			{
+				public Task ConsumeAsync(Shipped @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""", "App", library);
+		GeneratorRun empty = Run(Usings + "namespace Quiet; public sealed record Nothing : IntegrationEvent;", "ShopOrders", library);
+
+		Assert.DoesNotContain(other.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
+		Assert.DoesNotContain(empty.Result.Diagnostics, diagnostic => diagnostic.Id == "XGN001");
+	}
+
 	[Fact]
 	public void TwoAssemblies_GetTheirOwnRegistration()
 	{
