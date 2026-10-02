@@ -194,7 +194,7 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 
 			if (armed.Abort)
 			{
-				DbCommand rollback = scope.CreateCommand();
+				DbCommand rollback = ConnectionScope.CreateCommand();
 				await using (rollback)
 				{
 					rollback.CommandText = "ROLLBACK";

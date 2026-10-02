@@ -196,7 +196,7 @@ public sealed class EventConsumerRegistrationIdempotenceTests
 		Assert.Equal(2, services.Count(descriptor => descriptor.ServiceType == typeof(IEventConsumer<OrderPlacedProbe>)));
 	}
 
-	private sealed class OtherPlacedConsumer : IEventConsumer<OrderPlacedProbe>
+	internal sealed class OtherPlacedConsumer : IEventConsumer<OrderPlacedProbe>
 	{
 		public Task ConsumeAsync(OrderPlacedProbe @event, CancellationToken cancellationToken = default) => Task.CompletedTask;
 	}
