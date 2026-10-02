@@ -1,0 +1,124 @@
+﻿namespace Microsoft.EntityFramework
+{
+    public class DataContext : Microsoft.EntityFrameworkCore.DbContext
+    {
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The context requires dynamic code generation.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The context may be trimmed.")]
+        protected DataContext() { }
+        [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The context requires dynamic code generation.")]
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The context may be trimmed.")]
+        protected DataContext(Microsoft.EntityFrameworkCore.DbContextOptions options) { }
+        public override void Dispose() { }
+    }
+    public abstract class EntityRepository : Microsoft.EntityFramework.IDataContextReceiver<Microsoft.EntityFramework.DataContext>, Microsoft.EntityFramework.IEntityRepository
+    {
+        protected EntityRepository() { }
+        protected EntityRepository(Microsoft.EntityFramework.DataContext context) { }
+        protected Microsoft.EntityFramework.DataContext Context { get; }
+        public void Receive(Microsoft.EntityFramework.DataContext context) { }
+        public System.Threading.Tasks.Task SaveChangesAsync(System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public abstract class EntityRepository<TContext> : Microsoft.EntityFramework.EntityRepository, Microsoft.EntityFramework.IDataContextReceiver<TContext>
+        where TContext : Microsoft.EntityFramework.DataContext
+    {
+        protected EntityRepository() { }
+        protected EntityRepository(TContext context) { }
+        protected new TContext Context { get; }
+        public void Receive(TContext context) { }
+    }
+    public class EntityUnitOfWork<TContext> : Microsoft.EntityFramework.IEntityUnitOfWork, Microsoft.EntityFramework.IEntityUnitOfWork<TContext>, System.IAsyncDisposable, System.IDisposable
+        where TContext : Microsoft.EntityFramework.DataContext
+    {
+        public EntityUnitOfWork(TContext context, System.IServiceProvider serviceProvider) { }
+        protected bool IsDisposed { get; set; }
+        public virtual Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction BeginTransaction() { }
+        public virtual System.Threading.Tasks.Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginTransactionAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public void Dispose() { }
+        protected virtual void Dispose(bool disposing) { }
+        public System.Threading.Tasks.ValueTask DisposeAsync() { }
+        protected virtual System.Threading.Tasks.ValueTask DisposeAsync(bool disposing) { }
+        public virtual TRepository GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TRepository>()
+            where TRepository :  class, Microsoft.EntityFramework.IEntityRepository { }
+        public virtual int SaveChanges() { }
+        public virtual System.Threading.Tasks.Task<int> SaveChangesAsync(System.Threading.CancellationToken cancellationToken = default) { }
+        public virtual Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction UseTransaction(System.Data.Common.DbTransaction transaction) { }
+        public virtual System.Threading.Tasks.Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> UseTransactionAsync(System.Data.Common.DbTransaction transaction, System.Threading.CancellationToken cancellationToken = default) { }
+    }
+    public abstract class Entity<TKey> : Microsoft.EntityFramework.IEntity, Microsoft.EntityFramework.IEntity<TKey>
+        where TKey :  notnull, System.IComparable
+    {
+        protected Entity() { }
+        public System.DateTime CreatedOn { get; set; }
+        public System.DateTime? DeletedOn { get; set; }
+        public bool IsDeleted { get; }
+        [System.ComponentModel.DataAnnotations.Key]
+        public required TKey KeyId { get; init; }
+        public System.DateTime? UpdatedOn { get; set; }
+    }
+    public interface IDataContextReceiver<in TDataContext>
+        where in TDataContext : Microsoft.EntityFramework.DataContext
+    {
+        void Receive(TDataContext context);
+    }
+    public interface IEntity
+    {
+        System.DateTime CreatedOn { get; set; }
+        System.DateTime? DeletedOn { get; set; }
+        bool IsDeleted { get; }
+        object KeyId { get; }
+        System.DateTime? UpdatedOn { get; set; }
+    }
+    public interface IEntityRepository
+    {
+        System.Threading.Tasks.Task SaveChangesAsync(System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IEntityUnitOfWork : System.IAsyncDisposable, System.IDisposable
+    {
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction BeginTransaction();
+        System.Threading.Tasks.Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> BeginTransactionAsync(System.Threading.CancellationToken cancellationToken = default);
+        TRepository GetRepository<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TRepository>()
+            where TRepository :  class, Microsoft.EntityFramework.IEntityRepository;
+        int SaveChanges();
+        System.Threading.Tasks.Task<int> SaveChangesAsync(System.Threading.CancellationToken cancellationToken = default);
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction UseTransaction(System.Data.Common.DbTransaction transaction);
+        System.Threading.Tasks.Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> UseTransactionAsync(System.Data.Common.DbTransaction transaction, System.Threading.CancellationToken cancellationToken = default);
+    }
+    public interface IEntityUnitOfWork<TContext> : Microsoft.EntityFramework.IEntityUnitOfWork, System.IAsyncDisposable, System.IDisposable
+        where TContext :  class { }
+    public interface IEntity<out TKey> : Microsoft.EntityFramework.IEntity
+        where out TKey :  notnull, System.IComparable
+    {
+        TKey KeyId { get; }
+    }
+}
+namespace Microsoft.Extensions.DependencyInjection
+{
+    public static class ServiceCollectionExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataContext<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TDataContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder>? optionsAction = null, Microsoft.Extensions.DependencyInjection.ServiceLifetime contextLifetime = 1, Microsoft.Extensions.DependencyInjection.ServiceLifetime optionsLifetime = 1)
+            where TDataContext : Microsoft.EntityFramework.DataContext { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXDataContextFactory<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.None | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicConstructors | System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]  TDataContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, System.Action<System.IServiceProvider, Microsoft.EntityFrameworkCore.DbContextOptionsBuilder> optionsAction, Microsoft.Extensions.DependencyInjection.ServiceLifetime factoryLifetime = 0)
+            where TDataContext : Microsoft.EntityFramework.DataContext { }
+        [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Requires unreferenced code.")]
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.ParamCollection] System.Collections.Generic.IEnumerable<System.Reflection.Assembly> assemblies) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityRepositories(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime, [System.Runtime.CompilerServices.TupleElementNames(new string[] {
+                "InterfaceType",
+                "ImplementationType"})] params System.ValueTuple<System.Type, System.Type>[] repositoryRegistrations) { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityRepository<TRepository, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = 1)
+            where TRepository :  class, Microsoft.EntityFramework.IEntityRepository
+            where TImplementation :  class, TRepository { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityUnitOfWork<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TUnitOfWork :  class, Microsoft.EntityFramework.IEntityUnitOfWork { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityUnitOfWork<TInterface, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TInterface :  class, Microsoft.EntityFramework.IEntityUnitOfWork
+            where TImplementation :  class, TInterface { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityUnitOfWorkDefault<TDataContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+            where TDataContext : Microsoft.EntityFramework.DataContext { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityUnitOfWorkKeyed<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key)
+            where TUnitOfWork :  class, Microsoft.EntityFramework.IEntityUnitOfWork { }
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXEntityUnitOfWorkKeyed<TInterface, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors)]  TImplementation>(this Microsoft.Extensions.DependencyInjection.IServiceCollection services, string key)
+            where TInterface :  class, Microsoft.EntityFramework.IEntityUnitOfWork
+            where TImplementation :  class, TInterface { }
+    }
+}
+// Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):

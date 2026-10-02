@@ -48,6 +48,9 @@
   <Project Path="System.EntityFramework/System.EntityFramework.csproj" Id="9272260f-21cd-4ad5-8d0c-005c066ecd42">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
+  <Project Path="System.EntityFramework.Tests/System.EntityFramework.Tests.csproj">
+    <Platform Solution="*|x64" Project="x64" />
+  </Project>
   <Project Path="System.Events.Tests/System.Events.Tests.csproj">
     <Platform Solution="*|x64" Project="x64" />
   </Project>
