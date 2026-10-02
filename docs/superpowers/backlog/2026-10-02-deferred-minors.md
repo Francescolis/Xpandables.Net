@@ -19,20 +19,26 @@ each on its own branch with TDD and one final review.
 | E2b-4 | Detect SQL Server SNAPSHOT update-conflict error 3960. |
 | E2d-2 | Won't fix. |
 | D3b#8c | The thread-static test counter stays. |
-| X1 | The UTF-8 BOM is removed from the csproj files that carry one, each in its library's batch. |
+| X1 | The UTF-8 BOM is removed from the csproj files that carry one. |
 
 ## Batches
 
 | Batch | Scope | Status |
 |---|---|---|
-| 1 | System.AsyncPaged: AP1b–d, AP2, AP6a/b, AP8, AP10–AP15, AP18, AP21, AP23, X1 | Done on `review/deferred-minors-asyncpaged` |
-| 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8, X1 | Open |
-| 3 | System.Net: N1–N7b, N9b/c, N16b, N17, N18, N20, NR1–NR4, NR6a, X1 | Open |
+| 1 | System.AsyncPaged: AP1b–d, AP2, AP6a/b, AP8, AP10–AP15, AP18, AP21, AP23; X1 for every csproj | Done on `review/deferred-minors-asyncpaged` |
+| 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8 | Open |
+| 3 | System.Net: N1–N7b, N9b/c, N16b, N17, N18, N20, NR1–NR4, NR6a | Open |
 | 4 | System.Handlers: H6, H7, HR1, HR3 | Open |
-| 5 | System.Events: E1-2, E1-4, E1-5, E2b-4, X1 | Open |
+| 5 | System.Events: E1-2, E1-4, E1-5, E2b-4 | Open |
 
-Batch 1 notes: AP15 (the windowed extremum index overflowing after `int.MaxValue` items) has no test, since a test
-would need 2^31 items. AP12 and AP18 add coverage over existing behaviour, so those tests passed when written.
+Batch 1 notes:
+
+- AP15: the windowed extremum's own index has no test, since a test would need 2^31 items. The final review found
+  that the shared `AsyncPagedEnumerator` index overflowed first; that one is fixed and tested.
+- AP12 and AP18 add coverage over existing behaviour, so those tests passed when written. The final review found that
+  AP18's synchronous-dispose test hid a leak of an `IAsyncDisposable`-only inner sequence; it is fixed.
+- X1: the inventory listed 6 csproj files; 15 carried a BOM. All 15 are fixed here, and `.editorconfig` now gives
+  project files `charset = utf-8`, since its `[*]` rule (`utf-8-bom`) would add the BOM back.
 
 ## Inventory (master 8c78b76e, read-only)
 

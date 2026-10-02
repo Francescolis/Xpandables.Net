@@ -38,6 +38,8 @@ public sealed class AlignedSelectManyOperatorTests
 		_ = await Assert.ThrowsAsync<NullReferenceException>(
 			async () => await source.SelectMany((int x, int i) => (IEnumerable<int>)null!).ToListAsync());
 		_ = await Assert.ThrowsAsync<NullReferenceException>(
+			async () => await source.SelectMany((int x, int i) => (IAsyncEnumerable<int>)null!).ToListAsync());
+		_ = await Assert.ThrowsAsync<NullReferenceException>(
 			async () => await source.SelectMany(x => (IAsyncEnumerable<int>)null!, (x, c) => x + c).ToListAsync());
 
 		// Deferred minor AP12: the other shapes.

@@ -109,7 +109,20 @@ public sealed class FactoryViewTests
 
 		((IDisposable)root).Dispose();
 
-		Assert.Equal(1, inner.DisposeCount + inner.SyncDisposeCount);
+		Assert.Equal(1, inner.DisposeCount);
+		Assert.Equal(0, inner.SyncDisposeCount);
+	}
+
+	[Fact] // final review: a synchronous Dispose skipped an inner sequence that is only IAsyncDisposable
+	public async Task SyncDispose_AfterFirstUse_ReleasesAnAsyncOnlyInnerSequence()
+	{
+		var tracking = new TrackingPagedSource<int>([3, 1, 2]);
+		IAsyncPagedEnumerable<int> root = AsyncPagedEnumerable.Create<int>(_ => new ValueTask<IAsyncPagedEnumerable<int>>(tracking.OrderBy(x => x)));
+		_ = await root.GetPaginationAsync();
+
+		((IDisposable)root).Dispose();
+
+		Assert.Equal(1, tracking.DisposeCount);
 	}
 
 	[Fact] // deferred minor AP21: the exception named the private nested Source type

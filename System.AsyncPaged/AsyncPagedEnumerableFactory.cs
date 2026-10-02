@@ -36,8 +36,9 @@ public static class AsyncPagedEnumerable
     /// which can be useful for scenarios with dynamic or server-driven pagination.</remarks>
     /// <typeparam name="T">The type of elements in the source sequence.</typeparam>
     /// <param name="source">The asynchronous sequence of items to be paged.</param>
-    /// <param name="paginationFactory">An optional delegate that provides pagination information for each iteration. If not specified, default
-    /// pagination behavior is used.</param>
+    /// <param name="paginationFactory">An optional delegate that provides the pagination, called on the first pagination
+    /// request and again after a failed attempt. If not specified, the source is materialized and the pagination
+    /// reports its total only (<see cref="Pagination.FromTotalCount(int)"/>).</param>
     /// <param name="strategy">The pagination strategy to apply.</param>
     /// <returns>An asynchronous paged enumerable that iterates over the items in the source sequence according to the specified
     /// pagination strategy.</returns>
@@ -52,9 +53,9 @@ public static class AsyncPagedEnumerable
     /// strategy.
     /// </summary>
     /// <remarks>The returned enumerable supports asynchronous iteration and paging, allowing efficient
-    /// retrieval of large result sets. If a custom pagination factory is provided, it will be invoked for each
-    /// enumeration to determine pagination behavior. This method does not execute the query until enumeration
-    /// begins.
+    /// retrieval of large result sets. If a custom pagination factory is provided, it is called on the first
+    /// pagination request, and again after a failed attempt. This method does not execute the query until
+    /// enumeration begins.
     /// <para>Without a pagination factory, the total count is the synchronous <c>LongCount()</c> of the query with
     /// <c>Skip</c>/<c>Take</c> removed, which blocks the calling thread on a database provider. Use
     /// <see cref="Create{T}(IQueryable{T}, Func{IQueryable{T}, CancellationToken, ValueTask{long}}, CursorOptions{T}?, PaginationStrategy)"/>
@@ -62,8 +63,8 @@ public static class AsyncPagedEnumerable
     /// <typeparam name="T">The type of elements contained in the query and returned by the paged enumerable.</typeparam>
     /// <param name="query">The source query to enumerate asynchronously in pages. Cannot be null.</param>
     /// <param name="cursorOptions">Optional cursor pagination configuration applied when deriving continuation tokens.</param>
-    /// <param name="paginationFactory">An optional factory function that provides pagination parameters for each enumeration. If null, default
-    /// pagination is used.</param>
+    /// <param name="paginationFactory">An optional factory function that provides the pagination. If null, the
+    /// pagination is derived from the query.</param>
     /// <param name="strategy">The pagination strategy to apply.</param>
     /// <returns>An asynchronous paged enumerable that yields elements of type T from the source query according to the specified
     /// or default pagination.</returns>
@@ -80,10 +81,9 @@ public static class AsyncPagedEnumerable
     /// </summary>
     /// <remarks><paramref name="totalCountAsync"/> receives the query with its <c>Skip</c>/<c>Take</c> removed, as
     /// the synchronous path counts it, for example <c>(q, ct) =&gt; new ValueTask&lt;long&gt;(q.LongCountAsync(ct))</c>
-    /// with Entity Framework Core. It is called when the pagination is first requested, and again on the next request
-    /// only if it failed (once per successful attempt), with a token that is cancelled when the returned sequence is
-    /// disposed. The page size, current page and continuation token are
-    /// derived from the query as in
+    /// with Entity Framework Core. It is called when the pagination is first requested, and again after a failed attempt,
+    /// until one succeeds, with a token that is cancelled when the returned sequence is disposed. The page size, current
+    /// page and continuation token are derived from the query as in
     /// <see cref="Create{T}(IQueryable{T}, CursorOptions{T}?, Func{CancellationToken, ValueTask{Pagination}}?, PaginationStrategy)"/>.
     /// </remarks>
     /// <typeparam name="T">The type of elements contained in the query and returned by the paged enumerable.</typeparam>
@@ -111,9 +111,8 @@ public static class AsyncPagedEnumerable
     /// </summary>
     /// <remarks>Use this method to construct an <see cref="IAsyncPagedEnumerable{T}"/> when you need to defer creation or
     /// customize pagination behavior. The factory function is invoked on first use (enumeration or a pagination
-    /// request) by the returned enumerable or any view <c>WithStrategy</c> returns, and again on the next use only if
-    /// it failed (once per successful attempt); its result is shared by all of them, and disposing any of them disposes
-    /// it.</remarks>
+    /// request) by the returned enumerable or any view <c>WithStrategy</c> returns, and again after a failed attempt,
+    /// until one succeeds; its result is shared by all of them, and disposing any of them disposes it.</remarks>
     /// <typeparam name="T">The type of the elements in the paged enumerable.</typeparam>
     /// <param name="factory">A factory function that, given a cancellation token, returns a task that produces an asynchronous paged
     /// enumerable of type T. Cannot be null.</param>

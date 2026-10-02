@@ -616,14 +616,29 @@ source.
 
 ### A sequence without a pagination factory reports its total only
 
+This applies to `AsyncPagedEnumerable.Create(source)` and `source.ToAsyncPagedEnumerable()` without a pagination
+factory.
+
 | Before | After |
 |---|---|
-| `AsyncPagedEnumerable.Create(source)` reported `PageSize` = the item count and `CurrentPage` = 1 (0 when empty) | `PageSize` = 0 and `CurrentPage` = 0; `TotalCount` is still the item count (`Pagination.FromTotalCount`) |
+| `PageSize` = the item count and `CurrentPage` = 1 (0 when empty) | `PageSize` = 0 and `CurrentPage` = 0; `TotalCount` is still the item count (`Pagination.FromTotalCount`) |
+| `Take` = the item count, `TotalPages` = 1, `IsLastPage` and `IsPaginated` true (for a non-empty sequence) | `Take` = 0, `TotalPages` null, `IsLastPage` and `IsPaginated` false |
 | with `PaginationStrategy.ItemAware`, the enumerator's `PageSize` stayed the item count | it becomes 1, as for any pagination without a page size |
 
 **Why.** The sequence was counted, not read in pages: a page as large as the sequence was invented.
 
-**Migration.** Read `TotalCount`. To report pages, pass a pagination factory.
+**Migration.** Read `TotalCount`. To report pages, pass a pagination factory. See [MIGRATION.md](./MIGRATION.md).
+
+### A factory sequence's synchronous `Dispose` releases its inner sequence through `DisposeAsync`
+
+| Before | After |
+|---|---|
+| `((IDisposable)AsyncPagedEnumerable.Create(factory)).Dispose()` disposed the inner sequence only when it was `IDisposable` (a dual-interface one through `Dispose()`); an `IAsyncDisposable`-only one (`paged.OrderBy(…)`, a user implementation) was never released, and a later `DisposeAsync` did nothing | it starts the inner sequence's `DisposeAsync`; a release that does not complete synchronously ends in the background |
+
+**Why.** Every paged sequence is `IAsyncDisposable`, not necessarily `IDisposable`; the HTTP response or reader
+behind it leaked. This is the rule `AsyncPagedEnumerable<T>.Dispose()` already follows.
+
+**Migration.** None.
 
 ### Paged `Select` with an asynchronous selector: parameter `selectorAsync` renamed `selector`
 

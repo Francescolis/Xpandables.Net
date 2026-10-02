@@ -40,6 +40,9 @@ internal sealed class TrackingPagedSource<T>(T[] items) : IAsyncPagedEnumerable<
 
 	public int SyncDisposeCount { get; private set; }
 
+	// When set, every enumeration waits on it before its first item.
+	public Task? Gate { get; init; }
+
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
 		AsyncPagedEnumerator.Create(
 			Enumerate(cancellationToken).GetAsyncEnumerator(cancellationToken),
@@ -63,6 +66,11 @@ internal sealed class TrackingPagedSource<T>(T[] items) : IAsyncPagedEnumerable<
 
 	private async IAsyncEnumerable<T> Enumerate([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
+		if (Gate is not null)
+		{
+			await Gate;
+		}
+
 		foreach (T item in Items)
 		{
 			await Task.Yield();

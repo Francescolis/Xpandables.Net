@@ -163,12 +163,15 @@
 
 ### Xpandables.AsyncPaged — deferred minors
 
-- **Changed** a sequence made without a pagination factory (`AsyncPagedEnumerable.Create(source)`) reports its
-  total only: `PageSize` and `CurrentPage` are 0. It reported one page as large as the sequence. See
-  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** a sequence made without a pagination factory (`AsyncPagedEnumerable.Create(source)`,
+  `source.ToAsyncPagedEnumerable()`) reports its total only: `PageSize` and `CurrentPage` are 0. It reported one page
+  as large as the sequence. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** disposing a paged operator's result disposes its paged source only, no longer the operator's own
   iterator, which belongs to its enumerator. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
-- **Fixed** the windowed minimum and maximum overflowed after `int.MaxValue` items: their index is a `long`.
+- **Fixed** every paged enumeration threw `OverflowException` after `int.MaxValue` items (the enumerator's item
+  index, and the windowed minimum and maximum's, are `long`; the reported page saturates at `int.MaxValue`).
+- **Fixed** the synchronous `Dispose` of a factory sequence never released an inner sequence that is only
+  `IAsyncDisposable`. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Fixed** the `ObjectDisposedException` of a disposed factory sequence named the private nested type instead of
   `AsyncPagedFactoryEnumerable<T>`.
 - **Fixed** the `NotSupportedException` of an asynchronous `ThenByDescending` key over an unordered implementation
@@ -177,8 +180,9 @@
   attempt); the default strategy of the factory overload is `Manual`; a synchronous `Dispose` with nothing in
   flight releases inline and can throw; a later synchronous `Dispose` does not wait for a pending disposal.
 - **Added** tests for cancellation honoured during disposal, a joiner observing a failed release, forced overlap of
-  concurrent pagination callers, the remaining `SelectMany` shapes with a `null` inner collection, and concurrent
-  first use of a factory sequence.
+  concurrent pagination callers, the remaining `SelectMany` shapes with a `null` inner collection, concurrent first
+  use of a factory sequence, and disposal of an operator result while it is being enumerated.
+- **Changed** no csproj carries a UTF-8 BOM any more, and `.editorconfig` keeps project files without one.
 
 ### Xpandables.AspNetCore.Mvc — review
 

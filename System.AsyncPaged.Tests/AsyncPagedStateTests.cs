@@ -32,22 +32,12 @@ public sealed class AsyncPagedStateTests
 		var source = new GatedSource([1, 2, 3], gate.Task);
 		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source);
 
-		// Every caller is released at once, after all of them have started, so their calls overlap. The barrier is
-		// awaited, never blocked on: blocking 32 pool threads starved the tests running in parallel.
-		TaskCompletionSource allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-		int arrived = 0;
-		Task<Pagination>[] callers = [.. Enumerable.Range(0, 32).Select(_ => Task.Run(async () =>
-		{
-			if (Interlocked.Increment(ref arrived) == 32)
-			{
-				allStarted.SetResult();
-			}
-
-			await allStarted.Task;
-			return await sut.GetPaginationAsync();
-		}))];
-		await allStarted.Task;
+		// Every call is made from its own thread while the computation waits on the gate, so all 32 overlap: none
+		// can read a cached result. Nothing blocks a pool thread (that starved the tests running in parallel).
+		Task<Pagination>[] callers = new Task<Pagination>[32];
+		await Task.WhenAll(Enumerable.Range(0, 32).Select(i => Task.Run(() => { callers[i] = sut.GetPaginationAsync(); })));
 		await source.Started;
+		Assert.All(callers, caller => Assert.False(caller.IsCompleted));
 		gate.SetResult();
 
 		Pagination[] results = await Task.WhenAll(callers);
@@ -364,10 +354,6 @@ public sealed class AsyncPagedStateTests
 		return items;
 	}
 
-	/// <summary>
-	/// Counts its enumerations and disposals; when given a gate, every enumeration waits on it (ignoring the
-	/// token) before yielding its first item.
-	/// </summary>
 	/// <summary>A source whose disposal waits for <paramref name="gate"/>, then fails.</summary>
 	private sealed class FailingDisposeSource(Task gate) : IAsyncEnumerable<int>, IAsyncDisposable
 	{
@@ -384,6 +370,10 @@ public sealed class AsyncPagedStateTests
 		}
 	}
 
+	/// <summary>
+	/// Counts its enumerations and disposals; when given a gate, every enumeration waits on it (ignoring the
+	/// token) before yielding its first item.
+	/// </summary>
 	private sealed class GatedSource(int[] items, Task? gate = null) : IAsyncEnumerable<int>, IAsyncDisposable, IDisposable
 	{
 		private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -430,7 +420,7 @@ public sealed class AsyncPagedStateTests
 
 	/// <summary>
 	/// A source whose own disposal always throws, used to pin that releasing it does not skip the rest of
-	/// <c>Core</c>'s cleanup (owner, lifetime <see cref="CancellationTokenSource"/>).
+	/// <c>Core</c>'s cleanup (its lifetime <see cref="CancellationTokenSource"/>).
 	/// </summary>
 	private sealed class ThrowingDisposeSource : IAsyncEnumerable<int>, IAsyncDisposable, IDisposable
 	{

@@ -54,6 +54,25 @@ public sealed class PagedOperatorsTests
 		Assert.Equal(1, source.DisposeCount);
 	}
 
+	[Fact] // final review: disposing the wrapper disposed the operator's BCL iterator, which is the running enumerator
+	public async Task Wrap_DisposedDuringAnEnumeration_ReleasesTheSourceAndLeavesTheRunningIterator()
+	{
+		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var source = new TrackingPagedSource<int>([1, 2]) { Gate = gate.Task };
+		IAsyncPagedEnumerable<int> wrapped = Wrap(source, AsyncEnumerable.Select(source, x => x * 10));
+		IAsyncPagedEnumerator<int> enumerator = wrapped.GetAsyncEnumerator();
+		ValueTask<bool> moving = enumerator.MoveNextAsync();
+		Assert.False(moving.IsCompleted);
+
+		await wrapped.DisposeAsync();
+
+		Assert.Equal(1, source.DisposeCount);
+		gate.SetResult();
+		Assert.True(await moving);
+		Assert.Equal(10, enumerator.Current);
+		await enumerator.DisposeAsync();
+	}
+
 	[Fact] // deferred minor AP8: the message named ThenBy on the ThenByDescending path
 	public void ThenByDescending_AsyncKeyOnAnUnorderedImplementation_NamesThenByDescending()
 	{
@@ -433,11 +452,9 @@ public sealed class PagedOperatorsTests
 		Assert.All(owners, owner => Assert.DoesNotContain(owner.GetCustomAttributesData(), a => a.AttributeType == attribute));
 	}
 
-	// An IAsyncDisposable-only result sequence whose disposal the test scripts.
+	// An IAsyncDisposable-only result sequence that counts its disposals.
 	private sealed class DisposalProbe<T> : IAsyncEnumerable<T>, IAsyncDisposable
 	{
-		public Func<ValueTask>? OnDispose { get; init; }
-
 		public int DisposeCount { get; private set; }
 
 		public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
@@ -446,7 +463,7 @@ public sealed class PagedOperatorsTests
 		public ValueTask DisposeAsync()
 		{
 			DisposeCount++;
-			return OnDispose?.Invoke() ?? default;
+			return default;
 		}
 	}
 }

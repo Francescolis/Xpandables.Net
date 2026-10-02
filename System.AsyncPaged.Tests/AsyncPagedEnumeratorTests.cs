@@ -19,6 +19,28 @@ public sealed class AsyncPagedEnumeratorTests
 		Assert.Equal([0, 1, 2, 3, 4], items);
 	}
 
+	[Theory] // final review: the item index (checked arithmetic) overflowed after int.MaxValue items
+	[InlineData(PaginationStrategy.Manual)]
+	[InlineData(PaginationStrategy.ItemAware)]
+	[InlineData(PaginationStrategy.PageAware)]
+	public async Task MoveNextAsync_PastIntMaxValueItems_DoesNotOverflow(PaginationStrategy strategy)
+	{
+		AsyncPagedEnumerator<int> enumerator = AsyncPagedEnumerator.Create(
+			AsyncEnumerable.Range(0, 2).GetAsyncEnumerator(), Pagination.Create(pageSize: 10, currentPage: 1), strategy);
+		System.Reflection.FieldInfo index = typeof(AsyncPagedEnumerator<int>).GetField(
+			"_itemIndex", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+		index.SetValue(enumerator, Convert.ChangeType(int.MaxValue, index.FieldType, System.Globalization.CultureInfo.InvariantCulture));
+
+		Assert.True(await enumerator.MoveNextAsync());
+		Assert.True(await enumerator.MoveNextAsync());
+		Assert.False(await enumerator.MoveNextAsync());
+
+		if (strategy == PaginationStrategy.ItemAware)
+		{
+			Assert.Equal(int.MaxValue, enumerator.Pagination.CurrentPage);
+		}
+	}
+
 	[Fact]
 	public async Task Empty_ReturnsFalseOnFirstMoveNext()
 	{

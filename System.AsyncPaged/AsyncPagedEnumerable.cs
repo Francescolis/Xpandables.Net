@@ -24,8 +24,9 @@ namespace System.Collections.Generic;
 /// Represents an asynchronous, paged enumerable over a sequence with lazy pagination metadata computation.
 /// </summary>
 /// <remarks>
-/// The pagination is computed once, by the first caller, under the lifetime of the instance, and shared by every
-/// caller and by every view returned by <see cref="WithStrategy"/>. For a source created without a pagination
+/// The pagination is computed by the first caller, under the lifetime of the instance, and shared by every caller
+/// and by every view returned by <see cref="WithStrategy"/>; a failed or cancelled computation is run again by the
+/// next caller. For a source created without a pagination
 /// factory the computation materializes the source; an enumeration that starts while it is in flight waits for it
 /// and yields the materialized items, so the source is enumerated once. Requesting the pagination after an
 /// enumeration of such a source has started enumerates the source again.
@@ -47,9 +48,9 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <param name="paginationFactory">A factory function that creates <see cref="Pagination"/> metadata.
 	/// If null, the source is materialized and its count becomes the pagination.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <param name="owner">An optional sequence this instance owns instead of <paramref name="source"/>: when set,
-	/// disposing this instance disposes it and not <paramref name="source"/>, an operator's result built over it
-	/// (disposing a running BCL iterator throws).</param>
+	/// <param name="owner">An optional sequence this instance owns instead of <paramref name="source"/>. When set,
+	/// disposing this instance disposes <paramref name="owner"/> only: <paramref name="source"/> is then an operator's
+	/// result built over it, a BCL iterator that throws when disposed while it runs.</param>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	internal AsyncPagedEnumerable(
 		IAsyncEnumerable<T> source,
@@ -153,11 +154,10 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	/// <inheritdoc/>
 	/// <remarks>Cancels the in-flight pagination computation and releases the source once that computation has
 	/// ended. If the computation ignores cancellation, the source is released only once it eventually does. When no
-	/// computation is in flight, the release runs inline, and a failure of the source's disposal is thrown from this
-	/// call. A
-	/// call on another view returned by <see cref="WithStrategy"/> - which shares the same source and
-	/// computation as this one - shares that same release instead of starting its own, independent one; like
-	/// this call, it still just returns immediately, without waiting for that release to actually end.</remarks>
+	/// computation is in flight, the release starts inline; its failure is thrown from this call only when the release
+	/// completes synchronously, otherwise it is recorded for <see cref="DisposeAsync"/> callers. A call on another view
+	/// returned by <see cref="WithStrategy"/> - which shares the same source and computation as this one - shares that
+	/// same release instead of starting its own; like this call, it never waits for that release to end.</remarks>
 	public void Dispose() => _core.Dispose();
 
 	/// <inheritdoc/>
@@ -488,15 +488,15 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		// The synchronous release: the source (or the owner standing for it), then the lifetime, once the source
 		// has ended. Its DisposeAsync is started, never blocked on, so an owning AsyncPagedEnumerable hands back its own
-		// shared disposal: when a step does not complete synchronously, the rest of the release runs as its
-		// continuation. Every step runs even when an earlier one fails. The first failure is returned rather than
+		// shared disposal: when it does not complete synchronously, the rest of the release runs as its continuation.
+		// The lifetime is disposed even when the source's release fails. The first failure is returned rather than
 		// thrown, so an OperationCanceledException is not turned into a cancelled task and lost.
 		[Diagnostics.CodeAnalysis.SuppressMessage(
 			"Design",
 			"CA1031:Do not catch general exception types",
-			Justification = "Returned to Release, which records it on the shared disposal, once the remaining steps " +
-				"have run, so one failing release never leaks the next resource - the same contract as the " +
-				"asynchronous path.")]
+			Justification = "Returned to Release, which records it on the shared disposal, once the lifetime is " +
+				"disposed too, so a failing release never leaks the lifetime - the same contract as the asynchronous " +
+				"path.")]
 		private async Task<Exception?> ReleaseResourcesAsync()
 		{
 			Exception? failure = null;
@@ -594,8 +594,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 /// Provides an asynchronously paged enumerable that uses a factory function to lazily initialize the underlying
 /// enumerable sequence.
 /// </summary>
-/// <remarks>The factory is invoked once, on first use by any view — the first enumeration or pagination request — and
-/// its result is shared by every view returned by <see cref="WithStrategy"/>: an HTTP response body behind it is read
+/// <remarks>The factory is invoked on first use by any view — the first enumeration or pagination request — and again
+/// after a failed attempt, until one succeeds; its result is shared by every view returned by <see cref="WithStrategy"/>: an HTTP response body behind it is read
 /// once. A view enumerates the shared sequence with its own strategy; this instance enumerates it with the sequence's
 /// own. Disposing any view disposes the shared sequence. Initialization is thread-safe.</remarks>
 /// <typeparam name="T">The type of elements in the enumerable sequence.</typeparam>
@@ -639,7 +639,8 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 		_override == strategy ? this : new AsyncPagedFactoryEnumerable<T>(_source, strategy, strategy);
 
 	/// <inheritdoc/>
-	/// <remarks>Disposes the sequence shared by every view.</remarks>
+	/// <remarks>Disposes the sequence shared by every view, through its <c>DisposeAsync</c>: a release that does not
+	/// complete synchronously ends in the background.</remarks>
 	public void Dispose() => _source.Dispose();
 
 	/// <inheritdoc/>
@@ -697,16 +698,26 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 			}
 		}
 
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Reliability",
+			"CA2012:Use ValueTasks correctly",
+			Justification = "Consumed once: read synchronously when complete, otherwise converted to a task.")]
 		public void Dispose()
 		{
-			if (Interlocked.Exchange(ref _disposed, 1) != 0)
+			// IAsyncDisposable, as Core releases: a paged sequence is not necessarily IDisposable. A synchronous
+			// Dispose cannot wait: a release still running goes on in the background, its failure observed.
+			ValueTask release = DisposeAsync();
+			if (release.IsCompleted)
 			{
+				release.GetAwaiter().GetResult();
 				return;
 			}
 
-			// The inner sequence is what actually owns the expensive resource - typically an HTTP response or a
-			// PipeReader over its body.
-			(Volatile.Read(ref _inner) as IDisposable)?.Dispose();
+			_ = release.AsTask().ContinueWith(
+				static task => _ = task.Exception,
+				CancellationToken.None,
+				TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+				TaskScheduler.Default);
 		}
 
 		public async ValueTask DisposeAsync()

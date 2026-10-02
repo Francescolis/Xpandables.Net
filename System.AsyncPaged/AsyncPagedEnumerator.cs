@@ -34,7 +34,7 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
     private readonly PaginationStrategy _strategy;
     private Pagination _pagination;
     private bool _disposed;
-    private int _itemIndex;
+    private long _itemIndex;
 
     /// <inheritdoc/>
     public PaginationStrategy Strategy => _strategy;
@@ -94,7 +94,8 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
         {
             if (Strategy == PaginationStrategy.ItemAware && _pagination.TotalCount is null)
             {
-                _pagination = _pagination with { TotalCount = _itemIndex };
+                // A count past int.MaxValue does not fit TotalCount: it stays unknown.
+                _pagination = _pagination with { TotalCount = _itemIndex <= int.MaxValue ? (int)_itemIndex : null };
             }
 
             Current = default!;
@@ -108,7 +109,6 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 
         return true;
     }
-
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
@@ -127,17 +127,19 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void UpdatePagination(int index)
+    private void UpdatePagination(long index)
     {
+        // Pagination holds ints: past int.MaxValue items the page saturates instead of overflowing (checked
+        // arithmetic).
         if (_strategy == PaginationStrategy.ItemAware)
         {
             if (_pagination.PageSize == 0)
             {
-                _pagination = _pagination with { PageSize = 1, CurrentPage = index };
+                _pagination = _pagination with { PageSize = 1, CurrentPage = (int)Math.Min(index, int.MaxValue) };
             }
             else
             {
-                _pagination = _pagination with { CurrentPage = index };
+                _pagination = _pagination with { CurrentPage = (int)Math.Min(index, int.MaxValue) };
             }
             return;
         }
@@ -145,7 +147,7 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
         if (_strategy == PaginationStrategy.PageAware)
         {
             int pageSize = _pagination.PageSize;
-            int currentPage = pageSize > 0 ? ((index - 1) / pageSize) + 1 : 1;
+            int currentPage = pageSize > 0 ? (int)Math.Min(((index - 1) / pageSize) + 1, int.MaxValue) : 1;
             if (currentPage != _pagination.CurrentPage)
             {
                 _pagination = _pagination with { CurrentPage = currentPage };

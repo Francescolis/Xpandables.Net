@@ -23,6 +23,10 @@ insert_final_newline = true
 indent_style = space
 indent_size = 2
 
+# Project files carry no BOM (deferred minor X1).
+[*.{csproj,props,targets}]
+charset = utf-8
+
 # ─────────────────────────────────────────────────────────────────────────────
 #  Markdown
 # ─────────────────────────────────────────────────────────────────────────────
