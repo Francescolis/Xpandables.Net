@@ -16,9 +16,14 @@
 ********************************************************************************/
 
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Security.Claims;
 using System.Events;
 using System.Handlers;
+using System.Handlers.Generated;
 using System.IO.Pipelines;
 using System.Net;
 using System.Optionals;
@@ -31,6 +36,7 @@ using System.Text.Json.Serialization.Metadata;
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -64,6 +70,8 @@ internal static class Program
 			await StageAsync("data-predicates", () => { ExerciseDataPredicates(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("data-compiled", () => { ExerciseCompiledQueries(); return Task.CompletedTask; }).ConfigureAwait(false);
 			await StageAsync("aspnetcore", ExerciseAspNetCoreAsync).ConfigureAwait(false);
+			await StageAsync("handler-behaviors", ExerciseHandlerBehaviorsAsync).ConfigureAwait(false);
+			await StageAsync("data-sqlite", ExerciseDataSqliteAsync).ConfigureAwait(false);
 
 			Console.WriteLine("AOT probe: all exercises completed.");
 			return 0;
@@ -304,11 +312,8 @@ internal static class Program
 	/// which had never been through the gate.
 	/// </summary>
 	/// <remarks>
-	/// Only the single-parameter <c>Where</c>/<c>OrWhere</c>/<c>WhereNot</c> overloads are used. The
-	/// joined-entity overloads build a delegate type at run time and are annotated
-	/// <c>RequiresDynamicCode</c> accordingly; calling them here would emit the warning they already
-	/// declare and bury any genuine finding. Translation to SQL is likewise left out — the builders are
-	/// annotated at type level.
+	/// The single-parameter <c>Where</c>/<c>OrWhere</c>/<c>WhereNot</c> overloads are composed here; the joined-entity
+	/// overloads, SQL translation and execution run in the <c>data-sqlite</c> stage, against SQLite.
 	/// </remarks>
 	private static void ExerciseDataPredicates()
 	{
@@ -335,8 +340,8 @@ internal static class Program
 	/// <see cref="DataQueryArgs{T1}"/> holder, a <c>[DataQueryArgs]</c> record whose plumbing the
 	/// generator emitted, and a record registered by hand through
 	/// <see cref="DataQueryArgs.Register{TArgs}(Func{TArgs}, string[])"/>. None of them reflects on
-	/// the type; the gate confirms the trimmer keeps what the registrations reach. SQL translation is
-	/// left out for the reason given on the previous stage.
+	/// the type; the gate confirms the trimmer keeps what the registrations reach. SQL translation and execution run
+	/// in the <c>data-sqlite</c> stage.
 	/// </remarks>
 	private static void ExerciseCompiledQueries()
 	{
@@ -585,6 +590,200 @@ internal static class Program
 		}
 	}
 
+	/// <summary>
+	/// The built-in behaviors (exception, authorization, caching) with value-type responses — a request, a stream and a
+	/// paged stream of <see cref="int"/> — registered through the closed overloads, then through the generated
+	/// <c>AddXAotProbeHandlers</c>.
+	/// </summary>
+	/// <remarks>Value types are the point: a behavior closed over a value-type response is a distinct instantiation
+	/// under Native AOT, which a reference-type-only exercise would never reach.</remarks>
+	private static async Task ExerciseHandlerBehaviorsAsync()
+	{
+		ServiceCollection closed = new();
+		closed.AddXRequestHandler<ProbeQuoteRequest, int, ProbeQuoteHandler>();
+		closed.AddXRequestHandler<ProbeAdminRequest, int, ProbeAdminHandler>();
+		closed.AddXStreamRequestHandler<ProbeCountRequest, int, ProbeCountHandler>();
+		closed.AddXStreamPagedRequestHandler<ProbeCountPagedRequest, int, ProbeCountPagedHandler>();
+		closed.AddXRequestHandlerException<ProbeQuoteRequest, int, ProbeQuoteRecovery>();
+		closed.AddXExceptionBehavior<ProbeQuoteRequest, int>();
+		closed.AddXStreamExceptionBehavior<ProbeCountRequest, int>();
+		closed.AddXStreamPagedExceptionBehavior<ProbeCountPagedRequest, int>();
+		closed.AddXAuthorizationBehavior<ProbeQuoteRequest, int>();
+		closed.AddXAuthorizationBehavior<ProbeAdminRequest, int>();
+		closed.AddXStreamAuthorizationBehavior<ProbeCountRequest, int>();
+		closed.AddXStreamPagedAuthorizationBehavior<ProbeCountPagedRequest, int>();
+		closed.AddXCachingBehavior<ProbeQuoteRequest, int>();
+		await ExerciseBehaviorsAsync(closed, "closed overloads").ConfigureAwait(false);
+
+		ServiceCollection generated = new();
+		generated.AddXAotProbeHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching);
+		await ExerciseBehaviorsAsync(generated, "generated registration").ConfigureAwait(false);
+
+		static async Task ExerciseBehaviorsAsync(ServiceCollection services, string how)
+		{
+			services.AddXMediator();
+			services.AddMemoryCache();
+			services.AddSingleton<ProbeCalls>();
+			services.AddSingleton<IPipelinePrincipalAccessor, ProbePrincipalAccessor>();
+
+			await using ServiceProvider provider = services.BuildServiceProvider();
+			await using AsyncServiceScope scope = provider.CreateAsyncScope();
+			IMediator mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+			ProbeCalls calls = provider.GetRequiredService<ProbeCalls>();
+
+			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42, $"{how}: int response");
+			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42, $"{how}: cached int response");
+			Require(calls.Quotes == 1, $"{how}: the second call is served from the cache ({calls.Quotes} handler calls)");
+			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(0)).ConfigureAwait(false) == -1, $"{how}: exception recovered as a value");
+
+			try
+			{
+				_ = await mediator.SendAsync<ProbeAdminRequest, int>(new ProbeAdminRequest()).ConfigureAwait(false);
+				Require(false, $"{how}: a request requiring a missing role was authorized");
+			}
+			catch (UnauthorizedAccessException)
+			{
+			}
+
+			int sum = 0;
+			await foreach (int item in mediator.CreateStreamAsync<ProbeCountRequest, int>(new ProbeCountRequest()).ConfigureAwait(false))
+			{
+				sum += item;
+			}
+
+			Require(sum == 6, $"{how}: int stream");
+
+			IAsyncPagedEnumerable<int> paged = mediator.CreateStreamPagedAsync<ProbeCountPagedRequest, int>(new ProbeCountPagedRequest());
+			Require((await paged.GetPaginationAsync().ConfigureAwait(false)).TotalCount == 3, $"{how}: int paged stream");
+		}
+	}
+
+	/// <summary>
+	/// Xpandables.Data end to end on SQLite: <c>AddXData</c>, a <c>[DataRecord]</c> inserted, queried, projected through a
+	/// constructor and updated with a stale <c>[ConcurrencyCheck]</c> version, SQL built (<c>BuildSelect</c>,
+	/// <c>BuildCount</c>) and executed with <see cref="decimal"/> predicates and selectors, a join filtered through the
+	/// joined-entity overloads, a joined transaction with a savepoint, and the <c>Xpandables.Data</c> activity source
+	/// and meter.
+	/// </summary>
+	private static async Task ExerciseDataSqliteAsync()
+	{
+		const string ConnectionString = "Data Source=aotprobe;Mode=Memory;Cache=Shared";
+
+		int activities = 0;
+		int measurements = 0;
+		using ActivityListener activityListener = new()
+		{
+			ShouldListenTo = source => source.Name == "Xpandables.Data",
+			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+			ActivityStopped = _ => Interlocked.Increment(ref activities),
+		};
+		ActivitySource.AddActivityListener(activityListener);
+		using MeterListener meterListener = new()
+		{
+			InstrumentPublished = static (instrument, listener) =>
+			{
+				if (instrument.Meter.Name == "Xpandables.Data")
+				{
+					listener.EnableMeasurementEvents(instrument);
+				}
+			},
+		};
+		meterListener.SetMeasurementEventCallback<double>((_, _, _, _) => Interlocked.Increment(ref measurements));
+		meterListener.SetMeasurementEventCallback<long>((_, _, _, _) => Interlocked.Increment(ref measurements));
+		meterListener.Start();
+
+		await using SqliteConnection keepAlive = new(ConnectionString);
+		await keepAlive.OpenAsync().ConfigureAwait(false);
+		await using (SqliteCommand create = keepAlive.CreateCommand())
+		{
+			create.CommandText =
+				"CREATE TABLE ProbeDocs (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Version INTEGER NOT NULL);" +
+				"CREATE TABLE ProbeProducts (Id INTEGER PRIMARY KEY, Price REAL NOT NULL);";
+			await create.ExecuteNonQueryAsync().ConfigureAwait(false);
+		}
+
+		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
+		ServiceCollection services = new();
+		services.AddXData(data => data.UseSqlite(ConnectionString).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataRepository<ProbeDoc> docs = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeDoc>>();
+		IDataRepository<ProbeProduct> products = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeProduct>>();
+		IDataUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IDataUnitOfWork>();
+
+		// A record inserted, read twice, projected through a constructor, then updated from a stale copy.
+		await docs.InsertAsync(new ProbeDoc { Id = 1, Title = "one" }).ConfigureAwait(false);
+		IDataQuery<ProbeDoc, ProbeDoc> byId = DataQuery.For<ProbeDoc>().Where(doc => doc.Id == 1).Build();
+		ProbeDoc mine = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
+		ProbeDoc theirs = await docs.QuerySingleAsync(byId).ConfigureAwait(false);
+		List<ProbeDocView> projected = await docs
+			.QueryAsync(DataQuery.For<ProbeDoc>().Select(doc => new ProbeDocView(doc.Id, doc.Title)))
+			.ToListAsync()
+			.ConfigureAwait(false);
+		Require(projected is [{ Id: 1, Title: "one" }], "constructor projection");
+
+		theirs.Title = "theirs";
+		await docs.UpdateAsync(theirs).ConfigureAwait(false);
+		Require(theirs.Version == 1, "concurrency version advanced");
+		mine.Title = "mine";
+		try
+		{
+			await docs.UpdateAsync(mine).ConfigureAwait(false);
+			Require(false, "a stale update succeeded");
+		}
+		catch (DBConcurrencyException)
+		{
+		}
+
+		// Decimal predicates and selectors, translated (BuildSelect, BuildCount) and executed.
+		await products.InsertAsync([new ProbeProduct { Id = 1, Price = 10m }, new ProbeProduct { Id = 2, Price = 20m }]).ConfigureAwait(false);
+		List<decimal> doubled = await products
+			.QueryAsync(DataQuery.For<ProbeProduct>().Where(product => product.Price > 15m).Select(product => product.Price * 2))
+			.ToListAsync()
+			.ConfigureAwait(false);
+		Require(doubled is [40m], $"decimal predicate and selector ({string.Join(", ", doubled)})");
+		Require(await products.CountAsync(DataQuery.For<ProbeProduct>().Where(product => product.Price > 15m).Build()).ConfigureAwait(false) == 1, "decimal count");
+
+		// A join filtered on the joined entity (merged onto the widest lambda's parameters) and on the root.
+		await docs.InsertAsync(new ProbeDoc { Id = 2, Title = "two" }).ConfigureAwait(false);
+		List<ProbeDoc> joinedDocs = await docs
+			.QueryAsync(DataQuery.For<ProbeDoc>()
+				.InnerJoin<ProbeProduct>((doc, product) => doc.Id == product.Id)
+				.Where<ProbeProduct>((doc, product) => product.Price > 15m)
+				.OrWhere(doc => doc.Id == 99)
+				.Build())
+			.ToListAsync()
+			.ConfigureAwait(false);
+		Require(joinedDocs is [{ Id: 2, Title: "two" }], $"joined query ({string.Join(", ", joinedDocs.Select(doc => doc.Id))})");
+
+		// A joined transaction: the participant's savepoint rolls back its insert, the outer commit keeps the rest.
+		await using (IDataTransaction outer = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+		{
+			await products.InsertAsync(new ProbeProduct { Id = 3, Price = 30m }).ConfigureAwait(false);
+			await using (IDataTransaction joined = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+			{
+				await using (IDataTransaction savepoint = await unitOfWork.ConnectionScope.BeginSavepointAsync("probe").ConfigureAwait(false))
+				{
+					await products.InsertAsync(new ProbeProduct { Id = 4, Price = 40m }).ConfigureAwait(false);
+					await savepoint.RollbackAsync().ConfigureAwait(false);
+				}
+
+				await joined.CommitAsync().ConfigureAwait(false);
+			}
+
+			await outer.CommitAsync().ConfigureAwait(false);
+		}
+
+		List<int> ids = await products
+			.QueryAsync(DataQuery.For<ProbeProduct>().OrderBy(product => product.Id).Select(product => product.Id))
+			.ToListAsync()
+			.ConfigureAwait(false);
+		Require(ids is [1, 2, 3], $"joined transaction and savepoint ({string.Join(", ", ids)})");
+
+		Require(activities > 0, "Xpandables.Data activities");
+		Require(measurements > 0, "Xpandables.Data measurements");
+	}
+
 	private static void Require(bool condition, string what)
 	{
 		if (!condition)
@@ -763,4 +962,101 @@ internal sealed class ProbeEnvironment : IWebHostEnvironment
 	public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
 	public string ContentRootPath { get; set; } = string.Empty;
 	public string EnvironmentName { get; set; } = "Production";
+}
+
+internal sealed class ProbeCalls
+{
+	private int _quotes;
+
+	public int Quotes => _quotes;
+
+	public void Quote() => Interlocked.Increment(ref _quotes);
+}
+
+internal sealed class ProbePrincipalAccessor : IPipelinePrincipalAccessor
+{
+	public ClaimsPrincipal? Principal { get; } = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "probe")], "probe"));
+}
+
+/// <summary>An authorized, cacheable request with an <see cref="int"/> response; 0 makes the handler fail.</summary>
+internal sealed record ProbeQuoteRequest(int Id) : IRequest<int>, IAuthorizedRequest, ICacheableRequest
+{
+	public string CacheKey => Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
+internal sealed class ProbeQuoteHandler(ProbeCalls calls) : IRequestHandler<ProbeQuoteRequest, int>
+{
+	public ValueTask<int> HandleAsync(ProbeQuoteRequest request, CancellationToken cancellationToken = default)
+	{
+		calls.Quote();
+		return request.Id == 0 ? throw new InvalidOperationException("no quote") : ValueTask.FromResult(request.Id * 2);
+	}
+}
+
+internal sealed class ProbeQuoteRecovery : IRequestHandlerException<ProbeQuoteRequest, int>
+{
+	public ValueTask<int> HandleAsync(ProbeQuoteRequest request, Exception exception, CancellationToken cancellationToken = default) =>
+		ValueTask.FromResult(-1);
+}
+
+/// <summary>Requires a role the probe's principal lacks.</summary>
+internal sealed record ProbeAdminRequest : IRequest<int>, IAuthorizedRequest
+{
+	public IReadOnlyCollection<string> RequiredRoles => ["admin"];
+}
+
+internal sealed class ProbeAdminHandler : IRequestHandler<ProbeAdminRequest, int>
+{
+	public ValueTask<int> HandleAsync(ProbeAdminRequest request, CancellationToken cancellationToken = default) => ValueTask.FromResult(1);
+}
+
+internal sealed record ProbeCountRequest : IStreamRequest<int>, IAuthorizedRequest;
+
+internal sealed class ProbeCountHandler : IStreamRequestHandler<ProbeCountRequest, int>
+{
+	public IAsyncEnumerable<int> HandleAsync(ProbeCountRequest request, CancellationToken cancellationToken = default) => Count(cancellationToken);
+
+	private static async IAsyncEnumerable<int> Count([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+	{
+		for (int value = 1; value <= 3; value++)
+		{
+			await Task.Yield();
+			cancellationToken.ThrowIfCancellationRequested();
+			yield return value;
+		}
+	}
+}
+
+internal sealed record ProbeCountPagedRequest : IStreamPagedRequest<int>, IAuthorizedRequest;
+
+internal sealed class ProbeCountPagedHandler : IStreamPagedRequestHandler<ProbeCountPagedRequest, int>
+{
+	public IAsyncPagedEnumerable<int> HandleAsync(ProbeCountPagedRequest request, CancellationToken cancellationToken = default) =>
+		new ProbeCountHandler().HandleAsync(new ProbeCountRequest(), cancellationToken).ToAsyncPagedEnumerable(3);
+}
+
+/// <summary>A data record with an optimistic concurrency version.</summary>
+[DataRecord]
+[Table("ProbeDocs")]
+internal sealed class ProbeDoc
+{
+	[Key]
+	public int Id { get; set; }
+
+	public string Title { get; set; } = string.Empty;
+
+	[ConcurrencyCheck]
+	public int Version { get; set; }
+}
+
+internal sealed record ProbeDocView(int Id, string Title);
+
+[DataRecord]
+[Table("ProbeProducts")]
+internal sealed class ProbeProduct
+{
+	[Key]
+	public int Id { get; set; }
+
+	public decimal Price { get; set; }
 }

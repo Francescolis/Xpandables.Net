@@ -73,6 +73,20 @@ dotnet publish AotProbe/AotProbe.csproj -r win-x64 -c Release `
 
 This catches `IL2026`/`IL2055`/`IL2067`/`IL2075` but **not** `IL3050`, so it is a weaker gate.
 
+## What the stages cover
+
+Besides the entry points of each library, two stages run whole flows:
+
+- `handler-behaviors` sends a request, a stream and a paged stream with `int` responses through the built-in
+  exception, authorization and caching behaviors, registered first with the closed overloads, then with the generated
+  `AddXAotProbeHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching)`. Value
+  types matter: each one is a distinct generic instantiation under Native AOT.
+- `data-sqlite` runs Xpandables.Data on in-memory SQLite (`Microsoft.Data.Sqlite`, the probe's one package reference).
+  It goes through `AddXData` and a `[DataRecord]`: insert, query, constructor projection, then a stale
+  `[ConcurrencyCheck]` update that must throw `DBConcurrencyException`. It translates and executes SQL with `decimal`
+  predicates and selectors, and a join filtered through the joined-entity overloads. It runs a joined transaction
+  whose savepoint rolls back, and listens to the `Xpandables.Data` activity source and meter.
+
 ## The web probe (AotProbe.Web)
 
 `AotProbe.Web` is the same gate for a web application: a minimal API app built on Xpandables.AspNetCore.Net, which

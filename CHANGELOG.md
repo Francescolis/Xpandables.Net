@@ -161,6 +161,16 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### AotProbe — Data and handler-behavior probes
+
+- **Added** the `handler-behaviors` stage: `int` request, stream and paged stream through the built-in exception,
+  authorization and caching behaviors, registered with the closed overloads and with the generated
+  `AddXAotProbeHandlers(HandlerBehaviors…)`.
+- **Added** the `data-sqlite` stage: Xpandables.Data on SQLite under Native AOT — `AddXData`, a `[DataRecord]` insert,
+  query, constructor projection and stale `[ConcurrencyCheck]` update (`DBConcurrencyException`), SQL built and run
+  with `decimal` predicates and selectors and a joined-entity filter, a joined transaction with a savepoint, and the
+  `Xpandables.Data` activity source and meter. Both publish with 0 trim, AOT and generator warnings.
+
 ### Xpandables.EntityFramework — review
 
 - **Changed** version 10.1.0; `Remove()` soft-deletes an `IEntity` whose hierarchy root maps `DeletedOn` (only
