@@ -168,8 +168,9 @@
   `AddXAotProbeHandlers(HandlerBehaviors…)`.
 - **Added** the `data-sqlite` stage: Xpandables.Data on SQLite under Native AOT — `AddXData`, a `[DataRecord]` insert,
   query, constructor projection and stale `[ConcurrencyCheck]` update (`DBConcurrencyException`), SQL built and run
-  with `decimal` predicates and selectors and a joined-entity filter, a joined transaction with a savepoint, and the
-  `Xpandables.Data` activity source and meter. Both publish with 0 trim, AOT and generator warnings.
+  with `decimal` predicates and selectors, a bound compiled query and a joined-entity filter, a joined transaction
+  with a savepoint and a rollback-only participant, and the `Xpandables.Data` spans and durations. AotProbe publishes
+  with 0 trim, AOT and generator warnings and runs both stages.
 
 ### Xpandables.EntityFramework — review
 

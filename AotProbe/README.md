@@ -75,17 +75,19 @@ This catches `IL2026`/`IL2055`/`IL2067`/`IL2075` but **not** `IL3050`, so it is 
 
 ## What the stages cover
 
-Besides the entry points of each library, two stages run whole flows:
+Two stages added for 10.1.0 run whole flows, as `mediator`, `events`, `rests` and `aspnetcore` do:
 
 - `handler-behaviors` sends a request, a stream and a paged stream with `int` responses through the built-in
   exception, authorization and caching behaviors, registered first with the closed overloads, then with the generated
-  `AddXAotProbeHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching)`. Value
-  types matter: each one is a distinct generic instantiation under Native AOT.
+  `AddXAotProbeHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization | HandlerBehaviors.Caching)`: a
+  cached response, a refused role, every stream authorized, and failures recovered by exception handlers (a value, a
+  last stream item, a one-item page). Value types matter: each one is a distinct generic instantiation under Native AOT.
 - `data-sqlite` runs Xpandables.Data on in-memory SQLite (`Microsoft.Data.Sqlite`, the probe's one package reference).
   It goes through `AddXData` and a `[DataRecord]`: insert, query, constructor projection, then a stale
   `[ConcurrencyCheck]` update that must throw `DBConcurrencyException`. It translates and executes SQL with `decimal`
-  predicates and selectors, and a join filtered through the joined-entity overloads. It runs a joined transaction
-  whose savepoint rolls back, and listens to the `Xpandables.Data` activity source and meter.
+  predicates and selectors (a computed value included), a bound compiled query, and a join filtered through the
+  joined-entity overloads. It runs a joined transaction (a participant, and a savepoint that rolls back) and a
+  participant's rollback that makes the outer commit throw, and checks the `Xpandables.Data` spans, durations and tags.
 
 ## The web probe (AotProbe.Web)
 

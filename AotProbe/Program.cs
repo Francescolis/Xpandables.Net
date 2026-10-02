@@ -132,7 +132,7 @@ internal static class Program
 
 		Require(streamed == 3, "mediator stream dispatch");
 
-		IAsyncPagedEnumerable<int> paged = mediator.CreateStreamPagedAsync<ProbePagedRequest, int>(new ProbePagedRequest());
+		await using IAsyncPagedEnumerable<int> paged = mediator.CreateStreamPagedAsync<ProbePagedRequest, int>(new ProbePagedRequest());
 		Pagination pagination = await paged.GetPaginationAsync().ConfigureAwait(false);
 		Require(pagination.TotalCount == 3, "mediator paged pagination");
 
@@ -605,6 +605,8 @@ internal static class Program
 		closed.AddXStreamRequestHandler<ProbeCountRequest, int, ProbeCountHandler>();
 		closed.AddXStreamPagedRequestHandler<ProbeCountPagedRequest, int, ProbeCountPagedHandler>();
 		closed.AddXRequestHandlerException<ProbeQuoteRequest, int, ProbeQuoteRecovery>();
+		closed.AddXStreamRequestHandlerException<ProbeCountRequest, int, ProbeCountRecovery>();
+		closed.AddXStreamPagedRequestHandlerException<ProbeCountPagedRequest, int, ProbeCountPagedRecovery>();
 		closed.AddXExceptionBehavior<ProbeQuoteRequest, int>();
 		closed.AddXStreamExceptionBehavior<ProbeCountRequest, int>();
 		closed.AddXStreamPagedExceptionBehavior<ProbeCountPagedRequest, int>();
@@ -630,10 +632,13 @@ internal static class Program
 			await using AsyncServiceScope scope = provider.CreateAsyncScope();
 			IMediator mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
 			ProbeCalls calls = provider.GetRequiredService<ProbeCalls>();
+			ProbePrincipalAccessor principal = (ProbePrincipalAccessor)provider.GetRequiredService<IPipelinePrincipalAccessor>();
 
 			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42, $"{how}: int response");
 			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42, $"{how}: cached int response");
-			Require(calls.Quotes == 1, $"{how}: the second call is served from the cache ({calls.Quotes} handler calls)");
+			// The resolver path (SendAsync<TResponse>) is its own value-type instantiation.
+			Require(await mediator.SendAsync<int>(new ProbeQuoteRequest(21)).ConfigureAwait(false) == 42, $"{how}: int response through the resolver");
+			Require(calls.Quotes == 1, $"{how}: the later calls are served from the cache ({calls.Quotes} handler calls)");
 			Require(await mediator.SendAsync<ProbeQuoteRequest, int>(new ProbeQuoteRequest(0)).ConfigureAwait(false) == -1, $"{how}: exception recovered as a value");
 
 			try
@@ -645,16 +650,36 @@ internal static class Program
 			{
 			}
 
-			int sum = 0;
-			await foreach (int item in mediator.CreateStreamAsync<ProbeCountRequest, int>(new ProbeCountRequest()).ConfigureAwait(false))
+			// Each stream call must go through the authorization behavior (it reads the principal) and, failing, through
+			// the exception behavior (the recovered -1 ends the sequence).
+			int reads = principal.Reads;
+			Require(await ToListAsync(mediator.CreateStreamAsync<ProbeCountRequest, int>(new ProbeCountRequest(Fail: false))).ConfigureAwait(false) is [1, 2, 3], $"{how}: int stream");
+			Require(principal.Reads > reads, $"{how}: the int stream was authorized");
+			Require(await ToListAsync(mediator.CreateStreamAsync<ProbeCountRequest, int>(new ProbeCountRequest(Fail: true))).ConfigureAwait(false) is [1, 2, -1], $"{how}: failing int stream recovered");
+
+			reads = principal.Reads;
+			await using (IAsyncPagedEnumerable<int> paged = mediator.CreateStreamPagedAsync<ProbeCountPagedRequest, int>(new ProbeCountPagedRequest(Fail: false)))
 			{
-				sum += item;
+				Require((await paged.GetPaginationAsync().ConfigureAwait(false)).TotalCount == 3, $"{how}: int paged pagination");
+				Require(await ToListAsync(paged).ConfigureAwait(false) is [1, 2, 3], $"{how}: int paged items");
 			}
 
-			Require(sum == 6, $"{how}: int stream");
+			Require(principal.Reads > reads, $"{how}: the int paged stream was authorized");
+			await using (IAsyncPagedEnumerable<int> failed = mediator.CreateStreamPagedAsync<ProbeCountPagedRequest, int>(new ProbeCountPagedRequest(Fail: true)))
+			{
+				Require(await ToListAsync(failed).ConfigureAwait(false) is [-1], $"{how}: failing int paged stream recovered");
+			}
+		}
 
-			IAsyncPagedEnumerable<int> paged = mediator.CreateStreamPagedAsync<ProbeCountPagedRequest, int>(new ProbeCountPagedRequest());
-			Require((await paged.GetPaginationAsync().ConfigureAwait(false)).TotalCount == 3, $"{how}: int paged stream");
+		static async Task<List<int>> ToListAsync(IAsyncEnumerable<int> source)
+		{
+			List<int> items = [];
+			await foreach (int item in source.ConfigureAwait(false))
+			{
+				items.Add(item);
+			}
+
+			return items;
 		}
 	}
 
@@ -671,11 +696,18 @@ internal static class Program
 
 		int activities = 0;
 		int measurements = 0;
+		string? systemName = null;
+		string? operationName = null;
 		using ActivityListener activityListener = new()
 		{
 			ShouldListenTo = source => source.Name == "Xpandables.Data",
 			Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-			ActivityStopped = _ => Interlocked.Increment(ref activities),
+			ActivityStopped = activity =>
+			{
+				Interlocked.Increment(ref activities);
+				systemName = activity.GetTagItem("db.system.name") as string;
+				operationName = activity.GetTagItem("db.operation.name") as string;
+			},
 		};
 		ActivitySource.AddActivityListener(activityListener);
 		using MeterListener meterListener = new()
@@ -688,8 +720,8 @@ internal static class Program
 				}
 			},
 		};
+		// db.client.operation.duration, a Histogram<double>: one point per command.
 		meterListener.SetMeasurementEventCallback<double>((_, _, _, _) => Interlocked.Increment(ref measurements));
-		meterListener.SetMeasurementEventCallback<long>((_, _, _, _) => Interlocked.Increment(ref measurements));
 		meterListener.Start();
 
 		await using SqliteConnection keepAlive = new(ConnectionString);
@@ -703,9 +735,11 @@ internal static class Program
 		}
 
 		DbProviders.RegisterIfNotExists("Microsoft.Data.Sqlite", SqliteFactory.Instance);
+		Require(DbProviders.IsRegistered("Microsoft.Data.Sqlite"), "SQLite provider registered");
 		ServiceCollection services = new();
 		services.AddXData(data => data.UseSqlite(ConnectionString).AddRepository<ProbeDoc>().AddRepository<ProbeProduct>());
-		await using ServiceProvider provider = services.BuildServiceProvider();
+		// Validated: every AddXData registration is planned (and its constructor kept) under Native AOT.
+		await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IDataRepository<ProbeDoc> docs = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeDoc>>();
 		IDataRepository<ProbeProduct> products = scope.ServiceProvider.GetRequiredService<IDataRepository<ProbeProduct>>();
@@ -737,12 +771,21 @@ internal static class Program
 
 		// Decimal predicates and selectors, translated (BuildSelect, BuildCount) and executed.
 		await products.InsertAsync([new ProbeProduct { Id = 1, Price = 10m }, new ProbeProduct { Id = 2, Price = 20m }]).ConfigureAwait(false);
+		// A computed value (threshold + 5m) is evaluated by the interpreter, not read as a constant.
+		decimal threshold = 10m;
 		List<decimal> doubled = await products
-			.QueryAsync(DataQuery.For<ProbeProduct>().Where(product => product.Price > 15m).Select(product => product.Price * 2))
+			.QueryAsync(DataQuery.For<ProbeProduct>().Where(product => product.Price > threshold + 5m).Select(product => product.Price * 2))
 			.ToListAsync()
 			.ConfigureAwait(false);
 		Require(doubled is [40m], $"decimal predicate and selector ({string.Join(", ", doubled)})");
 		Require(await products.CountAsync(DataQuery.For<ProbeProduct>().Where(product => product.Price > 15m).Build()).ConfigureAwait(false) == 1, "decimal count");
+
+		// A compiled query, bound and executed: a decimal slot and a paging slot.
+		CompiledDataQuery<ProbeProduct, decimal, int, ProbeProduct> pricedOver = DataQuery.Compile<ProbeProduct, decimal, int, ProbeProduct>(args =>
+			DataQuery.For<ProbeProduct>().Where(product => product.Price > args.Value1).OrderBy(product => product.Id).Take(args.Value2).Build());
+		List<ProbeProduct> bound = await products.QueryAsync(pricedOver.Bind(15m, 10)).ToListAsync().ConfigureAwait(false);
+		Require(bound is [{ Id: 2 }], $"compiled query ({string.Join(", ", bound.Select(product => product.Id))})");
+		Require(await products.CountAsync(pricedOver.Bind(5m, 10)).ConfigureAwait(false) == 2, "compiled count");
 
 		// A join filtered on the joined entity (merged onto the widest lambda's parameters) and on the root.
 		await docs.InsertAsync(new ProbeDoc { Id = 2, Title = "two" }).ConfigureAwait(false);
@@ -750,18 +793,23 @@ internal static class Program
 			.QueryAsync(DataQuery.For<ProbeDoc>()
 				.InnerJoin<ProbeProduct>((doc, product) => doc.Id == product.Id)
 				.Where<ProbeProduct>((doc, product) => product.Price > 15m)
-				.OrWhere(doc => doc.Id == 99)
+				.OrWhere(doc => doc.Id == 1)
+				.OrderBy(doc => doc.Id)
 				.Build())
 			.ToListAsync()
 			.ConfigureAwait(false);
-		Require(joinedDocs is [{ Id: 2, Title: "two" }], $"joined query ({string.Join(", ", joinedDocs.Select(doc => doc.Id))})");
+		// (product.Price > 15) OR doc.Id = 1: both terms must survive the merge.
+		Require(joinedDocs is [{ Id: 1 }, { Id: 2, Title: "two" }], $"joined query ({string.Join(", ", joinedDocs.Select(doc => doc.Id))})");
 
-		// A joined transaction: the participant's savepoint rolls back its insert, the outer commit keeps the rest.
+		// A joined transaction: a participant shares the outer transaction; a savepoint of the outer transaction, taken
+		// while the participant is open, rolls back its insert; the participant's commit does nothing and the outer
+		// commit keeps the rest.
 		await using (IDataTransaction outer = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
 		{
 			await products.InsertAsync(new ProbeProduct { Id = 3, Price = 30m }).ConfigureAwait(false);
 			await using (IDataTransaction joined = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
 			{
+				Require(!ReferenceEquals(joined, outer) && joined.DbTransaction == outer.DbTransaction, "the participant shares the outer transaction");
 				await using (IDataTransaction savepoint = await unitOfWork.ConnectionScope.BeginSavepointAsync("probe").ConfigureAwait(false))
 				{
 					await products.InsertAsync(new ProbeProduct { Id = 4, Price = 40m }).ConfigureAwait(false);
@@ -774,14 +822,34 @@ internal static class Program
 			await outer.CommitAsync().ConfigureAwait(false);
 		}
 
+		// A participant's rollback marks the outer transaction rollback-only: its commit rolls back and throws.
+		await using (IDataTransaction outer = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+		{
+			await products.InsertAsync(new ProbeProduct { Id = 5, Price = 50m }).ConfigureAwait(false);
+			await using (IDataTransaction refused = await unitOfWork.BeginTransactionAsync().ConfigureAwait(false))
+			{
+				await refused.RollbackAsync().ConfigureAwait(false);
+			}
+
+			try
+			{
+				await outer.CommitAsync().ConfigureAwait(false);
+				Require(false, "a transaction a participant rolled back was committed");
+			}
+			catch (InvalidOperationException exception) when (!exception.Message.StartsWith("AOT probe check failed", StringComparison.Ordinal))
+			{
+			}
+		}
+
 		List<int> ids = await products
 			.QueryAsync(DataQuery.For<ProbeProduct>().OrderBy(product => product.Id).Select(product => product.Id))
 			.ToListAsync()
 			.ConfigureAwait(false);
-		Require(ids is [1, 2, 3], $"joined transaction and savepoint ({string.Join(", ", ids)})");
+		Require(ids is [1, 2, 3], $"joined transaction, savepoint and rollback-only participant ({string.Join(", ", ids)})");
 
-		Require(activities > 0, "Xpandables.Data activities");
-		Require(measurements > 0, "Xpandables.Data measurements");
+		// One span and one duration point per command, tagged with the OpenTelemetry database attributes.
+		Require(activities > 0 && activities == measurements, $"Xpandables.Data telemetry ({activities} activities, {measurements} measurements)");
+		Require(systemName == "sqlite" && !string.IsNullOrEmpty(operationName), $"Xpandables.Data tags ({systemName}, {operationName})");
 	}
 
 	private static void Require(bool condition, string what)
@@ -973,9 +1041,22 @@ internal sealed class ProbeCalls
 	public void Quote() => Interlocked.Increment(ref _quotes);
 }
 
+/// <summary>An authenticated principal without roles; counts its reads, which only the authorization behaviors make.</summary>
 internal sealed class ProbePrincipalAccessor : IPipelinePrincipalAccessor
 {
-	public ClaimsPrincipal? Principal { get; } = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "probe")], "probe"));
+	private static readonly ClaimsPrincipal s_principal = new(new ClaimsIdentity([new Claim(ClaimTypes.Name, "probe")], "probe"));
+	private int _reads;
+
+	public int Reads => _reads;
+
+	public ClaimsPrincipal? Principal
+	{
+		get
+		{
+			Interlocked.Increment(ref _reads);
+			return s_principal;
+		}
+	}
 }
 
 /// <summary>An authorized, cacheable request with an <see cref="int"/> response; 0 makes the handler fail.</summary>
@@ -1010,29 +1091,51 @@ internal sealed class ProbeAdminHandler : IRequestHandler<ProbeAdminRequest, int
 	public ValueTask<int> HandleAsync(ProbeAdminRequest request, CancellationToken cancellationToken = default) => ValueTask.FromResult(1);
 }
 
-internal sealed record ProbeCountRequest : IStreamRequest<int>, IAuthorizedRequest;
+/// <summary>Streams 1, 2, 3; failing, it throws after 2.</summary>
+internal sealed record ProbeCountRequest(bool Fail) : IStreamRequest<int>, IAuthorizedRequest;
 
 internal sealed class ProbeCountHandler : IStreamRequestHandler<ProbeCountRequest, int>
 {
-	public IAsyncEnumerable<int> HandleAsync(ProbeCountRequest request, CancellationToken cancellationToken = default) => Count(cancellationToken);
+	public IAsyncEnumerable<int> HandleAsync(ProbeCountRequest request, CancellationToken cancellationToken = default) =>
+		Count(request.Fail, cancellationToken);
 
-	private static async IAsyncEnumerable<int> Count([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+	internal static async IAsyncEnumerable<int> Count(bool fail, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		for (int value = 1; value <= 3; value++)
 		{
 			await Task.Yield();
 			cancellationToken.ThrowIfCancellationRequested();
+			if (fail && value == 3)
+			{
+				throw new InvalidOperationException("no third item");
+			}
+
 			yield return value;
 		}
 	}
 }
 
-internal sealed record ProbeCountPagedRequest : IStreamPagedRequest<int>, IAuthorizedRequest;
+internal sealed class ProbeCountRecovery : IRequestHandlerException<ProbeCountRequest, int>
+{
+	public ValueTask<int> HandleAsync(ProbeCountRequest request, Exception exception, CancellationToken cancellationToken = default) =>
+		ValueTask.FromResult(-1);
+}
+
+/// <summary>Pages 1, 2, 3 (three in total); failing, the handler throws before any page.</summary>
+internal sealed record ProbeCountPagedRequest(bool Fail) : IStreamPagedRequest<int>, IAuthorizedRequest;
 
 internal sealed class ProbeCountPagedHandler : IStreamPagedRequestHandler<ProbeCountPagedRequest, int>
 {
 	public IAsyncPagedEnumerable<int> HandleAsync(ProbeCountPagedRequest request, CancellationToken cancellationToken = default) =>
-		new ProbeCountHandler().HandleAsync(new ProbeCountRequest(), cancellationToken).ToAsyncPagedEnumerable(3);
+		request.Fail
+			? throw new InvalidOperationException("no page")
+			: ProbeCountHandler.Count(fail: false, cancellationToken).ToAsyncPagedEnumerable(3);
+}
+
+internal sealed class ProbeCountPagedRecovery : IRequestHandlerException<ProbeCountPagedRequest, int>
+{
+	public ValueTask<int> HandleAsync(ProbeCountPagedRequest request, Exception exception, CancellationToken cancellationToken = default) =>
+		ValueTask.FromResult(-1);
 }
 
 /// <summary>A data record with an optimistic concurrency version.</summary>
