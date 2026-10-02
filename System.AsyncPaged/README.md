@@ -162,10 +162,10 @@ result is shared by every view, so an HTTP body behind it is read once. A factor
 disposed at once, and the call throws `ObjectDisposedException`); a pagination request or enumeration after disposal
 throws `ObjectDisposedException`.
 
-The enumerable `Create` returns enumerates the produced sequence with that sequence's own strategy: the `strategy`
-argument is reported by an enumerator's `Strategy` only until its first `MoveNextAsync`, and is not applied to the
-items. To enumerate with another strategy, apply it to the sequence the factory returns, or call `WithStrategy` on the
-result: a view enumerates the shared sequence with the strategy it was given.
+The enumerable `Create` returns enumerates the produced sequence with that sequence's own strategy; until its first
+`MoveNextAsync` an enumerator reports `Manual` (a view: the strategy it was given). To enumerate with another strategy,
+apply it to the sequence the factory returns, or call `WithStrategy` on the result: a view enumerates the shared
+sequence with the strategy it was given.
 
 ### Materialization
 
@@ -454,7 +454,8 @@ enumeration), not when the method is called. Disposing the sequence (or any view
 
 The content stream is opened with the token of the call that first uses the sequence; the items are read under the
 method's own `cancellationToken`, the sequence's token for its whole life, and the enumeration's token. A token passed
-to an earlier `GetPaginationAsync(token)` and cancelled later does not cancel the enumeration.
+to an earlier `GetPaginationAsync(token)` and cancelled later does not cancel the enumeration. `GetPaginationAsync`
+observes its own token only.
 
 ---
 
@@ -561,11 +562,14 @@ The expression-tree helper behind the derivation, usable on its own. None of its
 | `ExtractSkipTake(query)` | `(Skip, Take)` only. |
 | `RemoveSkipTake(query)` | The query without `Skip`/`Take`. |
 
-The `Queryable.Skip(int)` and `Queryable.Take(int)` calls of the query's own chain (each operator's source) are
-removed, including those whose count is not a constant. A call inside a predicate (a subquery's `Take(1)`), a join's
-inner sequence or a `Concat`'s second sequence is not the page: it is neither reported nor removed. A count is reported
-only when it is a constant; with several chained calls, the innermost (first applied) one is reported. `Take(Range)`,
-`SkipLast`, `TakeLast`, `SkipWhile` and `TakeWhile` are kept and not recognised.
+The page is the `Queryable.Take(int)` and `Queryable.Skip(int)` at the top of the query, `Take(Skip(source))`,
+`Skip(source)` or `Take(source)`, seen through the operators that keep the rows above it (`Select`, `Cast` and a
+provider's own operators such as EF Core's `AsNoTracking` or `Include`). It is removed, including a count that is not a
+constant; a count is reported only when it is a constant. Any other `Skip` or `Take` belongs to the query the page
+applies to and is kept: one below a `Where`, an ordering or another page (`q.Take(20).Skip(40)` reports `Skip` 40 over
+the 20 rows `Take(20)` keeps), one inside a predicate (a subquery's `Take(1)`), a join's inner sequence or a `Concat`'s
+second sequence. A page below a `Where` is no page: nothing is reported or removed. `Take(Range)`, `SkipLast`,
+`TakeLast`, `SkipWhile` and `TakeWhile` are kept and not recognised.
 
 ---
 

@@ -109,6 +109,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		_strategy == strategy ? this : new AsyncPagedEnumerable<T>(_core, strategy);
 
 	/// <inheritdoc/>
+	/// <exception cref="ObjectDisposedException">This sequence or one of its views has been disposed.</exception>
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
 		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
@@ -132,6 +133,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	}
 
 	/// <inheritdoc/>
+	/// <exception cref="ObjectDisposedException">This sequence or one of its views has been disposed.</exception>
 	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
 		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
@@ -212,7 +214,8 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			string? cursorToken = cursorOptions?.FormatAppliedToken();
 			// The offset token says a next page exists: it is the offset of that page, emitted while the total is unknown
 			// or larger than it.
-			long nextOffset = take is > 0 ? (long)(skip ?? 0) + take.Value : 0;
+			// Queryable.Skip reads a negative count as 0.
+			long nextOffset = take is > 0 ? (long)Math.Max(skip ?? 0, 0) + take.Value : 0;
 			string? continuationToken = !string.IsNullOrWhiteSpace(cursorToken)
 				? $"cursor:{cursorToken}"
 				: nextOffset > 0 && (totalCount is null || nextOffset < totalCount.Value)
@@ -221,7 +224,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 			int currentPage = (take, skip) switch
 			{
-				(not null and > 0, not null and >= 0) => (skip.Value / take.Value) + 1,
+				(not null and > 0, not null and >= 0) => (int)Math.Min(((long)skip.Value / take.Value) + 1, int.MaxValue),
 				_ => pageSize > 0 ? 1 : 0
 			};
 

@@ -37,6 +37,14 @@ public static class QueryPaginationNormalizer
 		((Expression<Func<IQueryable<int>, IQueryable<int>>>)(q => q.Take(0))).Body)
 		.Method.GetGenericMethodDefinition();
 
+	private static readonly MethodInfo s_selectMethod = ((MethodCallExpression)
+		((Expression<Func<IQueryable<int>, IQueryable<int>>>)(q => q.Select(x => x))).Body)
+		.Method.GetGenericMethodDefinition();
+
+	private static readonly MethodInfo s_castMethod = ((MethodCallExpression)
+		((Expression<Func<IQueryable<int>, IQueryable<int>>>)(q => q.Cast<int>())).Body)
+		.Method.GetGenericMethodDefinition();
+
 	/// <summary>
 	/// Normalizes the specified queryable by extracting and removing any Skip and Take operations, returning the
 	/// modified queryable and the corresponding skip and take values.
@@ -44,7 +52,9 @@ public static class QueryPaginationNormalizer
 	/// <remarks>This method is useful for scenarios where you need to analyze or manipulate the paging
 	/// operations (Skip/Take) applied to a queryable sequence. The returned queryable will have any Skip and Take
 	/// operations removed, allowing further composition or inspection. The skip and take values are extracted from the
-	/// original queryable, if present.</remarks>
+	/// original queryable, if present.
+	/// <para>Only the page at the top of the query is read and removed; see
+	/// <see cref="ExtractSkipTake{T}(IQueryable{T})"/>.</para></remarks>
 	/// <typeparam name="T">The type of the elements in the source queryable.</typeparam>
 	/// <param name="queryable">The source queryable to normalize. Cannot be null.</param>
 	/// <returns>A tuple containing the normalized queryable, the skip value if present, and the take value if present. If no
@@ -53,10 +63,11 @@ public static class QueryPaginationNormalizer
 	{
 		ArgumentNullException.ThrowIfNull(queryable);
 
-		var visitor = new SkipTakeVisitor();
-		Expression newExpression = visitor.Visit(queryable.Expression);
-		IQueryable<T> newQueryable = queryable.Provider.CreateQuery<T>(newExpression);
-		return (newQueryable, visitor.Skip, visitor.Take);
+		(Expression expression, int? skip, int? take) = StripPage(queryable.Expression);
+		IQueryable<T> newQueryable = ReferenceEquals(expression, queryable.Expression)
+			? queryable
+			: queryable.Provider.CreateQuery<T>(expression);
+		return (newQueryable, skip, take);
 	}
 
 	/// <summary>
@@ -64,14 +75,17 @@ public static class QueryPaginationNormalizer
 	/// </summary>
 	/// <remarks>This method inspects the query expression tree to determine if Skip and Take operations have
 	/// been applied. It does not execute the query or modify its behavior.
-	/// <para>It sees the <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> calls of the query's own chain (each
-	/// operator's source); a call inside a predicate, a join's inner sequence or a second sequence is not the page and is
-	/// ignored. <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and
-	/// <c>TakeWhile</c> are not recognised. A count is read only from a constant (which is what <c>Queryable.Skip</c>
-	/// and <c>Queryable.Take</c> produce); a call with any other count expression is removed but contributes no value. When several
-	/// calls are present, the value of the innermost one (the first applied) is reported. The values are the ones
-	/// <see cref="Normalize{T}(IQueryable{T})"/> returns; call <see cref="Normalize{T}(IQueryable{T})"/> to get them
-	/// together with the query without Skip and Take in one pass.</para></remarks>
+	/// <para>The page is the <c>Queryable.Take(int)</c> and <c>Queryable.Skip(int)</c> at the top of the query,
+	/// <c>Take(Skip(source))</c>, <c>Skip(source)</c> or <c>Take(source)</c>, seen through the operators above it that keep
+	/// the rows (<c>Select</c>, <c>Cast</c>, a provider's own operators such as EF Core's <c>AsNoTracking</c>). Any other
+	/// <c>Skip</c> or <c>Take</c> (below a <c>Where</c>, an ordering or another page, inside a predicate, in a join's inner
+	/// sequence or a second sequence) belongs to the query the page applies to; a page below a <c>Where</c> is no page.
+	/// <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and <c>TakeWhile</c> are not recognised. A
+	/// count is read only from a constant (which is what <c>Queryable.Skip</c> and <c>Queryable.Take</c> produce); a page
+	/// call with any other count expression is removed but contributes no value.</para>
+	/// <para>The values are the ones <see cref="Normalize{T}(IQueryable{T})"/> returns; call
+	/// <see cref="Normalize{T}(IQueryable{T})"/> to get them together with the query without its page in one
+	/// pass.</para></remarks>
 	/// <typeparam name="T">The type of the elements in the source queryable.</typeparam>
 	/// <param name="queryable">The LINQ queryable to analyze for Skip and Take operations. Cannot be null.</param>
 	/// <returns>A tuple containing the number of elements to skip and take, respectively, as specified in the query. If a Skip
@@ -80,9 +94,8 @@ public static class QueryPaginationNormalizer
 	{
 		ArgumentNullException.ThrowIfNull(queryable);
 
-		var visitor = new SkipTakeVisitor();
-		visitor.Visit(queryable.Expression);
-		return (visitor.Skip, visitor.Take);
+		(_, int? skip, int? take) = StripPage(queryable.Expression);
+		return (skip, take);
 	}
 
 	/// <summary>
@@ -90,11 +103,9 @@ public static class QueryPaginationNormalizer
 	/// </summary>
 	/// <remarks>Use this method to obtain the underlying query without pagination operators, which may be
 	/// useful for scenarios such as counting total items or reapplying different paging logic.
-	/// <para>It removes the <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> calls of the query's own chain,
-	/// including the ones whose count is not a constant; a call inside a predicate (a subquery's <c>Take(1)</c>), a join's
-	/// inner sequence or a second sequence is kept;
-	/// <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and <c>TakeWhile</c> are kept. The result is
-	/// the query <see cref="Normalize{T}(IQueryable{T})"/> returns.</para></remarks>
+	/// <para>It removes the page of the query (see <see cref="ExtractSkipTake{T}(IQueryable{T})"/>), including a count
+	/// that is not a constant; every other <c>Skip</c> or <c>Take</c> is kept. The result is the query
+	/// <see cref="Normalize{T}(IQueryable{T})"/> returns.</para></remarks>
 	/// <typeparam name="T">The type of the elements in the source sequence.</typeparam>
 	/// <param name="queryable">The source queryable sequence from which Skip and Take operations will be removed. Cannot be null.</param>
 	/// <returns>An <see cref="IQueryable{T}"/> representing the original sequence without Skip or Take operations applied.</returns>
@@ -102,57 +113,58 @@ public static class QueryPaginationNormalizer
 	{
 		ArgumentNullException.ThrowIfNull(queryable);
 
-		var remover = new SkipTakeVisitor();
-		Expression newExpression = remover.Visit(queryable.Expression);
-		return queryable.Provider.CreateQuery<T>(newExpression);
+		return Normalize(queryable).Queryable;
 	}
 
-	private sealed class SkipTakeVisitor : ExpressionVisitor
+	// The page is the Take and Skip at the top of the query, Take(Skip(source)), Skip(source) or Take(source), seen through
+	// the operators above it that keep the rows (Select, Cast, a provider's own operators such as EF Core's AsNoTracking).
+	// Any other Skip or Take (below a Where, an ordering or another page, inside a predicate, in a join's inner sequence)
+	// belongs to the query the page applies to and stays. The expression is returned as is when there is no page.
+	private static (Expression Expression, int? Skip, int? Take) StripPage(Expression expression)
 	{
-		public int? Skip { get; private set; }
-		public int? Take { get; private set; }
-
-		// Walks the query's own chain only (each operator's source, its first argument): a Skip or Take inside a predicate,
-		// a join's inner sequence or a Concat's second sequence is part of that argument, not the page, and stays as it is.
-		protected override Expression VisitMethodCall(MethodCallExpression node)
+		if (expression is not MethodCallExpression { Object: null, Method.IsGenericMethod: true, Arguments.Count: > 0 } call
+			|| !typeof(IQueryable).IsAssignableFrom(call.Arguments[0].Type))
 		{
-			if (node.Object is not null || node.Arguments.Count == 0 || !typeof(IQueryable).IsAssignableFrom(node.Arguments[0].Type))
-			{
-				return node;
-			}
-
-			if (node.Method.IsGenericMethod)
-			{
-				MethodInfo genericDef = node.Method.GetGenericMethodDefinition();
-
-				if (genericDef == s_skipMethod)
-				{
-					Skip = ExtractConstantInt(node.Arguments[1]) ?? Skip;
-					return Visit(node.Arguments[0]);
-				}
-
-				if (genericDef == s_takeMethod)
-				{
-					Take = ExtractConstantInt(node.Arguments[1]) ?? Take;
-					return Visit(node.Arguments[0]);
-				}
-			}
-
-			return node.Update(null, [Visit(node.Arguments[0]), .. node.Arguments.Skip(1)]);
+			return (expression, null, null);
 		}
 
-		private static int? ExtractConstantInt(Expression expression) =>
-			expression switch
-			{
-				ConstantExpression { Value: int value } => value,
-				UnaryExpression
-				{
-					NodeType: ExpressionType.Convert,
-					Operand: ConstantExpression { Value: int convertValue }
-				} => convertValue,
-				_ => null
-			};
+		MethodInfo definition = call.Method.GetGenericMethodDefinition();
 
+		if (definition == s_takeMethod)
+		{
+			int? take = ExtractConstantInt(call.Arguments[1]);
+			return call.Arguments[0] is MethodCallExpression { Method.IsGenericMethod: true } below
+				&& below.Method.GetGenericMethodDefinition() == s_skipMethod
+				? (below.Arguments[0], ExtractConstantInt(below.Arguments[1]), take)
+				: (call.Arguments[0], null, take);
+		}
+
+		if (definition == s_skipMethod)
+		{
+			return (call.Arguments[0], ExtractConstantInt(call.Arguments[1]), null);
+		}
+
+		if (definition != s_selectMethod && definition != s_castMethod && call.Method.DeclaringType == typeof(Queryable))
+		{
+			return (expression, null, null);
+		}
+
+		(Expression source, int? sourceSkip, int? sourceTake) = StripPage(call.Arguments[0]);
+		return ReferenceEquals(source, call.Arguments[0])
+			? (expression, null, null)
+			: (call.Update(null, [source, .. call.Arguments.Skip(1)]), sourceSkip, sourceTake);
 	}
+
+	private static int? ExtractConstantInt(Expression expression) =>
+		expression switch
+		{
+			ConstantExpression { Value: int value } => value,
+			UnaryExpression
+			{
+				NodeType: ExpressionType.Convert,
+				Operand: ConstantExpression { Value: int convertValue }
+			} => convertValue,
+			_ => null
+		};
 }
 

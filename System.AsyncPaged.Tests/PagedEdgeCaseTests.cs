@@ -101,7 +101,10 @@ public sealed class PagedEdgeCaseTests
 		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
 		Assert.Equal((40, 20), (skip, take));
-		Assert.Contains("Take(1)", normalized.Expression.ToString(), StringComparison.Ordinal);
+		string expression = normalized.Expression.ToString();
+		Assert.Contains("Take(1)", expression, StringComparison.Ordinal);
+		Assert.DoesNotContain("Skip(40)", expression, StringComparison.Ordinal);
+		Assert.DoesNotContain("Take(20)", expression, StringComparison.Ordinal);
 	}
 
 	[Fact]
@@ -151,6 +154,93 @@ public sealed class PagedEdgeCaseTests
 		}
 
 		Assert.Equal([1, 2], items);
+	}
+
+	[Fact] // a page below a filter is not the page of the query: nothing is reported or removed
+	public void Normalize_PageBelowAFilter_IsNotThePage()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 100).AsQueryable().Skip(40).Take(20).Where(x => x % 2 == 0);
+
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+
+		Assert.Equal(((int?)null, (int?)null), (skip, take));
+		Assert.Equal(10, normalized.Count());
+	}
+
+	[Fact] // Take then Skip: the Skip at the top is the offset of the page, over the rows the Take keeps
+	public void Normalize_TakeThenSkip_ReportsTheOffsetOverTheTakenRows()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 100).AsQueryable().Take(20).Skip(40);
+
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+
+		Assert.Equal(((int?)40, (int?)null), (skip, take));
+		Assert.Equal(20, normalized.Count());
+	}
+
+	[Fact] // a projection over the page keeps the page
+	public void Normalize_PageBelowAProjection_IsThePage()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 100).AsQueryable().Skip(40).Take(20).Select(x => x * 2);
+
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+
+		Assert.Equal(((int?)40, (int?)20), (skip, take));
+		Assert.Equal(100, normalized.Count());
+	}
+
+	[Fact] // skip = int.MaxValue, take = 1: the page number saturates
+	public async Task Queryable_LastPossiblePage_DoesNotOverflow()
+	{
+		Pagination pagination = await Enumerable.Range(1, 3).AsQueryable().Skip(int.MaxValue).Take(1).ToAsyncPagedEnumerable().GetPaginationAsync();
+
+		Assert.Equal(int.MaxValue, pagination.CurrentPage);
+	}
+
+	[Fact]
+	public void FromSkipTake_LastPossiblePage_DoesNotOverflow() =>
+		Assert.Equal(int.MaxValue, Pagination.FromSkipTake(int.MaxValue, 1, null).CurrentPage);
+
+	[Fact]
+	public void NextPage_AtTheIntLimit_Saturates() =>
+		Assert.Equal(int.MaxValue, Pagination.Create(1, int.MaxValue).NextPage().CurrentPage);
+
+	[Fact] // Queryable.Skip reads a negative count as 0: the next page is the second one
+	public async Task Queryable_NegativeSkip_PointsToTheSecondPage()
+	{
+		Pagination pagination = await Enumerable.Range(1, 50).AsQueryable().Skip(-5).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync();
+
+		Assert.Equal(("offset:20", 1), (pagination.ContinuationToken, pagination.CurrentPage));
+	}
+
+	[Fact] // a ThenBy view starts from the pagination its parent computed
+	public async Task Ordered_ThenBy_StartsFromTheParentsPagination()
+	{
+		IOrderedAsyncPagedEnumerable<int> ordered = AsyncEnumerable.Range(1, 4)
+			.ToAsyncPagedEnumerable(Pagination.Create(2, 1, totalCount: 10))
+			.OrderBy(x => x);
+		_ = await ordered.GetPaginationAsync();
+
+		await using IAsyncPagedEnumerator<int> enumerator = ordered.ThenBy(x => -x).GetAsyncEnumerator();
+
+		Assert.Equal((2, 1, (int?)10), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
+	}
+
+	[Fact] // the failure the enumeration meets first is reported to a later pagination read
+	public async Task NonJsonFailure_SeenByTheEnumeration_IsReportedToALaterPaginationRead()
+	{
+		var pipe = new Pipe();
+		await pipe.Writer.WriteAsync("""{"pagination":{"pageSize":-1,"currentPage":1,"continuationToken":null,"totalCount":null},"items":[1]}"""u8.ToArray());
+		await pipe.Writer.CompleteAsync();
+		IAsyncPagedEnumerable<int> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, TestItemJsonContext.Default.Int32);
+
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+		{
+			await foreach (int _ in paged)
+			{
+			}
+		});
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
 	}
 
 	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time);

@@ -120,15 +120,16 @@ public sealed class QueryPaginationNormalizerTests
 	}
 
 	[Fact]
-	public void Normalize_WithChainedSkipTake_ExtractsLastValues()
+	public void Normalize_WithChainedSkipTake_ReportsTheOuterPageOverTheInnerOne()
 	{
 		IQueryable<int> query = new[] { 1, 2, 3, 4, 5, 6 }.AsQueryable()
 			.Skip(1).Take(2).Skip(1).Take(3);
 
-		(_, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
 
 		Assert.Equal(1, skip);
-		Assert.Equal(2, take);
+		Assert.Equal(3, take);
+		Assert.Equal([2, 3], normalized);
 	}
 
 	[Fact]

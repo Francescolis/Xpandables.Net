@@ -23,11 +23,10 @@ using System.Threading.Tasks;
 namespace System.AsyncPaged.Tests;
 
 /// <summary>
-/// The library exposes only the overloads that mirror <see cref="AsyncEnumerable"/> (no hidden convenience
-/// overloads, no strategy aliases); the calls those removed overloads served bind to the aligned ones and keep
-/// their behaviour.
+/// The paged operators mirror <see cref="AsyncEnumerable"/> and hide nothing: a call without a comparer binds to the
+/// paged overload (its <c>comparer</c> left <see langword="null"/>) and behaves like the BCL one.
 /// </summary>
-public sealed class ExtraOverloadTests
+public sealed class AlignedOverloadBindingTests
 {
 	private static IAsyncPagedEnumerable<T> Paged<T>(params T[] items) =>
 		items.ToAsyncEnumerable().ToAsyncPagedEnumerable();
@@ -44,8 +43,30 @@ public sealed class ExtraOverloadTests
 		Assert.Equal(["ItemAware", "Manual", "PageAware"], Enum.GetNames<PaginationStrategy>().Order(StringComparer.Ordinal));
 	}
 
+	[Fact] // each assignment compiles only when the call binds to the paged overload
+	public void ComparerLessCalls_StayPaged()
+	{
+		IAsyncPagedEnumerable<int> source = Paged(1, 2);
+		IAsyncEnumerable<int> other = Paged(2, 3);
+
+		IAsyncPagedEnumerable<int>[] sets =
+			[source.Distinct(), source.DistinctBy(x => x), source.Union(other), source.Intersect(other), source.Except(other)];
+		IAsyncPagedEnumerable<IGrouping<int, int>> groups = source.GroupBy(x => x);
+		IAsyncPagedEnumerable<IGrouping<int, long>> projected = source.GroupBy(x => x, x => (long)x);
+		IAsyncPagedEnumerable<int> keys = source.GroupBy(x => x, (key, _) => key);
+		IAsyncPagedEnumerable<int> joined = source.Join(other, x => x, y => y, (x, y) => x + y);
+		IAsyncPagedEnumerable<int> groupJoined = source.GroupJoin(other, x => x, y => y, (x, _) => x);
+		IOrderedAsyncPagedEnumerable<int>[] orders =
+		[
+			source.Order(), source.OrderDescending(), source.OrderBy(x => x), source.OrderByDescending(x => x),
+			source.Order().ThenBy(x => x), source.Order().ThenByDescending(x => x),
+		];
+
+		Assert.All<object>([.. sets, groups, projected, keys, joined, groupJoined, .. orders], Assert.NotNull);
+	}
+
 	[Fact]
-	public async Task Extra_GroupBy_NullKeyFormsItsOwnGroup()
+	public async Task GroupBy_NullKeyFormsItsOwnGroup()
 	{
 		List<IGrouping<string?, string?>> groups = await Paged<string?>("a", null, "a").GroupBy(s => s).ToListAsync();
 
@@ -54,7 +75,7 @@ public sealed class ExtraOverloadTests
 	}
 
 	[Fact]
-	public async Task Extra_Join_NullKeysNeverMatch()
+	public async Task Join_NullKeysNeverMatch()
 	{
 		IAsyncEnumerable<string?> inner = new string?[] { "a", null }.ToAsyncEnumerable();
 
@@ -66,7 +87,7 @@ public sealed class ExtraOverloadTests
 	}
 
 	[Fact]
-	public async Task Extra_Except_EmptyFirstNeverEnumeratesOther()
+	public async Task Except_EmptyFirstNeverEnumeratesOther()
 	{
 		bool started = false;
 
@@ -82,7 +103,7 @@ public sealed class ExtraOverloadTests
 	}
 
 	[Fact]
-	public async Task Extra_OrderBy_EvaluatesTheKeyOncePerElement()
+	public async Task OrderBy_EvaluatesTheKeyOncePerElement()
 	{
 		int calls = 0;
 
@@ -93,7 +114,7 @@ public sealed class ExtraOverloadTests
 	}
 
 	[Fact]
-	public void Extra_WithPagination_NameItsReceiverSource()
+	public void WithPagination_NameItsReceiverSource()
 	{
 		IAsyncPagedEnumerable<int> none = null!;
 

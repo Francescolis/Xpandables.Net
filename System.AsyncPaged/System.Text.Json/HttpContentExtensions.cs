@@ -42,7 +42,7 @@ public static class HttpContentExtensions
 	/// <param name="jsonTypeInfo">The type metadata to use when deserializing the JSON content.</param>
 	/// <param name="strategy">The pagination strategy to use when deserializing the paged data.</param>
 	/// <param name="cancellationToken">The token of the returned sequence for its whole life: it cancels the reading of
-	/// the items, whatever token a later call passes.</param>
+	/// the items, whatever token a later call passes. <c>GetPaginationAsync</c> observes its own token only.</param>
 	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this HttpContent content,
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		PaginationStrategy strategy = PaginationStrategy.Manual,
@@ -63,7 +63,7 @@ public static class HttpContentExtensions
 	/// <param name="context">The source-generated JSON serialization context that contains metadata for <typeparamref name="TValue"/>.</param>
 	/// <param name="strategy">The pagination strategy to use when deserializing the paged data.</param>
 	/// <param name="cancellationToken">The token of the returned sequence for its whole life: it cancels the reading of
-	/// the items, whatever token a later call passes.</param>
+	/// the items, whatever token a later call passes. <c>GetPaginationAsync</c> observes its own token only.</param>
 	/// <remarks>As the overload taking a <see cref="JsonTypeInfo{T}"/>; the context must register
 	/// <typeparamref name="TValue"/>, otherwise this call throws <see cref="InvalidOperationException"/>.</remarks>
 	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this HttpContent content,

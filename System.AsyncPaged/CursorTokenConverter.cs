@@ -140,7 +140,7 @@ internal static class CursorTokenConverter<TCursor>
 
 		if (s_underlyingType == typeof(DateTimeOffset))
 		{
-			return static token => DateTimeOffset.Parse(token, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+			return static token => DateTimeOffset.Parse(token, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
 		}
 
 		if (s_underlyingType == typeof(DateOnly))

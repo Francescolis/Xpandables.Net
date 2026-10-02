@@ -36,7 +36,7 @@ internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPaged
 	private readonly PaginationStrategy _strategy;
 
 	// The pagination read through GetPaginationAsync, shared by every view of the chain (ThenBy, WithStrategy): an
-	// enumerator starts from it, as with the other sequences, rather than from Pagination.Empty.
+	// enumerator starts from it, as with the other sequences (Pagination.Empty before it is read).
 	private readonly StrongBox<StrongBox<Pagination>?> _computed;
 
 	internal OrderedAsyncPagedEnumerable(

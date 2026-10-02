@@ -152,4 +152,7 @@ round-trip test, doc gaps), all fixed.
 
 Batch 3 (AsyncPaged, branch fix/defects-asyncpaged): items 10-20 and 45 fixed (the hidden comparer-less and
 ValueTask<bool> forwarders, the strategy alias methods and the None/PerPage/PerItem enum names removed; the explicit
-IAsyncEnumerable<T>.GetAsyncEnumerator bridge stays).
+IAsyncEnumerable<T>.GetAsyncEnumerator bridge stays). Final review: 2 Important (the README still described Create(factory)'s
+strategy argument; skip = int.MaxValue with take = 1 overflowed the page number) and 9 Minor (a negative Skip gave a
+wrong offset token, the normalizer read a page below a Where or under another page, NextPage overflow, DateTimeOffset
+cursor styles, doc gaps, binding pins and test gaps), all fixed.
