@@ -1,0 +1,39 @@
+﻿namespace Microsoft.AspNetCore.Http
+{
+    public static class MvcResultExtensions
+    {
+        public static System.Text.Json.JsonSerializerOptions GetMvcJsonSerializerOptions(this Microsoft.AspNetCore.Http.HttpContext context) { }
+        public static Microsoft.AspNetCore.Mvc.IActionResult ToActionResult(this System.Results.Result result) { }
+        public static Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary ToModelStateDictionary(this System.Results.Result result, bool isDevelopment = false) { }
+        public static System.Results.Result ToResult(this Microsoft.AspNetCore.Mvc.ModelBinding.ModelStateDictionary modelState, System.Net.HttpStatusCode statusCode = 400) { }
+    }
+}
+namespace Microsoft.AspNetCore.Mvc
+{
+    public sealed class ControllerResultMvcOptions : Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.Mvc.MvcOptions>
+    {
+        public ControllerResultMvcOptions() { }
+        public void Configure(Microsoft.AspNetCore.Mvc.MvcOptions options) { }
+    }
+}
+namespace Microsoft.AspNetCore.Mvc.Filters
+{
+    public sealed class ControllerResultFilter : Microsoft.AspNetCore.Mvc.Filters.IAsyncAlwaysRunResultFilter, Microsoft.AspNetCore.Mvc.Filters.IAsyncResultFilter, Microsoft.AspNetCore.Mvc.Filters.IFilterMetadata
+    {
+        public ControllerResultFilter() { }
+        public System.Threading.Tasks.Task OnResultExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ResultExecutingContext context, Microsoft.AspNetCore.Mvc.Filters.ResultExecutionDelegate next) { }
+    }
+    public sealed class ControllerResultValidationFilterAttribute : Microsoft.AspNetCore.Mvc.Filters.ActionFilterAttribute
+    {
+        public ControllerResultValidationFilterAttribute() { }
+        public override void OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context) { }
+    }
+}
+namespace Microsoft.Extensions.DependencyInjection
+{
+    public static class ControllerResultServiceCollectionExtensions
+    {
+        public static Microsoft.Extensions.DependencyInjection.IServiceCollection AddXControllerResultMvcOptions(this Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+    }
+}
+// Members hidden with [EditorBrowsable(EditorBrowsableState.Never)] (PublicApiGenerator omits the attribute):
