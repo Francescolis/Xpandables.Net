@@ -172,6 +172,9 @@
   as `CompareTo(T?)` does (a value sorts after it; it returned -1), and `IStructuralEquatable.Equals` holds two empty
   optionals equal (it returned `false`, unlike `CompareTo` and record equality).
 - **Changed** `TextCryptography.AreEqual` returns `false` for a default `EncryptedValue` without deriving a key.
+- **Changed** the 24 asynchronous public methods (`Optional<T>.MapAsync`/`BindAsync`/`EmptyAsync`, the
+  `Task<Optional<T>>` extensions, `FirstOrEmptyAsync`, `TryAsync`) throw `ArgumentNullException` at the call; a null
+  argument faulted the returned task. See [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
 - **Changed** enumerating an empty `Optional<T>` allocates nothing (the shared empty enumerator).
 - **Fixed** the docs: `ResultJsonContext` no longer suggests extending it from another assembly (a partial class cannot
   span assemblies; chain your own context); `StateContext<TState>` names the previous state's exit among the callbacks a

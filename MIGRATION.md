@@ -7,6 +7,7 @@
 | `AddXServiceExports`, `IAddServiceExport`, `AddServiceExport`, `ExportOptions`, `RecursiveDirectoryCatalog` (MEF) | Implement `IAddService` (or derive `AddService`) and call `services.AddXServicesGenerated(configuration)` (Xpandables.Net brings the generator) |
 | `AddXServices(assemblies)` (reflection) | `services.AddXServicesGenerated(configuration)` |
 | `CacheTypeResolver.RegisterAssemblies(...)`, `AddXCacheTypeResolver()` | `[CacheType("name")]` on the types + `services.AddXCacheTypesGenerated()`; or register `new CacheTypeResolver(map)` yourself |
+| A null argument to an `…Async` method of Xpandables.Net (`MapAsync`, `BindAsync`, `EmptyAsync`, `SelectAsync`, `SelectManyAsync`, `FirstOrEmptyAsync`, `TryAsync`) observed as a faulted task | Catch `ArgumentNullException` at the call |
 | `ElementCollection` struct, `ElementCollection.Empty`, implicit conversion to `ReadOnlyDictionary` | `ElementCollection` is a class: create with `[]`, convert with `ToReadOnlyDictionary()`; it can now be `null` |
 | `ConcurrentElementCollection` | `ElementCollection` (thread-safe) |
 | `ChangeTypeNullable` | `T.Parse` / `T.TryParse` through `IParsable<T>` / `ISpanParsable<T>`, or `JsonSerializer` with a `JsonTypeInfo<T>` |

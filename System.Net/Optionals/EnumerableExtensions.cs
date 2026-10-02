@@ -86,9 +86,14 @@ public static class EnumerableExtensions
 	/// </summary>
 	/// <returns>An <see cref="Optional{TSource}"/> containing the first element of the sequence, or an empty optional if the
 	/// sequence is empty.</returns>
-	public static async Task<Optional<TSource>> FirstOrEmptyAsync<TSource>(this IAsyncEnumerable<TSource> source)
+	public static Task<Optional<TSource>> FirstOrEmptyAsync<TSource>(this IAsyncEnumerable<TSource> source)
 	{
 		ArgumentNullException.ThrowIfNull(source);
+		return FirstOrEmptyCoreAsync(source);
+	}
+
+	private static async Task<Optional<TSource>> FirstOrEmptyCoreAsync<TSource>(IAsyncEnumerable<TSource> source)
+	{
 		await foreach (TSource? item in source.ConfigureAwait(false))
 		{
 			return Optional.Some(item);
@@ -106,11 +111,15 @@ public static class EnumerableExtensions
 	/// <returns>A task that represents the asynchronous operation. The task result contains an <see
 	/// cref="Optional{TSource}"/> with the first matching element, or an empty optional if no element matches the
 	/// predicate.</returns>
-	public static async Task<Optional<TSource>> FirstOrEmptyAsync<TSource>(this IAsyncEnumerable<TSource> source, Func<TSource, bool> predicate)
+	public static Task<Optional<TSource>> FirstOrEmptyAsync<TSource>(this IAsyncEnumerable<TSource> source, Func<TSource, bool> predicate)
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentNullException.ThrowIfNull(predicate);
+		return FirstOrEmptyCoreAsync(source, predicate);
+	}
 
+	private static async Task<Optional<TSource>> FirstOrEmptyCoreAsync<TSource>(IAsyncEnumerable<TSource> source, Func<TSource, bool> predicate)
+	{
 		await foreach (TSource? item in source.ConfigureAwait(false))
 		{
 			if (predicate(item))

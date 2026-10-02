@@ -217,11 +217,15 @@ public static partial class ResultExtensions
 	/// <param name="task">The task to execute asynchronously. Cannot be null.</param>
 	/// <returns>An Result representing the result of the task operation. Returns an Result with success status
 	/// if the task completes successfully; otherwise, returns an Result describing the error.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
-	public static async Task<Result> TryAsync(this Task task)
+	public static Task<Result> TryAsync(this Task task)
 	{
 		ArgumentNullException.ThrowIfNull(task);
+		return TryCoreAsync(task);
+	}
 
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
+	private static async Task<Result> TryCoreAsync(Task task)
+	{
 		try
 		{
 			await task.ConfigureAwait(false);
@@ -249,12 +253,15 @@ public static partial class ResultExtensions
 	/// <param name="task">The task to execute asynchronously. Cannot be null.</param>
 	/// <returns>An <see cref="Result{TValue}"/> representing either the successful result of the task or details about any exception
 	/// that occurred during operation.</returns>
-	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
-	public static async Task<Result<TValue>> TryAsync<TValue>(
-		this Task<TValue> task)
+	public static Task<Result<TValue>> TryAsync<TValue>(this Task<TValue> task)
 	{
 		ArgumentNullException.ThrowIfNull(task);
+		return TryCoreAsync(task);
+	}
 
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
+	private static async Task<Result<TValue>> TryCoreAsync<TValue>(Task<TValue> task)
+	{
 		try
 		{
 			TValue result = await task.ConfigureAwait(false);

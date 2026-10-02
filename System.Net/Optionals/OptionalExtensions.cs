@@ -128,11 +128,15 @@ public static class OptionalExtensions
 	/// <param name="selector">A transform function to apply to the value.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains an optional containing the transformed value.</returns>
-	public static async Task<Optional<TU>> SelectAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> selector)
+	public static Task<Optional<TU>> SelectAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> selector)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(selector);
+		return SelectCoreAsync(optional, selector);
+	}
 
+	private static async Task<Optional<TU>> SelectCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<TU>> selector)
+	{
 		return await optional.BindAsync(selector).ConfigureAwait(false);
 	}
 
@@ -145,11 +149,15 @@ public static class OptionalExtensions
 	/// <param name="selector">A transform function to apply to the value.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains an optional containing the transformed value.</returns>
-	public static async Task<Optional<TU>> SelectManyAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
+	public static Task<Optional<TU>> SelectManyAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(selector);
+		return SelectManyCoreAsync(optional, selector);
+	}
 
+	private static async Task<Optional<TU>> SelectManyCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> selector)
+	{
 		return await optional.BindAsync(selector).ConfigureAwait(false);
 	}
 
@@ -166,12 +174,16 @@ public static class OptionalExtensions
 	/// intermediate result.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains an optional containing the transformed value.</returns>
-	public static async Task<Optional<TU>> SelectManyAsync<T, TR, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
+	public static Task<Optional<TU>> SelectManyAsync<T, TR, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(selector);
 		ArgumentNullException.ThrowIfNull(resultSelector);
+		return SelectManyCoreAsync(optional, selector, resultSelector);
+	}
 
+	private static async Task<Optional<TU>> SelectManyCoreAsync<T, TR, TU>(Task<Optional<T>> optional, Func<T, Task<Optional<TR>>> selector, Func<T, TR, Task<TU>> resultSelector)
+	{
 		return await optional.BindAsync(x =>
 			selector(x).BindAsync(y =>
 				resultSelector(x, y))).ConfigureAwait(false);
@@ -185,11 +197,15 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the mapped optional value.</returns>
-	public static async Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<T>> some)
+	public static Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<T>> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
+		return MapCoreAsync(optional, some);
+	}
 
+	private static async Task<Optional<T>> MapCoreAsync<T>(Task<Optional<T>> optional, Func<T, Task<T>> some)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.MapAsync(some).ConfigureAwait(false);
 	}
@@ -202,11 +218,15 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the mapped optional value.</returns>
-	public static async Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
+	public static Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
+		return MapCoreAsync(optional, some);
+	}
 
+	private static async Task<Optional<T>> MapCoreAsync<T>(Task<Optional<T>> optional, Func<T, Task<Optional<T>>> some)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.MapAsync(some).ConfigureAwait(false);
 	}
@@ -219,11 +239,15 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the mapped optional value.</returns>
-	public static async Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task> some)
+	public static Task<Optional<T>> MapAsync<T>(this Task<Optional<T>> optional, Func<T, Task> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
+		return MapCoreAsync(optional, some);
+	}
 
+	private static async Task<Optional<T>> MapCoreAsync<T>(Task<Optional<T>> optional, Func<T, Task> some)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.MapAsync(some).ConfigureAwait(false);
 	}
@@ -237,11 +261,15 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the bound optional value.</returns>
-	public static async Task<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> some)
+	public static Task<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<TU>> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
+		return BindCoreAsync(optional, some);
+	}
 
+	private static async Task<Optional<TU>> BindCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<TU>> some)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.BindAsync(some).ConfigureAwait(false);
 	}
@@ -255,11 +283,15 @@ public static class OptionalExtensions
 	/// <param name="some">The function to apply if the value is present.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the bound optional value.</returns>
-	public static async Task<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
+	public static Task<Optional<TU>> BindAsync<T, TU>(this Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(some);
+		return BindCoreAsync(optional, some);
+	}
 
+	private static async Task<Optional<TU>> BindCoreAsync<T, TU>(Task<Optional<T>> optional, Func<T, Task<Optional<TU>>> some)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.BindAsync(some).ConfigureAwait(false);
 	}
@@ -272,11 +304,15 @@ public static class OptionalExtensions
 	/// <param name="empty">The function to apply if the value is empty.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the optional value.</returns>
-	public static async Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<T>> empty)
+	public static Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<T>> empty)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(empty);
+		return EmptyCoreAsync(optional, empty);
+	}
 
+	private static async Task<Optional<T>> EmptyCoreAsync<T>(Task<Optional<T>> optional, Func<Task<T>> empty)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.EmptyAsync(empty).ConfigureAwait(false);
 	}
@@ -289,11 +325,15 @@ public static class OptionalExtensions
 	/// <param name="empty">The function to apply if the value is empty.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the optional value.</returns>
-	public static async Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<Optional<T>>> empty)
+	public static Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task<Optional<T>>> empty)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(empty);
+		return EmptyCoreAsync(optional, empty);
+	}
 
+	private static async Task<Optional<T>> EmptyCoreAsync<T>(Task<Optional<T>> optional, Func<Task<Optional<T>>> empty)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.EmptyAsync(empty).ConfigureAwait(false);
 	}
@@ -306,11 +346,15 @@ public static class OptionalExtensions
 	/// <param name="empty">The function to apply if the value is empty.</param>
 	/// <returns>A task that represents the asynchronous operation. 
 	/// The task result contains the optional value.</returns>
-	public static async Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task> empty)
+	public static Task<Optional<T>> EmptyAsync<T>(this Task<Optional<T>> optional, Func<Task> empty)
 	{
 		ArgumentNullException.ThrowIfNull(optional);
 		ArgumentNullException.ThrowIfNull(empty);
+		return EmptyCoreAsync(optional, empty);
+	}
 
+	private static async Task<Optional<T>> EmptyCoreAsync<T>(Task<Optional<T>> optional, Func<Task> empty)
+	{
 		return await (await optional.ConfigureAwait(false))
 			.EmptyAsync(empty).ConfigureAwait(false);
 	}

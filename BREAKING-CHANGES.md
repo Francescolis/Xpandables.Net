@@ -630,6 +630,18 @@ factory.
 
 **Migration.** Read `TotalCount`. To report pages, pass a pagination factory. See [MIGRATION.md](./MIGRATION.md).
 
+### Asynchronous methods of Xpandables.Net validate their arguments at the call
+
+| Before | After |
+|---|---|
+| a null argument to `Optional<T>.MapAsync`/`BindAsync`/`EmptyAsync`, the `Task<Optional<T>>` extensions (`SelectAsync`, `SelectManyAsync`, `MapAsync`, `BindAsync`, `EmptyAsync`), `FirstOrEmptyAsync` or `TryAsync` faulted the returned task | it throws `ArgumentNullException` at the call, before any task is returned |
+
+**Why.** Argument errors are the caller's bug and belong to the call, as everywhere else in the library
+(`ThrowExceptionExtensions` already did so); a faulted task surfaced them only when awaited, or never.
+
+**Migration.** Catch `ArgumentNullException` around the call rather than around the `await`, if you relied on the
+faulted task.
+
 ### `UseXServicesGeneratedAsync` validates its argument before returning its task
 
 | Before | After |

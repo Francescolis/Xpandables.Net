@@ -65,8 +65,9 @@ Batch 3 notes:
 - Final review (8 Minor): structural `CompareTo(null)` and `Equals` of two empties aligned with `CompareTo(T?)` and
   record equality; the converter message handles arrays, nullable values and types nested in a generic type; the
   concurrent-enumeration test reports the reader's own failure and always stops it; `GenerateSalt` catches its
-  exception directly. Asynchronous argument validation in the 36 `async` public methods (the batch-2 N12 class) goes to
-  the owner.
+  exception directly. Asynchronous argument validation (the batch-2 N12 class): the owner chose to fix it here; the 24
+  asynchronous public methods throw `ArgumentNullException` at the call (each validates, then returns the task of a
+  private `…CoreAsync` holding the original body).
 
 ## Inventory (master 8c78b76e, read-only)
 
