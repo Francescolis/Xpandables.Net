@@ -1,4 +1,4 @@
-# Possible code defects found while documenting the first release
+﻿# Possible code defects found while documenting the first release
 
 While the READMEs and code comments for 10.1.0 were rewritten and verified against the code (2026-10-02), the verifiers
 reported these places where the code, not the documentation, looks wrong. Nothing here was changed: the READMEs
@@ -139,3 +139,7 @@ Batches (one branch each, TDD, final review): 1 Data + Handlers, 2 Rests, 3 Asyn
 Owner decisions (2026-10-02): every recommendation in the table accepted; item 7 = AES-256-GCM + a separate password
 hashing API; removals of item 45 (AsyncPaged aliases, keeping the explicit interface bridge) and item 26
 (IRequiresEventStorage) confirmed; item 22 = reject.
+
+Batch 1 (Data + Handlers, branch fix/defects-data-handlers): items 21-24 fixed. Final review: 1 Important (a custom
+resolver returning a delegate of another shape crashed in the covariance check) and 6 Minor, all fixed; on the
+reviewer's note the repository also refuses a limited query before reaching a custom IDataSqlBuilder.

@@ -300,9 +300,10 @@ public sealed class OrderEndpoints(IMediator mediator)
   `AddXRequestHandler<TRequest, TResponse, THandler>`, `AddXStreamRequestHandler` and `AddXStreamPagedRequestHandler`
   (and by the generated method), or directly with `AddXRequestResolver`, `AddXStreamRequestResolver` and
   `AddXStreamPagedRequestResolver`. The lookup is by the exact run-time type, and the call's `TResponse` must be the
-  one the resolver was registered with: a request type without a resolver throws `InvalidOperationException` ("No
-  handler registered"), and a call made through a covariant view (`IRequest<object>` for an `IRequest<Order>`) throws
-  `InvalidOperationException` naming the response type its handler returns. A void request is always
+  one the resolver was registered with: a request type without a resolver of that kind throws
+  `InvalidOperationException` (no handler, stream handler or paged stream handler registered), and a call made through
+  a covariant view (`IRequest<object>` for an `IRequest<Order>`) throws `InvalidOperationException` naming the response
+  type its handler returns. A void request is always
   dispatched typed. When several resolvers target one request type, the last registered wins.
 - The mediator makes its scoped `IServiceProvider` ambient (`RequestScopeAccessor.Current`, from
   [Xpandables.Net](../System.Net/README.md)) for the whole dispatch, including every step of the enumeration and

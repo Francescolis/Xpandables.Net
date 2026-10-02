@@ -39,6 +39,8 @@ public interface IRequestProvider
 	/// <param name="requestType">The concrete request type. Cannot be null.</param>
 	/// <param name="handler">The delegate, when one is registered for <paramref name="requestType"/>.</param>
 	/// <returns><see langword="true"/> when a handler is registered; otherwise, <see langword="false"/>.</returns>
+	/// <exception cref="InvalidOperationException">A handler of this kind is registered for <paramref name="requestType"/> with
+	/// another response type (a request sent through a covariant view).</exception>
 	bool TryGetHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>? handler);
@@ -50,6 +52,8 @@ public interface IRequestProvider
 	/// <param name="requestType">The concrete stream request type. Cannot be null.</param>
 	/// <param name="handler">The delegate, when one is registered for <paramref name="requestType"/>.</param>
 	/// <returns><see langword="true"/> when a stream handler is registered; otherwise, <see langword="false"/>.</returns>
+	/// <exception cref="InvalidOperationException">A handler of this kind is registered for <paramref name="requestType"/> with
+	/// another response type (a request sent through a covariant view).</exception>
 	bool TryGetStreamHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>>? handler);
@@ -62,6 +66,8 @@ public interface IRequestProvider
 	/// <param name="requestType">The concrete paged stream request type. Cannot be null.</param>
 	/// <param name="handler">The delegate, when one is registered for <paramref name="requestType"/>.</param>
 	/// <returns><see langword="true"/> when a paged stream handler is registered; otherwise, <see langword="false"/>.</returns>
+	/// <exception cref="InvalidOperationException">A handler of this kind is registered for <paramref name="requestType"/> with
+	/// another response type (a request sent through a covariant view).</exception>
 	bool TryGetStreamPagedHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>? handler);

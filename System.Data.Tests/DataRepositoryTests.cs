@@ -1,5 +1,6 @@
 ﻿using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 
 namespace System.Data.Tests;
 
@@ -170,6 +171,26 @@ public sealed class DataRepositoryTests
 
 		await repo.DisposeAsync();
 		await repo.DisposeAsync();
+	}
+
+	[Fact] // a custom IDataSqlBuilder need not repeat the check: the repository refuses the query before building it
+	public async Task UpdateAndDelete_WithALimitedQuery_AreRefusedBeforeTheBuilder()
+	{
+		using var scope = new DataConnectionScope(new FakeRepoConnection(), SqlDialect.SqlServer);
+		IDataSqlBuilder unguarded = DispatchProxy.Create<IDataSqlBuilder, UnreachableBuilder>();
+		using var repository = new DataRepository<RepoEntity>(scope, new DataSqlServiceAccessor(unguarded, new DataSqlMapper()));
+		DataQuery<RepoEntity, RepoEntity> limited = DataQuery.For<RepoEntity>().Take(1).Build();
+
+		await Assert.ThrowsAsync<NotSupportedException>(() => repository.DeleteAsync(limited));
+		await Assert.ThrowsAsync<NotSupportedException>(() =>
+			repository.UpdateAsync(limited, DataUpdater.For<RepoEntity>().SetProperty(e => e.Name, "x")));
+	}
+
+	[SuppressMessage("Design", "CA1852:Seal internal types", Justification = "DispatchProxy needs a derivable type.")]
+	public class UnreachableBuilder : DispatchProxy
+	{
+		protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+			throw new InvalidProgramException($"The SQL builder was reached: {targetMethod?.Name}.");
 	}
 
 	[Fact]

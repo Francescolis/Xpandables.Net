@@ -328,7 +328,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 	// An UPDATE or DELETE is written from the query's predicate only. Limits, ordering, grouping, DISTINCT and joins
 	// would be dropped, and the statement would reach rows the query excludes (every row, for a Take): refuse them.
-	private static void ThrowIfNotAFilter<TEntity>(IDataQuery<TEntity, TEntity> query, string statement)
+	// The repository calls it too, so a custom IDataSqlBuilder cannot write such a statement through it.
+	internal static void ThrowIfNotAFilter<TEntity>(IDataQuery<TEntity, TEntity> query, string statement)
 		where TEntity : class
 	{
 		string? clause =

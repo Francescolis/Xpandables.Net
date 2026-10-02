@@ -766,6 +766,8 @@ public class DataRepository<TData>(
 			throw new InvalidOperationException("The updater must contain at least one property update.");
 		}
 
+		DataSqlBuilder.ThrowIfNotAFilter(query, "UPDATE");
+
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundUpdate
 			? boundUpdate.BuildUpdate(_sqlBuilder, updater)
 			: _sqlBuilder.BuildUpdate(query, updater);
@@ -927,6 +929,7 @@ public class DataRepository<TData>(
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
+		DataSqlBuilder.ThrowIfNotAFilter(query, "DELETE");
 
 		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TData> boundDelete
 			? boundDelete.BuildDelete(_sqlBuilder)
