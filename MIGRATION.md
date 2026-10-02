@@ -367,6 +367,14 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 | `services.AddTransient<IValidator<T>, TValidator>()` | `services.AddXValidator<T, TValidator>()`: a plain registration is found by neither lookup |
 | A validator class that is private nested, file-local or without a public constructor (warning XVA001) | Make it internal or public with a public constructor, or register it by hand |
 
+## Migrating to Xpandables.AspNetCore.Mvc 10.1.0
+
+| Changed | Do instead |
+|---|---|
+| Relying on 406 for an `Accept` header no formatter serves | `AddControllers(options => { options.RespectBrowserAcceptHeader = true; options.ReturnHttpNotAcceptable = true; })` |
+| Reading model-level errors under `""` in a `Result` or its problem details | Read them under `ValidationResultExtensions.ObjectLevelKey` (`$`) |
+| Expecting MVC's `ValidationProblemDetails` from `[ApiController]` | `services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = …)` after `AddXControllerResultMvcOptions()` |
+
 ## Migrating to Xpandables.EntityFramework 10.1.0
 
 | Changed | Do instead |

@@ -1310,6 +1310,20 @@ No member is `[Obsolete]`: a replaced member is removed.
   aborts the connection (the client used to receive a truncated page that looked complete); a cancellation the
   request did not cause is answered 500 before the response starts.
 
+### One error format, negotiation left to the application (Xpandables.AspNetCore.Mvc)
+
+- `ControllerResultMvcOptions` no longer sets `RespectBrowserAcceptHeader` and `ReturnHttpNotAcceptable`: a request
+  whose `Accept` header no formatter serves is answered as MVC's defaults say (not 406).
+- `[ApiController]`'s invalid-model response is the `Result` problem details (`HttpValidationProblemDetails`, errors by
+  member and `$` for the model level), not MVC's `ValidationProblemDetails`: `ControllerResultMvcOptions` also
+  configures `ApiBehaviorOptions.InvalidModelStateResponseFactory`.
+- `ModelStateDictionary.ToResult()` keys model-level errors `$` (it threw `ArgumentException` on them: `ElementEntry`
+  rejects an empty key, so an invalid model with a model-level error was answered 500), merges System.Text.Json's root
+  errors (`$`) with them, and gives an error without a message the text "The input was not valid." (it was dropped).
+- `Result.ToModelStateDictionary()` puts `$` errors under the empty key.
+- `AddXControllerResultMvcOptions()` is idempotent (`TryAddEnumerable`): calling it twice no longer adds each filter
+  twice.
+
 ### Soft delete, saving and repositories (Xpandables.EntityFramework)
 
 - Version 10.0.15 → 10.1.0.

@@ -161,6 +161,17 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.AspNetCore.Mvc — review
+
+- **Fixed** an invalid model with a model-level error was answered 500: `ModelState.ToResult()` threw on the empty key;
+  model-level errors are kept under `$`, and come back under the empty key in `ToModelStateDictionary()`.
+- **Fixed** a model error without a message (a binding exception) vanished from the problem details: it gets MVC's text,
+  "The input was not valid.".
+- **Changed** `[ApiController]`'s invalid-model response is the same `Result` problem details as every other failure.
+- **Changed** content negotiation (`RespectBrowserAcceptHeader`, `ReturnHttpNotAcceptable`) is left to the application.
+- **Fixed** `AddXControllerResultMvcOptions()` called twice added each filter twice.
+- **Added** a public API snapshot and the no-`[Obsolete]` guard to AspNetCore.Mvc.Tests.
+
 ### AotProbe — Data and handler-behavior probes
 
 - **Added** the `handler-behaviors` stage: `int` request, stream and paged stream through the built-in exception,
