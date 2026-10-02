@@ -48,6 +48,13 @@ Batch 2 notes:
 - N10's empty catch in the test references (kept by ruling D3) is removed: a missing assembly now fails the test.
 - Beyond the inventory: `[Experimental]` services and routes, and the handler generator's `new()` constraint over a
   request with required members (the same cause as E1-6), broke the generated code; both are fixed and tested.
+- Final review (1 Important, 14 Minor, all fixed): `[Obsolete]` (warning form) and `[Experimental]` handlers, behaviors,
+  events, consumers, validators and validated types are registered with the ids they raise disabled in the generated
+  file (the N13 rule, now everywhere); the error form (CS0619) is reported and not registered. An `[Experimental]`
+  service or route is registered the same way (the first pass had skipped it); `[Obsolete]` services keep their earlier
+  rule (reported, not registered). Constraint checks cover non-nullable type constraints and `unmanaged`; XEC001, XSR001
+  and XSR002 name types nested in a generic type; every generated file is CRLF; the service, data-repository and
+  compiled-query steps are tracked and cached; XGN001 skips extern aliases.
 
 ## Inventory (master 8c78b76e, read-only)
 
