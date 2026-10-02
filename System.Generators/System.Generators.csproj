@@ -52,10 +52,9 @@
       loads it into the compiler from that path. Shipped under lib/ it becomes an ordinary reference that
       never runs, and it drags Microsoft.CodeAnalysis into consumer applications as a runtime dependency.
 
-      That matters here beyond tidiness — HandlerServiceCollectionExtensions.AddXRequestHandlers is
-      annotated RequiresUnreferencedCode and directs callers to this generator as the trim-safe and
-      AOT-safe alternative. If the generator does not run for package consumers, that instruction cannot
-      be followed and the AOT story for Xpandables.Handlers has no implementation behind it.
+      That matters here beyond tidiness: the libraries register handlers, services, records and converters
+      only through the code this generator writes (the reflection-based scanning was removed for trimming
+      and Native AOT). If the generator does not run for package consumers, nothing is registered.
 
       In-repo consumers (the test projects) bypass all of this with
       OutputItemType="Analyzer" ReferenceOutputAssembly="false", which is why the mis-packaging stayed

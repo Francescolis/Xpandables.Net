@@ -49,7 +49,8 @@ public sealed partial class HandlerSourceGenerator
 		bool IsReferenceType,
 		bool IsValueType,
 		bool HasParameterlessConstructor,
-		bool IsAccessible);
+		bool IsAccessible,
+		bool IsNonNullable);
 
 	/// <summary>One shape of one request type.</summary>
 	/// <param name="Shape">The shape.</param>
@@ -86,7 +87,8 @@ public sealed partial class HandlerSourceGenerator
 	/// <param name="ValueType">The <c>struct</c> constraint.</param>
 	/// <param name="Constructor">The <c>new()</c> constraint.</param>
 	/// <param name="Types">The type constraints, with <c>{0}</c> for the request and <c>{1}</c> for the response.</param>
-	private sealed record TypeParameterModel(bool ReferenceType, bool ValueType, bool Constructor, EquatableArray<string> Types);
+	/// <param name="NotNull">The <c>notnull</c> constraint, or a non-nullable <c>class</c> one.</param>
+	private sealed record TypeParameterModel(bool ReferenceType, bool ValueType, bool Constructor, EquatableArray<string> Types, bool NotNull);
 
 	/// <summary>A generic behavior forwarding its type parameters to its pipeline interface.</summary>
 	/// <param name="Kind">The pipeline role.</param>
@@ -109,10 +111,12 @@ public sealed partial class HandlerSourceGenerator
 	/// <param name="Services">The closed services the type provides.</param>
 	/// <param name="OpenBehaviors">The open-generic behaviors the type is.</param>
 	/// <param name="Inaccessible">Where the type is declared, when it provides services but generated code cannot reference it.</param>
+	/// <param name="InaccessibleReason">Why generated code cannot reference it.</param>
 	private sealed record TypeModel(
 		string Name,
 		EquatableArray<RequestModel> Requests,
 		EquatableArray<ServiceModel> Services,
 		EquatableArray<OpenBehaviorModel> OpenBehaviors,
-		LocationInfo? Inaccessible);
+		LocationInfo? Inaccessible,
+		string? InaccessibleReason = null);
 }

@@ -624,6 +624,110 @@ public sealed class HandlerSourceGeneratorTests
 		Assert.Contains(skipped.Location.SourceTree, run.Compilation.SyntaxTrees);
 	}
 
+	[Fact] // deferred minor H5: a handler nested in a generic type was skipped without a word
+	public void HandlerNestedInAGenericType_IsSkippedWithXHG001()
+	{
+		const string source = Usings + """
+			namespace Generic;
+
+			public sealed record Ping : IRequest<string>;
+
+			public sealed class Outer<T>
+			{
+				public sealed class PingHandler : IRequestHandler<Ping, string>
+				{
+					public ValueTask<string> HandleAsync(Ping request, CancellationToken cancellationToken = default) => new("p");
+				}
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Generic");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.Result.GeneratedTrees, tree => tree.ToString().Contains("PingHandler", StringComparison.Ordinal));
+		Diagnostic skipped = Assert.Single(run.Diagnostics, diagnostic => diagnostic.Id == "XHG001");
+		Assert.Contains("PingHandler", skipped.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("generic type", skipped.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains(skipped.Location.SourceTree, run.Compilation.SyntaxTrees);
+	}
+
+	[Fact] // deferred minor H1: an open behavior named by a keyword was written unescaped
+	public void OpenBehaviorNamedByAKeyword_IsEscaped()
+	{
+		const string source = Usings + """
+			namespace Keywords;
+
+			public sealed record Text : IRequest<string>;
+
+			public sealed class TextHandler : IRequestHandler<Text, string>
+			{
+				public ValueTask<string> HandleAsync(Text request, CancellationToken cancellationToken = default) => new("t");
+			}
+
+			public sealed class @struct<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Keywords");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Keywords.@struct<global::Keywords.Text, string>", run.Output);
+	}
+
+	[Fact] // deferred minor H2: int? satisfied a struct constraint; notnull was ignored
+	public void OpenBehaviorConstraints_RejectNullableArguments()
+	{
+		const string source = Usings + """
+			namespace Constraints;
+
+			public sealed record Plain : IRequest<int>;
+			public sealed record Count : IRequest<int?>;
+			public sealed record Name : IRequest<string?>;
+
+			public sealed class PlainHandler : IRequestHandler<Plain, int>
+			{
+				public ValueTask<int> HandleAsync(Plain request, CancellationToken cancellationToken = default) => new(1);
+			}
+
+			public sealed class CountHandler : IRequestHandler<Count, int?>
+			{
+				public ValueTask<int?> HandleAsync(Count request, CancellationToken cancellationToken = default) => new((int?)null);
+			}
+
+			public sealed class NameHandler : IRequestHandler<Name, string?>
+			{
+				public ValueTask<string?> HandleAsync(Name request, CancellationToken cancellationToken = default) => new((string?)null);
+			}
+
+			public sealed class ValueOnly<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+				where TResponse : struct
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+
+			public sealed class NotNullOnly<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+				where TRequest : class, IRequest<TResponse>
+				where TResponse : notnull
+			{
+				public ValueTask<TResponse> HandleAsync(TRequest request, RequestHandler<TResponse> next, CancellationToken cancellationToken = default) => next();
+			}
+			""";
+
+		GeneratorRun run = Run(source, "Constraints");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("global::Constraints.ValueOnly<global::Constraints.Plain, int>", run.Output);
+		Assert.Contains("global::Constraints.NotNullOnly<global::Constraints.Plain, int>", run.Output);
+		Assert.DoesNotContain("ValueOnly<global::Constraints.Count", run.Output);
+		Assert.DoesNotContain("NotNullOnly<global::Constraints.Count", run.Output);
+		Assert.DoesNotContain("NotNullOnly<global::Constraints.Name", run.Output);
+		Assert.DoesNotContain(run.Diagnostics, diagnostic => diagnostic.Id == "CS8714");
+	}
+
 	[Fact]
 	public void PrivateNestedRequest_IsNeverReferenced()
 	{
@@ -784,8 +888,13 @@ public sealed class HandlerSourceGeneratorTests
 			(typeof(IPipelineBehavior<,>).MakeGenericType(query, typeof(string)), Shape("Logging`2").MakeGenericType(query, typeof(string))),
 		];
 
-		Assert.All(expected, pair => Assert.Contains(generated, descriptor =>
-			descriptor.ServiceType == pair.Service && descriptor.ImplementationType == pair.Implementation));
+		static string Key((Type Service, Type Implementation) pair) => pair.Service + " -> " + pair.Implementation;
+		Assert.Equal(
+			expected.Select(Key).Order(StringComparer.Ordinal),
+			generated
+				.Where(descriptor => descriptor.ImplementationType?.Assembly == assembly)
+				.Select(descriptor => Key((descriptor.ServiceType, descriptor.ImplementationType!)))
+				.Order(StringComparer.Ordinal));
 		Assert.DoesNotContain(generated, descriptor => descriptor.ServiceType.ContainsGenericParameters);
 	}
 

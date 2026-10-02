@@ -29,7 +29,7 @@ public sealed partial class HandlerSourceGenerator
 	private static readonly DiagnosticDescriptor InaccessibleType = new(
 		"XHG001",
 		"Handler type not accessible from generated code",
-		"'{0}' is not accessible from the generated registration and is not registered; make it internal or public",
+		"'{0}' cannot be referenced by the generated registration and is not registered: {1}",
 		"Usage",
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
@@ -76,7 +76,7 @@ public sealed partial class HandlerSourceGenerator
 			{
 				if (type.Inaccessible is { } hidden)
 				{
-					context.ReportDiagnostic(Diagnostic.Create(InaccessibleType, hidden.ToLocation(), type.Name));
+					context.ReportDiagnostic(Diagnostic.Create(InaccessibleType, hidden.ToLocation(), type.Name, type.InaccessibleReason));
 					continue;
 				}
 
@@ -221,7 +221,8 @@ public sealed partial class HandlerSourceGenerator
 
 		private static bool Satisfies(TypeParameterModel parameter, TypeArgument argument, string[] names) =>
 			(!parameter.ReferenceType || argument.IsReferenceType)
-			&& (!parameter.ValueType || argument.IsValueType)
+			&& (!parameter.ValueType || (argument.IsValueType && argument.IsNonNullable))
+			&& (!parameter.NotNull || argument.IsNonNullable)
 			&& (!parameter.Constructor || argument.HasParameterlessConstructor)
 			&& parameter.Types.Items.All(constraint =>
 				argument.ConvertibleTo.Items.Contains(string.Format(CultureInfo.InvariantCulture, constraint, names), StringComparer.Ordinal));

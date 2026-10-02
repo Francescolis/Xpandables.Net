@@ -57,14 +57,18 @@ public sealed partial class HandlerSourceGenerator
 			}
 
 			LocationInfo? location = LocationInfo.From(type.Locations.FirstOrDefault());
-			bool concrete = !type.IsAbstract && !type.IsStatic && !(type.ContainingType?.IsGenericType ?? false);
+			bool concrete = !type.IsAbstract && !type.IsStatic;
 			bool open = type.TypeParameters.Length > 0;
+
+			// IsGenericType is true for a type with type parameters or inside one: generated code cannot name a type
+			// nested in an open generic type.
+			bool insideGeneric = type.ContainingType?.IsGenericType ?? false;
 
 			ImmutableArray<RequestModel>.Builder requests = ImmutableArray.CreateBuilder<RequestModel>();
 			ImmutableArray<ServiceModel>.Builder services = ImmutableArray.CreateBuilder<ServiceModel>();
 			ImmutableArray<OpenBehaviorModel>.Builder openBehaviors = ImmutableArray.CreateBuilder<OpenBehaviorModel>();
 
-			if (concrete && !open)
+			if (concrete && !open && !insideGeneric)
 			{
 				// A request generated code cannot name (a private nested record, say) is never referenced.
 				requests.AddRange(RequestsOf(type, location).Where(IsAccessible));
@@ -78,6 +82,12 @@ public sealed partial class HandlerSourceGenerator
 
 				if (!concrete || !TryClassify(contract, out ServiceKind kind, out RequestShape? shape))
 				{
+					continue;
+				}
+
+				if (insideGeneric)
+				{
+					hidden = true;
 					continue;
 				}
 
@@ -122,7 +132,13 @@ public sealed partial class HandlerSourceGenerator
 
 			if (hidden || ((services.Count > 0 || openBehaviors.Count > 0) && !IsAccessible(type)))
 			{
-				return new TypeModel(name, default, default, default, location);
+				return new TypeModel(
+					name,
+					default,
+					default,
+					default,
+					location,
+					insideGeneric ? "it is nested in a generic type; move it out" : "make it internal or public");
 			}
 
 			return new TypeModel(
@@ -384,7 +400,9 @@ public sealed partial class HandlerSourceGenerator
 				type.IsReferenceType,
 				type.IsValueType,
 				constructible,
-				IsAccessible(type));
+				IsAccessible(type),
+				type.NullableAnnotation != NullableAnnotation.Annotated
+					&& type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T);
 		}
 
 		/// <summary>
@@ -416,7 +434,9 @@ public sealed partial class HandlerSourceGenerator
 				parameter.HasReferenceTypeConstraint,
 				parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint,
 				parameter.HasConstructorConstraint,
-				new EquatableArray<string>([.. parameter.ConstraintTypes.Select(constraint => Format(constraint, type.TypeParameters))])))];
+				new EquatableArray<string>([.. parameter.ConstraintTypes.Select(constraint => Format(constraint, type.TypeParameters))]),
+				parameter.HasNotNullConstraint
+					|| (parameter.HasReferenceTypeConstraint && parameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.NotAnnotated)))];
 
 			string arguments = type.TypeParameters.Length == 1 ? "<{0}>" : "<{0}, {1}>";
 
@@ -487,9 +507,9 @@ public sealed partial class HandlerSourceGenerator
 
 		private static string Head(INamedTypeSymbol type, ImmutableArray<ITypeParameterSymbol> parameters) =>
 			type.ContainingType is { } container
-				? Format(container, parameters) + "." + type.Name
+				? Format(container, parameters) + "." + Identifiers.Member(type.Name)
 				: type.ContainingNamespace is { IsGlobalNamespace: false } ns
-					? ns.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + type.Name
-					: "global::" + type.Name;
+					? ns.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "." + Identifiers.Member(type.Name)
+					: "global::" + Identifiers.Member(type.Name);
 	}
 }

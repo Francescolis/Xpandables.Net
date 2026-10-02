@@ -113,7 +113,7 @@ namespace System.Handlers.Generated
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|
-| `XHG001` | Warning | A handler or behavior is not accessible from the generated code (private or protected nested, file-local) and is not registered. |
+| `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type) and is not registered; the message says which. |
 | `XHG002` | Warning | A generic behavior matches no request of the assembly and is not registered. |
 | `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered. |
 | `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
