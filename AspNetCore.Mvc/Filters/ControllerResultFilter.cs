@@ -14,10 +14,12 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Diagnostics;
 using System.Results;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.Mvc.Filters;
 
@@ -56,7 +58,7 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 
 			if (!result.IsSuccess)
 			{
-				context.Result = new ObjectResult(result.ToProblemDetails(context.HttpContext))
+				context.Result = new ObjectResult(ToProblemDetails(context.HttpContext, result))
 				{
 					StatusCode = statusCode
 				};
@@ -73,5 +75,45 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 		}
 
 		await next().ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// The problem details of <paramref name="result"/>, finished as the minimal API path finishes them: a
+	/// <c>traceId</c>, then the application's <see cref="ProblemDetailsOptions.CustomizeProblemDetails"/>.
+	/// </summary>
+	/// <remarks>A validation failure is MVC's <see cref="ValidationProblemDetails"/>, which MVC's XML formatters write
+	/// (they wrap it and <see cref="ProblemDetails"/> only); it serializes to the same JSON as
+	/// <see cref="HttpValidationProblemDetails"/>, which AspNetCore.Net uses for Native AOT, a concern MVC does not
+	/// have.</remarks>
+	private static ProblemDetails ToProblemDetails(HttpContext httpContext, Result result)
+	{
+		ProblemDetails problem = result.ToProblemDetails(httpContext);
+		if (problem is HttpValidationProblemDetails validation and not ValidationProblemDetails)
+		{
+			ValidationProblemDetails mvc = new(validation.Errors)
+			{
+				Type = validation.Type,
+				Title = validation.Title,
+				Status = validation.Status,
+				Detail = validation.Detail,
+				Instance = validation.Instance,
+			};
+
+			foreach (KeyValuePair<string, object?> extension in validation.Extensions)
+			{
+				mvc.Extensions[extension.Key] = extension.Value;
+			}
+
+			problem = mvc;
+		}
+
+		_ = problem.Extensions.TryAdd("traceId", Activity.Current?.Id ?? httpContext.TraceIdentifier);
+
+		if (httpContext.RequestServices.GetService<IOptions<ProblemDetailsOptions>>()?.Value.CustomizeProblemDetails is { } customize)
+		{
+			customize(new ProblemDetailsContext { HttpContext = httpContext, ProblemDetails = problem, Exception = result.Exception });
+		}
+
+		return problem;
 	}
 }

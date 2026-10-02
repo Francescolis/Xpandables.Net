@@ -228,6 +228,18 @@ public sealed class MvcResultExtensionsTests
 		Assert.Equal("The input was not valid.", entry.Values.ToString());
 	}
 
+	[Fact] // final review: a whitespace message was dropped downstream as an empty one was
+	public void ToResult_WhitespaceMessage_GetsMvcsFallbackText()
+	{
+		ModelStateDictionary modelState = new();
+		modelState.AddModelError("Name", "  ");
+
+		Result result = modelState.ToResult();
+
+		Assert.True(result.Errors.TryGetEntry("Name", out ElementEntry entry));
+		Assert.Equal("The input was not valid.", entry.Values.ToString());
+	}
+
 	[Fact] // review focus 1: System.Text.Json's root key and MVC's model level share the object-level key
 	public void ToResult_RootAndModelLevelErrors_ShareTheObjectLevelKey()
 	{

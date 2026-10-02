@@ -24,10 +24,11 @@ namespace Microsoft.AspNetCore.Mvc;
 /// Plugs the Xpandables result filters into MVC, and makes <c>[ApiController]</c>'s invalid-model response a
 /// <see cref="System.Results.Result"/> like every other failure.
 /// </summary>
-/// <remarks>It adds <see cref="ControllerResultValidationFilterAttribute"/> and <see cref="ControllerResultFilter"/>, and
-/// sets <see cref="ApiBehaviorOptions.InvalidModelStateResponseFactory"/>; <see cref="ControllerResultFilter"/> turns
-/// either failure into the same problem details. It changes nothing else: endpoint routing and content negotiation stay
-/// the application's.</remarks>
+/// <remarks>It adds <see cref="ControllerResultFilter"/> and sets <see cref="ApiBehaviorOptions.InvalidModelStateResponseFactory"/>;
+/// <see cref="ControllerResultFilter"/> turns every failure into the same problem details. It changes nothing else:
+/// endpoint routing and content negotiation stay the application's, and
+/// <see cref="ControllerResultValidationFilterAttribute"/> is applied by the application where it wants it (a view
+/// controller re-renders its form instead).</remarks>
 public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>, IConfigureOptions<ApiBehaviorOptions>
 {
 	/// <inheritdoc/>
@@ -35,14 +36,14 @@ public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>, 
 	{
 		ArgumentNullException.ThrowIfNull(options);
 
-		_ = options.Filters.Add<ControllerResultValidationFilterAttribute>();
 		_ = options.Filters.Add<ControllerResultFilter>(int.MinValue);
 	}
 
 	/// <inheritdoc/>
-	/// <remarks><c>[ApiController]</c> answers an invalid model before the action filters run: the answer is the model
-	/// state as a <see cref="System.Results.Result"/>, so it becomes the same problem details as every other failure.
-	/// Set the factory after <c>AddXControllerResultMvcOptions()</c> to keep MVC's own response.</remarks>
+	/// <remarks><c>[ApiController]</c>'s invalid-model filter runs before the other action filters and answers with this
+	/// factory: the model state as a <see cref="System.Results.Result"/>, so the same problem details as every other
+	/// failure. <c>ControllerBase.ValidationProblem()</c> (without arguments) answers with it too. Set the factory after
+	/// <c>AddXControllerResultMvcOptions()</c> to keep MVC's own response.</remarks>
 	public void Configure(ApiBehaviorOptions options)
 	{
 		ArgumentNullException.ThrowIfNull(options);

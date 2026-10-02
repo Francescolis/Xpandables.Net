@@ -29,13 +29,18 @@ public static class ControllerResultServiceCollectionExtensions
 	/// Adds the MVC integration of Xpandables results: the result filters and <c>[ApiController]</c>'s invalid-model
 	/// response (see <see cref="ControllerResultMvcOptions"/>).
 	/// </summary>
-	/// <remarks>Calling it again adds nothing more.</remarks>
+	/// <remarks>Calling it again adds nothing more. It adds MVC's core services first, so MVC's own options setup runs
+	/// before this one whether <c>AddControllers()</c> is called before or after. Apply
+	/// <see cref="Microsoft.AspNetCore.Mvc.Filters.ControllerResultValidationFilterAttribute"/> to the controllers or
+	/// actions that should answer an invalid model with a failure result.</remarks>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection, for chaining.</returns>
 	public static IServiceCollection AddXControllerResultMvcOptions(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
+		// MVC's ApiBehaviorOptionsSetup sets InvalidModelStateResponseFactory too: registered first, it runs first.
+		services.AddMvcCore();
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<MvcOptions>, ControllerResultMvcOptions>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<ApiBehaviorOptions>, ControllerResultMvcOptions>());
 		return services;

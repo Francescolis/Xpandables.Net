@@ -92,6 +92,7 @@ public sealed class ControllerResultTests
 
 		IConfigureOptions<MvcOptions>? configureOptions = provider.GetService<IConfigureOptions<MvcOptions>>();
 		Assert.NotNull(configureOptions);
+		Assert.Contains(provider.GetServices<IConfigureOptions<ApiBehaviorOptions>>(), options => options is ControllerResultMvcOptions);
 	}
 
 
@@ -117,7 +118,50 @@ public sealed class ControllerResultTests
 		MvcOptions options = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
 
 		Assert.Single(options.Filters, filter => filter is TypeFilterAttribute { ImplementationType.Name: "ControllerResultFilter" });
-		Assert.Single(options.Filters, filter => filter is TypeFilterAttribute { ImplementationType.Name: "ControllerResultValidationFilterAttribute" });
+	}
+
+	[Fact] // owner ruling (final review): not every controller — a view controller re-renders its form, an action may own ModelState
+	public void AddXControllerResultMvcOptions_DoesNotApplyTheValidationFilterGlobally()
+	{
+		var services = new ServiceCollection();
+		services.AddControllers();
+		services.AddXControllerResultMvcOptions();
+		using ServiceProvider provider = services.BuildServiceProvider();
+
+		MvcOptions options = provider.GetRequiredService<IOptions<MvcOptions>>().Value;
+
+		Assert.DoesNotContain(options.Filters, filter => filter is TypeFilterAttribute { ImplementationType.Name: "ControllerResultValidationFilterAttribute" });
+	}
+
+	[Fact] // final review: MVC's ApiBehaviorOptionsSetup, registered by AddControllers after us, overwrote the factory
+	public void AddXControllerResultMvcOptions_BeforeAddControllers_StillUnifiesApiController()
+	{
+		var services = new ServiceCollection();
+		services.AddXControllerResultMvcOptions();
+		services.AddControllers();
+		using ServiceProvider provider = services.BuildServiceProvider();
+		ApiBehaviorOptions behavior = provider.GetRequiredService<IOptions<ApiBehaviorOptions>>().Value;
+		ActionContext actionContext = new(CreateContext(), new RouteData(), new ActionDescriptor());
+		actionContext.ModelState.AddModelError("Name", "Name is required.");
+
+		ObjectResult response = Assert.IsAssignableFrom<ObjectResult>(behavior.InvalidModelStateResponseFactory(actionContext));
+
+		Assert.IsAssignableFrom<Result>(response.Value);
+	}
+
+	[Fact] // owner ruling (final review): MVC renders traceId and CustomizeProblemDetails as the minimal API path does
+	public async Task ControllerResultFilter_Failure_HasTraceIdAndTheApplicationsCustomization()
+	{
+		HttpContext context = CreateContext(services =>
+			services.AddProblemDetails(options => options.CustomizeProblemDetails = problem => problem.ProblemDetails.Extensions["tenant"] = "acme"));
+		context.TraceIdentifier = "trace-1";
+		ResultExecutingContext executing = CreateResultContext(context, Result.Failure(HttpStatusCode.NotFound));
+
+		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
+
+		ProblemDetails problem = Assert.IsAssignableFrom<ProblemDetails>(Assert.IsAssignableFrom<ObjectResult>(executing.Result).Value);
+		Assert.Equal("trace-1", problem.Extensions["traceId"]);
+		Assert.Equal("acme", problem.Extensions["tenant"]);
 	}
 
 	[Fact] // owner ruling: [ApiController]'s automatic 400 is the same problem details as every other failure
@@ -138,7 +182,8 @@ public sealed class ControllerResultTests
 		await new ControllerResultFilter().OnResultExecutionAsync(executing, () => Task.FromResult<ResultExecutedContext>(null!));
 
 		ObjectResult objectResult = Assert.IsAssignableFrom<ObjectResult>(executing.Result);
-		HttpValidationProblemDetails problem = Assert.IsType<HttpValidationProblemDetails>(objectResult.Value);
+		// MVC's ValidationProblemDetails: its XML formatters write it, not HttpValidationProblemDetails (owner ruling).
+		ValidationProblemDetails problem = Assert.IsType<ValidationProblemDetails>(objectResult.Value);
 		Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
 		Assert.Equal(["Name is required."], problem.Errors["Name"]);
 		Assert.Equal(["Start must precede End."], problem.Errors["$"]);
@@ -157,11 +202,12 @@ public sealed class ControllerResultTests
 		Assert.Same(mine, provider.GetRequiredService<IOptions<ApiBehaviorOptions>>().Value.InvalidModelStateResponseFactory);
 	}
 
-	private static HttpContext CreateContext()
+	private static HttpContext CreateContext(Action<IServiceCollection>? configure = null)
 	{
 		ServiceCollection services = new();
 		services.AddLogging();
 		services.AddProblemDetails();
+		configure?.Invoke(services);
 		services.AddSingleton<IWebHostEnvironment>(new TestEnvironment());
 
 		DefaultHttpContext context = new() { RequestServices = services.BuildServiceProvider() };

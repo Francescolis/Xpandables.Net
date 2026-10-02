@@ -165,9 +165,12 @@
 
 - **Fixed** an invalid model with a model-level error was answered 500: `ModelState.ToResult()` threw on the empty key;
   model-level errors are kept under `$`, and come back under the empty key in `ToModelStateDictionary()`.
-- **Fixed** a model error without a message (a binding exception) vanished from the problem details: it gets MVC's text,
-  "The input was not valid.".
-- **Changed** `[ApiController]`'s invalid-model response is the same `Result` problem details as every other failure.
+- **Fixed** a model error without a message (a binding exception) or with a blank one vanished from the problem details:
+  it gets MVC's text, "The input was not valid.".
+- **Changed** `[ApiController]`'s invalid-model response is the same `Result` problem details as every other failure,
+  whatever the registration order; MVC failures carry a `traceId`, go through `CustomizeProblemDetails`, and a
+  validation failure is MVC's `ValidationProblemDetails` (XML clients get XML).
+- **Changed** `ControllerResultValidationFilterAttribute` is no longer registered globally: apply it where wanted.
 - **Changed** content negotiation (`RespectBrowserAcceptHeader`, `ReturnHttpNotAcceptable`) is left to the application.
 - **Fixed** `AddXControllerResultMvcOptions()` called twice added each filter twice.
 - **Added** a public API snapshot and the no-`[Obsolete]` guard to AspNetCore.Mvc.Tests.

@@ -1314,12 +1314,22 @@ No member is `[Obsolete]`: a replaced member is removed.
 
 - `ControllerResultMvcOptions` no longer sets `RespectBrowserAcceptHeader` and `ReturnHttpNotAcceptable`: a request
   whose `Accept` header no formatter serves is answered as MVC's defaults say (not 406).
-- `[ApiController]`'s invalid-model response is the `Result` problem details (`HttpValidationProblemDetails`, errors by
-  member and `$` for the model level), not MVC's `ValidationProblemDetails`: `ControllerResultMvcOptions` also
-  configures `ApiBehaviorOptions.InvalidModelStateResponseFactory`.
-- `ModelStateDictionary.ToResult()` keys model-level errors `$` (it threw `ArgumentException` on them: `ElementEntry`
-  rejects an empty key, so an invalid model with a model-level error was answered 500), merges System.Text.Json's root
-  errors (`$`) with them, and gives an error without a message the text "The input was not valid." (it was dropped).
+- `[ApiController]`'s invalid-model response, and the parameterless `ControllerBase.ValidationProblem()`, are the `Result`
+  problem details (a `ValidationProblemDetails` with `$` for the model level, a `traceId`, and
+  `ProblemDetailsOptions.CustomizeProblemDetails` applied), not MVC's `ProblemDetailsFactory` output:
+  `ControllerResultMvcOptions` also configures `ApiBehaviorOptions.InvalidModelStateResponseFactory`, whatever the order
+  of `AddControllers()` and `AddXControllerResultMvcOptions()` (which now adds MVC's core services first). MVC's
+  `ClientErrorMapping[400]` type and title no longer apply to it.
+- `ControllerResultMvcOptions` no longer adds `ControllerResultValidationFilterAttribute` globally: apply
+  `[ControllerResultValidationFilter]` where an invalid model should answer with a failure result (it turned a view
+  controller's invalid form into a JSON 400).
+- `ControllerResultFilter` writes a validation failure as MVC's `ValidationProblemDetails` (it was
+  `HttpValidationProblemDetails`, which the XML formatters cannot write), adds `traceId`, and runs
+  `CustomizeProblemDetails`.
+- `ModelStateDictionary.ToResult()` keys model-level errors `$` (it threw `ArgumentException` on them:
+  `ElementCollection` rejects an empty key, so an invalid model with a model-level error was answered 500), merges
+  System.Text.Json's root errors (`$`) with them, and gives an error without a message, or with a blank one, the text
+  "The input was not valid." (it was dropped).
 - `Result.ToModelStateDictionary()` puts `$` errors under the empty key.
 - `AddXControllerResultMvcOptions()` is idempotent (`TryAddEnumerable`): calling it twice no longer adds each filter
   twice.

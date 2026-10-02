@@ -35,8 +35,9 @@ public static class MvcResultExtensions
 	/// Converts the specified model state to a failed result carrying its errors.
 	/// </summary>
 	/// <remarks>Each key with errors becomes one entry, in the model state's order. MVC's model level (the empty key) and
-	/// System.Text.Json's root (<c>$</c>) share <see cref="ValidationResultExtensions.ObjectLevelKey"/>. An error without
-	/// a message — a binding exception — gets MVC's own text, never the exception's message.</remarks>
+	/// System.Text.Json's root (<c>$</c>) share <see cref="ValidationResultExtensions.ObjectLevelKey"/>; a JSON path
+	/// (<c>$.items[0].id</c>) stays as it is. An error without a message — a binding exception — or with a blank one gets
+	/// MVC's own text, never the exception's message.</remarks>
 	/// <param name="modelState">The model state. Cannot be null.</param>
 	/// <param name="statusCode">The status of the result. The default is 400.</param>
 	/// <returns>A failed result with the model state's errors.</returns>
@@ -62,7 +63,8 @@ public static class MvcResultExtensions
 
 			foreach (ModelError error in pair.Value.Errors)
 			{
-				messages.Add(string.IsNullOrEmpty(error.ErrorMessage) ? DefaultErrorMessage : error.ErrorMessage);
+				// A blank message would be dropped from the problem details, the error with it.
+				messages.Add(string.IsNullOrWhiteSpace(error.ErrorMessage) ? DefaultErrorMessage : error.ErrorMessage);
 			}
 		}
 

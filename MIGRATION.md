@@ -373,7 +373,8 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 |---|---|
 | Relying on 406 for an `Accept` header no formatter serves | `AddControllers(options => { options.RespectBrowserAcceptHeader = true; options.ReturnHttpNotAcceptable = true; })` |
 | Reading model-level errors under `""` in a `Result` or its problem details | Read them under `ValidationResultExtensions.ObjectLevelKey` (`$`) |
-| Expecting MVC's `ValidationProblemDetails` from `[ApiController]` | `services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = …)` after `AddXControllerResultMvcOptions()` |
+| Expecting MVC's `ProblemDetailsFactory` response from `[ApiController]` | After `AddXControllerResultMvcOptions()`: `services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseFactory = c => new BadRequestObjectResult(c.HttpContext.RequestServices.GetRequiredService<ProblemDetailsFactory>().CreateValidationProblemDetails(c.HttpContext, c.ModelState)) { ContentTypes = { "application/problem+json", "application/problem+xml" } })` |
+| Controllers relying on the global `ControllerResultValidationFilterAttribute` | Put `[ControllerResultValidationFilter]` on them (or on a base controller) |
 
 ## Migrating to Xpandables.EntityFramework 10.1.0
 
