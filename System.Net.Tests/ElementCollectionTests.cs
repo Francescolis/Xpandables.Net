@@ -52,18 +52,30 @@ public sealed class ElementCollectionTests
 		});
 
 		// Deferred minor N9(c): halfway through the adds, wait for a whole reader pass, so the reads overlap the writes.
+		// A reader that failed ends the wait at once; the reader always stops, and its own failure is the one reported.
 		int before = Volatile.Read(ref passes);
-		Parallel.For(0, 1000, i =>
+		bool overlapped = false;
+		try
 		{
-			if (i == 500)
+			Parallel.For(0, 1000, i =>
 			{
-				Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref passes) > before + 1, TimeSpan.FromSeconds(10)));
-			}
+				if (i == 500)
+				{
+					overlapped = SpinWait.SpinUntil(
+						() => Volatile.Read(ref passes) > before + 1 || reader.IsCompleted,
+						TimeSpan.FromSeconds(10)) && !reader.IsCompleted;
+				}
 
-			collection.Add($"key-{i}", $"value-{i}");
-		});
-		await stop.CancelAsync();
+				collection.Add($"key-{i}", $"value-{i}");
+			});
+		}
+		finally
+		{
+			await stop.CancelAsync();
+		}
+
 		await reader;
+		Assert.True(overlapped, "the reader made no whole pass while the adds ran");
 
 		Assert.Equal(1000, collection.Count);
 		for (int i = 0; i < 1000; i++)

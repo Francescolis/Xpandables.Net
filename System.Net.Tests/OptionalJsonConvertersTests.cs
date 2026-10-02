@@ -52,6 +52,23 @@ public sealed class OptionalJsonConvertersTests
 		Assert.IsType<OptionalJsonConverter<Twice>>(Create(typeof(Twice)));
 	}
 
+	[Fact] // final review M3: arrays and types nested in a generic type
+	public void UnregisteredArrayOrNestedType_MessageWritesCSharpNames()
+	{
+		NotSupportedException array = Assert.Throws<NotSupportedException>(() => Create(typeof(List<Unregistered>[])));
+		NotSupportedException nested = Assert.Throws<NotSupportedException>(() => Create(typeof(Outer<int>.Inner)));
+
+		Assert.Contains("Register<List<Unregistered>[]>()", array.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("`", array.Message, StringComparison.Ordinal);
+		Assert.Contains("Register<OptionalJsonConvertersTests.Outer<Int32>.Inner>()", nested.Message, StringComparison.Ordinal);
+		Assert.Contains(".Outer<System.Int32>.Inner>'", nested.Message, StringComparison.Ordinal);
+	}
+
+	public sealed class Outer<T>
+	{
+		public sealed class Inner;
+	}
+
 	[Fact] // deferred minor NR3: the message named generic types as List`1
 	public void UnregisteredGenericType_MessageWritesCSharpNames()
 	{

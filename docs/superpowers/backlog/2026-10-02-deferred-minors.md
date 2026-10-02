@@ -56,6 +56,18 @@ Batch 2 notes:
   and XSR002 name types nested in a generic type; every generated file is CRLF; the service, data-repository and
   compiled-query steps are tracked and cached; XGN001 skips extern aliases.
 
+Batch 3 notes:
+
+- N1: the exception filters were not redundant for the analyzers (they kept CA1031 quiet); they are replaced by an
+  explicit, justified suppression. N2, N5 and N20 are covered by one whitespace-only commit over the whole library and
+  its tests (28 files).
+- N5: `AreEqual(default, …)` returns `false`, now without deriving a key.
+- Final review (8 Minor): structural `CompareTo(null)` and `Equals` of two empties aligned with `CompareTo(T?)` and
+  record equality; the converter message handles arrays, nullable values and types nested in a generic type; the
+  concurrent-enumeration test reports the reader's own failure and always stops it; `GenerateSalt` catches its
+  exception directly. Asynchronous argument validation in the 36 `async` public methods (the batch-2 N12 class) goes to
+  the owner.
+
 ## Inventory (master 8c78b76e, read-only)
 
 I classified every "minor (deferred)" / "deferred minor" line in the 18 ledgers. That is 144 lines. One of them (D3c line 64) is a ruling about keeping the workspace, not a minor, so 143 remain. Many lines bundle several sub-points, and some repeat across ledgers (Task line plus Final line, AsyncPaged re-review plus Handlers re-review). After deduplication there are **118 rows** below. Each row is classified by sub-point where the parts differ.

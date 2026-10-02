@@ -76,18 +76,36 @@ public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
 				$"OptionalJsonConverters.Register<{CSharpName(valueType, qualified: false)}>()).");
 	}
 
-	// List<Money> rather than List`1: the name a reader would write in C#.
+	// List<Money>[], Money?, Outer<Int32>.Inner rather than List`1[...]: the name a reader would write in C#.
 	private static string CSharpName(Type type, bool qualified)
 	{
-		string name = (qualified ? type.FullName ?? type.Name : type.Name).Replace('+', '.');
-		if (!type.IsGenericType)
+		if (type.IsArray)
 		{
-			return name;
+			return CSharpName(type.GetElementType()!, qualified) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
 		}
 
+		return Nullable.GetUnderlyingType(type) is { } underlying
+			? CSharpName(underlying, qualified) + "?"
+			: Path(type, type.IsGenericType ? type.GetGenericArguments() : [], qualified);
+	}
+
+	// A nested type carries the type arguments of its declaring types first: each level writes its own share.
+	private static string Path(Type type, Type[] arguments, bool qualified)
+	{
+		int inherited = type.DeclaringType?.GetGenericArguments().Length ?? 0;
+		string name = type.Name;
 		int tick = name.IndexOf('`', StringComparison.Ordinal);
-		return (tick < 0 ? name : name[..tick])
-			+ "<" + string.Join(", ", type.GetGenericArguments().Select(argument => CSharpName(argument, qualified))) + ">";
+		if (tick >= 0)
+		{
+			name = name[..tick];
+		}
+
+		Type[] own = arguments[inherited..];
+		string self = own.Length == 0 ? name : name + "<" + string.Join(", ", own.Select(argument => CSharpName(argument, qualified))) + ">";
+
+		return type.DeclaringType is { } declaring
+			? Path(declaring, arguments[..inherited], qualified) + "." + self
+			: qualified && !string.IsNullOrEmpty(type.Namespace) ? type.Namespace + "." + self : self;
 	}
 
 	/// <summary>

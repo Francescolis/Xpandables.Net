@@ -38,8 +38,10 @@ public readonly partial record struct Optional<T> :
 		ArgumentNullException.ThrowIfNull(comparer);
 		return other switch
 		{
+			// null is an empty optional, as for CompareTo(T?); another type sorts after this one.
+			null => CompareEmptiness(IsEmpty, otherEmpty: true)!.Value,
 			Optional<T> optional => CompareEmptiness(IsEmpty, optional.IsEmpty) ?? comparer.Compare(Value, optional.Value),
-			T value => IsNotEmpty ? comparer.Compare(Value, value) : -1,
+			T value => CompareEmptiness(IsEmpty, otherEmpty: false) ?? comparer.Compare(Value, value),
 			_ => -1
 		};
 	}
@@ -63,9 +65,11 @@ public readonly partial record struct Optional<T> :
 	public readonly bool Equals(object? other, IEqualityComparer comparer)
 	{
 		ArgumentNullException.ThrowIfNull(comparer);
+		// Two empties are equal, as their CompareTo and record equality say.
 		return other is Optional<T> optional
-			&& IsNotEmpty && optional.IsNotEmpty
-			&& comparer.Equals(Value, optional.Value);
+			&& (IsEmpty
+				? optional.IsEmpty
+				: optional.IsNotEmpty && comparer.Equals(Value, optional.Value));
 	}
 
 	/// <inheritdoc/>

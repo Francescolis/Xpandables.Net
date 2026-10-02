@@ -92,6 +92,13 @@ public static class TextCryptography
 	{
 		ArgumentNullException.ThrowIfNull(value);
 
+		// A default value (no key, salt or cipher text) matches nothing: without this, a random key would be derived
+		// (600 000 PBKDF2 iterations) only to compare against nothing.
+		if (encrypted.Key is null || encrypted.Salt is null || encrypted.Value is null)
+		{
+			return false;
+		}
+
 		// Key and salt are taken from 'encrypted', so only the cipher-text can differ; it is compared in
 		// constant time so the comparison does not reveal how many leading characters match.
 		EncryptedValue comp = Encrypt(value, encrypted.Key, encrypted.Salt);
@@ -121,8 +128,7 @@ public static class TextCryptography
 			RandomNumberGenerator.Fill(salt);
 			return Convert.ToBase64String(salt);
 		}
-		catch (Exception exception)
-			when (exception is CryptographicException)
+		catch (CryptographicException exception)
 		{
 			throw new InvalidOperationException(
 				$"{nameof(GenerateSalt)} : Generating salt for '{length}' " +

@@ -34,9 +34,10 @@ public static class OptionalJsonConverters
 
 	/// <summary>Registers the JSON converter of <c>Optional&lt;T&gt;</c>; registering a type again has no effect.</summary>
 	/// <typeparam name="T">The wrapped value type.</typeparam>
-	/// <remarks>The generated code of every project that names <c>Optional&lt;T&gt;</c> calls it. Call it yourself for a
-	/// type no project of yours names that way, such as one only reached by deserialization: the converter factory's
-	/// <see cref="NotSupportedException"/> names the call to make.</remarks>
+	/// <remarks>The generated code of every project that names <c>Optional&lt;T&gt;</c> calls it. Call it yourself for an
+	/// <c>Optional&lt;T&gt;</c> your code never names closed (the <c>Optional&lt;T&gt; Item</c> of a generic
+	/// <c>Page&lt;T&gt;</c> serialized as <c>Page&lt;Money&gt;</c>), or for a <c>T</c> reported as <c>XOJ001</c>: the
+	/// converter factory's <see cref="NotSupportedException"/> names the call to make.</remarks>
 	public static void Register<T>() => _ = _factories.TryAdd(typeof(T), static () => new OptionalJsonConverter<T>());
 
 	/// <summary>Creates the registered converter of <c>Optional&lt;<paramref name="valueType"/>&gt;</c>, or <see langword="null"/>.</summary>

@@ -97,8 +97,8 @@ public sealed class OptionalTests
 		Assert.Equal(0, ((IStructuralComparable)Optional.Empty<int>()).CompareTo(Optional.Empty<int>(), descending));
 	}
 
-	[Fact] // deferred minor N17: an empty optional against a value, and against any other type, sorts first
-	public void StructuralCompareTo_EmptyAgainstAValueOrAnotherType_SortsFirst()
+	[Fact] // deferred minor N17: an empty optional sorts before a value; another type sorts after
+	public void StructuralCompareTo_EmptyAgainstAValue_SortsFirst_AnotherType_SortsLast()
 	{
 		IStructuralComparable empty = Optional.Empty<int>();
 		IStructuralComparable one = Optional.Some(1);
@@ -106,7 +106,28 @@ public sealed class OptionalTests
 
 		Assert.Equal(-1, empty.CompareTo(2, comparer));
 		Assert.Equal(-1, one.CompareTo("not an int", comparer));
-		Assert.Equal(-1, empty.CompareTo(null, comparer));
+	}
+
+	[Fact] // final review M2: null is an empty optional, as for CompareTo(T?), and null sorts first (.NET convention)
+	public void StructuralCompareTo_Null_ActsAsEmpty()
+	{
+		IStructuralComparable empty = Optional.Empty<string>();
+		IStructuralComparable some = Optional.Some("a");
+		IComparer comparer = StringComparer.Ordinal;
+
+		Assert.Equal(1, some.CompareTo(null, comparer));
+		Assert.Equal(0, empty.CompareTo(null, comparer));
+		Assert.Equal(Optional.Some("a").CompareTo((string?)null), some.CompareTo(null, comparer));
+	}
+
+	[Fact] // final review M2: two empty optionals are structurally equal, as their CompareTo and record equality say
+	public void StructuralEquals_TwoEmpties_AreEqual()
+	{
+		IStructuralEquatable empty = Optional.Empty<string>();
+
+		Assert.True(empty.Equals(Optional.Empty<string>(), StringComparer.Ordinal));
+		Assert.False(empty.Equals(Optional.Some("a"), StringComparer.Ordinal));
+		Assert.Equal(empty.GetHashCode(StringComparer.Ordinal), ((IStructuralEquatable)Optional.Empty<string>()).GetHashCode(StringComparer.Ordinal));
 	}
 
 	[Fact] // deferred minor N17: the unwrap to T is explicit only

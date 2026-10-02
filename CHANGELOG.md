@@ -164,17 +164,21 @@
 ### Xpandables.Net — deferred minors
 
 - **Changed** `OptionalJsonConverters.Register<T>()` is visible in IntelliSense: it is the documented fix for an
-  `Optional<T>` only reached by deserialization. Registering a type twice has no effect (the docs said "the first
-  wins", which nothing could observe).
+  `Optional<T>` your code never names closed (`Page<T>.Item` serialized as `Page<Money>`) and for a `T` reported as
+  `XOJ001`. Registering a type twice has no effect (the docs said "the first wins", which nothing could observe).
 - **Fixed** the `NotSupportedException` of an unregistered `Optional<T>` named generic types as ``List`1``; it writes
-  `List<Money>`.
+  `List<Money>`, `List<Money>[]`, `Money?` and `Outer<Int32>.Inner`.
+- **Changed** `IStructuralComparable.CompareTo(null, comparer)` on an `Optional<T>` treats `null` as an empty optional,
+  as `CompareTo(T?)` does (a value sorts after it; it returned -1), and `IStructuralEquatable.Equals` holds two empty
+  optionals equal (it returned `false`, unlike `CompareTo` and record equality).
+- **Changed** `TextCryptography.AreEqual` returns `false` for a default `EncryptedValue` without deriving a key.
 - **Changed** enumerating an empty `Optional<T>` allocates nothing (the shared empty enumerator).
 - **Fixed** the docs: `ResultJsonContext` no longer suggests extending it from another assembly (a partial class cannot
   span assemblies; chain your own context); `StateContext<TState>` names the previous state's exit among the callbacks a
   losing transition may already have run, and the reference comparison's blind spot (a state replaced then restored);
   `Disposable` and `DisposableAsync` say that a disposal that threw is not attempted again.
 - **Changed** the four `Try`/`TryAsync` overloads suppress CA1031 explicitly instead of through an exception filter that
-  was always true; `ElementCollection.Equals` returns early for two empty collections; indentation is tabs throughout
+  was always true, and `GenerateSalt` catches `CryptographicException` directly; `ElementCollection.Equals` returns early for two empty collections; indentation is tabs throughout
   the library and its tests.
 - **Added** tests: a refused state transition runs nothing, `AreEqual` with another length or a default value,
   disposal overlapping its concurrent calls (no timing), a disposal that threw, enumeration overlapping concurrent adds,
