@@ -39,6 +39,19 @@ public static class SpecificationExtensions
 	}
 
 	/// <summary>
+	/// Combines this specification with another using logical AND with short-circuit evaluation.
+	/// </summary>
+	/// <param name="specification">The first specification.</param>
+	/// <param name="other">The specification to combine with.</param>
+	/// <returns>A new specification representing the logical AND with short-circuit evaluation.</returns>
+	public static ISpecification<TSource> AndAlso<TSource>(this ISpecification<TSource> specification, ISpecification<TSource> other)
+	{
+		ArgumentNullException.ThrowIfNull(specification);
+		ArgumentNullException.ThrowIfNull(other);
+		return Specification.AndAlso(specification, other);
+	}
+
+	/// <summary>
 	/// Combines this specification with another using logical OR.
 	/// </summary>
 	/// <param name="specification">The first specification.</param>
@@ -203,6 +216,115 @@ public static class SpecificationExtensions
 		ArgumentNullException.ThrowIfNull(enumerable);
 		ArgumentNullException.ThrowIfNull(specification);
 		return enumerable.Count(specification.ToPredicate());
+	}
+
+	/// <summary>
+	/// Determines whether any element of the query satisfies the specification.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns><see langword="true"/> if any element satisfies the specification; otherwise, <see langword="false"/>.</returns>
+	public static bool Any<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.Any(specification.Expression);
+	}
+
+	/// <summary>
+	/// Determines whether all elements of the query satisfy the specification.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns><see langword="true"/> if all elements satisfy the specification; otherwise, <see langword="false"/>.</returns>
+	public static bool All<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.All(specification.Expression);
+	}
+
+	/// <summary>
+	/// Returns the first element of the query that satisfies the specification.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns>The first element that satisfies the specification.</returns>
+	/// <exception cref="InvalidOperationException">No element satisfies the specification.</exception>
+	public static TSource First<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.First(specification.Expression);
+	}
+
+	/// <summary>
+	/// Returns the first element of the query that satisfies the specification, or a default value if no such element is found.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns>The first element that satisfies the specification, or a default value.</returns>
+	public static TSource? FirstOrDefault<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.FirstOrDefault(specification.Expression);
+	}
+
+	/// <summary>
+	/// Returns the single element of the query that satisfies the specification.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns>The single element that satisfies the specification.</returns>
+	/// <exception cref="InvalidOperationException">No element or more than one element satisfies the specification.</exception>
+	[SuppressMessage("Naming", "CA1720:Identifier contains type name", Justification = "Named after the LINQ operator it mirrors (Queryable.Single); renaming it would hide the correspondence.")]
+	public static TSource Single<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.Single(specification.Expression);
+	}
+
+	/// <summary>
+	/// Returns the single element of the query that satisfies the specification, or a default value if no such element is found.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns>The single element that satisfies the specification, or a default value.</returns>
+	/// <exception cref="InvalidOperationException">More than one element satisfies the specification.</exception>
+	public static TSource? SingleOrDefault<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.SingleOrDefault(specification.Expression);
+	}
+
+	/// <summary>
+	/// Returns the number of elements of the query that satisfy the specification.
+	/// </summary>
+	/// <remarks>The specification's expression is passed to the query provider, which translates it (to SQL with
+	/// Entity Framework Core): nothing is evaluated client-side.</remarks>
+	/// <param name="queryable">The query to test.</param>
+	/// <param name="specification">The specification to test.</param>
+	/// <returns>The number of elements that satisfy the specification.</returns>
+	public static int Count<TSource>(this IQueryable<TSource> queryable, ISpecification<TSource> specification)
+	{
+		ArgumentNullException.ThrowIfNull(queryable);
+		ArgumentNullException.ThrowIfNull(specification);
+		return queryable.Count(specification.Expression);
 	}
 
 	/// <summary>

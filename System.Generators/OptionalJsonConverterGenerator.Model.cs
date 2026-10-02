@@ -23,5 +23,6 @@ public sealed partial class OptionalJsonConverterGenerator
 	/// <summary>One closed <c>Optional&lt;T&gt;</c> reference: the value type to register, or the diagnostic that stops it.</summary>
 	/// <param name="TypeName">The value type, fully qualified; empty when there is a diagnostic.</param>
 	/// <param name="Diagnostics">The diagnostics; any of them stops the registration.</param>
-	private sealed record OptionalTypeModel(string TypeName, EquatableArray<DiagnosticInfo> Diagnostics);
+	/// <param name="SuppressedIds">The ids a reference to the value type raises (see <c>Usage.SuppressedIds</c>).</param>
+	private sealed record OptionalTypeModel(string TypeName, EquatableArray<DiagnosticInfo> Diagnostics, EquatableArray<string> SuppressedIds = default);
 }

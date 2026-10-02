@@ -30,12 +30,13 @@ namespace Microsoft.EntityFramework;
 /// context, which applies the execution strategy, and join the transaction begun or used through it.</remarks>
 /// <param name="context">The Entity Framework DbContext to use for database operations.</param>
 /// <param name="serviceProvider">service provider for dependency injection of repositories.</param>
-/// <exception cref="ArgumentNullException">Thrown when context is null.</exception>
+/// <exception cref="ArgumentNullException">Thrown when context or serviceProvider is null.</exception>
 public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider serviceProvider) : IEntityUnitOfWork<TContext>
 	where TContext : DataContext
 {
 	[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "The context is owned by the dependency injection container that created it.")]
 	private readonly TContext _context = context ?? throw new ArgumentNullException(nameof(context));
+	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
 	/// <summary>
 	/// Gets a value indicating whether the object has been disposed.
@@ -58,7 +59,7 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	{
 		ThrowIfDisposed();
 
-		TRepository? repository = serviceProvider.GetService<TRepository>();
+		TRepository? repository = _serviceProvider.GetService<TRepository>();
 		if (repository is null)
 		{
 			if (typeof(TRepository).IsInterface || typeof(TRepository).IsAbstract)
@@ -68,7 +69,7 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 					$"services.AddXEntityRepository<{typeof(TRepository).Name}, TImplementation>().");
 			}
 
-			repository = RepositoryFactory<TRepository>.Create(serviceProvider, _context);
+			repository = RepositoryFactory<TRepository>.Create(_serviceProvider, _context);
 		}
 
 		if (repository is IDataContextReceiver<TContext> receiver)

@@ -61,7 +61,7 @@ public sealed partial class DataQueryArgsGenerator
 			{
 				Indent(sb, indent).AppendLine("/// <summary>Returns the argument slots, one per public property in declaration order.</summary>");
 				Indent(sb, indent).Append("public object?[] ReadSlots() => new object?[] { ");
-				sb.Append(string.Join(", ", info.Slots.Items.Select(static s => s.Name)));
+				sb.Append(string.Join(", ", info.Slots.Items.Select(static s => Identifiers.Member(s.Name))));
 				sb.AppendLine(" };");
 				sb.AppendLine();
 			}
@@ -96,11 +96,15 @@ public sealed partial class DataQueryArgsGenerator
 
 			sb.Append(string.Join(", ", arguments)).Append(')');
 
-			// Int slots that are not constructor parameters but have a setter: object initializer.
+			// Object initializer: the int slots that are not constructor parameters but have a setter (their marker), and
+			// the required members the constructor does not set (their marker for an int slot, default otherwise).
 			string[] initializers = [.. info.Slots.Items
 				.Select(static (s, i) => (Slot: s, Index: i))
-				.Where(static x => x.Slot.IsInt && x.Slot.ParameterIndex < 0 && x.Slot.Settable)
-				.Select(static x => $"{x.Slot.Name} = global::System.Data.DataQueryArgs.PagingMarker({x.Index.ToString(CultureInfo.InvariantCulture)})")];
+				.Where(static x => x.Slot.IsRequired || (x.Slot.IsInt && x.Slot.ParameterIndex < 0 && x.Slot.Settable))
+				.Select(static x => x.Slot.IsInt
+					? $"{Identifiers.Member(x.Slot.Name)} = global::System.Data.DataQueryArgs.PagingMarker({x.Index.ToString(CultureInfo.InvariantCulture)})"
+					: $"{Identifiers.Member(x.Slot.Name)} = default!"),
+				.. info.OtherRequiredMembers.Items.Select(static name => $"{Identifiers.Member(name)} = default!")];
 
 			if (initializers.Length > 0)
 			{

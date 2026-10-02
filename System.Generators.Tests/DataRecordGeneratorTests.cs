@@ -803,6 +803,46 @@ public sealed class DataRecordGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
+	[Fact] // an [Experimental] record and column type: the metadata file disables their ids
+	public void ExperimentalRecordAndColumn_CompileWithoutErrors()
+	{
+		GeneratorRun run = Run("#pragma warning disable XPX001, XPX002\n" + Usings + """
+			namespace App;
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX002")]
+			public enum Stage { Draft, Final }
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX001")]
+			[DataRecord]
+			public sealed class Trial
+			{
+				public int Id { get; set; }
+				public Stage Stage { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("#pragma warning disable CS0612, CS0618, XPX001, XPX002", run.Source("App.Trial.DataRecord.g.cs"), StringComparison.Ordinal);
+	}
+
+	[Fact] // an error-form [Obsolete] record cannot be referenced: reported, not generated
+	public void ErrorObsoleteRecord_IsReported()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[System.Obsolete("gone", true)]
+			[DataRecord]
+			public sealed class Gone
+			{
+				public int Id { get; set; }
+			}
+			""");
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.GetMessage().Contains("[Obsolete] as an error", StringComparison.Ordinal));
+		Assert.DoesNotContain("App.Gone.DataRecord.g.cs", run.HintNames);
+	}
+
 	private sealed record GeneratorRun(
 		ImmutableArray<GeneratedSourceResult> Sources,
 		ImmutableArray<Diagnostic> Diagnostics,

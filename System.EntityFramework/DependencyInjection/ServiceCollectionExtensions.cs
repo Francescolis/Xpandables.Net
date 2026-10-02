@@ -170,23 +170,27 @@ public static class ServiceCollectionExtensions
 	/// type already registered is left as it is.
 	/// </summary>
 	/// <param name="services"></param>
-	/// <param name="repositoryRegistrations">The repository registrations containing interface and implementation types.</param>
 	/// <param name="lifetime">The service lifetime.</param>
+	/// <param name="repositoryRegistration">The first registration: an interface type and its implementation type.</param>
+	/// <param name="repositoryRegistrations">More registrations.</param>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
-	/// <exception cref="ArgumentNullException">Thrown when services or repositoryRegistrations is null.</exception>
-	/// <exception cref="ArgumentOutOfRangeException">Thrown when repositoryRegistrations is empty.</exception>
+	/// <exception cref="ArgumentNullException">Thrown when services or repositoryRegistrations is null, or a type of a
+	/// registration is null.</exception>
 	/// <exception cref="ArgumentException">Thrown when an interface type does not implement <see cref="IEntityRepository"/>,
 	/// or an implementation type does not implement its interface type.</exception>
 	public static IServiceCollection AddXEntityRepositories(this IServiceCollection services,
 		ServiceLifetime lifetime,
+		(Type InterfaceType, Type ImplementationType) repositoryRegistration,
 		params (Type InterfaceType, Type ImplementationType)[] repositoryRegistrations)
 	{
 		ArgumentNullException.ThrowIfNull(services);
 		ArgumentNullException.ThrowIfNull(repositoryRegistrations);
-		ArgumentOutOfRangeException.ThrowIfZero(repositoryRegistrations.Length, nameof(repositoryRegistrations));
 
-		foreach ((Type? interfaceType, Type? implementationType) in repositoryRegistrations)
+		foreach ((Type? interfaceType, Type? implementationType) in (ReadOnlySpan<(Type, Type)>)[repositoryRegistration, .. repositoryRegistrations])
 		{
+			ArgumentNullException.ThrowIfNull(interfaceType, nameof(repositoryRegistrations));
+			ArgumentNullException.ThrowIfNull(implementationType, nameof(repositoryRegistrations));
+
 			if (!typeof(IEntityRepository).IsAssignableFrom(interfaceType))
 			{
 				throw new ArgumentException(
@@ -216,23 +220,25 @@ public static class ServiceCollectionExtensions
 	/// <param name="services"></param>
 	/// <param name="lifetime">The lifetime to use when registering repository services. Determines how long each service instance is
 	/// retained by the dependency injection container.</param>
-	/// <param name="assemblies">An array of assemblies to scan for repository implementations. If no assemblies are specified, the calling
-	/// assembly is used by default.</param>
+	/// <param name="assembly">The first assembly to scan for repository implementations.</param>
+	/// <param name="assemblies">More assemblies to scan.</param>
 	/// <returns>The IServiceCollection instance that can be used to further configure services.</returns>
+	/// <exception cref="ArgumentNullException">Thrown when services, assembly or assemblies is null, or assemblies
+	/// contains null.</exception>
 	[RequiresUnreferencedCode("Requires unreferenced code.")]
 	public static IServiceCollection AddXEntityRepositories(this IServiceCollection services,
 		ServiceLifetime lifetime,
+		Assembly assembly,
 		params IEnumerable<Assembly> assemblies)
 	{
 		ArgumentNullException.ThrowIfNull(services);
+		ArgumentNullException.ThrowIfNull(assembly);
 		ArgumentNullException.ThrowIfNull(assemblies);
 
-		Assembly[] assembliesArray = assemblies as Assembly[] ?? [.. assemblies];
-		assembliesArray = assembliesArray is { Length: > 0 } ? assembliesArray : [Assembly.GetCallingAssembly()];
-
-		foreach (Assembly assembly in assembliesArray)
+		foreach (Assembly scanned in (Assembly[])[assembly, .. assemblies])
 		{
-			Type[] types = assembly.GetTypes();
+			ArgumentNullException.ThrowIfNull(scanned, nameof(assemblies));
+			Type[] types = scanned.GetTypes();
 			IEnumerable<Type> repositoryTypes = types
 				.Where(t => t.IsClass && t.IsSealed && !t.IsAbstract && typeof(IEntityRepository).IsAssignableFrom(t));
 

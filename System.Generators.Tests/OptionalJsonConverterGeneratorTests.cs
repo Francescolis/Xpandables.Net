@@ -252,6 +252,45 @@ public sealed class OptionalJsonConverterGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
+	[Fact] // an [Experimental] or warning-form [Obsolete] value type: the registration disables their ids
+	public void ExperimentalOrObsoleteValue_RegistersWithoutWarnings()
+	{
+		GeneratorRun run = Run("#pragma warning disable XPX001, CS0618\n" + Usings + "namespace App;\n" + """
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX001")]
+			public readonly record struct Trial(int Value);
+
+			[System.Obsolete("old")]
+			public readonly record struct Old(int Value);
+
+			public sealed class Uses
+			{
+				public Optional<Trial> A { get; set; }
+				public Optional<Old> B { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.DoesNotContain(run.OutputDiagnostics, diagnostic => diagnostic.Location.SourceTree?.FilePath.EndsWith(".g.cs", StringComparison.Ordinal) == true);
+		Assert.Contains("Register<global::App.Trial>();", run.Source(Registrations), StringComparison.Ordinal);
+	}
+
+	[Fact] // an error-form [Obsolete] value type cannot be referenced: XOJ001
+	public void ErrorObsoleteValue_ReportsXOJ001()
+	{
+		GeneratorRun run = Run(Usings + "namespace App;\n" + """
+			[System.Obsolete("gone", true)]
+			public readonly record struct Gone(int Value);
+
+			public sealed class Uses
+			{
+				public Optional<Gone> A { get; set; }
+			}
+			""", compileOutput: false);
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XOJ001" && diagnostic.GetMessage().Contains("[Obsolete] as an error", StringComparison.Ordinal));
+		Assert.DoesNotContain(run.Sources, source => source.SourceText.ToString().Contains("Gone", StringComparison.Ordinal));
+	}
+
 	private sealed record GeneratorRun(
 		ImmutableArray<GeneratedSourceResult> Sources,
 		ImmutableArray<Diagnostic> Diagnostics,

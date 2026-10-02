@@ -102,7 +102,11 @@ public sealed partial class DataValueGenerator
 				shape.Primitive.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 				string.Format(CultureInfo.InvariantCulture, shape.WrapFormat, "primitive"),
 				shape.ValueProperty,
-				default);
+				default,
+				Usage.SuppressedIds(type).Items.Concat(Usage.SuppressedIds(shape.Primitive).Items)
+					.Distinct(StringComparer.Ordinal)
+					.OrderBy(static id => id, StringComparer.Ordinal)
+					.ToEquatableArray());
 
 			ValueModel Failed(DiagnosticInfo diagnostic) => new(fullName, string.Empty, string.Empty, string.Empty, new[] { diagnostic }.ToEquatableArray());
 		}
@@ -129,7 +133,9 @@ public sealed partial class DataValueGenerator
 
 			return type.IsFileLocal || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
 				? "generated code in its assembly cannot access it"
-				: null;
+				: Usage.IsErrorObsolete(type)
+					? "it is [Obsolete] as an error, which generated code cannot reference"
+					: null;
 		}
 	}
 }

@@ -208,8 +208,8 @@ The available registrations are:
 | `AddXEntityUnitOfWorkKeyed<TUnitOfWork>(key)` | `IEntityUnitOfWork` → a custom unit of work under a key (keyed scoped) |
 | `AddXEntityUnitOfWorkKeyed<TInterface, TImplementation>(key)` | A custom contract and implementation under a key (keyed scoped) |
 | `AddXEntityRepository<TRepository, TImplementation>(lifetime)` | One repository, unless `TRepository` is registered (`TryAdd`; `lifetime` defaults to `Scoped`) |
-| `AddXEntityRepositories(lifetime, params (Type, Type)[])` | Explicit interface/implementation pairs (`TryAdd`); throws `ArgumentException` for a pair that does not implement `IEntityRepository` or does not match, `ArgumentOutOfRangeException` for an empty list |
-| `AddXEntityRepositories(lifetime, assemblies)` | Reflection-scans the assemblies (the calling assembly when the list is empty) for sealed repository classes and registers each against its interfaces derived from `IEntityRepository` (`TryAdd`) |
+| `AddXEntityRepositories(lifetime, (Type, Type), params (Type, Type)[])` | Explicit interface/implementation pairs, at least one (`TryAdd`); throws `ArgumentException` for a pair that does not implement `IEntityRepository` or does not match |
+| `AddXEntityRepositories(lifetime, assembly, params assemblies)` | Reflection-scans the assemblies, at least one, for sealed repository classes and registers each against its interfaces derived from `IEntityRepository` (`TryAdd`) |
 
 Assembly scanning relies on reflection (`[RequiresUnreferencedCode]`) and is not suitable for trimmed applications.
 Prefer explicit registrations for those deployments.

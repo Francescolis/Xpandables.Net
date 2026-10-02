@@ -116,6 +116,9 @@ public sealed partial class DataRecordGenerator
 			string displayName = fullName.Replace("global::", string.Empty);
 			var diagnostics = new List<DiagnosticInfo>();
 
+			// The ids the generated code raises by referencing the record, its column, base and parameter types.
+			var suppressed = new SortedSet<string>(Usage.SuppressedIds(type).Items, StringComparer.Ordinal);
+
 			if (Unsupported(type, compilation) is { } reason)
 			{
 				diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, location, displayName, reason));
@@ -136,7 +139,7 @@ public sealed partial class DataRecordGenerator
 			HashSet<string>? ownValues = null;
 			HashSet<string> DeclaredValues() => declaredValues ??= DataValueShape.DeclaredByAssemblies(compilation);
 			HashSet<string> OwnValues() => ownValues ??= DataValueShape.DeclaredBy(compilation.Assembly);
-			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics, DeclaredValues, OwnValues);
+			List<ColumnModel> columns = ParseColumns(type, compilation, displayName, location, diagnostics, suppressed, DeclaredValues, OwnValues);
 
 			var constructors = new List<ConstructorModel>();
 			bool hasParameterless = type.IsValueType;
@@ -158,6 +161,11 @@ public sealed partial class DataRecordGenerator
 					hasParameterless = true;
 					parameterlessIsUnsafe = isUnsafe;
 					continue;
+				}
+
+				foreach (IParameterSymbol parameter in constructor.Parameters)
+				{
+					suppressed.UnionWith(Usage.SuppressedIds(parameter.Type).Items);
 				}
 
 				constructors.Add(new ConstructorModel(
@@ -192,7 +200,8 @@ public sealed partial class DataRecordGenerator
 					Constructors: constructors.ToEquatableArray(),
 					HasParameterlessConstructor: hasParameterless,
 					ParameterlessIsUnsafe: parameterlessIsUnsafe,
-					Diagnostics: diagnostics.ToEquatableArray());
+					Diagnostics: diagnostics.ToEquatableArray(),
+					SuppressedIds: suppressed.ToEquatableArray());
 			}
 		}
 
@@ -202,6 +211,7 @@ public sealed partial class DataRecordGenerator
 			string displayName,
 			Location? location,
 			List<DiagnosticInfo> diagnostics,
+			SortedSet<string> suppressed,
 			Func<HashSet<string>> declaredValues,
 			Func<HashSet<string>> ownValues)
 		{
@@ -234,6 +244,13 @@ public sealed partial class DataRecordGenerator
 			{
 				Location? propertyLocation = property.Locations.FirstOrDefault() ?? location;
 				ITypeSymbol propertyType = property.Type;
+				suppressed.UnionWith(Usage.SuppressedIds(propertyType).Items);
+				suppressed.UnionWith(Usage.SuppressedIds(property.ContainingType).Items);
+				if (Usage.IsErrorObsolete(propertyType))
+				{
+					diagnostics.Add(DiagnosticInfo.Create(_unsupportedType, propertyLocation, displayName,
+						$"the type of '{property.Name}' is [Obsolete] as an error, which generated code cannot reference"));
+				}
 
 				ValueColumnModel? value = ColumnTypes.IsScalar(propertyType) ? null : ValueColumn(propertyType, declaredValues, ownValues);
 				if (value is null && !ColumnTypes.IsScalar(propertyType))
@@ -322,7 +339,9 @@ public sealed partial class DataRecordGenerator
 
 			return type.IsFileLocal || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
 				? "generated code in its assembly cannot access it"
-				: null;
+				: Usage.IsErrorObsolete(type)
+					? "it is [Obsolete] as an error, which generated code cannot reference"
+					: null;
 		}
 
 		// The nullability rule: [Required] is not null; a value type is nullable when it is Nullable<T>; a

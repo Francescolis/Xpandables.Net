@@ -251,6 +251,41 @@ public sealed class DataQueryArgsGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
+	[Fact] // required members the constructor does not set are set in the placeholder
+	public void RequiredMembers_AreSetInThePlaceholder()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial class Search
+			{
+				public required string Term { get; init; }
+				public required int Take { get; init; }
+				public string? Optional { get; set; }
+			}
+			""";
+
+		AssertCompiles(source);
+	}
+
+	[Fact] // a property whose name is a keyword is written as @name
+	public void KeywordPropertyName_IsEscaped()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial record Filter(string @class, int @int);
+			""";
+
+		AssertCompiles(source);
+	}
+
 	private static string GetGeneratedOutput(string source, string hintName)
 	{
 		(Compilation compilation, GeneratorDriver driver) = CreateDriver(source);
