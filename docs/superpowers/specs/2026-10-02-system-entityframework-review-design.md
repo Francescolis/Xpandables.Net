@@ -60,7 +60,7 @@ keys included. A principal that is not soft-deletable still cascades, at save ti
 
 `SaveChanges` and `SaveChangesAsync` no longer open their own transaction, and no longer wrap exceptions.
 
-- **With a current transaction** (`Database.CurrentTransaction` not null, opened by the caller), they call the context's `SaveChanges` directly. EF Core refuses a retrying execution strategy inside a transaction the user started.
+- **With a current transaction** (`Database.CurrentTransaction` not null, opened by the caller), they call the context's `SaveChanges` directly: the save joins it. With a retrying strategy, EF Core itself requires the caller to run the whole transaction (begin, save, commit) inside `Database.CreateExecutionStrategy()`; the README says so.
 - **Without one,** they run the context's `SaveChanges` through `Database.CreateExecutionStrategy()`. EF Core already wraps a save in a transaction. The old code saved with changes accepted before its own commit, so a transient failure at commit was retried with nothing left to save.
 - **Exceptions:** `DbUpdateException` and `DbUpdateConcurrencyException` propagate as they are. Wrapping them in `InvalidOperationException` hid concurrency conflicts from applications. The interface docs list the real exceptions.
 

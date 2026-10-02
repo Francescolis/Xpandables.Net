@@ -134,46 +134,20 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	}
 
 	/// <inheritdoc />
-	public virtual async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+	public virtual Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
 	{
 		ThrowIfDisposed();
 
-		IExecutionStrategy strategy = _context.Database.CreateExecutionStrategy();
-
-		return await strategy.ExecuteAsync(async () =>
-		{
-			// Use a transaction if one is not already present
-			if (_context.Database.CurrentTransaction == null)
-			{
-				using IDbContextTransaction transaction = await _context.Database
-					.BeginTransactionAsync(cancellationToken)
-					.ConfigureAwait(false);
-
-				try
-				{
-					int result = await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-					await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-					return result;
-				}
-				catch (DbUpdateException exception)
-				{
-					await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-					throw new InvalidOperationException("Failed to save changes to the database.", exception);
-				}
-			}
-			else
-			{
-				try
-				{
-					return await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-				}
-				catch (DbUpdateException exception)
-				{
-					// An ambient transaction is present, let it handle the rollback
-					throw new InvalidOperationException("Failed to save changes to the database.", exception);
-				}
-			}
-		}).ConfigureAwait(false);
+		// Inside the caller's transaction the save joins it, and retrying is the caller's: with a retrying strategy, EF Core
+		// requires the whole transaction to run inside Database.CreateExecutionStrategy(). Otherwise the strategy runs the
+		// save alone: EF Core already wraps it in a transaction, and its changes are accepted only once it succeeded, so a
+		// retried attempt saves them again (the unit of work's own transaction accepted them before its commit).
+		return _context.Database.CurrentTransaction is not null
+			? _context.SaveChangesAsync(cancellationToken)
+			: _context.Database.CreateExecutionStrategy().ExecuteAsync(
+				_context,
+				static (context, token) => context.SaveChangesAsync(token),
+				cancellationToken);
 	}
 
 	/// <inheritdoc />
@@ -181,39 +155,9 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	{
 		ThrowIfDisposed();
 
-		IExecutionStrategy strategy = _context.Database.CreateExecutionStrategy();
-
-		return strategy.Execute(() =>
-		{
-			// Use a transaction if one is not already present
-			if (_context.Database.CurrentTransaction == null)
-			{
-				using IDbContextTransaction transaction = _context.Database.BeginTransaction();
-				try
-				{
-					int result = _context.SaveChanges();
-					transaction.Commit();
-					return result;
-				}
-				catch (DbUpdateException exception)
-				{
-					transaction.Rollback();
-					throw new InvalidOperationException("Failed to save changes to the database.", exception);
-				}
-			}
-			else
-			{
-				try
-				{
-					return _context.SaveChanges();
-				}
-				catch (DbUpdateException exception)
-				{
-					// An ambient transaction is present, let it handle the rollback
-					throw new InvalidOperationException("Failed to save changes to the database.", exception);
-				}
-			}
-		});
+		return _context.Database.CurrentTransaction is not null
+			? _context.SaveChanges()
+			: _context.Database.CreateExecutionStrategy().Execute(_context, static context => context.SaveChanges());
 	}
 
 	/// <inheritdoc/>

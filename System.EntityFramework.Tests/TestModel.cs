@@ -64,17 +64,20 @@ public sealed class RetryingStrategy(ExecutionStrategyDependencies dependencies)
 	protected override bool ShouldRetryOn(Exception exception) => exception is TransientTestException;
 }
 
-/// <summary>Fails the first commit, as a transient fault at commit would.</summary>
+/// <summary>Fails the next commit once armed, as a transient fault at commit would (armed after the schema is created,
+/// whose own commits the retrying strategy would otherwise absorb).</summary>
 public sealed class FailFirstCommit : DbTransactionInterceptor
 {
-	private int _commits;
+	private int _armed;
+
+	public void Arm() => _armed = 1;
 
 	public override InterceptionResult TransactionCommitting(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result) =>
-		Interlocked.Increment(ref _commits) == 1 ? throw new TransientTestException() : result;
+		Interlocked.Exchange(ref _armed, 0) == 1 ? throw new TransientTestException() : result;
 
 	public override ValueTask<InterceptionResult> TransactionCommittingAsync(
 		DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) =>
-		Interlocked.Increment(ref _commits) == 1 ? throw new TransientTestException() : ValueTask.FromResult(result);
+		Interlocked.Exchange(ref _armed, 0) == 1 ? throw new TransientTestException() : ValueTask.FromResult(result);
 }
 
 /// <summary>An in-memory SQLite database per test (one open connection keeps it alive).</summary>

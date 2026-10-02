@@ -18,6 +18,7 @@ using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Microsoft.EntityFramework;
@@ -90,16 +91,20 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// </summary>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of state entries written to the database.</returns>
-	/// <exception cref="InvalidOperationException">All exceptions 
-	/// related to the operation.</exception>
+	/// <remarks>Outside a transaction the save runs through the context's execution strategy (EF Core wraps it in its
+	/// own transaction); inside one, it runs as is. EF Core's exceptions are not wrapped.</remarks>
+	/// <exception cref="DbUpdateConcurrencyException">A concurrency token did not match.</exception>
+	/// <exception cref="DbUpdateException">The database rejected the changes.</exception>
 	Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Saves all changes made in the current context to the underlying data store.
 	/// </summary>
-	/// <remarks>This method commits any tracked changes, such as additions, updates, or deletions, to the
-	/// data store. If no changes are detected, the method performs no operation and returns 0.</remarks>
 	/// <returns>The number of state entries written to the data store. Returns 0 if no changes were made.</returns>
+	/// <remarks>Outside a transaction the save runs through the context's execution strategy (EF Core wraps it in its
+	/// own transaction); inside one, it runs as is. EF Core's exceptions are not wrapped.</remarks>
+	/// <exception cref="DbUpdateConcurrencyException">A concurrency token did not match.</exception>
+	/// <exception cref="DbUpdateException">The database rejected the changes.</exception>
 	int SaveChanges();
 }
 
