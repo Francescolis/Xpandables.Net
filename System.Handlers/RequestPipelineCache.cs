@@ -60,10 +60,7 @@ internal static class RequestPipelineCache<TRequest>
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 
-			for (int i = 0; i < pre.Length; i++)
-			{
-				await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
-			}
+			await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
 
 			// Building the chain captures the handler, request and token in a closure per link.
 			// With no behaviors there is no chain, and the call goes straight to the handler —
@@ -145,10 +142,7 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
 			}
 
-			for (int i = 0; i < pre.Length; i++)
-			{
-				await pre[i].HandleAsync(request, ct).ConfigureAwait(false);
-			}
+			await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
 
 			// Building the chain captures the handler, request and token in a closure per link.
 			// With no behaviors there is no chain, and the call goes straight to the handler —

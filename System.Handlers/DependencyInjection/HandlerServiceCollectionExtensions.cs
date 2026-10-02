@@ -155,13 +155,14 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TBehavior">The pipeline behavior implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXPipelineBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IRequest
 		where TBehavior : class, IPipelineBehavior<TRequest>
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddScoped<IPipelineBehavior<TRequest>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest>, TBehavior>());
 		return services;
 	}
 
@@ -173,13 +174,14 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TBehavior">The pipeline behavior implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXPipelineBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IRequest<TResponse>
 		where TBehavior : class, IPipelineBehavior<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		services.AddScoped<IPipelineBehavior<TRequest, TResponse>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelineBehavior<TRequest, TResponse>, TBehavior>());
 		return services;
 	}
 
@@ -190,12 +192,13 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TBehavior">The pipeline pre-behavior implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXPipelinePreBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IRequestBase
 		where TBehavior : class, IPipelinePreBehavior<TRequest>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IPipelinePreBehavior<TRequest>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelinePreBehavior<TRequest>, TBehavior>());
 		return services;
 	}
 
@@ -206,12 +209,13 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TBehavior">The pipeline post behavior implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXPipelinePostBehavior<TRequest, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IRequest
 		where TBehavior : class, IPipelinePostBehavior<TRequest>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IPipelinePostBehavior<TRequest>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelinePostBehavior<TRequest>, TBehavior>());
 		return services;
 	}
 
@@ -223,12 +227,13 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TBehavior">The pipeline post behavior implementation type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXPipelinePostBehavior<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TBehavior>(this IServiceCollection services)
 		where TRequest : class, IRequest<TResponse>
 		where TBehavior : class, IPipelinePostBehavior<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IPipelinePostBehavior<TRequest, TResponse>, TBehavior>());
 		return services;
 	}
 
@@ -426,6 +431,10 @@ public static class HandlerServiceCollectionExtensions
 	/// <typeparam name="TExceptionHandler">The exception handler type.</typeparam>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
+	/// <remarks>Registering the same behavior again adds nothing: it runs once per request.</remarks>
 	public static IServiceCollection AddXStreamPagedRequestHandlerException<TRequest, TResponse, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TExceptionHandler>(this IServiceCollection services)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 		where TExceptionHandler : class, IRequestHandlerException<TRequest, TResponse>
@@ -476,7 +485,7 @@ public static class HandlerServiceCollectionExtensions
 		where TBehavior : class, IStreamPipelineBehavior<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IStreamPipelineBehavior<TRequest, TResponse>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPipelineBehavior<TRequest, TResponse>, TBehavior>());
 		return services;
 	}
 
@@ -488,7 +497,7 @@ public static class HandlerServiceCollectionExtensions
 		where TBehavior : class, IStreamPagedPipelineBehavior<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPagedPipelineBehavior<TRequest, TResponse>, TBehavior>());
 		return services;
 	}
 
@@ -500,7 +509,7 @@ public static class HandlerServiceCollectionExtensions
 		where TBehavior : class, IStreamPipelinePostBehavior<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IStreamPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPipelinePostBehavior<TRequest, TResponse>, TBehavior>());
 		return services;
 	}
 
@@ -512,7 +521,7 @@ public static class HandlerServiceCollectionExtensions
 		where TBehavior : class, IStreamPagedPipelinePostBehavior<TRequest, TResponse>
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.AddScoped<IStreamPagedPipelinePostBehavior<TRequest, TResponse>, TBehavior>();
+		services.TryAddEnumerable(ServiceDescriptor.Scoped<IStreamPagedPipelinePostBehavior<TRequest, TResponse>, TBehavior>());
 		return services;
 	}
 }

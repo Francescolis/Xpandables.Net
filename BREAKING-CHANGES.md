@@ -630,6 +630,17 @@ factory.
 
 **Migration.** Read `TotalCount`. To report pages, pass a pagination factory. See [MIGRATION.md](./MIGRATION.md).
 
+### Pipeline behaviors are registered once
+
+| Before | After |
+|---|---|
+| `AddXPipelineBehavior<…>()` (and the pre-, post-, stream and paged forms) added a descriptor on every call: a second call of the generated `AddX{Assembly}Handlers` ran each behavior twice per request | `TryAddEnumerable`: the same behavior type for the same service is registered once; different behaviors of one request are all kept |
+
+**Why.** Handlers, resolvers and the built-in behaviors were already idempotent; user behaviors were the exception,
+and a behavior that logs, audits or charges must not run twice because registration ran twice.
+
+**Migration.** None, unless a behavior was meant to run twice: register two distinct types.
+
 ### Asynchronous methods of Xpandables.Net validate their arguments at the call
 
 | Before | After |

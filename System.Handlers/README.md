@@ -154,7 +154,8 @@ public sealed class OrderPolicyEvaluator : IPipelinePolicyEvaluator
 
 For streams and paged streams, authentication and roles are checked when the pipeline is composed — when the stream
 is created, or on the first `MoveNextAsync` (or `GetPaginationAsync`) when the request has pre-behaviors; a policy is
-evaluated on the first `MoveNextAsync` (or `GetPaginationAsync`), before the handler's sequence is requested.
+evaluated on the first `MoveNextAsync` (or `GetPaginationAsync`), before the handler's sequence is requested. For a
+paged stream, a passed check is kept, while a denied or cancelled one is evaluated again on the next use.
 
 ### Caching
 

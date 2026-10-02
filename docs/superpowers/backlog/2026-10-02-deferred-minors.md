@@ -28,7 +28,7 @@ each on its own branch with TDD and one final review.
 | 1 | System.AsyncPaged: AP1b–d, AP2, AP6a/b, AP8, AP10–AP15, AP18, AP21, AP23; X1 for every csproj | Done on `review/deferred-minors-asyncpaged` |
 | 2 | System.Generators: AP9, AP16, AP19, AP20, N10–N15, NR5, H1, H2, H5, HR2, HR4, E1-3, E1-6, E1-8 | Done on `review/deferred-minors-generators` |
 | 3 | System.Net: N1–N7b, N9b/c, N16b, N17, N18, N20, NR1–NR4, NR6a | Done on `review/deferred-minors-net` |
-| 4 | System.Handlers: H6, H7, HR1, HR3 | Open |
+| 4 | System.Handlers: H6, H7, HR1, HR3 | Done on `review/deferred-minors-handlers` |
 | 5 | System.Events: E1-2, E1-4, E1-5, E2b-4 | Open |
 
 Batch 1 notes:

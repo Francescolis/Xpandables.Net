@@ -161,6 +161,15 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.Handlers — deferred minors
+
+- **Changed** `AddXPipelineBehavior`, `AddXPipelinePreBehavior`, `AddXPipelinePostBehavior` and their stream and
+  paged forms register with `TryAddEnumerable`: a second registration of the same behavior, or a second call of the
+  generated `AddX{Assembly}Handlers`, adds nothing (the behavior ran twice per request). See
+  [BREAKING-CHANGES.md](./BREAKING-CHANGES.md).
+- **Changed** the request pipelines run their pre-behaviors through the same helper as the stream pipelines.
+- **Fixed** the docs of the paged authorization check: a denied or cancelled check is evaluated again on the next use.
+
 ### Xpandables.Net — deferred minors
 
 - **Changed** `OptionalJsonConverters.Register<T>()` is visible in IntelliSense: it is the documented fix for an
@@ -460,7 +469,7 @@
 
 ### Xpandables.Handlers — generators re-review
 
-- **Changed** Xpandables.Handlers depends on Xpandables.Generators: the generated `AddX{Assembly}Handlers(HandlerBehaviors)` comes with the package.
+- **Changed** Xpandables.Handlers depends on Xpandables.Generators directly (it already came through Xpandables.Net): the generated `AddX{Assembly}Handlers(HandlerBehaviors)` comes with the package.
 - **Removed** `AddXRequestHandlers(assemblies)`, `AddXPipelineBehaviors(assemblies)` and the parameterless `AddXExceptionBehavior()`, `AddXAuthorizationBehavior()`, `AddXCachingBehavior()`; no member requires unreferenced or dynamic code.
 - **Changed** deferred paged results (pre-behaviors, paged policy check) are built by `AsyncPagedEnumerable.Create`; a failed composition runs again on the next use, and cancelling the first use cancels the pre-behaviors or the policy check.
 - **Changed** (Xpandables.Generators) `HandlerSourceGenerator` generates nothing in the assembly that declares the handler contracts.

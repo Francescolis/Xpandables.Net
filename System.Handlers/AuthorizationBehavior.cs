@@ -345,7 +345,8 @@ public sealed class StreamAuthorizationBehavior<TRequest, TResponse> : IStreamPi
 /// <remarks>
 /// Authentication and roles are checked at the call. A policy is evaluated asynchronously on the first
 /// <c>MoveNextAsync</c> or <c>GetPaginationAsync</c> of the returned sequence, and the handler's sequence is only
-/// requested once it passed.
+/// requested once it passed. A passed check is kept; a denied or cancelled one is not: the next use evaluates the
+/// policy again.
 /// </remarks>
 /// <typeparam name="TRequest">The type of the request. Must implement <see cref="IAuthorizedRequest"/>.</typeparam>
 /// <typeparam name="TResponse">The type of items produced by the paged stream.</typeparam>
