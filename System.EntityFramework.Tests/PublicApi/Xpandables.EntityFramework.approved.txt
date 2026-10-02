@@ -8,7 +8,9 @@
         [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("The context requires dynamic code generation.")]
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("The context may be trimmed.")]
         protected DataContext(Microsoft.EntityFrameworkCore.DbContextOptions options) { }
-        public override void Dispose() { }
+        protected override void ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder configurationBuilder) { }
+        public override int SaveChanges(bool acceptAllChangesOnSuccess) { }
+        public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default) { }
     }
     public abstract class EntityRepository : Microsoft.EntityFramework.IDataContextReceiver<Microsoft.EntityFramework.DataContext>, Microsoft.EntityFramework.IEntityRepository
     {
@@ -89,6 +91,10 @@
         where out TKey :  notnull, System.IComparable
     {
         TKey KeyId { get; }
+    }
+    public static class SoftDeleteQueryFilter
+    {
+        public const string Name = "Xpandables.SoftDelete";
     }
 }
 namespace Microsoft.Extensions.DependencyInjection

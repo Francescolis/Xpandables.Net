@@ -26,10 +26,11 @@ namespace Microsoft.EntityFramework;
 /// Represents a custom database context that extends <see cref="DbContext"/> to manage entity tracking and state
 /// changes.
 /// </summary>
-/// <remarks>The <see cref="DataContext"/> class provides functionality to initialize a database context with
-/// default or specified options. It includes event handling for entity tracking and state changes, ensuring that
-/// entities are correctly managed when added or modified. This class is suitable for scenarios where custom behavior is
-/// needed during entity lifecycle events.</remarks>
+/// <remarks>When saving, an added <see cref="IEntity"/> gets <see cref="IEntity.CreatedOn"/>, a modified one
+/// <see cref="IEntity.UpdatedOn"/>, and a removed one whose type maps <see cref="IEntity.DeletedOn"/> is soft-deleted:
+/// only its <see cref="IEntity.DeletedOn"/> is written, its dependents are untouched (the cascade timing is
+/// <see cref="CascadeTiming.OnSaveChanges"/>), and the <see cref="SoftDeleteQueryFilter"/> hides it from queries.
+/// Use <c>ExecuteDelete()</c> to delete rows.</remarks>
 public class DataContext : DbContext
 {
 	/// <summary>
@@ -57,42 +58,63 @@ public class DataContext : DbContext
 	[RequiresUnreferencedCode("The context may be trimmed.")]
 	protected DataContext(DbContextOptions options) : base(options)
 	{
-		ChangeTracker.Tracked += OnEntityTracked;
-		ChangeTracker.StateChanged += OnEntityStateChanged;
+		// Soft delete turns a Deleted entry back into an update when saving: a cascade applied as soon as Remove() is
+		// called (EF Core's default) would already have nulled the foreign keys of the dependents of an entity that stays.
+		ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges;
 	}
 
-	private static void OnEntityTracked(object? s, EntityTrackedEventArgs e)
+	/// <inheritdoc />
+	/// <remarks>Stamps the <see cref="IEntity"/> entries first (see <see cref="DataContext"/>).</remarks>
+	public override int SaveChanges(bool acceptAllChangesOnSuccess)
 	{
-		if (e is { FromQuery: false, Entry: { State: EntityState.Added, Entity: IEntity addedEntity } })
-		{
-			addedEntity.CreatedOn = DateTime.UtcNow;
-		}
+		StampEntities();
+		return base.SaveChanges(acceptAllChangesOnSuccess);
 	}
 
-	private static void OnEntityStateChanged(object? s, EntityStateChangedEventArgs e)
+	/// <inheritdoc />
+	/// <remarks>Stamps the <see cref="IEntity"/> entries first (see <see cref="DataContext"/>).</remarks>
+	public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
 	{
-		if (e is { NewState: EntityState.Modified, Entry.Entity: IEntity entity })
-		{
-			entity.UpdatedOn = DateTime.UtcNow;
-		}
-
-		if (e is { NewState: EntityState.Deleted, Entry.Entity: IEntity deletedEntity })
-		{
-			deletedEntity.DeletedOn = DateTime.UtcNow;
-		}
+		StampEntities();
+		return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
 	}
 
-	/// <summary>
-	/// Releases the resources used by the current instance of <see cref="DataContext"/>
-	/// and unsubscribes from the tracked and state changed events to prevent memory leaks.
-	/// </summary>
-	public override void Dispose()
+	/// <inheritdoc />
+	/// <remarks>Adds the soft-delete query filter (<see cref="SoftDeleteQueryFilter"/>). An override must call this
+	/// method.</remarks>
+	protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
 	{
-		ChangeTracker.Tracked -= OnEntityTracked;
-		ChangeTracker.StateChanged -= OnEntityStateChanged;
+		ArgumentNullException.ThrowIfNull(configurationBuilder);
 
-		base.Dispose();
+		configurationBuilder.Conventions.Add(static _ => new SoftDeleteQueryFilterConvention());
+		base.ConfigureConventions(configurationBuilder);
+	}
 
-		GC.SuppressFinalize(this);
+	// ponytail: Entries() detects changes, then EF Core's save detects again; disabling detection around the base call
+	// would break SavingChanges handlers that modify entities.
+	private void StampEntities()
+	{
+		DateTime now = DateTime.UtcNow;
+
+		foreach (EntityEntry<IEntity> entry in ChangeTracker.Entries<IEntity>())
+		{
+			switch (entry.State)
+			{
+				case EntityState.Added:
+					entry.Entity.CreatedOn = now;
+					break;
+				case EntityState.Modified:
+					entry.Entity.UpdatedOn = now;
+					entry.DetectChanges();
+					break;
+				case EntityState.Deleted when entry.Metadata.FindProperty(nameof(IEntity.DeletedOn)) is not null:
+					// Only DeletedOn is written: the other columns of a stub removed without being loaded are kept, and a
+					// concurrency token is still checked against its original value.
+					entry.State = EntityState.Unchanged;
+					entry.Entity.DeletedOn = now;
+					entry.Property(nameof(IEntity.DeletedOn)).IsModified = true;
+					break;
+			}
+		}
 	}
 }
