@@ -46,7 +46,7 @@ public sealed class RestResponseFactory : IRestResponseFactory
 		// Resolved from the caller's services: a composer registered as scoped or transient is never shared. The first
 		// one that can compose the response does.
 		IRestResponseComposer? composer = null;
-		foreach (IRestResponseComposer candidate in services.GetServices<IRestResponseComposer>())
+		foreach (IRestResponseComposer candidate in RestOrdering.Resolve<IRestResponseComposer>(services))
 		{
 			if (candidate.CanCompose(context))
 			{
@@ -91,8 +91,8 @@ public sealed class RestResponseFactory : IRestResponseFactory
 		RestResponse currentResponse = response;
 		// Interceptors are registered as transient and may hold per-caller state: resolved for this
 		// response from the caller's services, never captured once in this singleton.
-		IRestResponseInterceptor[] interceptors = RestOrdering.Sort(
-			services.GetServices<IRestResponseInterceptor>(), static interceptor => interceptor.Order);
+		IRestResponseInterceptor[] interceptors = RestOrdering.ResolveSorted<IRestResponseInterceptor>(
+			services, static interceptor => interceptor.Order);
 
 		foreach (IRestResponseInterceptor interceptor in interceptors)
 		{

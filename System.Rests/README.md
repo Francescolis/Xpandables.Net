@@ -214,10 +214,12 @@ checked before anything is composed:
   `Header`, `IRestCookie` → `Cookie`, `IRestBasicAuthentication` → `BasicAuth`, a body interface → `Body` with a
   `BodyFormat` it serves);
 - `Path`, `Header`, `Cookie` and `BasicAuth` need their interface. `Query` and `Body` are the defaults of the attributes,
-  so a request without parameters or without a body may carry them.
+  so a request without parameters or without a body may carry them;
+- a request implements at most one body interface (`IRestString`, `IRestPatch`, `IRestByteArray`, `IRestMultipart`,
+  `IRestStream`, `IRestFormUrlEncoded`): a request has one body.
 
-A disagreement throws `RestConfigurationException` rather than sending a request with its `{placeholders}` in the URL or
-without its body. Requests built with `RestRequestBuilder` compute their location and are not checked.
+A disagreement throws `RestConfigurationException` rather than sending a request with its `{placeholders}` in the URL,
+without its body, or with one body in place of another. Requests built with `RestRequestBuilder` compute their location and are not checked.
 
 ---
 
@@ -312,14 +314,13 @@ its connection. `IRestClient.HttpClient` exposes the underlying client, owned by
 | A `2xx` whose body is not the declared result (`IRestRequestResult<T>`) | Failure, `502 Bad Gateway`, with the `JsonException` |
 | The server answered with an error status | Failure with that status; the body becomes the failure result (problem details are read) and the `HttpRequestException` message carries at most `MaxLoggedBodyLength` characters of it |
 | A request interceptor set `IsAborted` | Failure, `499`, with an `OperationCanceledException`; nothing is sent |
-| The client timeout (`RestClientOptions.Timeout`) elapsed | Failure, `408 Request Timeout`, with a `TimeoutException` |
-| The `HttpClient.Timeout` (100 s by default) elapsed first | Failure, `504 Gateway Timeout`, with the `TaskCanceledException` |
+| The client timeout (`RestClientOptions.Timeout`) or the `HttpClient.Timeout` (100 s by default), whichever elapsed first | Failure, `408 Request Timeout`, with a `TimeoutException` naming that timeout |
 | The server could not be reached (DNS, connection, TLS, proxy) | Failure, `503 Service Unavailable`, with the `HttpRequestException` |
 | The exchange failed after the server was reached | Failure, `502 Bad Gateway`, with the `HttpRequestException` |
 | A per-attempt timeout of the resilience pipeline / an open circuit | Failure, `504` / `503` |
 | Any other exception during the exchange | Failure carrying the exception, with the status it maps to |
 | The caller's token was cancelled | Throws `OperationCanceledException` |
-| A misconfiguration (no JSON metadata, a `Location` that disagrees with the request, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
+| A misconfiguration (no JSON metadata or JSON serializer context, a composer or interceptor the container cannot build, a `Location` that disagrees with the request, several body interfaces, an invalid path, `Accept` or content type, no composer for its values, no response composer for the response, no `IRestAttributeBuilder`, no stream deserializer) | Throws `RestConfigurationException` |
 
 A failure raised by the client because the exchange did not complete (an abort, a timeout, a transport or pipeline
 exception) carries the exception that caused it (`Result.Exception`) and no headers; a failure returned by the server
@@ -477,21 +478,19 @@ is sent otherwise.
 - **A header carried by the request**: implement `IRestBasicAuthentication` with `Location.BasicAuth`, or use
   `RequiresAuthentication(...)` on the builder. The header is sent as given, whatever its scheme.
 - **A secured request** (`IsSecured = true`, the default of `[RestPost]`, `[RestPut]`, `[RestDelete]` and `[RestPatch]`):
-  the message is flagged in its `Options`, and when no `Authorization` header has been set (by the request or an
-  interceptor) one is added with the attribute's `Scheme` and no parameter. A `RestAuthorizationHandler` fills it in:
+  when it carries no credentials yet (no `Authorization` header, or one without a parameter), the message is flagged in
+  its `Options` and given an `Authorization` header with the attribute's `Scheme` and no parameter. A
+  `RestAuthorizationHandler` fills it in. A request whose credentials are already set (by the request or an
+  interceptor) is sent as it is:
 
 ```csharp
 public sealed class BearerTokenHandler(ITokenProvider tokens) : RestAuthorizationHandler
 {
-    // Called for every secured request, including one that carries its own Authorization header.
+    // Called for every secured request that carries no credentials yet.
     protected override async Task ApplySecurityAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        // Fill in only the bare scheme the factory added; keep a header the request set itself.
-        if (request.Headers.Authorization is { Scheme: "Bearer", Parameter: null })
-        {
-            string token = await tokens.GetTokenAsync(cancellationToken);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+        string token = await tokens.GetTokenAsync(cancellationToken);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
 }
 
@@ -502,11 +501,11 @@ builder.Services
 ```
 
 `RestAuthorizationHandler` is an `HttpClientHandler`, used as the primary handler. It is created and pooled by
-`IHttpClientFactory`, outside the caller's scope. `ApplySecurityAsync` is called for every secured request — whether or
-not it already carries an `Authorization` header (an `IRestBasicAuthentication` request under `[RestPost]`, a builder
-request with `RequiresAuthentication(...)`) — and again for each retry attempt, so check the header before replacing
-it. Without a handler, a secured request is sent with the bare scheme (`Authorization: Bearer`); set
-`IsSecured = false` on endpoints that need no authorization.
+`IHttpClientFactory`, outside the caller's scope. `ApplySecurityAsync` is called for every secured request without
+credentials, and again for each retry attempt; a request that carries its own (an `IRestBasicAuthentication` request
+under `[RestPost]`, a builder request with `RequiresAuthentication(...)`) is not passed to it. Without a handler, a
+secured request without credentials is sent with the bare scheme (`Authorization: Bearer`); set `IsSecured = false` on
+endpoints that need no authorization.
 
 ---
 
@@ -562,10 +561,9 @@ Patch.Test(path, value)     // {"op": "test", "path": "...", "value": ...}
 ```
 
 The operation names are also available as constants (`RestSettings.Operation.Add`, …), and `PatchOperation` can be
-created directly. Pass a string value typed as `object` (or by name): `new PatchOperation("replace", "/name", "Jane")`
-selects the `(op, from, path)` constructor and sets `From = "/name"`, `Path = "Jane"`;
-`new PatchOperation("replace", "/name", value: "Jane")` is the replace. `PatchOperationJsonContext` holds the JSON
-metadata of `PatchOperation` and `Collection<PatchOperation>`.
+created directly from the operation and the path, with `From` and `Value` set by an initializer:
+`new PatchOperation("replace", "/name") { Value = "Jane" }`, `new PatchOperation("move", "/b") { From = "/a" }`.
+`PatchOperationJsonContext` holds the JSON metadata of `PatchOperation` and `Collection<PatchOperation>`.
 
 ---
 
@@ -646,7 +644,7 @@ per-attempt timeout.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
-| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); the `HttpClient.Timeout` (100 s by default) still applies |
+| `Timeout` | 30 s | Total budget of a send, every retry included (enforced by `RestClient`); the `HttpClient.Timeout` (100 s by default) still applies, with the same `408` |
 | `PerAttemptTimeout` | `null` | Timeout of one attempt; must be shorter than `Timeout` for retries to be reachable |
 | `AttemptTimeout` | (computed) | `PerAttemptTimeout` when set to a positive value; otherwise `Timeout` divided by the attempts (`MaxRetryAttempts + 1` when `Retry` is set, else 1), never below 1 s |
 | `Retry` | `null` | Retry policy; `null` disables it |
@@ -683,7 +681,7 @@ applies to the computed back-off only.
 | `SamplingDuration` | 30 s | Window over which the ratio is computed |
 | `MinimumThroughput` | 10 | Requests needed in the window before the circuit can open |
 
-An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, and the overall `Timeout` as a `408`.
+An open circuit surfaces as a `503` failure, a per-attempt timeout as a `504`, and the overall `Timeout` (or the `HttpClient.Timeout`) as a `408`.
 
 ---
 
@@ -748,8 +746,9 @@ builder.Services
   `AddXRestRequestFactory<MyFactory>()` wins whatever the order of the calls.
 - The composers are not registered by `AddXRestClient*`: call `AddXRestRequestComposers()` and
   `AddXRestResponseComposers()`. The JSON composers need an `IJsonSerializerContext` (`AddXJsonSerializerContext()`):
-  without it the composers cannot be resolved, and `SendAsync` returns a `500` failure carrying the container's
-  `InvalidOperationException` (a host that validates its container on build fails at startup instead).
+  without it the composers cannot be resolved, and `SendAsync` throws `RestConfigurationException` (wrapping the
+  container's `InvalidOperationException`) before anything is sent; a host that validates its container on build fails
+  at startup instead.
 - A custom client derives from `RestClient` or implements `IRestClient`. `RestClient` takes the factories, the
   `HttpClient`, the attribute provider, the caller's `IServiceProvider`, and optionally `IOptions<RestClientOptions>`
   and a logger.

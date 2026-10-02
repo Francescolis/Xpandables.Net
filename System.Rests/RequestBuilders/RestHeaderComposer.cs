@@ -68,6 +68,7 @@ public sealed class RestHeaderComposer : IRestRequestComposer
                 _ = headerValue.Append(entry.Key).Append(',').Append(entry.Values.ToString());
             }
 
+            _ = context.Message.Headers.Remove(modelName);
             _ = context.Message.Headers.TryAddWithoutValidation(modelName, headerValue.ToString());
         }
         else

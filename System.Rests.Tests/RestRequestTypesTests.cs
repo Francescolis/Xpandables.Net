@@ -244,6 +244,6 @@ internal sealed class TestPatchRequest : IRestPatch
 {
     public Collection<IPatchOperation> PatchOperations { get; } =
     [
-        new PatchOperation("add", "/a", "value")
+        new PatchOperation("add", "/a") { Value = "value" }
     ];
 }

@@ -16,10 +16,31 @@ public sealed class PatchOperationTests
         Assert.Null(op.Value);
     }
 
+    [Fact] // three string arguments once bound to (op, from, path) and built an operation without its value
+    public void PatchOperation_HasOneConstructor_TheOperationAndThePath()
+    {
+        Reflection.ConstructorInfo constructor = Assert.Single(typeof(PatchOperation).GetConstructors());
+        Assert.Equal(["op", "path"], constructor.GetParameters().Select(parameter => parameter.Name));
+    }
+
+    [Fact]
+    public void Patch_Replace_WithAStringValue_SetsTheValue()
+    {
+        var op = Assert.IsType<PatchOperation>(RestSettings.Patch.Replace("/name", "Jane"));
+        Assert.Equal(("replace", "/name", null, (object?)"Jane"), (op.Op, op.Path, op.From, op.Value));
+    }
+
+    [Fact]
+    public void Patch_Move_SetsTheSource()
+    {
+        var op = Assert.IsType<PatchOperation>(RestSettings.Patch.Move("/source", "/dest"));
+        Assert.Equal(("move", "/dest", "/source", (object?)null), (op.Op, op.Path, op.From, op.Value));
+    }
+
     [Fact]
     public void Constructor_WithOpPathAndValue_SetsProperties()
     {
-        var op = new PatchOperation("replace", "/a/b/c", (object)42);
+        var op = new PatchOperation("replace", "/a/b/c") { Value = 42 };
         Assert.Equal("replace", op.Op);
         Assert.Equal("/a/b/c", op.Path);
         Assert.Equal(42, op.Value);
@@ -29,7 +50,7 @@ public sealed class PatchOperationTests
     [Fact]
     public void Constructor_WithOpFromAndPath_SetsProperties()
     {
-        var op = new PatchOperation("move", "/source", "/dest");
+        var op = new PatchOperation("move", "/dest") { From = "/source" };
         Assert.Equal("move", op.Op);
         Assert.Equal("/source", op.From);
         Assert.Equal("/dest", op.Path);
@@ -39,7 +60,7 @@ public sealed class PatchOperationTests
     [Fact]
     public void Constructor_WithAllParams_SetsProperties()
     {
-        var op = new PatchOperation("copy", "/source", "/dest", "value");
+        var op = new PatchOperation("copy", "/dest") { From = "/source", Value = "value" };
         Assert.Equal("copy", op.Op);
         Assert.Equal("/source", op.From);
         Assert.Equal("/dest", op.Path);
@@ -49,8 +70,8 @@ public sealed class PatchOperationTests
     [Fact]
     public void Record_Equality_SameValues_AreEqual()
     {
-        var op1 = new PatchOperation("add", "/a", (object)"value");
-        var op2 = new PatchOperation("add", "/a", (object)"value");
+        var op1 = new PatchOperation("add", "/a") { Value = "value" };
+        var op2 = new PatchOperation("add", "/a") { Value = "value" };
         Assert.Equal(op1, op2);
         Assert.Equal(op1.GetHashCode(), op2.GetHashCode());
     }
@@ -58,15 +79,15 @@ public sealed class PatchOperationTests
     [Fact]
     public void Record_Equality_DifferentValues_AreNotEqual()
     {
-        var op1 = new PatchOperation("add", "/a", (object)"value1");
-        var op2 = new PatchOperation("add", "/a", (object)"value2");
+        var op1 = new PatchOperation("add", "/a") { Value = "value1" };
+        var op2 = new PatchOperation("add", "/a") { Value = "value2" };
         Assert.NotEqual(op1, op2);
     }
 
     [Fact]
     public void Record_WithExpression_CreatesModifiedCopy()
     {
-        var op1 = new PatchOperation("add", "/a", (object)"value");
+        var op1 = new PatchOperation("add", "/a") { Value = "value" };
 		PatchOperation op2 = op1 with { Op = "replace" };
         Assert.Equal("replace", op2.Op);
         Assert.Equal("/a", op2.Path);
@@ -76,7 +97,7 @@ public sealed class PatchOperationTests
     [Fact]
     public void JsonSerialization_SerializesOp()
     {
-        var op = new PatchOperation("add", "/a/b", (object)"test");
+        var op = new PatchOperation("add", "/a/b") { Value = "test" };
         string json = JsonSerializer.Serialize(op, PatchOperationJsonContext.Default.PatchOperation);
         Assert.Contains("\"op\":\"add\"", json);
     }
@@ -92,7 +113,7 @@ public sealed class PatchOperationTests
     [Fact]
     public void JsonSerialization_OmitFrom_WhenNull()
     {
-        var op = new PatchOperation("add", "/a", (object)"v");
+        var op = new PatchOperation("add", "/a") { Value = "v" };
         string json = JsonSerializer.Serialize(op, PatchOperationJsonContext.Default.PatchOperation);
         Assert.DoesNotContain("\"from\"", json);
     }
@@ -100,7 +121,7 @@ public sealed class PatchOperationTests
     [Fact]
     public void JsonSerialization_IncludesFrom_WhenPresent()
     {
-        var op = new PatchOperation("move", "/source", "/dest");
+        var op = new PatchOperation("move", "/dest") { From = "/source" };
         string json = JsonSerializer.Serialize(op, PatchOperationJsonContext.Default.PatchOperation);
         Assert.Contains("\"from\":\"/source\"", json);
     }

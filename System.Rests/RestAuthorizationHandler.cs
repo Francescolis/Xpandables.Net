@@ -28,9 +28,10 @@ namespace System.Rests;
 /// extension methods like
 /// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)"/>.
 /// <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/> is called for every secured request
-/// (<see cref="RestAttribute.IsSecured"/>), including one that already carries an <c>Authorization</c> header (from
-/// <see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c> or an interceptor): check the header before
-/// replacing it. It is called again for each attempt a retry policy makes.
+/// (<see cref="RestAttribute.IsSecured"/>) that carries no credentials yet: its <c>Authorization</c> header holds only
+/// the attribute's <see cref="RestAttribute.Scheme"/>, for the handler to complete. A request whose credentials are
+/// already set (by <see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c> or an interceptor) is not
+/// passed to it. It is called again for each attempt a retry policy makes.
 /// </remarks>
 public abstract class RestAuthorizationHandler : HttpClientHandler
 {

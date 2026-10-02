@@ -73,11 +73,12 @@ public class RestAttribute : Attribute
 
     /// <summary>
     /// Gets the value indicating whether the request needs authorization.
-    /// The default value is <see langword="false" />. If <see langword="true" />,
-    /// the message is flagged as secured and, when no <c>Authorization</c> header has been set
-    /// (by the request or an interceptor), an <see cref="AuthenticationHeaderValue" />
-    /// with the <see cref="Scheme" /> value and no parameter is added; a derived implementation of
-    /// <see cref="RestAuthorizationHandler" /> is called for every secured request to fill it in.
+    /// The default value is <see langword="false" />. If <see langword="true" /> and the message
+    /// carries no credentials yet (no <c>Authorization</c> header, or one without a parameter),
+    /// the message is flagged as secured and given an <see cref="AuthenticationHeaderValue" />
+    /// with the <see cref="Scheme" /> value and no parameter; a derived implementation of
+    /// <see cref="RestAuthorizationHandler" /> is called for it to fill it in. Credentials set by the
+    /// request or an interceptor are sent as they are.
     /// You need to configure the <see cref="IRestClient" />
     /// registration with one of the extension methods like
     /// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)" />

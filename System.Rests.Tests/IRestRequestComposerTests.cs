@@ -575,7 +575,7 @@ internal sealed class TestPatchRequestType : IRestPatch
 {
     public Collection<IPatchOperation> PatchOperations { get; } =
     [
-        new PatchOperation("replace", "/name", "new-name")
+        new PatchOperation("replace", "/name") { Value = "new-name" }
     ];
 }
 

@@ -74,8 +74,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 			// Resolved from the caller's services: a composer registered as scoped or transient is never shared. Each one is
 			// asked just before it would run, so it sees what the earlier composers wrote.
-			IRestRequestComposer[] requestComposers = RestOrdering.Sort(
-				services.GetServices<IRestRequestComposer>(), static composer => composer.Order);
+			IRestRequestComposer[] requestComposers = RestOrdering.ResolveSorted<IRestRequestComposer>(
+				services, static composer => composer.Order);
 
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -140,7 +140,9 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 			context.Message.Content.Headers.ContentType = RequestBuilders.RestComposition.MediaType(context.Attribute.ContentType);
 		}
 
-		if (!context.Attribute.IsSecured)
+		// Explicit credentials (IRestBasicAuthentication, RequiresAuthentication, an interceptor) win: the request is
+		// flagged for RestAuthorizationHandler only when there is no Authorization header to keep.
+		if (!context.Attribute.IsSecured || context.Message.Headers.Authorization?.Parameter is { Length: > 0 })
 		{
 			return context.Message;
 		}
@@ -175,8 +177,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 	{
 		// Interceptors are registered as transient and may hold per-caller state: resolved for this
 		// request from the caller's services, never captured once in this singleton.
-		IRestRequestInterceptor[] interceptors = RestOrdering.Sort(
-			services.GetServices<IRestRequestInterceptor>(), static interceptor => interceptor.Order);
+		IRestRequestInterceptor[] interceptors = RestOrdering.ResolveSorted<IRestRequestInterceptor>(
+			services, static interceptor => interceptor.Order);
 
 		foreach (IRestRequestInterceptor interceptor in interceptors)
 		{

@@ -41,7 +41,7 @@ internal static class RestLocationValidation
 	/// <see cref="IRestHeader"/> → <see cref="Location.Header"/>, <see cref="IRestCookie"/> →
 	/// <see cref="Location.Cookie"/>, <see cref="IRestBasicAuthentication"/> → <see cref="Location.BasicAuth"/>, a
 	/// body interface → <see cref="Location.Body"/> with a <see cref="RestAttribute.BodyFormat"/> one of them
-	/// serves.</item>
+	/// serves, and at most one body interface.</item>
 	/// <item>A flag that is never a default — <see cref="Location.Path"/>, <see cref="Location.Header"/>,
 	/// <see cref="Location.Cookie"/>, <see cref="Location.BasicAuth"/> — needs its interface.
 	/// <see cref="Location.Query"/> and <see cref="Location.Body"/> are the defaults of the method attributes, so
@@ -70,12 +70,17 @@ internal static class RestLocationValidation
 		RequireInterface(request is IRestCookie, location, Location.Cookie, nameof(IRestCookie), request);
 		RequireInterface(request is IRestBasicAuthentication, location, Location.BasicAuth, nameof(IRestBasicAuthentication), request);
 
-		bool hasBodyInterface = request is IRestString or IRestPatch or IRestByteArray or IRestMultipart
-			or IRestStream or IRestFormUrlEncoded;
-
-		if (!hasBodyInterface)
+		string[] bodyInterfaces = BodyInterfaces(request);
+		if (bodyInterfaces.Length == 0)
 		{
 			return;
+		}
+
+		if (bodyInterfaces.Length > 1)
+		{
+			throw new RestConfigurationException(
+				$"The request '{request.GetType().Name}' implements several body interfaces ({string.Join(", ", bodyInterfaces)}), " +
+				"but a request has one body; only one of them would be sent.");
 		}
 
 		if ((location & Location.Body) != Location.Body)
@@ -103,6 +108,16 @@ internal static class RestLocationValidation
 				"not be sent.");
 		}
 	}
+
+	private static string[] BodyInterfaces(IRestRequest request) =>
+	[
+		.. request is IRestString ? [nameof(IRestString)] : Array.Empty<string>(),
+		.. request is IRestPatch ? [nameof(IRestPatch)] : Array.Empty<string>(),
+		.. request is IRestByteArray ? [nameof(IRestByteArray)] : Array.Empty<string>(),
+		.. request is IRestMultipart ? [nameof(IRestMultipart)] : Array.Empty<string>(),
+		.. request is IRestStream ? [nameof(IRestStream)] : Array.Empty<string>(),
+		.. request is IRestFormUrlEncoded ? [nameof(IRestFormUrlEncoded)] : Array.Empty<string>(),
+	];
 
 	/// <summary>Whether the request carries a part a composer writes into the message.</summary>
 	internal static bool HasParts(IRestRequest request) =>

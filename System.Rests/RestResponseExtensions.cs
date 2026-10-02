@@ -16,7 +16,9 @@ public static class RestResponseExtensions
 	/// This method validates that the Result property of the input response is compatible with the target type TResult.
 	/// If types are incompatible, an InvalidOperationException is thrown (or default is returned if throwOnMismatch is false).
 	/// </para>
-	/// <para>The converted response owns what the original owned; dispose the converted one.</para>
+	/// <para>The converted response owns what the original owned; dispose the converted one. A value that is not a
+	/// <typeparamref name="TResult"/> (with <paramref name="throwOnMismatch"/> <see langword="false"/>) is not carried
+	/// over: the original keeps it and disposes it when disposed.</para>
 	/// </remarks>
 	/// <typeparam name="TResult">The target result value type.</typeparam>
 	/// <param name="response">The RestResponse to convert. Cannot be null.</param>

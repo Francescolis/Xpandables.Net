@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace System.Rests.Tests;
 
@@ -73,6 +74,97 @@ public sealed partial class RestClientCorrectnessTests
 		using RestResponse response = await SendAsync(provider, new PingRequest());
 
 		Assert.Equal(HttpStatusCode.RequestTimeout, response.Result.StatusCode);
+	}
+
+	[Fact] // a value the conversion drops (it is not a TResult) stays with the original response, which disposes it
+	public void ToRestResponse_DroppedDisposableValue_IsDisposedWithTheOriginal()
+	{
+		var value = new DisposalProbe();
+		var original = new RestResponse { Version = HttpVersion.Version11, Result = System.Results.Result.Success<object>(value) };
+
+		using (RestResponse<string> converted = original.ToRestResponse<string>())
+		{
+			Assert.Null(converted.Result.Value);
+		}
+
+		Assert.False(value.Disposed);
+		original.Dispose();
+		Assert.True(value.Disposed);
+	}
+
+	[Fact] // a value of the converted type moves with the conversion and is disposed once, by the converted response
+	public void ToRestResponse_KeptDisposableValue_IsDisposedByTheConvertedResponse()
+	{
+		var value = new DisposalProbe();
+		var original = new RestResponse { Version = HttpVersion.Version11, Result = System.Results.Result.Success<object>(value) };
+
+		RestResponse<DisposalProbe> converted = original.ToRestResponse<DisposalProbe>();
+		original.Dispose();
+		Assert.False(value.Disposed);
+
+		converted.Dispose();
+		Assert.True(value.Disposed);
+	}
+
+	private sealed class DisposalProbe : IDisposable
+	{
+		public bool Disposed { get; private set; }
+
+		public void Dispose() => Disposed = true;
+	}
+
+	[Fact] // explicit credentials win: an authorization handler is not asked to fill a header that is already filled
+	public async Task ExplicitAuthorization_IsNotFlaggedForTheAuthorizationHandler()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((request, _) =>
+		{
+			sent = request;
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+		}));
+
+		using RestResponse _ = await client.SendAsync(
+			RestRequestBuilder.Create().Get("/x").RequiresAuthentication("Basic", "dXNlcjpwdw==").Build());
+
+		Assert.Equal("Basic dXNlcjpwdw==", sent!.Headers.Authorization!.ToString());
+		Assert.False(sent.Options.TryGetValue(new HttpRequestOptionsKey<bool?>(nameof(RestAttribute.IsSecured)), out bool? secured)
+			&& secured == true);
+	}
+
+	[Fact] // a secured request without credentials is flagged, with the scheme for the handler to complete
+	public async Task SecuredRequestWithoutCredentials_IsFlaggedForTheAuthorizationHandler()
+	{
+		HttpRequestMessage? sent = null;
+		IRestClient client = RestClientBehaviourTests.Client(new RestClientBehaviourTests.StubHandler((request, _) =>
+		{
+			sent = request;
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+		}));
+
+		using RestResponse _ = await client.SendAsync(RestRequestBuilder.Create().Get("/x").RequiresAuthorization().Build());
+
+		Assert.True(sent!.Options.TryGetValue(new HttpRequestOptionsKey<bool?>(nameof(RestAttribute.IsSecured)), out bool? secured)
+			&& secured == true);
+		Assert.Equal("Bearer", sent.Headers.Authorization!.Scheme);
+	}
+
+	[Fact] // HttpClient.Timeout is a timeout of the whole send too: the same 408 and TimeoutException, not a 504
+	public async Task HttpClientTimeout_IsA408WithATimeoutException()
+	{
+		IRestClient client = RestClientBehaviourTests.Client(
+			new RestClientBehaviourTests.StubHandler(async ct =>
+			{
+				await Task.Delay(Timeout.Infinite, ct);
+				return new HttpResponseMessage(HttpStatusCode.OK);
+			}),
+			timeout: TimeSpan.FromSeconds(30));
+		client.HttpClient.Timeout = TimeSpan.FromMilliseconds(100);
+
+		using RestResponse response = await client.SendAsync(new PingRequest());
+
+		Assert.Equal(HttpStatusCode.RequestTimeout, response.Result.StatusCode);
+		TimeoutException timeout = Assert.IsType<TimeoutException>(response.Result.Exception);
+		Assert.Contains("00:00:00.1", timeout.Message, StringComparison.Ordinal);
 	}
 
 	[Theory]
@@ -278,6 +370,33 @@ public sealed partial class RestClientCorrectnessTests
 		await Assert.ThrowsAsync<RestConfigurationException>(() => SendAsync(provider, new BytesWithStringFormatRequest()));
 	}
 
+	[Fact] // the composers need the JSON context: without it no request is sent, and the error says what to register
+	public async Task MissingJsonSerializerContext_ThrowsAConfigurationException()
+	{
+		int sent = 0;
+		await using ServiceProvider provider = BuildProvider(
+			new RestClientBehaviourTests.StubHandler(_ => { sent++; return new HttpResponseMessage(HttpStatusCode.OK); }),
+			configureServices: services => services.RemoveAll<IJsonSerializerContext>());
+
+		RestConfigurationException exception = await Assert.ThrowsAsync<RestConfigurationException>(
+			() => SendAsync(provider, new GetItemRequest()));
+
+		Assert.Contains("AddXJsonSerializerContext", exception.Message, StringComparison.Ordinal);
+		Assert.Equal(0, sent);
+	}
+
+	[Fact] // two bodies cannot both be sent: the string body replaced the patch without a word
+	public async Task TwoBodyInterfaces_ThrowAConfigurationException()
+	{
+		await using ServiceProvider provider = BuildProvider(new RestClientBehaviourTests.StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent)));
+
+		RestConfigurationException exception = await Assert.ThrowsAsync<RestConfigurationException>(
+			() => SendAsync(provider, new PatchAndStringRequest()));
+
+		Assert.Contains(nameof(IRestPatch), exception.Message, StringComparison.Ordinal);
+		Assert.Contains(nameof(IRestString), exception.Message, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task FailingComposer_DisposesTheMessageItWasBuilding()
 	{
@@ -363,6 +482,14 @@ public sealed partial class RestClientCorrectnessTests
 
 	[RestGet("/items", Location = RestSettings.Location.Query | RestSettings.Location.Header)]
 	public sealed partial record HeaderLocationWithoutInterfaceRequest : IRestRequest;
+
+	[RestPatch("/items/1")]
+	public sealed partial record PatchAndStringRequest : IRestPatch, IRestString
+	{
+		public System.Collections.ObjectModel.Collection<IPatchOperation> PatchOperations { get; } = [RestSettings.Patch.Replace("/name", "x")];
+
+		public object GetStringContent() => new Item("x");
+	}
 
 	[RestPost("/bytes")]
 	public sealed partial record BytesWithStringFormatRequest : IRestByteArray

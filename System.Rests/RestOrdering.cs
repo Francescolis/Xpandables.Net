@@ -14,11 +14,37 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using Microsoft.Extensions.DependencyInjection;
+
 namespace System.Rests;
 
-/// <summary>Orders composers and interceptors by their <c>Order</c>, keeping registration order among equals.</summary>
+/// <summary>Resolves composers and interceptors from the caller's services and orders them by their <c>Order</c>,
+/// keeping registration order among equals.</summary>
 internal static class RestOrdering
 {
+	/// <summary>Resolves every registered <typeparamref name="T"/>. A service the container cannot build (the JSON
+	/// serializer context a composer needs, for example) is a configuration error, reported before anything is sent.</summary>
+	internal static T[] Resolve<T>(IServiceProvider services)
+		where T : notnull
+	{
+		try
+		{
+			return [.. services.GetServices<T>()];
+		}
+		catch (InvalidOperationException exception)
+		{
+			throw new RestConfigurationException(
+				$"The {typeof(T).Name} services could not be built: {exception.Message} The built-in composers need the " +
+				"JSON serializer context: register it with AddXJsonSerializerContext().",
+				exception);
+		}
+	}
+
+	/// <summary>Resolves every registered <typeparamref name="T"/> (see <see cref="Resolve{T}"/>) in ascending order.</summary>
+	internal static T[] ResolveSorted<T>(IServiceProvider services, Func<T, int> order)
+		where T : notnull =>
+		Sort(Resolve<T>(services), order);
+
 	/// <summary>A stable insertion sort into a new array (never the container's): the lists hold a handful of items,
 	/// and LINQ's OrderBy would allocate an ordered enumerable, keys and a map on every send.</summary>
 	internal static T[] Sort<T>(IEnumerable<T> items, Func<T, int> order)

@@ -228,17 +228,20 @@ public partial class RestClient(
 				}
 			}
 		}
-		catch (OperationCanceledException)
-			when (timeoutCts is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested)
+		catch (OperationCanceledException exception)
+			when (!cancellationToken.IsCancellationRequested
+				&& (timeoutCts is { IsCancellationRequested: true } || exception.InnerException is TimeoutException))
 		{
-			// Timeout occurred (not user cancellation)
-			LogRequestTimeout(_logger, request.Name, _options.Timeout);
+			// A timeout of the whole send, not the caller's cancellation: RestClientOptions.Timeout, or HttpClient.Timeout
+			// (HttpClient throws a TaskCanceledException wrapping a TimeoutException when it fires first).
+			TimeSpan elapsed = timeoutCts is { IsCancellationRequested: true } ? _options.Timeout : httpClient.Timeout;
+			LogRequestTimeout(_logger, request.Name, elapsed);
 
 			return new RestResponse
 			{
 				Version = httpClient.DefaultRequestVersion,
 				Result = Result.Failure(HttpStatusCode.RequestTimeout)
-					.WithException(new TimeoutException($"Request timed out after {_options.Timeout}.")),
+					.WithException(new TimeoutException($"Request timed out after {elapsed}.")),
 			};
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

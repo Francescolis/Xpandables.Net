@@ -266,7 +266,7 @@ public static class RestSettings
 		/// <returns>The "Add" operation with the specified path and value
 		/// .</returns>
 		public static IPatchOperation Add(string path, object value)
-			=> new PatchOperation(Operation.Add, path, value);
+			=> new PatchOperation(Operation.Add, path) { Value = value };
 
 		/// <summary>
 		/// The <see cref="Remove"/> operation removes the value at the target 
@@ -317,7 +317,7 @@ public static class RestSettings
 		/// <returns>The "Replace" operation with the specified path and the 
 		/// value.</returns>
 		public static IPatchOperation Replace(string path, object value)
-			=> new PatchOperation(Operation.Replace, path, value);
+			=> new PatchOperation(Operation.Replace, path) { Value = value };
 
 		/// <summary>
 		/// The <see cref="Move"/> operation removes the value at a specified 
@@ -353,7 +353,7 @@ public static class RestSettings
 		/// <returns>The "Move" operation with the specified from and path 
 		/// values.</returns>
 		public static IPatchOperation Move(string from, string path)
-			=> new PatchOperation(Operation.Move, from, path);
+			=> new PatchOperation(Operation.Move, path) { From = from };
 
 		/// <summary>
 		/// The <see cref="Copy"/> operation copies the value at a specified 
@@ -377,7 +377,7 @@ public static class RestSettings
 		/// <returns>The "Copy" operation with the specified from and path 
 		/// values.</returns>
 		public static IPatchOperation Copy(string from, string path)
-			=> new PatchOperation(Operation.Copy, from, path);
+			=> new PatchOperation(Operation.Copy, path) { From = from };
 
 		/// <summary>
 		///  The <see cref="Test"/> operation tests that a value at the target 
@@ -401,6 +401,6 @@ public static class RestSettings
 		/// <returns>The "test" operation with the specified path and value
 		/// .</returns>
 		public static IPatchOperation Test(string path, object value)
-			=> new PatchOperation(Operation.Test, path, value);
+			=> new PatchOperation(Operation.Test, path) { Value = value };
 	}
 }

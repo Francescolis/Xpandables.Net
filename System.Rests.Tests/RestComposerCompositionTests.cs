@@ -135,6 +135,18 @@ public sealed class RestComposerCompositionTests
         Assert.Equal("Authorization,token", header);
     }
 
+    [Fact] // like every other header, the model header replaces a value set earlier under its name
+    public async Task HeaderModel_ReplacesAnExistingValue()
+    {
+        var request = new ModelHeaderRequest();
+        RestRequestContext context = Context(request, "/resource", RestSettings.Location.Header);
+        context.Message.Headers.TryAddWithoutValidation("X-Model", "stale");
+
+        await new RestHeaderComposer().ComposeAsync(context);
+
+        Assert.Equal(["Authorization,token"], context.Message.Headers.GetValues("X-Model"));
+    }
+
     [Fact]
     public async Task Headers_MultipleValues_AreAllEmitted()
     {
