@@ -80,6 +80,18 @@ public sealed class RepositoryTests
 		Assert.Contains("EntityUnitOfWork", exception.ObjectName, StringComparison.Ordinal);
 	}
 
+	[Fact] // final review: an unbuildable repository surfaced as a TypeInitializationException hiding its cause
+	public void UnregisteredClassWithAmbiguousConstructors_ThrowsAClearError()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		using ServiceProvider provider = Shop.Services(connection);
+		using IServiceScope scope = provider.CreateScope();
+
+		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => UnitOfWork(scope).GetRepository<AmbiguousRepository>());
+
+		Assert.Contains(nameof(AmbiguousRepository), exception.Message, StringComparison.Ordinal);
+	}
+
 	private static IEntityUnitOfWork<ShopContext> UnitOfWork(IServiceScope scope) =>
 		scope.ServiceProvider.GetRequiredService<IEntityUnitOfWork<ShopContext>>();
 
@@ -95,6 +107,13 @@ public sealed class RepositoryTests
 	public sealed class ContextRepository(ShopContext context) : EntityRepository<ShopContext>(context)
 	{
 		public ShopContext Exposed => Context;
+	}
+
+	public sealed class AmbiguousRepository : EntityRepository<ShopContext>
+	{
+		public AmbiguousRepository(IServiceProvider services) => ArgumentNullException.ThrowIfNull(services);
+
+		public AmbiguousRepository(TimeProvider clock) => ArgumentNullException.ThrowIfNull(clock);
 	}
 
 	public sealed class ReceiverRepository : EntityRepository<ShopContext>

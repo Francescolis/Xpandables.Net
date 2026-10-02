@@ -163,8 +163,10 @@
 
 ### Xpandables.EntityFramework — review
 
-- **Changed** version 10.1.0; `Remove()` soft-deletes an `IEntity` that maps `DeletedOn` (only `DeletedOn` is written,
-  dependents untouched); the named query filter `SoftDeleteQueryFilter.Name` hides soft-deleted rows.
+- **Changed** version 10.1.0; `Remove()` soft-deletes an `IEntity` whose hierarchy root maps `DeletedOn` (only
+  `DeletedOn` is written, dependents untouched, the entity detached once saved); the named query filter
+  `SoftDeleteQueryFilter.Name` hides soft-deleted rows; `EntityUnitOfWork` saves the context directly (its own
+  transaction and execution-strategy wrapper are gone).
 - **Fixed** `UpdatedOn` / `DeletedOn` were not set for an entity attached with `Update()` or removed without being
   loaded; a pooled context lost its timestamp handlers on its next lease.
 - **Fixed** a commit failure retried by the execution strategy saved nothing (the unit of work's own transaction

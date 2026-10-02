@@ -41,6 +41,27 @@ public sealed class Ticket : Entity<int>
 	public int Version { get; set; }
 }
 
+/// <summary>A root that is not an <see cref="IEntity"/>: its hierarchy gets no soft-delete filter.</summary>
+public class Document
+{
+	public int Id { get; set; }
+
+	public string Title { get; set; } = string.Empty;
+}
+
+public sealed class SignedDocument : Document, IEntity
+{
+	object IEntity.KeyId => Id;
+
+	public DateTime CreatedOn { get; set; }
+
+	public DateTime? UpdatedOn { get; set; }
+
+	public DateTime? DeletedOn { get; set; }
+
+	public bool IsDeleted => DeletedOn.HasValue;
+}
+
 public class ShopContext(DbContextOptions options) : DataContext(options)
 {
 	public DbSet<Order> Orders => Set<Order>();
@@ -49,10 +70,13 @@ public class ShopContext(DbContextOptions options) : DataContext(options)
 
 	public DbSet<Ticket> Tickets => Set<Ticket>();
 
+	public DbSet<Document> Documents => Set<Document>();
+
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
 		base.OnModelCreating(modelBuilder);
 		modelBuilder.Entity<SpecialOrder>();
+		modelBuilder.Entity<SignedDocument>();
 	}
 }
 

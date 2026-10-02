@@ -26,12 +26,8 @@ namespace Microsoft.EntityFramework;
 /// <summary>
 /// Entity Framework Core implementation of the Unit of Work pattern.
 /// </summary>
-/// <remarks>This implementation provides transactional support and repository management using Entity Framework Core.
-/// It manages the DbContext lifecycle and ensures that all operations within a unit of work are executed within
-/// the same transaction context.</remarks>
-/// <remarks>
-/// Initializes a new instance of the <see cref="EntityUnitOfWork{TDataContext}"/> class.
-/// </remarks>
+/// <remarks>Its repositories share its context (<see cref="GetRepository{TRepository}"/>); its saves run through the
+/// context, which applies the execution strategy, and join the transaction begun or used through it.</remarks>
 /// <param name="context">The Entity Framework DbContext to use for database operations.</param>
 /// <param name="serviceProvider">service provider for dependency injection of repositories.</param>
 /// <exception cref="ArgumentNullException">Thrown when context is null.</exception>
@@ -134,26 +130,17 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	{
 		ThrowIfDisposed();
 
-		// Inside the caller's transaction the save joins it, and retrying is the caller's: with a retrying strategy, EF Core
-		// requires the whole transaction to run inside Database.CreateExecutionStrategy(). Otherwise the strategy runs the
-		// save alone: EF Core already wraps it in a transaction, and its changes are accepted only once it succeeded, so a
-		// retried attempt saves them again (the unit of work's own transaction accepted them before its commit).
-		return _context.Database.CurrentTransaction is not null
-			? _context.SaveChangesAsync(cancellationToken)
-			: _context.Database.CreateExecutionStrategy().ExecuteAsync(
-				_context,
-				static (context, token) => context.SaveChangesAsync(token),
-				cancellationToken);
+		// EF Core runs the save through the context's execution strategy and in its own transaction, unless the caller's
+		// is current: the save then joins it. The unit of work's own transaction used to accept the changes before its
+		// commit, so a retried commit saved nothing.
+		return _context.SaveChangesAsync(cancellationToken);
 	}
 
 	/// <inheritdoc />
 	public virtual int SaveChanges()
 	{
 		ThrowIfDisposed();
-
-		return _context.Database.CurrentTransaction is not null
-			? _context.SaveChanges()
-			: _context.Database.CreateExecutionStrategy().Execute(_context, static context => context.SaveChanges());
+		return _context.SaveChanges();
 	}
 
 	/// <inheritdoc/>
@@ -223,23 +210,34 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	private static class RepositoryFactory<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TRepository>
 		where TRepository : class
 	{
-		private static readonly (ObjectFactory Factory, bool TakesContext) s_factory = CreateFactory();
+		private static readonly Func<IServiceProvider, TContext, TRepository> s_create = CreateFactory();
 
-		internal static TRepository Create(IServiceProvider services, TContext context) =>
-			(TRepository)(s_factory.TakesContext
-				? s_factory.Factory(services, [context])
-				: s_factory.Factory(services, null));
+		internal static TRepository Create(IServiceProvider services, TContext context) => s_create(services, context);
 
-		private static (ObjectFactory, bool) CreateFactory()
+		private static Func<IServiceProvider, TContext, TRepository> CreateFactory()
 		{
 			try
 			{
-				return (ActivatorUtilities.CreateFactory(typeof(TRepository), [typeof(TContext)]), true);
+				ObjectFactory withContext = ActivatorUtilities.CreateFactory(typeof(TRepository), [typeof(TContext)]);
+				return (services, context) => (TRepository)withContext(services, [context]);
 			}
 			catch (InvalidOperationException)
 			{
 				// No constructor takes the context: it is received after construction (IDataContextReceiver).
-				return (ActivatorUtilities.CreateFactory(typeof(TRepository), []), false);
+			}
+
+			try
+			{
+				ObjectFactory fromContainer = ActivatorUtilities.CreateFactory(typeof(TRepository), []);
+				return (services, _) => (TRepository)fromContainer(services, null);
+			}
+			catch (InvalidOperationException exception)
+			{
+				// Thrown on each call, not from the type initializer, where it surfaced as a TypeInitializationException.
+				string message =
+					$"Unable to build the repository {typeof(TRepository).FullName}: register it, or give it one public " +
+					$"constructor that takes {typeof(TContext).Name} or one whose parameters all come from the container.";
+				return (_, _) => throw new InvalidOperationException(message, exception);
 			}
 		}
 	}

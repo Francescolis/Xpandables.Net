@@ -70,7 +70,7 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// <remarks>This method allows you to execute database operations within the context of the provided
 	/// transaction. Ensure that the transaction is properly managed and disposed of after use to avoid resource
 	/// leaks.</remarks>
-	/// <param name="transaction">The <see cref="IDbContextTransaction"/> to be used for database operations.</param>
+	/// <param name="transaction">The <see cref="DbTransaction"/> to be used for database operations.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
 	/// The default value is <see cref="CancellationToken.None"/>.</param>
 	/// <returns>An <see cref="IDbContextTransaction"/> that represents the transaction. 
@@ -95,8 +95,9 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// </summary>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of state entries written to the database.</returns>
-	/// <remarks>Outside a transaction the save runs through the context's execution strategy (EF Core wraps it in its
-	/// own transaction); inside one, it runs as is. EF Core's exceptions are not wrapped.</remarks>
+	/// <remarks>The context saves through its execution strategy, in its own transaction or in the one begun or used
+	/// through this unit of work. With a retrying strategy, EF Core requires such a transaction to run inside
+	/// <c>Database.CreateExecutionStrategy()</c> as a whole. EF Core's exceptions are not wrapped.</remarks>
 	/// <exception cref="DbUpdateConcurrencyException">A concurrency token did not match.</exception>
 	/// <exception cref="DbUpdateException">The database rejected the changes.</exception>
 	Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
@@ -105,8 +106,9 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// Saves all changes made in the current context to the underlying data store.
 	/// </summary>
 	/// <returns>The number of state entries written to the data store. Returns 0 if no changes were made.</returns>
-	/// <remarks>Outside a transaction the save runs through the context's execution strategy (EF Core wraps it in its
-	/// own transaction); inside one, it runs as is. EF Core's exceptions are not wrapped.</remarks>
+	/// <remarks>The context saves through its execution strategy, in its own transaction or in the one begun or used
+	/// through this unit of work. With a retrying strategy, EF Core requires such a transaction to run inside
+	/// <c>Database.CreateExecutionStrategy()</c> as a whole. EF Core's exceptions are not wrapped.</remarks>
 	/// <exception cref="DbUpdateConcurrencyException">A concurrency token did not match.</exception>
 	/// <exception cref="DbUpdateException">The database rejected the changes.</exception>
 	int SaveChanges();

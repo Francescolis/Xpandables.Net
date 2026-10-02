@@ -59,18 +59,15 @@ internal sealed class SoftDeleteQueryFilterConvention : IModelFinalizingConventi
 				Expression.Equal(Expression.Property(entity, deletedOn), Expression.Constant(null, typeof(DateTime?))),
 				entity);
 
-			try
+			// EF Core 10 cannot combine an anonymous filter with named ones: say which type and what to do.
+			if (entityType.GetDeclaredQueryFilters().Any(declared => declared.IsAnonymous))
 			{
-				entityType.Builder.HasQueryFilter(SoftDeleteQueryFilter.Name, filter);
-			}
-			catch (InvalidOperationException exception)
-			{
-				// EF Core 10 cannot combine an anonymous filter with named ones.
 				throw new InvalidOperationException(
 					$"The entity type '{entityType.DisplayName()}' has an anonymous query filter, which EF Core cannot combine with " +
-					$"the named soft-delete filter '{SoftDeleteQueryFilter.Name}': name yours, HasQueryFilter(\"name\", …).",
-					exception);
+					$"the named soft-delete filter '{SoftDeleteQueryFilter.Name}': name yours, HasQueryFilter(\"name\", …).");
 			}
+
+			entityType.Builder.HasQueryFilter(SoftDeleteQueryFilter.Name, filter);
 		}
 	}
 }

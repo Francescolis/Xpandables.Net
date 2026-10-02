@@ -157,6 +157,125 @@ public sealed class SoftDeleteTests
 		Assert.Empty(context.Orders.IgnoreQueryFilters());
 	}
 
+	[Fact] // final review: the documented purge must bypass the filter, or it deletes nothing once the row is soft-deleted
+	public void ExecuteDelete_WithoutTheSoftDeleteFilter_PurgesASoftDeletedRow()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" });
+
+		using ShopContext context = Shop.Create(connection);
+		context.Orders.Remove(context.Orders.Single());
+		context.SaveChanges();
+
+		Assert.Equal(0, context.Orders.Where(order => order.KeyId == 1).ExecuteDelete());
+		Assert.Equal(1, context.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).Where(order => order.KeyId == 1).ExecuteDelete());
+		Assert.Empty(context.Orders.IgnoreQueryFilters());
+	}
+
+	[Fact] // final review: a soft-deleted entity stayed tracked, so Find and Local still returned it
+	public void SoftDeletedEntity_IsDetachedAfterTheSave()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a", Notes = { new Note { Id = 1, Text = "n" } } });
+
+		using (ShopContext context = Shop.Create(connection))
+		{
+			context.Orders.Remove(context.Orders.Include(order => order.Notes).Single());
+			context.SaveChanges();
+
+			Assert.Empty(context.Orders.Local);
+			Assert.Null(context.Orders.Find(1));
+			context.Notes.Local.Single().Text = "m";
+			context.SaveChanges();
+		}
+
+		using ShopContext check = Shop.Create(connection);
+		Assert.Equal(1, check.Notes.Single().OrderId);
+	}
+
+	[Fact] // final review: a type soft-deleted by the stamping but never filtered reappeared in queries
+	public void Remove_EntityWithoutTheFilter_IsDeleted()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new SignedDocument { Id = 1, Title = "a" });
+
+		using (ShopContext context = Shop.Create(connection))
+		{
+			context.Documents.Remove(context.Documents.Single());
+			context.SaveChanges();
+		}
+
+		using ShopContext check = Shop.Create(connection);
+		Assert.Empty(check.Documents.IgnoreQueryFilters());
+	}
+
+	[Fact] // final review 9a: with detection off, only the stamp is added to a partial change
+	public void PartialChange_WithDetectionOff_IsStamped()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" });
+
+		using (ShopContext context = Shop.Create(connection))
+		{
+			context.ChangeTracker.AutoDetectChangesEnabled = false;
+			Order order = context.Orders.Single();
+			order.Name = "c";
+			context.Entry(order).Property(entity => entity.Name).IsModified = true;
+			context.SaveChanges();
+		}
+
+		using ShopContext check = Shop.Create(connection);
+		Order row = check.Orders.Single();
+		Assert.Equal("c", row.Name);
+		Assert.NotNull(row.UpdatedOn);
+	}
+
+	[Fact] // final review 9b
+	public void TrackedChange_SetsUpdatedOn()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" });
+
+		using (ShopContext context = Shop.Create(connection))
+		{
+			context.Orders.Single().Name = "b";
+			context.SaveChanges();
+		}
+
+		using ShopContext check = Shop.Create(connection);
+		Assert.NotNull(check.Orders.Single().UpdatedOn);
+	}
+
+	[Fact] // final review 9c: a soft delete is not an update
+	public void Remove_LeavesUpdatedOnNull()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Order { KeyId = 1, Name = "a" });
+
+		using (ShopContext context = Shop.Create(connection))
+		{
+			context.Orders.Remove(context.Orders.Single());
+			context.SaveChanges();
+		}
+
+		using ShopContext check = Shop.Create(connection);
+		Assert.Null(check.Orders.IgnoreQueryFilters().Single().UpdatedOn);
+	}
+
+	[Fact] // final review 9d: the concurrency token is still checked by a soft delete
+	public void Remove_WithAStaleConcurrencyToken_Throws()
+	{
+		using SqliteConnection connection = Shop.OpenConnection();
+		Shop.Seed(connection, new Ticket { KeyId = 1, Title = "a", Version = 1 });
+
+		using ShopContext context = Shop.Create(connection);
+		Ticket ticket = context.Tickets.Single();
+		context.Database.ExecuteSql($"UPDATE Tickets SET Version = 5");
+		context.Tickets.Remove(ticket);
+
+		Assert.Throws<DbUpdateConcurrencyException>(() => context.SaveChanges());
+	}
+
 	[Fact] // the Dispose override unsubscribed the handlers, so a pooled context lost them on its next lease
 	public void PooledContext_SecondLease_StillSoftDeletes()
 	{

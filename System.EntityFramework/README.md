@@ -12,8 +12,8 @@ The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFram
 
 ## Features
 
-- `DataContext`, a `DbContext` base class that updates `IEntity` timestamps as entities are tracked or changed.
-- `IEntity` and `Entity` base contracts.
+- `DataContext`, a `DbContext` base class that stamps `IEntity` timestamps when saving and soft-deletes removed entities.
+- `IEntity` and `Entity<TKey>` base contracts.
 - `IEntityRepository` and `EntityRepository` abstractions.
 - `IEntityUnitOfWork<TContext>` and `EntityUnitOfWork<TContext>`.
 - Timestamps and soft delete with a named query filter (`SoftDeleteQueryFilter`).
@@ -53,21 +53,26 @@ When the context saves (`SaveChanges`, `SaveChangesAsync`, through the unit of w
 
 ## Soft Delete
 
-`Remove()` on an `IEntity` whose type maps `DeletedOn` does not delete the row: only `DeletedOn` is written. The other
-columns of an entity removed without being loaded (`Remove(new Order { KeyId = 1 })`) are kept, and a concurrency token
-is still checked. The entity's dependents are untouched, foreign keys included: `DataContext` sets
-`ChangeTracker.CascadeDeleteTiming` to `OnSaveChanges`, so EF Core no longer applies a cascade as soon as `Remove()` is
-called. A principal that is not soft-deletable still cascades, when saving.
+A type is soft-deletable when the root of its hierarchy implements `IEntity` and maps `DeletedOn` (and is not owned):
+`Entity<TKey>` and its derived types are. `Remove()` on such an entity does not delete the row: only `DeletedOn` is
+written. The other columns of an entity removed without being loaded (`Remove(new Order { KeyId = 1 })`) are kept, and a
+concurrency token is still checked. Once saved, the entity leaves the context, as a deleted one does (`Find`, `Local`
+and loaded navigations no longer return it; saved with `acceptAllChangesOnSuccess: false`, it stays tracked). Its
+dependents are untouched, foreign keys included: `DataContext` sets `ChangeTracker.CascadeDeleteTiming` to
+`OnSaveChanges`, so EF Core no longer applies a cascade as soon as `Remove()` is called; remove or soft-delete the
+dependents yourself if they must go too. Any other type, a principal that is not soft-deletable included, is deleted
+(and cascades) when saving.
 
 A named query filter, `SoftDeleteQueryFilter.Name` (`"Xpandables.SoftDelete"`), hides soft-deleted rows from every query
-on such a type (on the root of its hierarchy, so derived types too):
+on a soft-deletable type, `ExecuteUpdate` and `ExecuteDelete` included:
 
 ```csharp
 var orders = await context.Orders.ToListAsync();                                              // not deleted
 var all = await context.Orders.IgnoreQueryFilters().ToListAsync();                            // every filter off
 var withDeleted = await context.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ToListAsync(); // this one off
 
-await context.Orders.Where(o => o.KeyId == 1).ExecuteDeleteAsync();                           // a real delete
+await context.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
+    .Where(o => o.KeyId == 1).ExecuteDeleteAsync();                                           // a real delete (a purge)
 ```
 
 - Name your own filters on these types (`HasQueryFilter("Tenant", …)`): EF Core 10 cannot combine an anonymous filter
@@ -79,11 +84,11 @@ await context.Orders.Where(o => o.KeyId == 1).ExecuteDeleteAsync();             
 
 ## Saving
 
-`IEntityUnitOfWork.SaveChanges` / `SaveChangesAsync`:
+`IEntityUnitOfWork.SaveChanges` / `SaveChangesAsync` save the context, which runs the save through its execution
+strategy:
 
-- outside a transaction, run the save through the context's execution strategy (`Database.CreateExecutionStrategy()`);
-  EF Core wraps the save in its own transaction and accepts the changes only once it succeeded, so a retried attempt
-  saves them again;
+- outside a transaction, EF Core wraps the save in its own transaction and accepts the changes only once it succeeded,
+  so an attempt the strategy retries saves them again (no extra transaction is opened);
 - inside a transaction you began (`BeginTransaction*`, `UseTransaction*`), the save joins it. With a retrying strategy
   (SQL Server's `EnableRetryOnFailure`, …), EF Core requires the whole transaction to run inside the strategy:
 

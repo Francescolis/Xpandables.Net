@@ -1313,19 +1313,21 @@ No member is `[Obsolete]`: a replaced member is removed.
 ### Soft delete, saving and repositories (Xpandables.EntityFramework)
 
 - Version 10.0.15 → 10.1.0.
-- `Remove()` on an `IEntity` whose type maps `DeletedOn` soft-deletes it: only `DeletedOn` is written (it was a
-  delete). A named query filter, `SoftDeleteQueryFilter.Name` (`"Xpandables.SoftDelete"`), hides soft-deleted rows;
-  `IgnoreQueryFilters()` shows them, `ExecuteDelete()` deletes rows. An anonymous query filter on such a type now fails
-  the model build (EF Core 10 cannot combine it with a named one): name it.
+- `Remove()` on a soft-deletable entity (the root of its hierarchy implements `IEntity` and maps `DeletedOn`, as
+  `Entity<TKey>` does) soft-deletes it: only `DeletedOn` is written (it was a delete), and the entity is detached once
+  saved. A named query filter, `SoftDeleteQueryFilter.Name` (`"Xpandables.SoftDelete"`), hides soft-deleted rows, from
+  `ExecuteUpdate` / `ExecuteDelete` too; `IgnoreQueryFilters()` shows them, and
+  `IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ExecuteDelete()` deletes rows. An anonymous query filter on such a
+  type now fails the model build (EF Core 10 cannot combine it with a named one): name it.
 - `DataContext` sets `ChangeTracker.CascadeDeleteTiming = CascadeTiming.OnSaveChanges` (a cascade is applied when
   saving, not as soon as `Remove()` is called), so the dependents of a soft-deleted entity keep their foreign keys.
 - `DataContext` stamps `CreatedOn` / `UpdatedOn` / `DeletedOn` in its `SaveChanges(bool)` / `SaveChangesAsync(bool, …)`
   overrides (it handled change-tracker events, which missed `Update()` and `Remove()` of untracked entities); the
   `Dispose()` override, which removed those handlers (and left a pooled context without them), is removed. A context
   overriding `ConfigureConventions` must call `base` (the filter's convention is registered there).
-- `EntityUnitOfWork.SaveChanges` / `SaveChangesAsync` open no transaction of their own (EF Core wraps a save in one;
-  the extra one accepted the changes before its commit, so a commit failure retried by the execution strategy saved
-  nothing), and do not run the execution strategy inside a transaction the caller began.
+- `EntityUnitOfWork.SaveChanges` / `SaveChangesAsync` save the context directly: no transaction of their own (EF Core
+  wraps a save in one; the extra one accepted the changes before its commit, so a commit failure retried by the
+  execution strategy saved nothing) and no execution strategy of their own (the context's save applies it).
 - EF Core's exceptions are no longer wrapped in `InvalidOperationException`: `DbUpdateConcurrencyException` and
   `DbUpdateException` reach the caller.
 - `IEntityUnitOfWork<TContext>` requires `TContext : DataContext` (was `class`).

@@ -21,8 +21,7 @@ namespace Microsoft.EntityFramework;
 /// </summary>
 /// <remarks>A base for repositories over a <see cref="DataContext"/>: the context comes from the constructor, or from
 /// the unit of work that creates or resolves the repository (<see cref="IDataContextReceiver{TDataContext}"/>).
-/// <see cref="SaveChangesAsync"/> saves the context directly; save through <see cref="IEntityUnitOfWork"/> to use its
-/// execution strategy.</remarks>
+/// <see cref="SaveChangesAsync"/> saves the context, as the unit of work does.</remarks>
 public abstract class EntityRepository : IEntityRepository, IDataContextReceiver<DataContext>
 {
 	private DataContext? _context;

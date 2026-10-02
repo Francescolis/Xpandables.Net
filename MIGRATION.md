@@ -371,7 +371,9 @@ services.AddXMyAppHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authori
 
 | Changed | Do instead |
 |---|---|
-| A delete expected from `Remove()` on an `IEntity` | `ExecuteDelete()` / `ExecuteDeleteAsync()` (or keep the soft delete) |
+| A delete expected from `Remove()` on an `IEntity` | `IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ExecuteDelete()` (the filter applies to `ExecuteDelete`), or keep the soft delete |
+| Dependents expected to be deleted with their soft-deleted principal (cascade) | Remove or soft-delete them yourself: a soft delete leaves them untouched |
+| A soft-deleted entity expected to stay in the context (`Find`, `Local`) | Query it with `IgnoreQueryFilters([SoftDeleteQueryFilter.Name])`: it is detached once saved |
 | A query that must see soft-deleted rows | `IgnoreQueryFilters([SoftDeleteQueryFilter.Name])` |
 | `HasQueryFilter(e => …)` (anonymous) on an `IEntity` type: the model build fails | Name it: `HasQueryFilter("Tenant", e => …)`, and `IgnoreQueryFilters(["Tenant"])` to drop it |
 | `catch (InvalidOperationException)` around `SaveChanges` / `SaveChangesAsync` | Catch `DbUpdateConcurrencyException` / `DbUpdateException` |

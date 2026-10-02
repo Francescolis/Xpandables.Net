@@ -27,10 +27,11 @@ namespace Microsoft.EntityFramework;
 /// changes.
 /// </summary>
 /// <remarks>When saving, an added <see cref="IEntity"/> gets <see cref="IEntity.CreatedOn"/>, a modified one
-/// <see cref="IEntity.UpdatedOn"/>, and a removed one whose type maps <see cref="IEntity.DeletedOn"/> is soft-deleted:
-/// only its <see cref="IEntity.DeletedOn"/> is written, its dependents are untouched (the cascade timing is
-/// <see cref="CascadeTiming.OnSaveChanges"/>), and the <see cref="SoftDeleteQueryFilter"/> hides it from queries.
-/// Use <c>ExecuteDelete()</c> to delete rows.</remarks>
+/// <see cref="IEntity.UpdatedOn"/>, and a removed one whose type has the <see cref="SoftDeleteQueryFilter"/> (an
+/// <see cref="IEntity"/> hierarchy root mapping <see cref="IEntity.DeletedOn"/>) is soft-deleted: only its
+/// <see cref="IEntity.DeletedOn"/> is written, its dependents are untouched (the cascade timing is
+/// <see cref="CascadeTiming.OnSaveChanges"/>), it leaves the context once saved, and the filter hides it from queries.
+/// To delete rows, use <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name]).ExecuteDelete()</c>.</remarks>
 public class DataContext : DbContext
 {
 	/// <summary>
@@ -64,19 +65,25 @@ public class DataContext : DbContext
 	}
 
 	/// <inheritdoc />
-	/// <remarks>Stamps the <see cref="IEntity"/> entries first (see <see cref="DataContext"/>).</remarks>
+	/// <remarks>Stamps the <see cref="IEntity"/> entries first, and detaches the soft-deleted ones once saved (see
+	/// <see cref="DataContext"/>).</remarks>
 	public override int SaveChanges(bool acceptAllChangesOnSuccess)
 	{
-		StampEntities();
-		return base.SaveChanges(acceptAllChangesOnSuccess);
+		List<EntityEntry<IEntity>>? softDeleted = StampEntities();
+		int result = base.SaveChanges(acceptAllChangesOnSuccess);
+		Detach(softDeleted, acceptAllChangesOnSuccess);
+		return result;
 	}
 
 	/// <inheritdoc />
-	/// <remarks>Stamps the <see cref="IEntity"/> entries first (see <see cref="DataContext"/>).</remarks>
-	public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+	/// <remarks>Stamps the <see cref="IEntity"/> entries first, and detaches the soft-deleted ones once saved (see
+	/// <see cref="DataContext"/>).</remarks>
+	public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
 	{
-		StampEntities();
-		return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+		List<EntityEntry<IEntity>>? softDeleted = StampEntities();
+		int result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+		Detach(softDeleted, acceptAllChangesOnSuccess);
+		return result;
 	}
 
 	/// <inheritdoc />
@@ -92,29 +99,68 @@ public class DataContext : DbContext
 
 	// ponytail: Entries() detects changes, then EF Core's save detects again; disabling detection around the base call
 	// would break SavingChanges handlers that modify entities.
-	private void StampEntities()
+	private List<EntityEntry<IEntity>>? StampEntities()
 	{
 		DateTime now = DateTime.UtcNow;
+		List<EntityEntry<IEntity>>? softDeleted = null;
 
-		foreach (EntityEntry<IEntity> entry in ChangeTracker.Entries<IEntity>())
+		// A snapshot: the loop moves Deleted entries to Unchanged, which the live enumeration would revisit.
+		foreach (EntityEntry<IEntity> entry in ChangeTracker.Entries<IEntity>().ToList())
 		{
 			switch (entry.State)
 			{
 				case EntityState.Added:
 					entry.Entity.CreatedOn = now;
 					break;
-				case EntityState.Modified:
+				case EntityState.Modified when !IsSoftDeleting(entry):
+					// Only the stamp is added: with change detection off, the entity's other undetected changes stay the
+					// caller's to mark.
 					entry.Entity.UpdatedOn = now;
-					entry.DetectChanges();
+					if (entry.Metadata.FindProperty(nameof(IEntity.UpdatedOn)) is not null)
+					{
+						entry.Property(nameof(IEntity.UpdatedOn)).IsModified = true;
+					}
+
 					break;
-				case EntityState.Deleted when entry.Metadata.FindProperty(nameof(IEntity.DeletedOn)) is not null:
+				case EntityState.Deleted when IsSoftDeletable(entry):
 					// Only DeletedOn is written: the other columns of a stub removed without being loaded are kept, and a
 					// concurrency token is still checked against its original value.
 					entry.State = EntityState.Unchanged;
 					entry.Entity.DeletedOn = now;
 					entry.Property(nameof(IEntity.DeletedOn)).IsModified = true;
+					(softDeleted ??= []).Add(entry);
 					break;
 			}
+		}
+
+		return softDeleted;
+	}
+
+	/// <summary>The types the soft-delete filter hides (the filter sits on the root of their hierarchy): a removed row of
+	/// any other type would reappear in queries, so it is deleted.</summary>
+	private static bool IsSoftDeletable(EntityEntry entry) =>
+		entry.Metadata.GetRootType().FindDeclaredQueryFilter(SoftDeleteQueryFilter.Name) is not null;
+
+	/// <summary>A soft delete (a <see cref="IEntity.DeletedOn"/> going from null to a value), still Modified when saved
+	/// without accepting its changes: it is not an update. <c>Update()</c> marks every property modified without
+	/// changing it, so the values decide, not the flag.</summary>
+	private static bool IsSoftDeleting(EntityEntry<IEntity> entry) =>
+		entry.Entity.DeletedOn is not null
+		&& entry.Metadata.FindProperty(nameof(IEntity.DeletedOn)) is not null
+		&& entry.Property(nameof(IEntity.DeletedOn)).OriginalValue is null;
+
+	/// <summary>A soft-deleted entity leaves the context once saved, as a deleted one does: <c>Find</c>, <c>Local</c> and
+	/// loaded navigations no longer return it. Saved without accepting the changes, it stays tracked.</summary>
+	private static void Detach(List<EntityEntry<IEntity>>? softDeleted, bool acceptAllChangesOnSuccess)
+	{
+		if (softDeleted is null || !acceptAllChangesOnSuccess)
+		{
+			return;
+		}
+
+		foreach (EntityEntry<IEntity> entry in softDeleted)
+		{
+			entry.State = EntityState.Detached;
 		}
 	}
 }
