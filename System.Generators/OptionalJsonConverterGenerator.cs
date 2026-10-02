@@ -47,14 +47,17 @@ public sealed partial class OptionalJsonConverterGenerator : IIncrementalGenerat
 		IncrementalValueProvider<string> assemblyName = context.CompilationProvider
 			.Select(static (compilation, _) => compilation.AssemblyName ?? "Assembly");
 
-		context.RegisterSourceOutput(
-			types.Collect().Combine(assemblyName),
+		IncrementalValueProvider<ImmutableArray<OptionalTypeModel>> all = types.Collect();
+
+		// The diagnostics show in the IDE; the registration file, which no code references, is built at compile time only.
+		context.RegisterSourceOutput(all, static (sourceContext, models) => Report(sourceContext, models));
+		context.RegisterImplementationSourceOutput(
+			all.Combine(assemblyName),
 			static (sourceContext, input) => Emit(sourceContext, input.Left, input.Right));
 	}
 
-	private static void Emit(SourceProductionContext context, ImmutableArray<OptionalTypeModel> types, string assemblyName)
+	private static void Report(SourceProductionContext context, ImmutableArray<OptionalTypeModel> types)
 	{
-		var registered = new SortedSet<string>(StringComparer.Ordinal);
 		var reported = new HashSet<DiagnosticInfo>();
 
 		foreach (OptionalTypeModel type in types)
@@ -66,11 +69,16 @@ public sealed partial class OptionalJsonConverterGenerator : IIncrementalGenerat
 					context.ReportDiagnostic(diagnostic.ToDiagnostic());
 				}
 			}
+		}
+	}
 
-			if (type.Diagnostics.Length == 0)
-			{
-				_ = registered.Add(type.TypeName);
-			}
+	private static void Emit(SourceProductionContext context, ImmutableArray<OptionalTypeModel> types, string assemblyName)
+	{
+		var registered = new SortedSet<string>(StringComparer.Ordinal);
+
+		foreach (OptionalTypeModel type in types.Where(static type => type.Diagnostics.Length == 0))
+		{
+			_ = registered.Add(type.TypeName);
 		}
 
 		if (registered.Count > 0)

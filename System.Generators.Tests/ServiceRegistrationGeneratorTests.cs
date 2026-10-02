@@ -1507,6 +1507,9 @@ public sealed class ServiceRegistrationGeneratorTests
 			[Obsolete("gone", true)]
 			public sealed class RemovedRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
 
+			[System.Diagnostics.CodeAnalysis.Experimental("XPEXP04")]
+			public sealed class ExperimentalRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+
 			public sealed class GoodRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
 			""";
 
@@ -1515,7 +1518,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		string generated = GetSource(result, EndpointRoutesHint);
 
 		string[] reported = [.. result.Diagnostics.Where(d => d.Id == "XSR002").Select(d => d.GetMessage()).Order()];
-		Assert.Equal(5, reported.Length);
+		Assert.Equal(6, reported.Length);
+		Assert.Contains(reported, message => message.Contains("ExperimentalRoute", StringComparison.Ordinal) && message.Contains("[Experimental]", StringComparison.Ordinal));
 		Assert.Contains(reported, message => message.Contains("PrivateRoute", StringComparison.Ordinal));
 		Assert.Contains(reported, message => message.Contains("StructRoute", StringComparison.Ordinal));
 		Assert.Contains(reported, message => message.Contains("HiddenConstructorRoute", StringComparison.Ordinal));

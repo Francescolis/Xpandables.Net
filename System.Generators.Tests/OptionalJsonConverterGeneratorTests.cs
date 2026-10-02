@@ -173,6 +173,30 @@ public sealed class OptionalJsonConverterGeneratorTests
 		Assert.Empty(driver.GetRunResult().Results[0].GeneratedSources);
 	}
 
+	[Fact] // deferred minor NR5: nothing references the registration file, so the IDE need not build it
+	public void ImplementationOutputsDisabled_ReportsDiagnosticsButEmitsNoRegistration()
+	{
+		CSharpCompilation compilation = Compile(Usings + "namespace App;\n" + Money + """
+			public sealed class Holder
+			{
+				private sealed class Secret { }
+				private Optional<Secret> _value;
+				public Optional<Money> Amount { get; set; }
+				public bool Has => !_value.IsEmpty;
+			}
+			""");
+
+		GeneratorRunResult result = CSharpGeneratorDriver
+			.Create(
+				[new OptionalJsonConverterGenerator().AsSourceGenerator()],
+				driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.Implementation))
+			.RunGenerators(compilation)
+			.GetRunResult().Results[0];
+
+		Assert.Empty(result.GeneratedSources);
+		Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Id == "XOJ001");
+	}
+
 	[Fact]
 	public void PrivateNested_Xoj001()
 	{
