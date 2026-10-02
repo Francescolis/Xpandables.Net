@@ -115,6 +115,35 @@ public sealed class PagedOperatorGeneratorTests
 		}
 		""";
 
+	[Fact] // deferred minor AP20: the plan step had no tracking name, so its caching could not be checked
+	public void UnrelatedEdit_KeepsThePlanUnchanged()
+	{
+		CSharpParseOptions parseOptions = new(LanguageVersion.Latest, DocumentationMode.Diagnose);
+		var compilation = CSharpCompilation.Create(
+			"Xpandables.AsyncPaged",
+			new[] { PagedStubs, BclStubs, Owners }.Select((s, i) => CSharpSyntaxTree.ParseText(s, parseOptions, path: $"Source{i}.cs")),
+			GetReferences(),
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		GeneratorDriver driver = CSharpGeneratorDriver
+			.Create(
+				[new PagedOperatorGenerator().AsSourceGenerator()],
+				parseOptions: parseOptions,
+				driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
+			.RunGenerators(compilation);
+
+		GeneratorRunResult result = driver
+			.RunGenerators(compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other { internal static class Unrelated { } }", parseOptions)))
+			.GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. result.TrackedSteps["PagedOperatorPlan"], .. result.TrackedOutputSteps.SelectMany(step => step.Value)];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
+	}
+
 	[Fact]
 	public void CompleteSurface_ReportsNoDiagnostic()
 	{
@@ -585,8 +614,16 @@ public sealed class PagedOperatorGeneratorTests
 			|| (d.Severity == DiagnosticSeverity.Warning && d.Location.SourceTree is { } tree && run.GeneratedSources.Any(s => s.SyntaxTree == tree)))];
 		Assert.True(problems.IsEmpty, "The generated operators do not compile with the hand-written sources:" + Environment.NewLine + Describe(problems));
 
-		// Guards against a vacuous pass when the source directory resolves to a folder without the System.AsyncPaged sources.
-		Assert.True(run.GeneratedSources.Length > 0, $"PagedOperatorGenerator emitted nothing from '{sourceDir}'; check the AsyncPagedSourceDir metadata.");
+		// One file per owning class, and none for the fallback class: every operator is owned. Also guards against a
+		// vacuous pass when the source directory resolves to a folder without the System.AsyncPaged sources.
+		string[] owners =
+		[
+			"AggregationExtensions", "GroupingExtensions", "JoinExtensions", "OrderingExtensions", "OuterJoinExtensions",
+			"PaginationExtensions", "ProjectionExtensions", "SetByExtensions", "SetExtensions", "TransformationExtensions",
+		];
+		Assert.Equal(
+			owners.Select(static o => o + ".PagedOperators.g.cs").OrderBy(static h => h, StringComparer.Ordinal),
+			run.GeneratedSources.Select(static s => s.HintName).OrderBy(static h => h, StringComparer.Ordinal));
 	}
 
 	private static string Metadata(string key) =>

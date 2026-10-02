@@ -39,6 +39,9 @@ public sealed partial class PagedOperatorGenerator : IIncrementalGenerator
 	/// <summary>The tracking name of the step that finds the classes owning paged operators.</summary>
 	internal const string OwnersStep = "PagedOperatorOwners";
 
+	/// <summary>The tracking name of the step that plans the operators to generate.</summary>
+	internal const string PlanStep = "PagedOperatorPlan";
+
 	private const string OwnerAttributeMetadataName = "System.Linq.OwnsPagedOperatorsAttribute";
 
 	/// <inheritdoc/>
@@ -59,7 +62,8 @@ public sealed partial class PagedOperatorGenerator : IIncrementalGenerator
 			.Combine(context.CompilationProvider)
 			.Select(static (input, cancellationToken) => input.Left.IsEmpty
 				? GenerationPlan.Empty
-				: Parser.Parse(input.Right, cancellationToken));
+				: Parser.Parse(input.Right, cancellationToken))
+			.WithTrackingName(PlanStep);
 
 		context.RegisterSourceOutput(plan, static (spc, generationPlan) => Emitter.Emit(spc, generationPlan));
 	}

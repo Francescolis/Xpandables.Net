@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Generators;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -32,12 +33,9 @@ public sealed partial class PagedOperatorGenerator
 
 		internal static void Emit(SourceProductionContext context, GenerationPlan plan)
 		{
-			foreach (DiagnosticSpec diagnostic in plan.Diagnostics.Items)
+			foreach (DiagnosticInfo diagnostic in plan.Diagnostics.Items)
 			{
-				context.ReportDiagnostic(Diagnostic.Create(
-					Descriptor(diagnostic.Id),
-					diagnostic.Location?.ToLocation() ?? Location.None,
-					[.. diagnostic.Arguments.Items]));
+				context.ReportDiagnostic(diagnostic.ToDiagnostic());
 			}
 
 			if (!plan.Diagnostics.Items.IsEmpty)

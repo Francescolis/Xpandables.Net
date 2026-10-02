@@ -51,13 +51,4 @@ public sealed partial class PagedOperatorGenerator
 		"Usage",
 		DiagnosticSeverity.Error,
 		isEnabledByDefault: true);
-
-	private static DiagnosticDescriptor Descriptor(string id) => id switch
-	{
-		"XPG001" => _missingCounterpart,
-		"XPG002" => _ownerNotPartial,
-		"XPG003" => _requiredTypeMissing,
-		"XPG004" => _claimedTwice,
-		_ => throw new ArgumentOutOfRangeException(nameof(id)),
-	};
 }

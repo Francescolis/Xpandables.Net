@@ -15,11 +15,11 @@
  *
 ********************************************************************************/
 using System.Collections.Immutable;
+using System.Generators;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Text;
 
 namespace System.Linq;
 
@@ -81,43 +81,7 @@ public sealed partial class PagedOperatorGenerator
 		string? Reason,
 		string TargetClass);
 
-	private sealed record LocationSpec(
-		string Path,
-		int Start,
-		int Length,
-		int StartLine,
-		int StartCharacter,
-		int EndLine,
-		int EndCharacter)
-	{
-		public static LocationSpec? From(Location? location)
-		{
-			if (location is null || !location.IsInSource)
-			{
-				return null;
-			}
-
-			FileLinePositionSpan span = location.GetLineSpan();
-			return new LocationSpec(
-				span.Path,
-				location.SourceSpan.Start,
-				location.SourceSpan.Length,
-				span.StartLinePosition.Line,
-				span.StartLinePosition.Character,
-				span.EndLinePosition.Line,
-				span.EndLinePosition.Character);
-		}
-
-		public Location ToLocation() =>
-			Location.Create(
-				Path,
-				new TextSpan(Start, Length),
-				new LinePositionSpan(new LinePosition(StartLine, StartCharacter), new LinePosition(EndLine, EndCharacter)));
-	}
-
-	private sealed record DiagnosticSpec(string Id, EquatableArray<string> Arguments, LocationSpec? Location);
-
-	private sealed record GenerationPlan(EquatableArray<OperatorSpec> Operators, EquatableArray<DiagnosticSpec> Diagnostics)
+	private sealed record GenerationPlan(EquatableArray<OperatorSpec> Operators, EquatableArray<DiagnosticInfo> Diagnostics)
 	{
 		/// <summary>The plan of a compilation that owns no paged operator: nothing to emit, nothing to report.</summary>
 		public static GenerationPlan Empty { get; } = new(new([]), new([]));
@@ -153,7 +117,7 @@ public sealed partial class PagedOperatorGenerator
 
 		internal static GenerationPlan Parse(Compilation compilation, CancellationToken cancellationToken)
 		{
-			var diagnostics = new List<DiagnosticSpec>();
+			var diagnostics = new List<DiagnosticInfo>();
 
 			INamedTypeSymbol? bcl = Resolve(compilation, AsyncEnumerableName, diagnostics);
 			INamedTypeSymbol? sequence = Resolve(compilation, SequenceName, diagnostics);
@@ -167,11 +131,11 @@ public sealed partial class PagedOperatorGenerator
 				return new GenerationPlan(new([]), new([.. diagnostics]));
 			}
 
-			INamedTypeSymbol[] types = [.. AllTypes(compilation.Assembly.GlobalNamespace)
+			INamedTypeSymbol[] types = [.. AllTypes(compilation.Assembly.GlobalNamespace, cancellationToken)
 				.OrderBy(static t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal)];
 
-			Dictionary<string, (string Class, LocationSpec? Location)> owners = ReadOwners(types, ownerAttribute, diagnostics, cancellationToken);
-			HashSet<string> declared = ReadDeclared(types, paged, orderedPaged);
+			Dictionary<string, (string Class, LocationInfo? Location)> owners = ReadOwners(types, ownerAttribute, diagnostics, cancellationToken);
+			HashSet<string> declared = ReadDeclared(types, paged, orderedPaged, cancellationToken);
 
 			var operators = new List<OperatorSpec>();
 			foreach (IMethodSymbol method in bcl.GetMembers().OfType<IMethodSymbol>())
@@ -190,7 +154,7 @@ public sealed partial class PagedOperatorGenerator
 					continue; // Hand-written wins.
 				}
 
-				(string targetClass, LocationSpec? ownerLocation) = owners.TryGetValue(method.Name, out (string Class, LocationSpec? Location) owner)
+				(string targetClass, LocationInfo? ownerLocation) = owners.TryGetValue(method.Name, out (string Class, LocationInfo? Location) owner)
 					? owner
 					: (FallbackClass, null);
 
@@ -198,10 +162,10 @@ public sealed partial class PagedOperatorGenerator
 				if (spec.Shape == OperatorShape.NotGeneratable)
 				{
 					string display = method.ToDisplayString(_messageFormat);
-					diagnostics.Add(new DiagnosticSpec(
-						"XPG001",
-						new([method.Name, display.Substring(method.Name.Length), spec.Reason ?? string.Empty]),
-						ownerLocation));
+					diagnostics.Add(new DiagnosticInfo(
+						_missingCounterpart,
+						ownerLocation,
+						new([method.Name, display.Substring(method.Name.Length), spec.Reason ?? string.Empty])));
 				}
 
 				operators.Add(spec);
@@ -212,19 +176,20 @@ public sealed partial class PagedOperatorGenerator
 				new([.. diagnostics]));
 		}
 
-		private static INamedTypeSymbol? Resolve(Compilation compilation, string metadataName, List<DiagnosticSpec> diagnostics)
+		private static INamedTypeSymbol? Resolve(Compilation compilation, string metadataName, List<DiagnosticInfo> diagnostics)
 		{
 			INamedTypeSymbol? type = compilation.GetTypeByMetadataName(metadataName);
 			if (type is null)
 			{
-				diagnostics.Add(new DiagnosticSpec("XPG003", new([metadataName]), null));
+				diagnostics.Add(new DiagnosticInfo(_requiredTypeMissing, null, new([metadataName])));
 			}
 
 			return type;
 		}
 
-		private static IEnumerable<INamedTypeSymbol> AllTypes(INamespaceSymbol ns)
+		private static IEnumerable<INamedTypeSymbol> AllTypes(INamespaceSymbol ns, CancellationToken cancellationToken)
 		{
+			cancellationToken.ThrowIfCancellationRequested();
 			foreach (INamedTypeSymbol type in ns.GetTypeMembers())
 			{
 				yield return type;
@@ -232,23 +197,24 @@ public sealed partial class PagedOperatorGenerator
 
 			foreach (INamespaceSymbol child in ns.GetNamespaceMembers())
 			{
-				foreach (INamedTypeSymbol type in AllTypes(child))
+				foreach (INamedTypeSymbol type in AllTypes(child, cancellationToken))
 				{
 					yield return type;
 				}
 			}
 		}
 
-		private static Dictionary<string, (string Class, LocationSpec? Location)> ReadOwners(
+		private static Dictionary<string, (string Class, LocationInfo? Location)> ReadOwners(
 			INamedTypeSymbol[] types,
 			INamedTypeSymbol ownerAttribute,
-			List<DiagnosticSpec> diagnostics,
+			List<DiagnosticInfo> diagnostics,
 			CancellationToken cancellationToken)
 		{
-			var owners = new Dictionary<string, (string Class, LocationSpec? Location)>(StringComparer.Ordinal);
+			var owners = new Dictionary<string, (string Class, LocationInfo? Location)>(StringComparer.Ordinal);
 
 			foreach (INamedTypeSymbol type in types)
 			{
+				cancellationToken.ThrowIfCancellationRequested();
 				foreach (AttributeData attribute in type.GetAttributes())
 				{
 					if (!SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, ownerAttribute))
@@ -256,21 +222,21 @@ public sealed partial class PagedOperatorGenerator
 						continue;
 					}
 
-					LocationSpec? location = LocationSpec.From(attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation());
+					LocationInfo? location = LocationInfo.From(attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation());
 					string[] names = attribute.ConstructorArguments.Length == 1 && attribute.ConstructorArguments[0].Kind == TypedConstantKind.Array
 						? [.. attribute.ConstructorArguments[0].Values.Select(static v => v.Value as string).OfType<string>()]
 						: [];
 
 					if (!IsPartial(type, cancellationToken))
 					{
-						diagnostics.Add(new DiagnosticSpec("XPG002", new([string.Join(", ", names), type.Name]), location));
+						diagnostics.Add(new DiagnosticInfo(_ownerNotPartial, location, new([string.Join(", ", names), type.Name])));
 					}
 
 					foreach (string name in names)
 					{
-						if (owners.TryGetValue(name, out (string Class, LocationSpec? Location) existing))
+						if (owners.TryGetValue(name, out (string Class, LocationInfo? Location) existing))
 						{
-							diagnostics.Add(new DiagnosticSpec("XPG004", new([name, existing.Class, type.Name]), location));
+							diagnostics.Add(new DiagnosticInfo(_claimedTwice, location, new([name, existing.Class, type.Name])));
 						}
 						else
 						{
@@ -288,12 +254,17 @@ public sealed partial class PagedOperatorGenerator
 				reference.GetSyntax(cancellationToken) is TypeDeclarationSyntax declaration
 				&& declaration.Modifiers.Any(SyntaxKind.PartialKeyword));
 
-		private static HashSet<string> ReadDeclared(INamedTypeSymbol[] types, INamedTypeSymbol paged, INamedTypeSymbol orderedPaged)
+		private static HashSet<string> ReadDeclared(
+			INamedTypeSymbol[] types,
+			INamedTypeSymbol paged,
+			INamedTypeSymbol orderedPaged,
+			CancellationToken cancellationToken)
 		{
 			var declared = new HashSet<string>(StringComparer.Ordinal);
 
 			foreach (INamedTypeSymbol type in types.Where(static t => t.IsStatic && t.DeclaredAccessibility == Accessibility.Public))
 			{
+				cancellationToken.ThrowIfCancellationRequested();
 				foreach (IMethodSymbol method in type.GetMembers().OfType<IMethodSymbol>())
 				{
 					if (!method.IsExtensionMethod || method.DeclaredAccessibility != Accessibility.Public)
