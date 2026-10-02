@@ -32,41 +32,58 @@ namespace Microsoft.AspNetCore.Http;
 public static class MvcResultExtensions
 {
 	/// <summary>
-	/// Converts the specified model state to a result containing validation errors and an HTTP status code.
+	/// Converts the specified model state to a failed result carrying its errors.
 	/// </summary>
-	/// <remarks>Only model state entries with one or more errors are included in the result. This
-	/// method is typically used to translate model validation errors into a standardized error response.</remarks>
-	/// <param name="modelState">The model state dictionary containing validation errors to include in the result. Cannot be null.</param>
-	/// <param name="statusCode">The HTTP status code to associate with the result. The default is BadRequest (400).</param>
-	/// <returns>A result representing a failure, populated with validation errors from the model state and the
-	/// specified HTTP status code.</returns>
+	/// <remarks>Each key with errors becomes one entry, in the model state's order. MVC's model level (the empty key) and
+	/// System.Text.Json's root (<c>$</c>) share <see cref="ValidationResultExtensions.ObjectLevelKey"/>. An error without
+	/// a message — a binding exception — gets MVC's own text, never the exception's message.</remarks>
+	/// <param name="modelState">The model state. Cannot be null.</param>
+	/// <param name="statusCode">The status of the result. The default is 400.</param>
+	/// <returns>A failed result with the model state's errors.</returns>
 	public static Result ToResult(
 		this ModelStateDictionary modelState,
 		HttpStatusCode statusCode = HttpStatusCode.BadRequest)
 	{
 		ArgumentNullException.ThrowIfNull(modelState);
 
+		Dictionary<string, List<string>> errors = new(StringComparer.Ordinal);
+		foreach (KeyValuePair<string, ModelStateEntry> pair in modelState)
+		{
+			if (pair.Value.Errors.Count == 0)
+			{
+				continue;
+			}
+
+			string key = pair.Key.Length == 0 ? ValidationResultExtensions.ObjectLevelKey : pair.Key;
+			if (!errors.TryGetValue(key, out List<string>? messages))
+			{
+				errors[key] = messages = [];
+			}
+
+			foreach (ModelError error in pair.Value.Errors)
+			{
+				messages.Add(string.IsNullOrEmpty(error.ErrorMessage) ? DefaultErrorMessage : error.ErrorMessage);
+			}
+		}
+
 		return Result
 			.Failure()
 			.WithStatusCode(statusCode)
-			.WithErrors(ElementCollection.With(
-				[.. modelState
-					.Keys
-					.Where(key => modelState[key]!.Errors.Count > 0)
-					.Select(key =>
-						new ElementEntry(
-							key,
-							modelState[key]!.Errors.Select(error => error.ErrorMessage).ToArray()))]));
+			.WithErrors(ElementCollection.With([.. errors.Select(static pair => new ElementEntry(pair.Key, pair.Value.ToArray()))]));
 	}
+
+	/// <summary>The message MVC gives a model error without one (its <c>SerializableError_DefaultError</c>).</summary>
+	private const string DefaultErrorMessage = "The input was not valid.";
 
 
 	/// <summary>
 	/// Converts the current operation result's errors to a new ModelStateDictionary instance.
 	/// </summary>
-	/// <param name="result"></param>
+	/// <param name="result">The result whose errors are copied.</param>
 	/// <param name="isDevelopment">Indicates whether the application is running in a development environment.</param>
 	/// <remarks>Use this method to integrate operation result errors with ASP.NET Core model
-	/// validation workflows, such as displaying validation messages in views or APIs.</remarks>
+	/// validation workflows, such as displaying validation messages in views or APIs. The
+	/// <see cref="ValidationResultExtensions.ObjectLevelKey"/> errors go under the empty key, MVC's model level.</remarks>
 	/// <returns>A ModelStateDictionary containing all errors from the operation result. Each error is added under its
 	/// associated key. The dictionary will be empty if there are no errors.</returns>
 	public static ModelStateDictionary ToModelStateDictionary(this Result result, bool isDevelopment = false)
@@ -83,7 +100,9 @@ public static class MvcResultExtensions
 					continue;
 				}
 
-				modelStateDictionary.AddModelError(entry.Key, value);
+				modelStateDictionary.AddModelError(
+					entry.Key == ValidationResultExtensions.ObjectLevelKey ? string.Empty : entry.Key,
+					value);
 			}
 		}
 
@@ -100,12 +119,12 @@ public static class MvcResultExtensions
 	/// Creates an <see cref="IActionResult"/> that represents the current operation result, including its status
 	/// code and content.
 	/// </summary>
-	/// <returns>An <see cref="ObjectResult"/> containing the operation result and its associated status code.</returns>
+	/// <returns>An <see cref="ObjectResult"/> carrying the result and its status:
+	/// <see cref="Mvc.Filters.ControllerResultFilter"/> (registered by <c>AddXControllerResultMvcOptions()</c>) writes it as
+	/// its value or as problem details; without the filter, the result itself is serialized.</returns>
 	public static IActionResult ToActionResult(this Result result)
 	{
 		ArgumentNullException.ThrowIfNull(result);
-		// The switch this replaces had two identical arms and a first pattern that always matched,
-		// since the parameter is already typed as Result.
 		return new ObjectResult(result)
 		{
 			StatusCode = (int)result.StatusCode
