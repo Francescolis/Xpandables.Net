@@ -51,6 +51,7 @@ public sealed class EventStore<
 	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IServiceScopeFactory? _scopeFactory;
 	private readonly ILogger _logger;
+	// Stamps CreatedOn and DeletedOn, and computes the all-streams commit lag: one clock for both.
 	private readonly TimeProvider _clock;
 	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
@@ -62,8 +63,8 @@ public sealed class EventStore<
 	/// <param name="scopeFactory">The factory for the scope each subscription poll runs in; without it, subscriptions use
 	/// this store's unit of work (and end with its scope).</param>
 	/// <param name="logger">The logger for subscription failures; none when <see langword="null"/>.</param>
-	/// <param name="timeProvider">The clock for the all-streams commit lag; <see cref="TimeProvider.System"/> when
-	/// <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock that stamps <c>CreatedOn</c> and <c>DeletedOn</c>, and that the all-streams
+	/// commit lag compares them with; <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
 	public EventStore(
 		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterProvider,
@@ -120,6 +121,7 @@ public sealed class EventStore<
 		}
 
 		var entities = new List<TDataEventDomain>(capacity: batch.Length);
+		DateTime now = UtcNow;
 		long first = (request.ExpectedVersion ?? current) + 1;
 		long next = first - 1;
 
@@ -133,6 +135,7 @@ public sealed class EventStore<
 				.WithStreamName(@event.StreamName);
 
 			TDataEventDomain entity = _domainConverter.ConvertEventToData(nextEvent);
+			entity.CreatedOn = now;
 			entities.Add(entity);
 		}
 
@@ -177,6 +180,7 @@ public sealed class EventStore<
 		ArgumentNullException.ThrowIfNull(@event);
 
 		TDataEventSnapshot entity = _snapshotConverter.ConvertEventToData(@event);
+		entity.CreatedOn = UtcNow;
 		await _snapshotRepository.InsertAsync(entity, cancellationToken).ConfigureAwait(false);
 	}
 
@@ -207,10 +211,11 @@ public sealed class EventStore<
 		}
 		else
 		{
+			DateTime now = UtcNow;
 			DataUpdater<TDataEventDomain> updater = DataUpdater
 				.For<TDataEventDomain>()
 				.SetProperty(e => e.Status, DeletedStatus)
-				.SetProperty(e => e.DeletedOn, DateTime.UtcNow);
+				.SetProperty(e => e.DeletedOn, now);
 
 			await _domainRepository
 				.UpdateAsync(query, updater, cancellationToken)
@@ -224,7 +229,7 @@ public sealed class EventStore<
 			DataUpdater<TDataEventSnapshot> hideSnapshots = DataUpdater
 				.For<TDataEventSnapshot>()
 				.SetProperty(e => e.Status, DeletedStatus)
-				.SetProperty(e => e.DeletedOn, DateTime.UtcNow);
+				.SetProperty(e => e.DeletedOn, now);
 			await _snapshotRepository
 				.UpdateAsync(snapshots, hideSnapshots, cancellationToken)
 				.ConfigureAwait(false);
@@ -258,7 +263,7 @@ public sealed class EventStore<
 			EventId = last.KeyId,
 			EventName = last.EventName,
 			GlobalPosition = last.Sequence,
-			OccurredOn = last.CreatedOn,
+			OccurredOn = StoredTime.ToOffset(last.CreatedOn),
 			StreamId = last.OwnerId,
 			StreamName = null,
 			StreamVersion = last.StreamVersion
@@ -290,7 +295,7 @@ public sealed class EventStore<
 				EventId = entity.KeyId,
 				EventName = entity.EventName,
 				GlobalPosition = entity.Sequence,
-				OccurredOn = entity.CreatedOn,
+				OccurredOn = StoredTime.ToOffset(entity.CreatedOn),
 				StreamId = entity.StreamId,
 				StreamName = entity.StreamName,
 				StreamVersion = entity.StreamVersion,
@@ -319,7 +324,7 @@ public sealed class EventStore<
 				EventId = entity.KeyId,
 				EventName = entity.EventName,
 				GlobalPosition = entity.Sequence,
-				OccurredOn = entity.CreatedOn,
+				OccurredOn = StoredTime.ToOffset(entity.CreatedOn),
 				StreamId = entity.StreamId,
 				StreamName = entity.StreamName,
 				StreamVersion = entity.StreamVersion,
@@ -462,6 +467,8 @@ public sealed class EventStore<
 
 	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken) =>
 		(await LatestRowAsync(streamId, includeDeleted, cancellationToken).ConfigureAwait(false))?.StreamVersion ?? -1;
+
+	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
 	private async Task<TDataEventDomain?> LatestRowAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken)
 	{

@@ -89,28 +89,21 @@ public static partial class IEventPublisherExtensions
 		/// <param name="events">The events to be published. Cannot be null. Each event in the collection will be dispatched to subscribers.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the publish operation.</param>
 		/// <returns>A task that represents the asynchronous publish operation.</returns>
-		/// <exception cref="InvalidOperationException">Thrown when publishing an event fails, a cancellation included: the
-		/// events are published in order and the first failure stops the others. A failure other than
-		/// <see cref="InvalidOperationException"/> is the inner exception.</exception>
+		/// <remarks>The events are published in order, and the first failure stops the others. It propagates as it is,
+		/// as for one event: a cancellation stays an <see cref="OperationCanceledException"/>. The token is checked before
+		/// each event.</remarks>
+		/// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before an
+		/// event was published.</exception>
 		public async Task PublishAsync(IEnumerable<IEvent> events, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(eventPublisher);
 			ArgumentNullException.ThrowIfNull(events);
 
-			try
+			// One after another, in order: consumers of a batch may share one scope (and its unit of work).
+			foreach (IEvent @event in events)
 			{
-				// One after another, in order: consumers of a batch may share one scope (and its unit of work).
-				foreach (IEvent @event in events)
-				{
-					await eventPublisher.PublishAsync(@event, cancellationToken).ConfigureAwait(false);
-				}
-			}
-			catch (Exception exception)
-				when (exception is not InvalidOperationException)
-			{
-				throw new InvalidOperationException(
-					"Unable to publish the events. See inner exception for details.",
-					exception);
+				cancellationToken.ThrowIfCancellationRequested();
+				await eventPublisher.PublishAsync(@event, cancellationToken).ConfigureAwait(false);
 			}
 		}
 	}

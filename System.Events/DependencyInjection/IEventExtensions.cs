@@ -736,20 +736,4 @@ public static class IEventExtensions
 		services.TryAddSingleton<IEventConverterProvider, TEventConverterProvider>();
 		return services;
 	}
-
-	internal static ServiceDescriptor[] GetServiceDescriptors(
-	 this IServiceCollection services,
-	 Type serviceType)
-	{
-		if (serviceType.IsGenericTypeDefinition)
-		{
-			// For open generic types (e.g., IEventConsumer<>), match all closed implementations
-			return [.. services.Where(service =>
-				service.ServiceType.IsGenericType &&
-				service.ServiceType.GetGenericTypeDefinition() == serviceType)];
-		}
-
-		// For non-generic or closed generic types, do exact match
-		return [.. services.Where(service => service.ServiceType == serviceType)];
-	}
 }

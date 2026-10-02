@@ -64,7 +64,7 @@ public sealed class EventConverterSnapshot(ICacheTypeResolver typeResolver, IJso
 			StreamVersion = entity.StreamVersion,
 			BusinessVersion = entity.BusinessVersion,
 			Memento = memento,
-			OccurredOn = entity.CreatedOn,
+			OccurredOn = StoredTime.AsUtc(entity.CreatedOn),
 			CausationId = entity.CausationId,
 			CorrelationId = entity.CorrelationId
 		};

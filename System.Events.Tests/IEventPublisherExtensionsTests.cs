@@ -45,16 +45,17 @@ public sealed class IEventPublisherExtensionsTests
     }
 
     [Fact]
-    public async Task PublishAsync_Enumerable_ShouldThrowInvalidOperation_WhenAnyEventFails()
+    public async Task PublishAsync_Enumerable_ThrowsTheFailure_WhenAnyEventFails()
     {
         var publisher = new FailingOnSecondPublisher();
 
         var events = new IEvent[] { new TestEvent("ok"), new TestEvent("fail"), new TestEvent("ok2") };
 
-		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+		TimeoutException ex = await Assert.ThrowsAsync<TimeoutException>(() =>
             publisher.PublishAsync(events));
 
-        Assert.Contains("Unable to publish the events", ex.Message);
+        Assert.Equal("Simulated failure", ex.Message);
+        Assert.Equal(2, publisher.Calls); // the first failure stops the others
     }
 
     [Fact]
@@ -85,6 +86,8 @@ public sealed class IEventPublisherExtensionsTests
     private sealed class FailingOnSecondPublisher : IEventPublisher
     {
         private int _callCount;
+
+        public int Calls => _callCount;
 
         public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
             where TEvent : class, IEvent
