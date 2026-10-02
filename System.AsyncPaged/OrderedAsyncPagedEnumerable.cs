@@ -15,6 +15,8 @@
  *
 ********************************************************************************/
 
+using System.Runtime.CompilerServices;
+
 namespace System.Collections.Generic;
 
 /// <summary>
@@ -33,14 +35,28 @@ internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPaged
 	private readonly IOrderedAsyncEnumerable<TElement> _ordered;
 	private readonly PaginationStrategy _strategy;
 
+	// The pagination read through GetPaginationAsync, shared by every view of the chain (ThenBy, WithStrategy): an
+	// enumerator starts from it, as with the other sequences, rather than from Pagination.Empty.
+	private readonly StrongBox<StrongBox<Pagination>?> _computed;
+
 	internal OrderedAsyncPagedEnumerable(
 		IAsyncPagedEnumerable<TElement> source,
 		IOrderedAsyncEnumerable<TElement> ordered,
 		PaginationStrategy strategy)
+		: this(source, ordered, strategy, new StrongBox<StrongBox<Pagination>?>())
+	{
+	}
+
+	private OrderedAsyncPagedEnumerable(
+		IAsyncPagedEnumerable<TElement> source,
+		IOrderedAsyncEnumerable<TElement> ordered,
+		PaginationStrategy strategy,
+		StrongBox<StrongBox<Pagination>?> computed)
 	{
 		_source = source;
 		_ordered = ordered;
 		_strategy = strategy;
+		_computed = computed;
 	}
 
 	/// <inheritdoc/>
@@ -68,20 +84,29 @@ internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPaged
 		return new OrderedAsyncPagedEnumerable<TElement>(
 			_source,
 			_ordered.CreateOrderedAsyncEnumerable(keySelector, comparer, descending),
-			_strategy);
+			_strategy,
+			_computed);
 	}
 
 	/// <inheritdoc/>
 	public IAsyncPagedEnumerator<TElement> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-		AsyncPagedEnumerator.Create(_ordered.GetAsyncEnumerator(cancellationToken), Pagination.Empty, _strategy, cancellationToken);
+		AsyncPagedEnumerator.Create(
+			_ordered.GetAsyncEnumerator(cancellationToken),
+			Volatile.Read(ref _computed.Value)?.Value ?? Pagination.Empty,
+			_strategy,
+			cancellationToken);
 
 	/// <inheritdoc/>
-	public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
-		_source.GetPaginationAsync(cancellationToken);
+	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
+	{
+		Pagination pagination = await _source.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
+		Volatile.Write(ref _computed.Value, new StrongBox<Pagination>(pagination));
+		return pagination;
+	}
 
 	/// <inheritdoc/>
 	public IAsyncPagedEnumerable<TElement> WithStrategy(PaginationStrategy strategy) =>
-		strategy == _strategy ? this : new OrderedAsyncPagedEnumerable<TElement>(_source, _ordered, strategy);
+		strategy == _strategy ? this : new OrderedAsyncPagedEnumerable<TElement>(_source, _ordered, strategy, _computed);
 
 	/// <inheritdoc/>
 	public ValueTask DisposeAsync() => _source.DisposeAsync();
@@ -96,6 +121,7 @@ internal sealed class OrderedAsyncPagedEnumerable<TElement> : IOrderedAsyncPaged
 		return new OrderedAsyncPagedEnumerable<TElement>(
 			_source,
 			_ordered.CreateOrderedAsyncEnumerable(keySelector, comparer, descending),
-			_strategy);
+			_strategy,
+			_computed);
 	}
 }

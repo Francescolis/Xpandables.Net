@@ -2,7 +2,7 @@
 {
     public static class AsyncPagedEnumerable
     {
-        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<T>>> factory, System.Collections.Generic.PaginationStrategy strategy = 0) { }
+        public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IAsyncPagedEnumerable<T>>> factory) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Collections.Generic.IAsyncEnumerable<T> source, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>>? paginationFactory = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.Pagination>>? paginationFactory = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }
         public static System.Collections.Generic.IAsyncPagedEnumerable<T> Create<T>(System.Linq.IQueryable<T> query, System.Func<System.Linq.IQueryable<T>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<long>> totalCountAsync, System.Collections.Generic.CursorOptions<T>? cursorOptions = null, System.Collections.Generic.PaginationStrategy strategy = 0) { }

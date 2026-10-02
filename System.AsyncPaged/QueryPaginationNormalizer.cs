@@ -64,8 +64,9 @@ public static class QueryPaginationNormalizer
 	/// </summary>
 	/// <remarks>This method inspects the query expression tree to determine if Skip and Take operations have
 	/// been applied. It does not execute the query or modify its behavior.
-	/// <para>It sees every <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> call of the tree, including the
-	/// ones inside lambdas (subqueries); <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and
+	/// <para>It sees the <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> calls of the query's own chain (each
+	/// operator's source); a call inside a predicate, a join's inner sequence or a second sequence is not the page and is
+	/// ignored. <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and
 	/// <c>TakeWhile</c> are not recognised. A count is read only from a constant (which is what <c>Queryable.Skip</c>
 	/// and <c>Queryable.Take</c> produce); a call with any other count expression is removed but contributes no value. When several
 	/// calls are present, the value of the innermost one (the first applied) is reported. The values are the ones
@@ -89,8 +90,9 @@ public static class QueryPaginationNormalizer
 	/// </summary>
 	/// <remarks>Use this method to obtain the underlying query without pagination operators, which may be
 	/// useful for scenarios such as counting total items or reapplying different paging logic.
-	/// <para>It removes every <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> call of the tree, including
-	/// the ones inside lambdas (a subquery's <c>Take(1)</c> is removed too) and the ones whose count is not a constant;
+	/// <para>It removes the <c>Queryable.Skip(int)</c> and <c>Queryable.Take(int)</c> calls of the query's own chain,
+	/// including the ones whose count is not a constant; a call inside a predicate (a subquery's <c>Take(1)</c>), a join's
+	/// inner sequence or a second sequence is kept;
 	/// <c>Take(Range)</c>, <c>SkipLast</c>, <c>TakeLast</c>, <c>SkipWhile</c> and <c>TakeWhile</c> are kept. The result is
 	/// the query <see cref="Normalize{T}(IQueryable{T})"/> returns.</para></remarks>
 	/// <typeparam name="T">The type of the elements in the source sequence.</typeparam>
@@ -110,8 +112,15 @@ public static class QueryPaginationNormalizer
 		public int? Skip { get; private set; }
 		public int? Take { get; private set; }
 
+		// Walks the query's own chain only (each operator's source, its first argument): a Skip or Take inside a predicate,
+		// a join's inner sequence or a Concat's second sequence is part of that argument, not the page, and stays as it is.
 		protected override Expression VisitMethodCall(MethodCallExpression node)
 		{
+			if (node.Object is not null || node.Arguments.Count == 0 || !typeof(IQueryable).IsAssignableFrom(node.Arguments[0].Type))
+			{
+				return node;
+			}
+
 			if (node.Method.IsGenericMethod)
 			{
 				MethodInfo genericDef = node.Method.GetGenericMethodDefinition();
@@ -129,7 +138,7 @@ public static class QueryPaginationNormalizer
 				}
 			}
 
-			return base.VisitMethodCall(node);
+			return node.Update(null, [Visit(node.Arguments[0]), .. node.Arguments.Skip(1)]);
 		}
 
 		private static int? ExtractConstantInt(Expression expression) =>

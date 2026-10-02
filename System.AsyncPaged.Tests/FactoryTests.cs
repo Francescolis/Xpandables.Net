@@ -91,8 +91,8 @@ public sealed class FactoryTests
 	public void AsyncPagedEnumerable_Create_FromFactory_WithStrategy()
 	{
 		IAsyncPagedEnumerable<int> result = AsyncPagedEnumerable.Create(
-			ct => ValueTask.FromResult(AsyncPagedEnumerable.Create(AsyncEnumerable.Range(0, 2))),
-			PaginationStrategy.ItemAware);
+			ct => ValueTask.FromResult(AsyncPagedEnumerable.Create(AsyncEnumerable.Range(0, 2))))
+			.WithStrategy(PaginationStrategy.ItemAware);
 
 		Assert.NotNull(result);
 	}

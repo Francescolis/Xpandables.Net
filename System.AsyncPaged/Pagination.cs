@@ -264,8 +264,9 @@ public readonly record struct Pagination
     /// </summary>
     /// <remarks>This property is typically used for pagination scenarios to determine the starting 
     /// point for retrieving a subset of items from a larger collection.</remarks>
+    /// <remarks>Saturates at <see cref="int.MaxValue"/> for a page beyond it.</remarks>
     public int Skip => CurrentPage > 0 && PageSize > 0
-        ? (CurrentPage - 1) * PageSize
+        ? (int)Math.Min(((long)CurrentPage - 1) * PageSize, int.MaxValue)
         : 0;
 
     /// <summary>
@@ -290,7 +291,7 @@ public readonly record struct Pagination
     /// <remarks>Returns false if the total count is unknown.</remarks>
     public bool IsLastPage => TotalCount.HasValue
         && PageSize > 0
-        && CurrentPage * PageSize >= TotalCount.Value;
+        && (long)CurrentPage * PageSize >= TotalCount.Value;
 
     /// <summary>
     /// Gets a value indicating whether there is a previous page available.
@@ -303,7 +304,7 @@ public readonly record struct Pagination
     /// <remarks>Returns false if the total count is unknown.</remarks>
     public bool HasNextPage => TotalCount.HasValue
         && PageSize > 0
-        && CurrentPage * PageSize < TotalCount.Value;
+        && (long)CurrentPage * PageSize < TotalCount.Value;
 
     /// <summary>
     /// Gets a value indicating whether pagination is active in the query.
@@ -313,12 +314,9 @@ public readonly record struct Pagination
     /// <summary>
     /// Gets the total number of pages based on the page size and total count.
     /// </summary>
-    /// <remarks>Returns null if the total count is unknown or page size is zero. Computed with checked arithmetic:
-    /// throws <see cref="OverflowException"/> when <c>TotalCount + PageSize - 1</c> exceeds <see cref="int.MaxValue"/>
-    /// (for example a total clamped to <see cref="int.MaxValue"/> by <see cref="FromSkipTake"/> with a page size above
-    /// 1).</remarks>
+    /// <remarks>Returns null if the total count is unknown or page size is zero.</remarks>
     public int? TotalPages => TotalCount.HasValue && PageSize > 0
-        ? (TotalCount.Value + PageSize - 1) / PageSize
+        ? (int)(((long)TotalCount.Value + PageSize - 1) / PageSize)
         : null;
 }
 

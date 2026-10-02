@@ -29,9 +29,9 @@ namespace Microsoft.AspNetCore.Http;
 /// <see cref="IJsonSerializerContext"/>. The response content type, when not already set, is the one the endpoint
 /// declares for the response status, otherwise "application/json; charset=utf-8". A failure before the first flush is
 /// answered 500 (and rethrown for the result middleware); after it, the connection is aborted. The sequence is
-/// disposed once its serialization ends, successfully or not. When the context has no metadata for
-/// <typeparamref name="TResult"/>, the <see cref="InvalidOperationException"/> propagates before serialization starts
-/// and the sequence is not disposed.</remarks>
+/// disposed once its serialization ends, successfully or not. A context without metadata for
+/// <typeparamref name="TResult"/> fails the same way: the <see cref="InvalidOperationException"/> is answered 500 and
+/// rethrown, and the sequence is disposed.</remarks>
 /// <typeparam name="TResult">The type of elements contained in the paged enumerable to be serialized and streamed.</typeparam>
 /// <remarks>
 /// Initializes a new instance of the <see cref="AsyncPagedResult{TResult}"/> class that streams
@@ -63,10 +63,12 @@ public sealed class AsyncPagedResult<TResult>(
 		CancellationToken cancellationToken = httpContext.RequestAborted;
 		PipeWriter pipeWriter = httpContext.Response.BodyWriter;
 
-		JsonTypeInfo<TResult> typeInfo = _jsonSerializerContext.ResolveJsonTypeInfo<TResult>();
-
 		try
 		{
+			// Resolved inside the try: a context without metadata for the result fails like the serialization, with a 500
+			// and the sequence released.
+			JsonTypeInfo<TResult> typeInfo = _jsonSerializerContext.ResolveJsonTypeInfo<TResult>();
+
 			await JsonSerializer
 				.SerializeAsyncPaged(pipeWriter, _results, typeInfo, cancellationToken)
 				.ConfigureAwait(false);

@@ -1,0 +1,157 @@
+﻿using System.IO.Pipelines;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+
+namespace System.AsyncPaged.Tests;
+
+/// <summary>Edge cases of paging: overflow, cursor precision, failures, ordering, query normalization, disposal.</summary>
+public sealed class PagedEdgeCaseTests
+{
+	[Fact] // a total clamped to int.MaxValue with a page size above 1
+	public void TotalPages_AtTheIntLimit_DoesNotOverflow()
+	{
+		Pagination pagination = Pagination.FromSkipTake(0, 20, long.MaxValue);
+
+		Assert.Equal((int.MaxValue / 20) + 1, pagination.TotalPages);
+		_ = JsonSerializer.Serialize(pagination, PaginationJsonContext.Default.Pagination);
+	}
+
+	[Fact] // a far page: Skip saturates, the page predicates compare in 64 bits
+	public void FarPage_DoesNotOverflow()
+	{
+		Pagination pagination = Pagination.Create(100, 30_000_000, totalCount: 1000);
+
+		Assert.True(pagination.IsLastPage);
+		Assert.False(pagination.HasNextPage);
+		Assert.Equal(int.MaxValue, pagination.Skip);
+	}
+
+	[Fact] // keyset paging over a timestamp needs the fractional seconds and the offset
+	public void Cursor_DateTimeOffset_KeepsFractionalSecondsAndOffset()
+	{
+		DateTimeOffset value = new DateTimeOffset(2026, 8, 9, 13, 45, 30, TimeSpan.FromHours(2)).AddTicks(1234567);
+		CursorOptions<Row> options = CursorOptions.Create<Row, DateTimeOffset>(row => row.At);
+
+		Assert.Equal(value, options.ParseToken(options.FormatToken(value)));
+	}
+
+	[Fact]
+	public void Cursor_DateTime_KeepsTicksAndKind()
+	{
+		DateTime value = new DateTime(2026, 8, 9, 13, 45, 30, DateTimeKind.Utc).AddTicks(1234567);
+		CursorOptions<Row> options = CursorOptions.Create<Row, DateTime>(row => row.When);
+
+		DateTime read = Assert.IsType<DateTime>(options.ParseToken(options.FormatToken(value)));
+		Assert.Equal((value.Ticks, DateTimeKind.Utc), (read.Ticks, read.Kind));
+	}
+
+	[Fact]
+	public void Cursor_TimeOnly_KeepsSecondsAndFractions()
+	{
+		TimeOnly value = new(13, 45, 30, 123);
+		CursorOptions<Row> options = CursorOptions.Create<Row, TimeOnly>(row => row.Time);
+
+		Assert.Equal(value, options.ParseToken(options.FormatToken(value)));
+	}
+
+	[Fact] // a failure that is not a JsonException is recorded too: the next consumer sees it, not a pipe error
+	public async Task NonJsonFailure_IsReportedToTheNextConsumer()
+	{
+		var pipe = new Pipe();
+		await pipe.Writer.WriteAsync("""{"pagination":{"pageSize":-1,"currentPage":1,"continuationToken":null,"totalCount":null},"items":[1]}"""u8.ToArray());
+		await pipe.Writer.CompleteAsync();
+		IAsyncPagedEnumerable<int> paged = JsonSerializer.DeserializeAsyncPagedEnumerable(pipe.Reader, TestItemJsonContext.Default.Int32);
+
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => paged.GetPaginationAsync());
+		await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+		{
+			await foreach (int _ in paged)
+			{
+			}
+		});
+	}
+
+	[Fact] // an ordered sequence starts from the pagination already computed, like any other sequence
+	public async Task Ordered_PageAware_StartsFromTheComputedPagination()
+	{
+		IOrderedAsyncPagedEnumerable<int> ordered = AsyncEnumerable.Range(1, 4)
+			.ToAsyncPagedEnumerable(Pagination.Create(2, 1, totalCount: 10))
+			.OrderBy(x => x);
+		_ = await ordered.GetPaginationAsync();
+
+		await using IAsyncPagedEnumerator<int> enumerator = ordered.WithStrategy(PaginationStrategy.PageAware).GetAsyncEnumerator();
+		for (int i = 0; i < 3; i++)
+		{
+			Assert.True(await enumerator.MoveNextAsync());
+		}
+
+		Assert.Equal((2, 2, (int?)10), (enumerator.Pagination.PageSize, enumerator.Pagination.CurrentPage, enumerator.Pagination.TotalCount));
+	}
+
+	[Fact] // a Take inside a predicate is not the page: only the query's own chain is read and stripped
+	public void Normalize_SubqueryTake_IsNeitherReportedNorRemoved()
+	{
+		IQueryable<int> query = Enumerable.Range(1, 100).AsQueryable()
+			.Where(x => new[] { x, x }.AsQueryable().Take(1).Any())
+			.Skip(40)
+			.Take(20);
+
+		(IQueryable<int> normalized, int? skip, int? take) = QueryPaginationNormalizer.Normalize(query);
+
+		Assert.Equal((40, 20), (skip, take));
+		Assert.Contains("Take(1)", normalized.Expression.ToString(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task GetAsyncEnumerator_AfterDispose_Throws()
+	{
+		IAsyncPagedEnumerable<int> sequence = AsyncPagedEnumerable.Create(AsyncEnumerable.Range(1, 3), _ => ValueTask.FromResult(Pagination.Empty));
+		await sequence.DisposeAsync();
+
+		Assert.Throws<ObjectDisposedException>(() => sequence.GetAsyncEnumerator());
+	}
+
+	[Fact]
+	public void Enumerator_Create_NullSource_Throws() =>
+		Assert.Throws<ArgumentNullException>(() => AsyncPagedEnumerator.Create<int>(null!));
+
+	[Fact] // the offset token means "a next page exists": on the first page, not on the last
+	public async Task Queryable_ContinuationToken_PointsToTheNextPage()
+	{
+		IQueryable<int> source = Enumerable.Range(1, 50).AsQueryable();
+
+		Assert.Equal("offset:20", (await source.Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+		Assert.Equal("offset:40", (await source.Skip(20).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+		Assert.Null((await source.Skip(40).Take(20).ToAsyncPagedEnumerable().GetPaginationAsync()).ContinuationToken);
+	}
+
+	[Fact]
+	public async Task Queryable_PageNearTheIntLimit_DoesNotOverflow()
+	{
+		Pagination pagination = await Enumerable.Range(1, 3).AsQueryable().Skip(int.MaxValue - 5).Take(10).ToAsyncPagedEnumerable().GetPaginationAsync();
+
+		Assert.Null(pagination.ContinuationToken);
+	}
+
+	[Fact] // the method's token is the sequence's: a token used for an earlier pagination read does not end it
+	public async Task ReadFromJson_EarlierPaginationToken_DoesNotCancelTheLaterEnumeration()
+	{
+		using var content = new StringContent("""{"pagination":{"pageSize":2,"currentPage":1,"continuationToken":null,"totalCount":2},"items":[1,2]}""", Encoding.UTF8, "application/json");
+		IAsyncPagedEnumerable<int> sequence = content.ReadFromJsonAsAsyncPagedEnumerable(TestItemJsonContext.Default.Int32);
+		using var cts = new CancellationTokenSource();
+		_ = await sequence.GetPaginationAsync(cts.Token);
+		await cts.CancelAsync();
+
+		List<int> items = [];
+		await foreach (int item in sequence)
+		{
+			items.Add(item);
+		}
+
+		Assert.Equal([1, 2], items);
+	}
+
+	private sealed record Row(DateTimeOffset At, DateTime When, TimeOnly Time);
+}

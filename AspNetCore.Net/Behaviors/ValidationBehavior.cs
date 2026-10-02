@@ -128,8 +128,7 @@ public sealed class PagedValidationBehavior<[DynamicallyAccessedMembers(Dynamica
 				using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, first);
 				await ValidationGuard.ValidateAsync(validator, request, linked.Token).ConfigureAwait(false);
 				return nextHandler();
-			},
-			PaginationStrategy.None);
+			});
 	}
 }
 

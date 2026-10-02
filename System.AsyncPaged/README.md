@@ -110,10 +110,9 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `IsFirstPage`, `IsLastPage`, `HasPreviousPage`, `HasNextPage` | Navigation flags; `IsLastPage` and `HasNextPage` are `false` when the total is unknown. |
 | `HasContinuation`, `IsUnknown`, `IsPaginated` | A token is present; the total is unknown; `Skip > 0 || Take > 0`. |
 
-The computed members (`Skip`, `TotalPages`, `IsLastPage`, `HasNextPage`) use checked arithmetic: when
-`TotalCount + PageSize - 1` or `CurrentPage * PageSize` exceeds `int.MaxValue` (for example a total clamped to
-`int.MaxValue` with a page size above 1), reading them throws `OverflowException`, and so does serializing that
-pagination, since every computed member is written.
+The computed members (`Skip`, `TotalPages`, `IsLastPage`, `HasNextPage`) compute in 64 bits, so they never overflow:
+`Skip` saturates at `int.MaxValue` for a page beyond it, and `TotalPages` of a total clamped to `int.MaxValue` is the
+exact page count.
 
 `PaginationJsonContext` is the source-generated `JsonSerializerContext` of `Pagination`. It writes the property names
 as declared and reads them case-insensitively; the JSON APIs below use it for the `pagination` value.
@@ -132,7 +131,7 @@ as declared and reads them case-insensitively; the JSON APIs below use it for th
 | `AsyncPagedEnumerable.Create(query, cursorOptions?, paginationFactory?, strategy)` | The factory's result, or derived from the query ([IQueryable](#-iqueryable-integration)) | `Manual` |
 | `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
 | `query.ToAsyncPagedEnumerable(strategy, cursorOptions)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy, cursorOptions)` | As `AsyncPagedEnumerable.Create(query, …)` | `Manual` (`None`) |
-| `AsyncPagedEnumerable.Create(factory, strategy)` | The pagination of the sequence the factory returns | The strategy of the sequence the factory returns (see [Deferred sequences](#deferred-sequences)) |
+| `AsyncPagedEnumerable.Create(factory)` | The pagination of the sequence the factory returns | The strategy of the sequence the factory returns (see [Deferred sequences](#deferred-sequences)) |
 | `AsyncPagedEnumerable.Empty<T>(pagination?)` | The given value, or `Pagination.Empty` | `Manual` |
 
 Every entry point throws `ArgumentNullException` for a `null` source, query or factory.
@@ -155,7 +154,7 @@ Every entry point throws `ArgumentNullException` for a `null` source, query or f
 
 ### Deferred sequences
 
-`AsyncPagedEnumerable.Create(factory, strategy)` returns an `AsyncPagedFactoryEnumerable<T>` that calls
+`AsyncPagedEnumerable.Create(factory)` returns an `AsyncPagedFactoryEnumerable<T>` that calls
 `factory(ct)` on first use — the first enumeration or pagination request of the enumerable or of any view
 `WithStrategy` returns — and again after a failed attempt, until one succeeds. Initialization is thread-safe and its
 result is shared by every view, so an HTTP body behind it is read once. A factory that returns `null` throws
@@ -296,9 +295,9 @@ stable, every key computed once per element — including `ThenBy`'s key, which 
 to break ties. An ordering result uses `PaginationStrategy.Manual`; a strategy set on the ordered sequence (with
 `WithStrategy` or a `With*Pagination` method) is kept through `ThenBy`/`ThenByDescending`. Those methods are typed
 `IAsyncPagedEnumerable<T>`, so cast their result back to `IOrderedAsyncPagedEnumerable<T>` to call `ThenBy` on it.
-The enumerator of an ordered sequence always starts from `Pagination.Empty`, even after `GetPaginationAsync` (which
-returns the source's pagination): read the pagination with `GetPaginationAsync`. A `PageAware` or `ItemAware`
-strategy on an ordered sequence therefore starts from a page size of 0.
+The enumerator of an ordered sequence starts from the pagination its `GetPaginationAsync` (or that of another view of
+the same chain, `ThenBy` or `WithStrategy`) has read, and from `Pagination.Empty` before that, as for the other
+sequences.
 
 An async-key `ThenBy`/`ThenByDescending` on an `IOrderedAsyncPagedEnumerable<T>` implemented outside this library
 throws `NotSupportedException` unless that type also implements `IOrderedAsyncEnumerable<T>`; every ordered sequence
@@ -436,7 +435,7 @@ IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEn
   `GetPaginationAsync` (unless the pagination was read before the failure); a failure is kept and reported to every
   later consumer, never turned into an empty page. An exception other than a `JsonException` raised while a value is
   deserialized (for example the `ArgumentOutOfRangeException` of a negative `PageSize`, or one thrown by an item's own
-  constructor or setter) reaches the consumer that triggered the read, but is not kept for later consumers.
+  constructor or setter) is kept and reported the same way.
 - The `cancellationToken` passed at creation is observed by the enumeration together with the enumeration's own
   token; `GetPaginationAsync` observes its own token only.
 
@@ -459,9 +458,9 @@ another), and the items can be enumerated once across them. A non-UTF-8 `charset
 UTF-8; an unknown charset throws `InvalidOperationException` on first use (the first pagination request or
 enumeration), not when the method is called. Disposing the sequence (or any view) releases the response body.
 
-The content stream is opened with the token of the call that first uses the sequence, and the items are then read
-under that token as well as the enumeration's own: a first `GetPaginationAsync(token)` whose token is later cancelled
-also cancels the enumeration. The method's own `cancellationToken` argument is not observed.
+The content stream is opened with the token of the call that first uses the sequence; the items are read under the
+method's own `cancellationToken`, the sequence's token for its whole life, and the enumeration's token. A token passed
+to an earlier `GetPaginationAsync(token)` and cancelled later does not cancel the enumeration.
 
 ---
 
@@ -491,8 +490,9 @@ CursorOptions<Order> byDate = CursorOptions.Create<Order, DateTimeOffset>(
 **Default conversion** is reflection-free and culture-invariant, so a token issued by one server parses on any other:
 strings, `bool`, `char`, `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`,
 `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, enums (parsed
-case-insensitively), and their nullable forms. Formatting uses `IFormattable.ToString(null, InvariantCulture)` (other
-values use `ToString()`). Parsing another type (`nint`, `Int128`, `Half`, …) throws `NotSupportedException` pointing at
+case-insensitively), and their nullable forms. `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format
+`"O"` (every fraction of a second, a `DateTime`'s kind, an offset); other values use
+`IFormattable.ToString(null, InvariantCulture)`, or `ToString()`. Parsing another type (`nint`, `Int128`, `Half`, …) throws `NotSupportedException` pointing at
 `WithFormatter`/`WithParser`; a token the type's `Parse` rejects throws that method's exception (`FormatException`,
 `OverflowException`, `ArgumentException` for an enum). A `null` token parses to `null`.
 
@@ -529,7 +529,7 @@ derives the pagination from its `Skip`/`Take`:
 | `PageSize` | The `Take` count, or 0. |
 | `CurrentPage` | `skip / take + 1` with a `Take`; 0 without one. |
 | `TotalCount` | The count of the query with `Skip`/`Take` removed (clamped to `int.MaxValue`; a negative count is unknown). |
-| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `offset:{skip + take}` when both are positive; otherwise `null`. |
+| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `offset:{skip + take}` (a missing `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
 
 A pagination factory, when given, replaces this derivation entirely (cursor options are then not used).
 
@@ -567,11 +567,11 @@ The expression-tree helper behind the derivation, usable on its own. None of its
 | `ExtractSkipTake(query)` | `(Skip, Take)` only. |
 | `RemoveSkipTake(query)` | The query without `Skip`/`Take`. |
 
-Every `Queryable.Skip(int)` and `Queryable.Take(int)` call of the tree is removed, including those inside lambdas (a
-subquery's `Take(1)` too) and those whose count is not a constant. A count is reported only when it is a constant;
-with several chained calls, the innermost (first applied) one is reported. A constant count inside a lambda is visited
-after the query's own `Skip`/`Take`, so a subquery's `Queryable.Take(1)` is reported instead of the page's `Take`.
-`Take(Range)`, `SkipLast`, `TakeLast`, `SkipWhile` and `TakeWhile` are kept and not recognised.
+The `Queryable.Skip(int)` and `Queryable.Take(int)` calls of the query's own chain (each operator's source) are
+removed, including those whose count is not a constant. A call inside a predicate (a subquery's `Take(1)`), a join's
+inner sequence or a `Concat`'s second sequence is not the page: it is neither reported nor removed. A count is reported
+only when it is a constant; with several chained calls, the innermost (first applied) one is reported. `Take(Range)`,
+`SkipLast`, `TakeLast`, `SkipWhile` and `TakeWhile` are kept and not recognised.
 
 ---
 
@@ -582,9 +582,8 @@ after the query's own `Skip`/`Take`, so a subquery's `Queryable.Take(1)` is repo
   for it; `Dispose` does not (a release failure is thrown only when the release completes synchronously, and is
   otherwise visible to `DisposeAsync` callers). Every view returned by `WithStrategy` shares one disposal: a
   `DisposeAsync` on another view awaits the same release, and later calls are no-ops. Do not dispose the sequence from
-  inside its own pagination factory: that waits on itself. After disposal `GetPaginationAsync` throws
-  `ObjectDisposedException`, but `GetAsyncEnumerator` does not check: an enumeration started then reads the released
-  source.
+  inside its own pagination factory: that waits on itself. After disposal `GetPaginationAsync` and
+  `GetAsyncEnumerator` throw `ObjectDisposedException`.
 - **`AsyncPagedFactoryEnumerable<T>`** disposes the sequence its factory produced; `Dispose` starts that release
   without waiting for it.
 - **Enumerators** are disposed by `await foreach`; disposing one disposes the source enumerator, not the sequence.

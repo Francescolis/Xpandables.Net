@@ -86,6 +86,26 @@ public sealed class AsyncPagedResultTests
         Assert.True(results.Disposed);
     }
 
+    [Fact] // a context without metadata for the result fails like the serialization: the sequence is still released
+    public async Task ExecuteAsync_ContextWithoutMetadata_DisposesTheSequenceAndAnswers500()
+    {
+        var results = new FakeAsyncPagedEnumerable<string>(["a"]);
+        var sut = new AsyncPagedResult<string>(results, new NoMetadataJsonSerializerContext());
+        var httpContext = new DefaultHttpContext();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sut.ExecuteAsync(httpContext));
+
+        Assert.True(results.Disposed);
+        Assert.Equal(StatusCodes.Status500InternalServerError, httpContext.Response.StatusCode);
+    }
+
+    private sealed class NoMetadataJsonSerializerContext : IJsonSerializerContext
+    {
+        public JsonSerializerOptions SerializerOptions { get; } = new();
+
+        public JsonTypeInfo ResolveJsonTypeInfo(Type type) => throw new InvalidOperationException($"No metadata for {type}.");
+    }
+
     [Fact]
     public async Task ExecuteAsync_NullHttpContext_ThrowsArgumentNullException()
     {
