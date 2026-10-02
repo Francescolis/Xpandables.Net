@@ -124,6 +124,23 @@ public sealed partial class DataQueryArgsGenerator
 			ImmutableArray<IParameterSymbol> parameters = constructor?.Parameters ?? [];
 			var slotInfos = new List<SlotModel>(slots.Length);
 
+			// The required members the constructor does not set ([SetsRequiredMembers]) are set by the placeholder's
+			// object initializer.
+			var required = new HashSet<string>(StringComparer.Ordinal);
+			if (constructor is null || !RequiredMembers.SetBy(constructor))
+			{
+				for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+				{
+					foreach (ISymbol member in current.GetMembers())
+					{
+						if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+						{
+							_ = required.Add(member.Name);
+						}
+					}
+				}
+			}
+
 			for (int i = 0; i < slots.Length; i++)
 			{
 				IPropertySymbol property = slots[i];
@@ -152,7 +169,7 @@ public sealed partial class DataQueryArgsGenerator
 					? property.Type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
 					: !property.Type.IsReferenceType || property.NullableAnnotation != NullableAnnotation.NotAnnotated;
 
-				slotInfos.Add(new SlotModel(property.Name, isInt, parameterIndex, settable, isNullable));
+				slotInfos.Add(new SlotModel(property.Name, isInt, parameterIndex, settable, isNullable, required.Contains(property.Name)));
 			}
 
 			bool declaresReadSlots = type.GetMembers("ReadSlots")
@@ -168,7 +185,7 @@ public sealed partial class DataQueryArgsGenerator
 				.ToEquatableArray();
 
 			return new ArgsTypeModel(
-				HintName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty).Replace('<', '_').Replace('>', '_'),
+				HintName: type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", string.Empty).Replace("@", string.Empty).Replace('<', '_').Replace('>', '_'),
 				Namespace: type.ContainingNamespace.IsGlobalNamespace ? null : type.ContainingNamespace.ToDisplayString(),
 				Containers: containers.Select(static c => new ContainerModel(c.Keyword, c.Name)).ToEquatableArray(),
 				Keyword: TypeKeyword(type),
@@ -178,7 +195,11 @@ public sealed partial class DataQueryArgsGenerator
 				Parameters: parameterInfos,
 				DeclaresReadSlots: declaresReadSlots,
 				ImplementsInterface: implementsInterface,
-				Diagnostics: diagnostics.ToEquatableArray());
+				Diagnostics: diagnostics.ToEquatableArray(),
+				OtherRequiredMembers: required
+					.Where(name => !slotInfos.Any(slot => slot.Name == name))
+					.OrderBy(static name => name, StringComparer.Ordinal)
+					.ToEquatableArray());
 		}
 
 		public static string TypeKeyword(INamedTypeSymbol type) => type switch

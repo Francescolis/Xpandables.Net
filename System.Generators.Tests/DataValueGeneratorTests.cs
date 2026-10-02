@@ -169,6 +169,56 @@ public sealed class DataValueGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
+	[Fact] // an [Experimental] value type: the registration disables its id
+	public void ExperimentalValue_RegistersWithoutErrors()
+	{
+		GeneratorRun run = Run("#pragma warning disable XPX001\n" + Usings + """
+			namespace App;
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX001")]
+			[DataValue]
+			public readonly record struct TrialId(Guid Value);
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("#pragma warning disable XPX001", run.Source(Registrations), StringComparison.Ordinal);
+	}
+
+	[Fact] // a value whose constructor is [Obsolete] as an error cannot be built by generated code: XDV003
+	public void ErrorObsoleteWrapMember_ReportsXDV003()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataValue]
+			public readonly struct OrderId
+			{
+				[System.Obsolete("gone", true)]
+				public OrderId(Guid value) => Value = value;
+
+				public Guid Value { get; }
+			}
+			""");
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XDV003" && diagnostic.GetMessage().Contains("[Obsolete] as an error", StringComparison.Ordinal));
+		Assert.DoesNotContain(Registrations, run.HintNames);
+	}
+
+	[Fact] // an error-form [Obsolete] value type cannot be referenced: XDV003
+	public void ErrorObsoleteValue_ReportsXDV003()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[System.Obsolete("gone", true)]
+			[DataValue]
+			public readonly record struct GoneId(Guid Value);
+			""");
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XDV003" && diagnostic.GetMessage().Contains("[Obsolete] as an error", StringComparison.Ordinal));
+		Assert.DoesNotContain(Registrations, run.HintNames);
+	}
+
 	private sealed record GeneratorRun(
 		ImmutableArray<GeneratedSourceResult> Sources,
 		ImmutableArray<Diagnostic> Diagnostics,

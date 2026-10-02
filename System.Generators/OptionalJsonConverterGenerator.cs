@@ -75,15 +75,17 @@ public sealed partial class OptionalJsonConverterGenerator : IIncrementalGenerat
 	private static void Emit(SourceProductionContext context, ImmutableArray<OptionalTypeModel> types, string assemblyName)
 	{
 		var registered = new SortedSet<string>(StringComparer.Ordinal);
+		var suppressed = new SortedSet<string>(StringComparer.Ordinal);
 
 		foreach (OptionalTypeModel type in types.Where(static type => type.Diagnostics.Length == 0))
 		{
 			_ = registered.Add(type.TypeName);
+			suppressed.UnionWith(type.SuppressedIds.Items);
 		}
 
 		if (registered.Count > 0)
 		{
-			context.AddSource("OptionalJsonConverters.Registrations.g.cs", GeneratedText.Crlf(Emitter.EmitRegistrations(registered, assemblyName)));
+			context.AddSource("OptionalJsonConverters.Registrations.g.cs", GeneratedText.Crlf(Emitter.EmitRegistrations(registered, suppressed, assemblyName)));
 		}
 	}
 }

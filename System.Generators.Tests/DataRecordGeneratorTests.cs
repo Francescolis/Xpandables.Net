@@ -803,6 +803,138 @@ public sealed class DataRecordGeneratorTests
 				$"step output was {output.Reason}"));
 	}
 
+	[Fact] // an [Experimental] record and column type: the metadata file disables their ids
+	public void ExperimentalRecordAndColumn_CompileWithoutErrors()
+	{
+		GeneratorRun run = Run("#pragma warning disable XPX001, XPX002\n" + Usings + """
+			namespace App;
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX002")]
+			public enum Stage { Draft, Final }
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX001")]
+			[DataRecord]
+			public sealed class Trial
+			{
+				public int Id { get; set; }
+				public Stage Stage { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("#pragma warning disable CS0612, CS0618, XPX001, XPX002", run.Source("App.Trial.DataRecord.g.cs"), StringComparison.Ordinal);
+	}
+
+	[Fact] // an error-form [Obsolete] record cannot be referenced: reported, not generated
+	public void ErrorObsoleteRecord_IsReported()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[System.Obsolete("gone", true)]
+			[DataRecord]
+			public sealed class Gone
+			{
+				public int Id { get; set; }
+			}
+			""");
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XDR003" && diagnostic.GetMessage().Contains("[Obsolete] as an error", StringComparison.Ordinal));
+		Assert.DoesNotContain("App.Gone.DataRecord.g.cs", run.HintNames);
+	}
+
+	[Fact] // a column whose type or property is [Obsolete] as an error: XDR003, with the way out
+	public void ErrorObsoleteColumn_IsReported()
+	{
+		GeneratorRun run = Run("#pragma warning disable CS0612, CS0618\n" + Usings + """
+			namespace App;
+
+			[System.Obsolete("old")]
+			public enum Legacy { A }
+
+			[DataRecord]
+			public sealed class Order
+			{
+				public int Id { get; set; }
+
+				[System.Obsolete("gone", true)]
+				public string? Note { get; set; }
+			}
+			""");
+
+		Assert.Contains(run.Diagnostics, diagnostic => diagnostic.Id == "XDR003"
+			&& diagnostic.GetMessage().Contains("'Note'", StringComparison.Ordinal)
+			&& diagnostic.GetMessage().Contains("[NotMapped]", StringComparison.Ordinal));
+		Assert.DoesNotContain("App.Order.DataRecord.g.cs", run.HintNames);
+	}
+
+	[Fact] // an error-form [Obsolete] constructor is not used; a warning-form one's id is disabled
+	public void ObsoleteConstructors_AreSkippedOrSuppressed()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class Order
+			{
+				[System.Obsolete("use the other", true)]
+				public Order() { }
+
+				[System.Obsolete("soon", DiagnosticId = "XPX009")]
+				public Order(int id) => Id = id;
+
+				public int Id { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		string output = run.Source("App.Order.DataRecord.g.cs");
+		Assert.DoesNotContain("new global::App.Order()", output, StringComparison.Ordinal);
+		Assert.Contains("XPX009", output, StringComparison.Ordinal);
+	}
+
+	[Fact] // the primitive behind a value column is named by the generated code: its id is disabled there too
+	public void ExperimentalPrimitiveOfAValueColumn_IsSuppressed()
+	{
+		GeneratorRun run = Run("#pragma warning disable XPX003\n" + Usings + """
+			namespace App;
+
+			[System.Diagnostics.CodeAnalysis.Experimental("XPX003")]
+			public enum Grade { Low, High }
+
+			[DataValue]
+			public readonly record struct Score(Grade Value);
+
+			[DataRecord]
+			public sealed class Exam
+			{
+				public int Id { get; set; }
+				public Score Score { get; set; }
+			}
+			""", withValues: true);
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("XPX003", run.Source("App.Exam.DataRecord.g.cs"), StringComparison.Ordinal);
+	}
+
+	[Fact] // a keyword type or property name: the file is named without '@', the code escapes it
+	public void KeywordNames_AreEscaped()
+	{
+		GeneratorRun run = Run(Usings + """
+			namespace App;
+
+			[DataRecord]
+			public sealed class @event
+			{
+				public int Id { get; set; }
+				public string? @class { get; set; }
+			}
+			""");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains("App.event.DataRecord.g.cs", run.HintNames);
+	}
+
 	private sealed record GeneratorRun(
 		ImmutableArray<GeneratedSourceResult> Sources,
 		ImmutableArray<Diagnostic> Diagnostics,

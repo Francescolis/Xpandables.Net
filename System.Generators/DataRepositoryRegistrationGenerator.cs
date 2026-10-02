@@ -56,5 +56,5 @@ public sealed partial class DataRepositoryRegistrationGenerator : IIncrementalGe
 	}
 
 	/// <summary>A repository class and the repository interfaces it is registered under.</summary>
-	private sealed record RepositoryModel(string Implementation, EquatableArray<string> Interfaces);
+	private sealed record RepositoryModel(string Implementation, EquatableArray<string> Interfaces, EquatableArray<string> SuppressedIds);
 }

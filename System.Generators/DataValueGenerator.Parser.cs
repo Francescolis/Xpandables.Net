@@ -97,12 +97,25 @@ public sealed partial class DataValueGenerator
 				return Failed(DiagnosticInfo.Create(_unsupportedPrimitive, location, displayName, shape.Primitive.ToDisplayString()));
 			}
 
+			if (Usage.IsErrorObsoleteMember(shape.WrapMember) || Usage.IsErrorObsoleteMember(shape.ValueMember) || Usage.IsErrorObsolete(shape.Primitive))
+			{
+				return Failed(DiagnosticInfo.Create(_unsupportedType, location, displayName,
+					$"its {(Usage.IsErrorObsolete(shape.Primitive) ? "primitive type" : "constructor, factory or value property")} is [Obsolete] as an error, which generated code cannot reference"));
+			}
+
 			return new ValueModel(
 				fullName,
 				shape.Primitive.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
 				string.Format(CultureInfo.InvariantCulture, shape.WrapFormat, "primitive"),
 				shape.ValueProperty,
-				default);
+				default,
+				Usage.SuppressedIds(type).Items
+					.Concat(Usage.SuppressedIds(shape.Primitive).Items)
+					.Concat(Usage.MemberSuppressedIds(shape.WrapMember).Items)
+					.Concat(Usage.MemberSuppressedIds(shape.ValueMember).Items)
+					.Distinct(StringComparer.Ordinal)
+					.OrderBy(static id => id, StringComparer.Ordinal)
+					.ToEquatableArray());
 
 			ValueModel Failed(DiagnosticInfo diagnostic) => new(fullName, string.Empty, string.Empty, string.Empty, new[] { diagnostic }.ToEquatableArray());
 		}
@@ -129,7 +142,9 @@ public sealed partial class DataValueGenerator
 
 			return type.IsFileLocal || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
 				? "generated code in its assembly cannot access it"
-				: null;
+				: Usage.IsErrorObsolete(type)
+					? "it is [Obsolete] as an error, which generated code cannot reference"
+					: null;
 		}
 	}
 }

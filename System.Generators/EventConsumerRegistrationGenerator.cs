@@ -157,6 +157,9 @@ public sealed class EventConsumerRegistrationGenerator : IIncrementalGenerator
 			: !accessible ? "make it internal or public"
 			: errorObsolete ? "it is [Obsolete] as an error, which generated code cannot reference"
 			: consumed.Any(contract => Usage.IsErrorObsolete(contract.TypeArguments[0])) ? "its event type is [Obsolete] as an error"
+			: consumed.Any(contract => contract.TypeArguments[0] is not ITypeParameterSymbol
+				&& !compilation.IsSymbolAccessibleWithin(contract.TypeArguments[0], compilation.Assembly))
+				? "its event type cannot be referenced by generated code (private, protected, or internal to another assembly)"
 			: null;
 		if (hiddenReason is not null)
 		{

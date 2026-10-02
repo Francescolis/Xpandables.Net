@@ -460,6 +460,27 @@ public sealed class EventConsumerRegistrationGeneratorTests
 		Assert.Empty(result.Diagnostics);
 	}
 
+	[Fact] // a consumer of an event type generated code cannot reference is not registered: XEC001, not CS0122
+	public void ConsumerOfAnInaccessibleEvent_ReportsXEC001_AndTheOutputCompiles()
+	{
+		GeneratorRun run = Run(Shapes + """
+
+			public class Outer
+			{
+				private sealed record Secret : IntegrationEvent;
+
+				internal sealed class SecretConsumer : IEventConsumer<Secret>
+				{
+					Task IEventConsumer<Secret>.ConsumeAsync(Secret @event, CancellationToken cancellationToken) => Task.CompletedTask;
+				}
+			}
+			""", "Shop.Orders");
+
+		Assert.Empty(run.Errors);
+		Assert.Contains(run.Result.Diagnostics, diagnostic => diagnostic.Id == "XEC001" && diagnostic.GetMessage().Contains("event type", StringComparison.Ordinal));
+		Assert.DoesNotContain("SecretConsumer", run.Output);
+	}
+
 	private sealed record GeneratorRun(Compilation Compilation, GeneratorDriverRunResult Result)
 	{
 		public string Output => Result.GeneratedTrees.Single().GetText().ToString();

@@ -213,7 +213,7 @@ ISpecification<User> either = Specification.Any(named, adult);
 ISpecification<User> notAdult = Specification.Not(adult);
 ISpecification<User> combined = named & adult;   // operators on Specification<T>: &, |, !
 
-// The factory methods return ISpecification<T>: combine those with All, Any, Not (or And, Or, OrElse; AndAlso through Specification.AndAlso)
+// The factory methods return ISpecification<T>: combine those with All, Any, Not, And, AndAlso, Or, OrElse
 ISpecification<User> grown = Specification.GreaterThan<User, int>(u => u.Age, 17).And(Specification.IsNotNull<User, string>(u => u.Name));
 
 // Evaluate: the predicate is compiled once per specification
@@ -256,7 +256,7 @@ IQueryable<User> query = dbContext.Users.Where(adult);
 | Method | Operator | Description |
 |--------|----------|-------------|
 | `Specification.And(a, b)` / `a.And(b)` | `&` | Both, evaluated without short-circuit (`ExpressionType.And`) |
-| `Specification.AndAlso(a, b)` / `a.AndAlso(b)` (`a` a `Specification<T>`) | | Both, with short-circuit (`ExpressionType.AndAlso`) |
+| `Specification.AndAlso(a, b)` / `a.AndAlso(b)` | | Both, with short-circuit (`ExpressionType.AndAlso`) |
 | `Specification.Or(a, b)` / `a.Or(b)` | `\|` | Either, evaluated without short-circuit (`ExpressionType.Or`) |
 | `Specification.OrElse(a, b)` / `a.OrElse(b)` | | Either, with short-circuit (`ExpressionType.OrElse`) |
 | `Specification.Not(a)` / `a.Not()` | `!` | Negation |
@@ -270,14 +270,13 @@ On `Specification<T>`, `And(expression)` and `Or(expression)` combine with an ex
 
 | Method | Description |
 |--------|-------------|
-| `IQueryable<T>.Where(spec)` | Filters with the specification's expression, translated by the query provider |
-| `IEnumerable<T>.Where(spec)` | Filters with the compiled predicate |
-| `Any(spec)` / `All(spec)` / `Count(spec)` | As the LINQ operators, with the compiled predicate |
+| `Where(spec)` | Filters |
+| `Any(spec)` / `All(spec)` / `Count(spec)` | As the LINQ operators |
 | `First(spec)` / `FirstOrDefault(spec)` / `Single(spec)` / `SingleOrDefault(spec)` | As the LINQ operators (same exceptions) |
 
-`Where` is the only operator with an `IQueryable<T>` overload. `Any`, `All`, `Count`, `First`, `Single` and their
-`OrDefault` forms extend `IEnumerable<T>`: called on an `IQueryable<T>` with a specification, they enumerate the query
-and test every row in memory. Filter first (`query.Where(spec).Count()`) to keep the test in the database.
+Each operator has an `IQueryable<T>` overload, which passes the specification's expression to the query provider (to
+SQL with Entity Framework Core: nothing is tested in memory), and an `IEnumerable<T>` overload, which uses the
+compiled predicate.
 
 ---
 

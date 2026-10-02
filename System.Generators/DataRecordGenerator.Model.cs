@@ -45,7 +45,8 @@ public sealed partial class DataRecordGenerator
 		EquatableArray<ConstructorModel> Constructors,
 		bool HasParameterlessConstructor,
 		bool ParameterlessIsUnsafe,
-		EquatableArray<DiagnosticInfo> Diagnostics)
+		EquatableArray<DiagnosticInfo> Diagnostics,
+		EquatableArray<string> SuppressedIds = default)
 	{
 		public bool HasErrors => Diagnostics.Items.Any(static d => d.Descriptor.DefaultSeverity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error);
 	}

@@ -29,7 +29,7 @@ public sealed partial class OptionalJsonConverterGenerator
 		private static readonly DiagnosticDescriptor _inaccessible = new(
 			"XOJ001",
 			"Optional<T> converter cannot be generated",
-			"'Optional<{0}>' gets no generated JSON converter: generated code cannot access '{0}'",
+			"'Optional<{0}>' gets no generated JSON converter: {1}",
 			"Usage",
 			DiagnosticSeverity.Warning,
 			isEnabledByDefault: true);
@@ -72,14 +72,19 @@ public sealed partial class OptionalJsonConverterGenerator
 			}
 
 			Compilation compilation = context.SemanticModel.Compilation;
-			if (!System.Generators.Reachability.IsReachable(value, compilation))
+			string? reason = !System.Generators.Reachability.IsReachable(value, compilation)
+				? $"generated code cannot access '{value.ToDisplayString()}'"
+				: Usage.IsErrorObsolete(value)
+					? $"'{value.ToDisplayString()}' is [Obsolete] as an error, which generated code cannot reference"
+					: null;
+			if (reason is not null)
 			{
 				return new OptionalTypeModel(
 					string.Empty,
-					new[] { DiagnosticInfo.Create(_inaccessible, context.Node.GetLocation(), value.ToDisplayString()) }.ToEquatableArray());
+					new[] { DiagnosticInfo.Create(_inaccessible, context.Node.GetLocation(), value.ToDisplayString(), reason) }.ToEquatableArray());
 			}
 
-			return new OptionalTypeModel(name, default);
+			return new OptionalTypeModel(name, default, Usage.SuppressedIds(value));
 		}
 
 		// A type nested in an open generic type (Box<T>.Node) carries its container's type parameter too.

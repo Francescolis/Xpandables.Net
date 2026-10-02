@@ -26,10 +26,12 @@ public sealed partial class DataValueGenerator
 	/// <param name="WrapExpression">The expression creating a value from <c>primitive</c>.</param>
 	/// <param name="ValueProperty">The property holding the primitive.</param>
 	/// <param name="Diagnostics">The diagnostics; any of them stops the registration.</param>
+	/// <param name="SuppressedIds">The ids a reference to the value or its primitive raises (see <c>Usage.SuppressedIds</c>).</param>
 	private sealed record ValueModel(
 		string FullyQualifiedName,
 		string PrimitiveTypeName,
 		string WrapExpression,
 		string ValueProperty,
-		EquatableArray<DiagnosticInfo> Diagnostics);
+		EquatableArray<DiagnosticInfo> Diagnostics,
+		EquatableArray<string> SuppressedIds = default);
 }

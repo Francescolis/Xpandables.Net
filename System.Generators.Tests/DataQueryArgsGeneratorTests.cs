@@ -52,7 +52,7 @@ public sealed class DataQueryArgsGeneratorTests
 		Assert.Contains("public object?[] ReadSlots() => new object?[] { MinPrice, CategoryId, NamePart, PageIndex, PageSize };", output);
 		Assert.Contains("[global::System.Runtime.CompilerServices.ModuleInitializer]", output);
 		Assert.Contains(
-			"new global::App.ProductFilter(default!, global::System.Data.DataQueryArgs.PagingMarker(1), default!, global::System.Data.DataQueryArgs.PagingMarker(3), global::System.Data.DataQueryArgs.PagingMarker(4)),",
+			"new global::App.ProductFilter(default(decimal)!, global::System.Data.DataQueryArgs.PagingMarker(1), default(string)!, global::System.Data.DataQueryArgs.PagingMarker(3), global::System.Data.DataQueryArgs.PagingMarker(4)),",
 			output);
 		Assert.Contains("new string[] { \"MinPrice\", \"CategoryId\", \"NamePart\", \"PageIndex\", \"PageSize\" }, new bool[] { false, false, false, false, false });", output);
 		AssertCompiles(source);
@@ -249,6 +249,118 @@ public sealed class DataQueryArgsGeneratorTests
 			output => Assert.True(
 				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
 				$"step output was {output.Reason}"));
+	}
+
+	[Fact] // required members the constructor does not set are set in the placeholder: an int slot gets its marker
+	public void RequiredMembers_AreSetInThePlaceholder()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App;
+
+			public abstract class SearchBase
+			{
+				public required string Tenant { get; init; }
+			}
+
+			[DataQueryArgs]
+			public sealed partial class Search : SearchBase
+			{
+				public required string Term { get; init; }
+				public required int Take { get; init; }
+				public string? Optional { get; set; }
+				public required int Skipped;
+			}
+			""";
+
+		AssertCompiles(source);
+		string output = GetGeneratedOutput(source, "App.Search.DataQueryArgs.g.cs");
+		Assert.Contains("Term = default!", output);
+		Assert.Contains("Take = global::System.Data.DataQueryArgs.PagingMarker(1)", output);
+		Assert.Contains("Tenant = default!", output);
+		Assert.Contains("Skipped = default!", output);
+		Assert.DoesNotContain("Optional = ", output);
+	}
+
+	[Fact] // a [SetsRequiredMembers] constructor sets them: no initializer
+	public void RequiredMembers_SetByTheConstructor_AreNotSetAgain()
+	{
+		const string source = """
+			using System.Data;
+			using System.Diagnostics.CodeAnalysis;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial class Search
+			{
+				[SetsRequiredMembers]
+				public Search(string term) => Term = term;
+
+				public required string Term { get; init; }
+			}
+			""";
+
+		AssertCompiles(source);
+		Assert.DoesNotContain("Term = default!", GetGeneratedOutput(source, "App.Search.DataQueryArgs.g.cs"));
+	}
+
+	[Fact] // a struct without a constructor: its required members are set in the initializer
+	public void RequiredMembers_OfAStruct_AreSetInThePlaceholder()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public partial struct Page
+			{
+				public required int Size { get; init; }
+				public required string Sort { get; init; }
+			}
+			""";
+
+		AssertCompiles(source);
+		Assert.Contains("Sort = default!", GetGeneratedOutput(source, "App.Page.DataQueryArgs.g.cs"));
+	}
+
+	[Fact] // a keyword type, container or namespace name is written escaped
+	public void KeywordTypeAndNamespaceNames_AreEscaped()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App.@event;
+
+			public static partial class @class
+			{
+				[DataQueryArgs]
+				public sealed partial record @params(string Term);
+			}
+			""";
+
+		AssertCompiles(source);
+		string output = GetGeneratedOutput(source, "App.event.class.params.DataQueryArgs.g.cs");
+		Assert.Contains("namespace App.@event", output);
+		Assert.Contains("partial class @class", output);
+		Assert.Contains("partial record @params", output);
+	}
+
+	[Fact] // a property whose name is a keyword is written as @name
+	public void KeywordPropertyName_IsEscaped()
+	{
+		const string source = """
+			using System.Data;
+
+			namespace App;
+
+			[DataQueryArgs]
+			public sealed partial record Filter(string @class, int @int);
+			""";
+
+		AssertCompiles(source);
 	}
 
 	private static string GetGeneratedOutput(string source, string hintName)

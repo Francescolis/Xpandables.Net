@@ -92,18 +92,26 @@ namespace System.ComponentModel.DataAnnotations
     public static class SpecificationExtensions
     {
         public static bool All<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static bool All<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> AllOf<TSource>(this System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ISpecification<TSource>> specifications) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> And<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
+        public static System.ComponentModel.DataAnnotations.ISpecification<TSource> AndAlso<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
         public static bool Any<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static bool Any<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> AnyOf<TSource>(this System.Collections.Generic.IEnumerable<System.ComponentModel.DataAnnotations.ISpecification<TSource>> specifications) { }
         public static int Count<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static int Count<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static TSource First<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource First<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static TSource? FirstOrDefault<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource? FirstOrDefault<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Not<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> Or<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> OrElse<TSource>(this System.ComponentModel.DataAnnotations.ISpecification<TSource> specification, System.ComponentModel.DataAnnotations.ISpecification<TSource> other) { }
         public static TSource Single<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource Single<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static TSource? SingleOrDefault<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
+        public static TSource? SingleOrDefault<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static System.ComponentModel.DataAnnotations.ISpecification<TSource> ToSpecification<TSource>(this System.Linq.Expressions.Expression<System.Func<TSource, bool>> expression) { }
         public static System.Collections.Generic.IEnumerable<TSource> Where<TSource>(this System.Collections.Generic.IEnumerable<TSource> enumerable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }
         public static System.Linq.IQueryable<TSource> Where<TSource>(this System.Linq.IQueryable<TSource> queryable, System.ComponentModel.DataAnnotations.ISpecification<TSource> specification) { }

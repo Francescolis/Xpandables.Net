@@ -45,21 +45,34 @@ public sealed partial class DataRepositoryRegistrationGenerator
 				|| type.IsStatic
 				|| IsGenericOrFileLocal(type)
 				|| !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly)
-				|| !type.AllInterfaces.Contains(repository, SymbolEqualityComparer.Default))
+				|| !type.AllInterfaces.Contains(repository, SymbolEqualityComparer.Default)
+				// An error-form [Obsolete] type cannot be referenced (CS0619, which no pragma suppresses).
+				|| Usage.IsErrorObsolete(type))
 			{
 				return null;
 			}
 
-			EquatableArray<string> interfaces = type.AllInterfaces
+			INamedTypeSymbol[] contracts = [.. type.AllInterfaces
 				.Where(candidate => !SymbolEqualityComparer.Default.Equals(candidate, repository)
-					&& candidate.AllInterfaces.Contains(repository, SymbolEqualityComparer.Default))
+					&& candidate.AllInterfaces.Contains(repository, SymbolEqualityComparer.Default)
+					&& compilation.IsSymbolAccessibleWithin(candidate, compilation.Assembly)
+					&& !Usage.IsErrorObsolete(candidate))];
+
+			EquatableArray<string> interfaces = contracts
 				.Select(static candidate => candidate.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
 				.OrderBy(static name => name, StringComparer.Ordinal)
 				.ToEquatableArray();
 
+			// A warning-form [Obsolete] or an [Experimental] type raises its id in the generated file.
+			EquatableArray<string> suppressed = contracts.Prepend(type)
+				.SelectMany(static symbol => Usage.SuppressedIds(symbol).Items)
+				.Distinct(StringComparer.Ordinal)
+				.OrderBy(static id => id, StringComparer.Ordinal)
+				.ToEquatableArray();
+
 			return interfaces.Length == 0
 				? null
-				: new RepositoryModel(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), interfaces);
+				: new RepositoryModel(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), interfaces, suppressed);
 		}
 
 		private static bool IsGenericOrFileLocal(INamedTypeSymbol type)

@@ -172,3 +172,14 @@ DateTime.UtcNow default); a lost inbox race reports the winner's settled state. 
 GetServiceDescriptors copy in IEventExtensions removed. Final review: 1 Important (a stored time read back without a kind
 took the host's offset: OccurredOn and RetryAfter are UTC now on every provider) and 9 Minor (one inbox mapping for
 the receive and the lost race, the batch publish checks the token, clock docs, tests), all fixed.
+
+Batch 6 (Validations + EntityFramework + Generators, branch fix/defects-validations-ef-generators): items 35-42
+fixed. AndAlso on ISpecification<T>; IQueryable<T> overloads of Any/All/First/FirstOrDefault/Single/SingleOrDefault/
+Count; AddXEntityRepositories requires a first registration or assembly (no calling-assembly default); the unit of
+work null-checks its provider; XEC001 for an inaccessible event type; the data value, repository, record and
+Optional<T> generators disable the ids their types raise and skip an error-form [Obsolete] type (XDV003, XDR003,
+XOJ001; a repository silently); the args placeholder sets required members; keyword names are escaped. Final review: 1 Important (the primitive behind a value column
+raised its [Experimental]/[Obsolete] id in the record file) and 7 Minor (error-form [Obsolete] members, type and
+namespace keywords, an inaccessible repository interface, paramName, XEC001 and XDR003 wording, tests), all fixed;
+the review's tests also exposed a hint name with '@' for a keyword type (the generator failed) and an ambiguous
+placeholder for a record with one reference-type parameter, both fixed.
