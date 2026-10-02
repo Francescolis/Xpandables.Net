@@ -462,9 +462,6 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	// Fix round 2: [Obsolete] on the TYPE itself (not just its constructor) was not guarded, so
-	// `new global::App.OldModule()` in the generated file was CS0619 (error form) or CS0612/CS0618 (warning
-	// form, which breaks a warnings-as-errors consumer build).
 	private const string AddServiceBody = """
 				public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
 				public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) { }
@@ -498,15 +495,24 @@ public sealed class ServiceRegistrationGeneratorTests
 			}
 			""";
 
-		(GeneratorDriverRunResult result, _) = Run(ServiceStubs, PipelineStubs, CacheStubs, source);
+		const string route = """
+			namespace App;
+
+			public sealed class Route : Microsoft.AspNetCore.Routing.IMinimalEndpointRoute
+			{
+				public void AddRoutes(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder app) { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, _) = Run(ServiceStubs, PipelineStubs, CacheStubs, RouteStubs, source, route);
 
 		GeneratedSourceResult[] sources = [.. result.Results.SelectMany(static r => r.GeneratedSources)];
-		Assert.Equal(3, sources.Length);
+		Assert.Equal(4, sources.Length);
 		Assert.All(sources, s => Assert.DoesNotMatch(@"(?<!\r)\n", s.SourceText.ToString()));
 	}
 
 	[Fact] // deferred minor N10: the other type shapes
-	public void Struct_And_Record_Are_Registered_Protected_Constructor_Reports_And_Nested_In_Generic_Is_Skipped()
+	public void Struct_And_Record_Are_Registered_Protected_Constructor_And_Nested_In_Generic_Report()
 	{
 		string source = """
 			using System.Composition;
@@ -541,10 +547,13 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
 
 		Assert.Equal(["global::App.RecordModule", "global::App.StructModule"], Instantiated(GetSource(result, RegistrationHint)));
-		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
-		Assert.Equal("XSR001", diagnostic.Id);
-		Assert.Contains("global::App.ProtectedModule", diagnostic.GetMessage(), StringComparison.Ordinal);
-		Assert.Contains("parameterless constructor", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Diagnostic[] diagnostics = [.. result.Diagnostics.OrderBy(static d => d.GetMessage(), StringComparer.Ordinal)];
+		Assert.Equal(2, diagnostics.Length);
+		Assert.All(diagnostics, static d => Assert.Equal("XSR001", d.Id));
+		Assert.Contains("global::App.Outer<T>.NestedModule", diagnostics[0].GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("generic type", diagnostics[0].GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("global::App.ProtectedModule", diagnostics[1].GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("parameterless constructor", diagnostics[1].GetMessage(), StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
 
@@ -587,8 +596,8 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
-	[Fact] // a service the generated code would instantiate behind an [Experimental] diagnostic broke the build
-	public void Experimental_Service_Reports_XSR001_And_Is_Skipped()
+	[Fact] // final review: an [Experimental] service is registered and its id suppressed, as for cache types (N13)
+	public void Experimental_Service_Is_Registered_With_Its_Id_Suppressed()
 	{
 		string source = """
 			using System.Composition;
@@ -605,10 +614,8 @@ public sealed class ServiceRegistrationGeneratorTests
 
 		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
 
-		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
-		Assert.Equal("XSR001", diagnostic.Id);
-		Assert.Contains("[Experimental]", diagnostic.GetMessage(), StringComparison.Ordinal);
-		Assert.Empty(Instantiated(GetSource(result, RegistrationHint)));
+		Assert.Empty(result.Diagnostics);
+		Assert.Equal(["global::App.PreviewModule"], Instantiated(GetSource(result, RegistrationHint)));
 		AssertCompiles(result, output);
 	}
 
@@ -669,6 +676,75 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
+	[Fact] // final review: N12 run, not read: a null application throws at the call, not in the returned task
+	public void Async_Pipeline_Throws_ArgumentNullException_At_The_Call()
+	{
+		string source = """
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+
+			namespace App;
+
+			public sealed class UseOnly : IUseService
+			{
+				public int Order => 0;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(PipelineStubs, source);
+		AssertCompiles(result, output);
+		using var image = new MemoryStream();
+		Assert.True(output.Emit(image).Success);
+		MethodInfo method = Assembly.Load(image.ToArray())
+			.GetType("Microsoft.AspNetCore.Builder.GeneratedApplicationServiceExtensions", throwOnError: true)!
+			.GetMethod("UseXServicesGeneratedAsync", BindingFlags.Public | BindingFlags.Static)!;
+
+		TargetInvocationException thrown = Assert.Throws<TargetInvocationException>(() => method.Invoke(null, [null, CancellationToken.None]));
+		Assert.IsType<ArgumentNullException>(thrown.InnerException);
+	}
+
+	[Fact] // final review: the per-declaration step held arrays compared by reference, so it never stayed cached
+	public void UnrelatedEdit_Keeps_The_Declaration_Step_Cached()
+	{
+		string source = """
+			using System.Composition;
+
+			namespace App;
+
+			public sealed class Module : IAddService
+			{
+			""" + AddServiceBody + """
+			}
+
+			public class ProtectedModule : IAddService
+			{
+				protected ProtectedModule() { }
+			""" + AddServiceBody + """
+			}
+			""";
+
+		CSharpCompilation compilation = CreateCompilation("test", [ServiceStubs, source]);
+		GeneratorDriver driver = CSharpGeneratorDriver.Create(
+			[new ServiceRegistrationGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		GeneratorRunResult run = driver
+			.RunGenerators(compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("namespace Other { public sealed class Unrelated { } }")))
+			.GetRunResult().Results[0];
+
+		IncrementalGeneratorRunStep[] steps = [.. run.TrackedSteps["ServiceRegistrationTypes"]];
+		Assert.NotEmpty(steps);
+		Assert.All(
+			steps.SelectMany(step => step.Outputs),
+			output => Assert.True(
+				output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+				$"step output was {output.Reason}"));
+	}
+
 	[Fact] // deferred minor N13: the pragma suppressed CS0612/CS0618 only, not a DiagnosticId or [Experimental] id
 	public void Cache_Types_Behind_A_Diagnostic_Id_Are_Registered_And_Compile()
 	{
@@ -703,6 +779,9 @@ public sealed class ServiceRegistrationGeneratorTests
 		AssertCompiles(result, output);
 	}
 
+	// Fix round 2: [Obsolete] on the TYPE itself (not just its constructor) was not guarded, so
+	// `new global::App.OldModule()` in the generated file was CS0619 (error form) or CS0612/CS0618 (warning
+	// form, which breaks a warnings-as-errors consumer build).
 	[Fact]
 	public void Obsolete_Type_Should_Report_XSR001_And_Skip()
 	{
@@ -1510,6 +1589,11 @@ public sealed class ServiceRegistrationGeneratorTests
 			[System.Diagnostics.CodeAnalysis.Experimental("XPEXP04")]
 			public sealed class ExperimentalRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
 
+			public sealed class Area<T>
+			{
+				public sealed class NestedRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
+			}
+
 			public sealed class GoodRoute : IMinimalEndpointRoute { public void AddRoutes(IEndpointRouteBuilder app) { } }
 			""";
 
@@ -1519,7 +1603,8 @@ public sealed class ServiceRegistrationGeneratorTests
 
 		string[] reported = [.. result.Diagnostics.Where(d => d.Id == "XSR002").Select(d => d.GetMessage()).Order()];
 		Assert.Equal(6, reported.Length);
-		Assert.Contains(reported, message => message.Contains("ExperimentalRoute", StringComparison.Ordinal) && message.Contains("[Experimental]", StringComparison.Ordinal));
+		Assert.Contains(reported, message => message.Contains("NestedRoute", StringComparison.Ordinal) && message.Contains("generic type", StringComparison.Ordinal));
+		Assert.Contains("global::App.ExperimentalRoute", generated, StringComparison.Ordinal);
 		Assert.Contains(reported, message => message.Contains("PrivateRoute", StringComparison.Ordinal));
 		Assert.Contains(reported, message => message.Contains("StructRoute", StringComparison.Ordinal));
 		Assert.Contains(reported, message => message.Contains("HiddenConstructorRoute", StringComparison.Ordinal));
