@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using System.Events.Data;
 using System.Events.Domain;
 using System.Events.DomainEvents;
 using System.Events.IntegrationEvents;
@@ -7,6 +8,7 @@ using System.States;
 using System.Text.Json.Serialization;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace System.Events.Tests;
 
@@ -363,6 +365,42 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 		}
 
 		Assert.Single(await DequeueAsync(provider));
+	}
+
+	[Fact] // snapshots are stamped by the injected clock: CreatedOn when appended, DeletedOn when the stream is soft-deleted
+	public async Task Snapshot_StampsFromTheInjectedClock()
+	{
+		var at = new DateTimeOffset(2001, 2, 3, 4, 5, 6, TimeSpan.Zero);
+		await using ServiceProvider provider = Build(
+			new FailureSwitch(0),
+			snapshotFrequency: 1000,
+			extra: services => services.AddSingleton<TimeProvider>(new FakeTimeProvider(at)));
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		counter.Increment(id);
+
+		await using (Session session = new(provider))
+		{
+			await session.Store.AppendAsync(counter);
+			await session.Events.AppendSnapshotAsync(new SnapshotEvent { OwnerId = id, Memento = new CounterMemento(1) });
+			EnvelopeResult snapshot = (await session.Events.GetLatestSnapshotAsync(id))!.Value;
+			Assert.Equal((TimeSpan.Zero, at), (snapshot.OccurredOn.Offset, snapshot.OccurredOn));
+			Assert.Equal((at.UtcDateTime, DateTimeKind.Utc), (snapshot.Event.OccurredOn, snapshot.Event.OccurredOn.Kind));
+			await session.Events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
+		}
+
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IDataRepository<DataEventSnapshot> snapshots = scope.ServiceProvider
+			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
+			.GetRepository<DataEventSnapshot>();
+		List<DataEventSnapshot> rows = [];
+		await foreach (DataEventSnapshot row in snapshots.QueryAsync(DataQuery.For<DataEventSnapshot>().Where(e => e.OwnerId == id).Build()))
+		{
+			rows.Add(row);
+		}
+
+		DataEventSnapshot stored = Assert.Single(rows);
+		Assert.Equal((at.UtcDateTime, (DateTime?)at.UtcDateTime), (stored.CreatedOn, stored.DeletedOn));
 	}
 
 	private ServiceProvider Build(FailureSwitch failures, long snapshotFrequency = 50, bool addPendingFromConsumer = false, bool pendingBeforeThrowing = false, Action<IServiceCollection>? extra = null) =>

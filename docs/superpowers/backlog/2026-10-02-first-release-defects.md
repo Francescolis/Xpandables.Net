@@ -169,4 +169,6 @@ platform check, hash format bounds, docs, tests, BOMs), all fixed.
 Batch 5 (Events, branch fix/defects-events): items 25-28 fixed. The batch publish propagates the failure as it is;
 IRequiresEventStorage removed; the stores stamp CreatedOn/DeletedOn with the injected clock (DataEvent keeps its
 DateTime.UtcNow default); a lost inbox race reports the winner's settled state. The unused internal
-GetServiceDescriptors copy in IEventExtensions removed.
+GetServiceDescriptors copy in IEventExtensions removed. Final review: 1 Important (a stored time read back without a kind
+took the host's offset: OccurredOn and RetryAfter are UTC now on every provider) and 9 Minor (one inbox mapping for
+the receive and the lost race, the batch publish checks the token, clock docs, tests), all fixed.

@@ -90,7 +90,10 @@ public static partial class IEventPublisherExtensions
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the publish operation.</param>
 		/// <returns>A task that represents the asynchronous publish operation.</returns>
 		/// <remarks>The events are published in order, and the first failure stops the others. It propagates as it is,
-		/// as for one event: a cancellation stays an <see cref="OperationCanceledException"/>.</remarks>
+		/// as for one event: a cancellation stays an <see cref="OperationCanceledException"/>. The token is checked before
+		/// each event.</remarks>
+		/// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before an
+		/// event was published.</exception>
 		public async Task PublishAsync(IEnumerable<IEvent> events, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(eventPublisher);
@@ -99,6 +102,7 @@ public static partial class IEventPublisherExtensions
 			// One after another, in order: consumers of a batch may share one scope (and its unit of work).
 			foreach (IEvent @event in events)
 			{
+				cancellationToken.ThrowIfCancellationRequested();
 				await eventPublisher.PublishAsync(@event, cancellationToken).ConfigureAwait(false);
 			}
 		}

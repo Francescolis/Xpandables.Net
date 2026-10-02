@@ -59,8 +59,8 @@ public sealed partial class InboxStore<
 	/// <param name="schedulerOptions">The options supplying the retry delays
 	/// (<see cref="SchedulerOptions.EventRetryBaseDelay"/>, <see cref="SchedulerOptions.EventRetryMaxDelay"/>); the defaults
 	/// when <see langword="null"/>.</param>
-	/// <param name="timeProvider">The clock for leases and retry times; <see cref="TimeProvider.System"/> when
-	/// <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock for leases, retry times and the <c>CreatedOn</c> and <c>UpdatedOn</c> stamps;
+	/// <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
 	/// <param name="logger">The logger reporting suspended events; none when <see langword="null"/>.</param>
 	public InboxStore(
 		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
@@ -110,22 +110,9 @@ public sealed partial class InboxStore<
 			return await InsertAsync(@event, consumer, now, lease, query, cancellationToken).ConfigureAwait(false);
 		}
 
-		switch (existing.Status)
+		if (NotDue(existing, eventId, now) is { } notDue)
 		{
-			case nameof(EventStatus.PROCESSED):
-				return new InboxReceiveResult(eventId, EventStatus.DUPLICATE);
-			case nameof(EventStatus.SUSPENDED):
-				return new InboxReceiveResult(eventId, EventStatus.SUSPENDED);
-			case nameof(EventStatus.PROCESSING) when existing.NextAttemptOn is null || existing.NextAttemptOn > now:
-				return new InboxReceiveResult(eventId, EventStatus.PROCESSING) { RetryAfter = existing.NextAttemptOn };
-			case nameof(EventStatus.ONERROR) when existing.NextAttemptOn > now:
-				return new InboxReceiveResult(eventId, EventStatus.ONERROR) { RetryAfter = existing.NextAttemptOn };
-			case nameof(EventStatus.PROCESSING):
-			case nameof(EventStatus.ONERROR):
-				break;
-			default:
-				// Unrecognized status: treated as processed rather than run again.
-				return new InboxReceiveResult(eventId, EventStatus.DUPLICATE);
+			return notDue;
 		}
 
 		// Due: a failed event whose retry time has come, or one whose receiver's lease expired (it died or hung).
@@ -273,6 +260,21 @@ public sealed partial class InboxStore<
 		return builder.Build();
 	}
 
+	// The result for a row that is not due: settled (processed, suspended, an unrecognized status, treated as processed
+	// rather than run again), or held or failed with a retry time to come. Null when the row is due: the receive claims it.
+	private static InboxReceiveResult? NotDue(TDataEventInbox row, Guid eventId, DateTime now) =>
+		row.Status switch
+		{
+			nameof(EventStatus.PROCESSED) => new InboxReceiveResult(eventId, EventStatus.DUPLICATE),
+			nameof(EventStatus.SUSPENDED) => new InboxReceiveResult(eventId, EventStatus.SUSPENDED),
+			nameof(EventStatus.PROCESSING) when row.NextAttemptOn is null || row.NextAttemptOn > now =>
+				new InboxReceiveResult(eventId, EventStatus.PROCESSING) { RetryAfter = StoredTime.AsUtc(row.NextAttemptOn) },
+			nameof(EventStatus.ONERROR) when row.NextAttemptOn > now =>
+				new InboxReceiveResult(eventId, EventStatus.ONERROR) { RetryAfter = StoredTime.AsUtc(row.NextAttemptOn) },
+			nameof(EventStatus.PROCESSING) or nameof(EventStatus.ONERROR) => null,
+			_ => new InboxReceiveResult(eventId, EventStatus.DUPLICATE)
+		};
+
 	private int MaxAttempts => Math.Max(1, _inboxOptions?.CurrentValue.MaxAttempts ?? new InboxOptions().MaxAttempts);
 
 	// Due for a new attempt: failed with its retry time reached (or unknown: a null NextAttemptOn), or processing
@@ -321,14 +323,10 @@ public sealed partial class InboxStore<
 
 		if (winner is not null)
 		{
-			// The winner may already have settled the event: its state, not a needless redelivery.
-			return winner.Status switch
-			{
-				nameof(EventStatus.PROCESSED) => new InboxReceiveResult(@event.EventId, EventStatus.DUPLICATE),
-				nameof(EventStatus.SUSPENDED) => new InboxReceiveResult(@event.EventId, EventStatus.SUSPENDED),
-				nameof(EventStatus.ONERROR) => new InboxReceiveResult(@event.EventId, EventStatus.ONERROR) { RetryAfter = winner.NextAttemptOn },
-				_ => new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = winner.NextAttemptOn }
-			};
+			// The winner's state, as a receive that reads the row reports it (a settled event is no redelivery); a row
+			// that is already due again is the winner's to claim.
+			return NotDue(winner, @event.EventId, now)
+				?? new InboxReceiveResult(@event.EventId, EventStatus.PROCESSING) { RetryAfter = StoredTime.AsUtc(winner.NextAttemptOn) };
 		}
 
 		// Under a snapshot the re-read cannot see the winner (see LostRace): the error itself says it.

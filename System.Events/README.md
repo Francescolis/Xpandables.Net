@@ -332,7 +332,8 @@ cancellation token given to `SubscribeToStream`, ends a subscription.
 `SubscribeToAllStreams(new SubscribeToAllStreamsRequest { FromPosition, OnEvent, PollingInterval, CommitLag })`
 delivers events of every stream in global order, each only `CommitLag` (default 5 s) after it was stored: global
 positions are assigned at insert time, so without the lag a transaction that commits after a later one's would be
-skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off.
+skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off. The lag is measured
+with the registered `TimeProvider`, the clock that stamps `CreatedOn`.
 
 ### Snapshots
 
@@ -578,10 +579,12 @@ if (result.Status == EventStatus.ACCEPTED)
 | `SUSPENDED` | It failed `InboxOptions.MaxAttempts` times (default 10); a warning is logged and it is not processed again. |
 
 A blank consumer name throws `ArgumentException`; `CompleteAsync` and `FailAsync` with no event throw
-`ArgumentOutOfRangeException`. Of two receivers retrying the same failed event, only one gets `ACCEPTED`. Inside a
-transaction, the first receive
-inserts under a savepoint, so a concurrent first receive reports the winner's state (`PROCESSING`, or `DUPLICATE`,
-`SUSPENDED` or `ONERROR` when the winner already settled it) and the transaction can still commit.
+`ArgumentOutOfRangeException`. Of two receivers retrying the same failed event, only one gets `ACCEPTED`. A first receive
+that loses the insert race to a concurrent one reports the winner's state, as a receive that reads the row would
+(`PROCESSING`, or `DUPLICATE`, `SUSPENDED` or `ONERROR` when the winner already settled or failed it); under a snapshot
+(SQL Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
+winner cannot be read and the result is `PROCESSING` with no `RetryAfter`. Inside a transaction, the insert runs under
+a savepoint, so the transaction can still commit after losing the race.
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
 lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
 `InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
@@ -698,8 +701,8 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
 - **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
   run.
 - **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
-  backoff wait. The stores stamp `CreatedOn` and `DeletedOn` with it too, so the all-streams commit lag compares rows
-  with the clock that wrote them.
+  backoff wait. The stores stamp `CreatedOn`, `UpdatedOn` and `DeletedOn` with it too, so the all-streams commit lag
+  compares rows with the clock that wrote them. Times read back are UTC, whatever kind the provider returns.
 
 ### Health check
 
@@ -744,6 +747,8 @@ by their stored name through the `ICacheTypeResolver`; the inbox stores only the
 `EventConverterOutbox`, `EventConverterInbox`) and `AddXEventConverterProvider()` the `IEventConverterProvider` the
 stores obtain them from. A conversion failure throws `InvalidOperationException`; a missing converter throws
 `InvalidOperationException` when the store is built.
+
+The stores set a row's `CreatedOn` to the time of the insert, replacing the value a converter returns.
 
 A custom entity is registered through its store type, with a converter for it (derive from
 `JsonEventConverter<TDataEvent, TEvent>`, or implement `IEventConverter<TDataEvent, TEvent>`). The provider finds a converter by the entity's simple type name: the last

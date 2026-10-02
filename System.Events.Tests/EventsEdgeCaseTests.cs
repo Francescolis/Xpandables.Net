@@ -1,6 +1,7 @@
-using System.Data;
+﻿using System.Data;
 using System.Events.Data;
 using System.Events.DomainEvents;
+using System.Events.IntegrationEvents;
 using System.Events.Tests.Support;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -23,40 +24,121 @@ public sealed class EventsEdgeCaseTests : IDisposable
 		await Assert.ThrowsAsync<OperationCanceledException>(() => publisher.PublishAsync([Deposit(Guid.NewGuid())]));
 	}
 
-	[Fact] // a handler's failure propagates as it is, as for one event
-	public async Task PublishMany_HandlerFailure_IsNotWrapped()
+	[Fact] // a cancelled token stops the batch even when the consumers ignore it
+	public async Task PublishMany_CancelledToken_StopsBeforeTheNextEvent()
 	{
-		var failure = new FormatException("bad");
-		var publisher = new ThrowingPublisher(failure);
+		var publisher = new CountingPublisher();
+		using var cancelled = new CancellationTokenSource();
+		await cancelled.CancelAsync();
 
-		Assert.Same(failure, await Assert.ThrowsAsync<FormatException>(() => publisher.PublishAsync([Deposit(Guid.NewGuid())])));
+		await Assert.ThrowsAsync<OperationCanceledException>(
+			() => publisher.PublishAsync([Deposit(Guid.NewGuid()), Deposit(Guid.NewGuid())], cancelled.Token));
+		Assert.Equal(0, publisher.Count);
 	}
 
 	[Fact] // the rows are stamped by the injected clock, the one the all-streams commit lag compares with
 	public async Task EventStore_StampsCreatedOnAndDeletedOnFromItsClock()
 	{
-		await using ServiceProvider provider = _database.CreateProvider(
-			configure: services => services.AddSingleton<TimeProvider>(new FakeTimeProvider(Now)));
+		await using ServiceProvider provider = Provider(new FakeTimeProvider(Now));
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 		IEventStore events = scope.ServiceProvider.GetRequiredService<IEventStore>();
 		Guid id = Guid.CreateVersion7();
 
 		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
-		DataEventDomain appended = await SingleAsync(scope, id);
+		DataEventDomain appended = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id);
 		await events.DeleteStreamAsync(new DeleteStreamRequest { StreamId = id, HardDelete = false });
-		DataEventDomain deleted = await SingleAsync(scope, id);
+		DataEventDomain deleted = await SingleAsync<DataEventDomain>(scope, e => e.StreamId == id);
 
 		Assert.Equal(Now.UtcDateTime, appended.CreatedOn);
 		Assert.Equal(Now.UtcDateTime, deleted.DeletedOn);
 	}
 
-	private static async Task<DataEventDomain> SingleAsync(AsyncServiceScope scope, Guid id)
+	[Fact] // a stored time is UTC: OccurredOn is the stored instant whatever the host's time zone
+	public async Task EventStore_OccurredOn_IsTheStoredUtcInstant()
 	{
-		IDataRepository<DataEventDomain> repository = scope.ServiceProvider
+		await using ServiceProvider provider = Provider(new FakeTimeProvider(Now));
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore events = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid id = Guid.CreateVersion7();
+		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+
+		List<EnvelopeResult> read = [];
+		await foreach (EnvelopeResult envelope in events.ReadStreamAsync(new ReadStreamRequest { StreamId = id, FromVersion = 0, MaxCount = 10 }))
+		{
+			read.Add(envelope);
+		}
+
+		EnvelopeResult single = Assert.Single(read);
+		Assert.Equal(TimeSpan.Zero, single.OccurredOn.Offset);
+		Assert.Equal(Now, single.OccurredOn);
+	}
+
+	[Fact] // the commit lag is measured with the clock that stamped the rows
+	public async Task SubscribeToAllStreams_DeliversAfterTheCommitLagOfTheInjectedClock()
+	{
+		var clock = new FakeTimeProvider(Now);
+		await using ServiceProvider provider = Provider(clock);
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IEventStore events = scope.ServiceProvider.GetRequiredService<IEventStore>();
+		Guid id = Guid.CreateVersion7();
+		await events.AppendToStreamAsync(new AppendRequest { StreamId = id, Events = [Deposit(id)], ExpectedVersion = -1 });
+
+		var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		await using IAsyncDisposable subscription = events.SubscribeToAllStreams(new SubscribeToAllStreamsRequest
+		{
+			FromPosition = 0,
+			PollingInterval = TimeSpan.FromMilliseconds(20),
+			CommitLag = TimeSpan.FromHours(1),
+			OnEvent = _ => { delivered.TrySetResult(); return ValueTask.CompletedTask; }
+		});
+
+		await Task.Delay(300);
+		Assert.False(delivered.Task.IsCompleted);
+
+		clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
+		await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+	}
+
+	[Fact] // the outbox and the inbox stamp CreatedOn with the injected clock too
+	public async Task OutboxAndInbox_StampCreatedOnFromTheirClock()
+	{
+		await using ServiceProvider provider = Provider(new FakeTimeProvider(Now));
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		var shipped = new SqliteShipped { Reference = "clock" };
+
+		await scope.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync([shipped]);
+		await scope.ServiceProvider.GetRequiredService<IInboxStore>().ReceiveAsync(shipped, "billing");
+
+		Assert.Equal(Now.UtcDateTime, (await SingleAsync<DataEventOutbox>(scope, e => e.KeyId == shipped.EventId)).CreatedOn);
+		Assert.Equal(Now.UtcDateTime, (await SingleAsync<DataEventInbox>(scope, e => e.KeyId == shipped.EventId)).CreatedOn);
+	}
+
+	[Fact] // a retry time read back from the database is UTC
+	public async Task InboxReceive_RetryAfter_IsUtc()
+	{
+		await using ServiceProvider provider = Provider(new FakeTimeProvider(Now));
+		await using AsyncServiceScope scope = provider.CreateAsyncScope();
+		IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+		var shipped = new SqliteShipped { Reference = "retry" };
+
+		Assert.Equal(EventStatus.ACCEPTED, (await inbox.ReceiveAsync(shipped, "billing")).Status);
+		InboxReceiveResult second = await inbox.ReceiveAsync(shipped, "billing");
+
+		Assert.Equal(EventStatus.PROCESSING, second.Status);
+		Assert.Equal(DateTimeKind.Utc, second.RetryAfter!.Value.Kind);
+	}
+
+	private ServiceProvider Provider(TimeProvider clock) =>
+		_database.CreateProvider(configure: services => services.AddSingleton(clock));
+
+	private static async Task<TEntity> SingleAsync<TEntity>(AsyncServiceScope scope, Linq.Expressions.Expression<Func<TEntity, bool>> where)
+		where TEntity : class
+	{
+		IDataRepository<TEntity> repository = scope.ServiceProvider
 			.GetRequiredKeyedService<IDataUnitOfWork>(EventStoreServiceKeys.UnitOfWork)
-			.GetRepository<DataEventDomain>();
-		List<DataEventDomain> rows = [];
-		await foreach (DataEventDomain row in repository.QueryAsync(DataQuery.For<DataEventDomain>().Where(e => e.StreamId == id).Build()))
+			.GetRepository<TEntity>();
+		List<TEntity> rows = [];
+		await foreach (TEntity row in repository.QueryAsync(DataQuery.For<TEntity>().Where(where).Build()))
 		{
 			rows.Add(row);
 		}
@@ -70,5 +152,18 @@ public sealed class EventsEdgeCaseTests : IDisposable
 	{
 		public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 			where TEvent : class, IEvent => Task.FromException(failure);
+	}
+
+	// Ignores the token, as a consumer that never checks it.
+	private sealed class CountingPublisher : IEventPublisher
+	{
+		public int Count { get; private set; }
+
+		public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
+			where TEvent : class, IEvent
+		{
+			Count++;
+			return Task.CompletedTask;
+		}
 	}
 }

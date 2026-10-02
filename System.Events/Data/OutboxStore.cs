@@ -62,8 +62,8 @@ public sealed class OutboxStore<
 	/// <param name="eventEnricher">The enricher used to enrich integration events before processing.</param>
 	/// <param name="schedulerOptions">The scheduler options supplying the retry delays; the defaults when
 	/// <see langword="null"/>.</param>
-	/// <param name="timeProvider">The clock for leases and retry times; <see cref="TimeProvider.System"/> when
-	/// <see langword="null"/>.</param>
+	/// <param name="timeProvider">The clock for leases, retry times and the <c>CreatedOn</c> and <c>UpdatedOn</c> stamps;
+	/// <see cref="TimeProvider.System"/> when <see langword="null"/>.</param>
 	public OutboxStore(
 		[FromKeyedServices(EventStoreServiceKeys.UnitOfWork)] IDataUnitOfWork unitOfWork,
 		IEventConverterProvider converterFactory,

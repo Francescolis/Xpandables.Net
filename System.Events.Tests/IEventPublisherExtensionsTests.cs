@@ -55,6 +55,7 @@ public sealed class IEventPublisherExtensionsTests
             publisher.PublishAsync(events));
 
         Assert.Equal("Simulated failure", ex.Message);
+        Assert.Equal(2, publisher.Calls); // the first failure stops the others
     }
 
     [Fact]
@@ -85,6 +86,8 @@ public sealed class IEventPublisherExtensionsTests
     private sealed class FailingOnSecondPublisher : IEventPublisher
     {
         private int _callCount;
+
+        public int Calls => _callCount;
 
         public Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
             where TEvent : class, IEvent

@@ -1,4 +1,4 @@
-using System.Data;
+﻿using System.Data;
 using System.Data.Common;
 using System.Events.Data;
 using System.Events.DomainEvents;
@@ -15,7 +15,8 @@ namespace System.Events.Tests;
 /// REPEATABLE READ or SERIALIZABLE) the re-read after a refused insert cannot see the winner, and SqlClient sets no
 /// <c>SqlState</c>: the error number SqlClient puts in <c>Exception.Data["HelpLink.EvtID"]</c> says the key was taken.
 /// The provider's exception is simulated over SQLite, with the <c>Data</c> entries SqlClient writes; SQLite's SERIALIZABLE
-/// stands for the snapshot level. The integration tests run the real SQL Server race.
+/// stands for the snapshot level. The integration tests run the real SQL Server race. Outside a transaction, the re-read
+/// sees the winner: an inbox receive that loses the race reports the winner's state.
 /// </summary>
 public sealed class EventStoreSqlServerRaceTests : IDisposable
 {
@@ -109,20 +110,28 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 		await DisposeAbortedAsync(transaction);
 	}
 
-	[Theory] // the winner already settled the event: its state is reported, not a needless redelivery
-	[InlineData(nameof(EventStatus.PROCESSED), EventStatus.DUPLICATE)]
-	[InlineData(nameof(EventStatus.SUSPENDED), EventStatus.SUSPENDED)]
-	public async Task InboxReceive_LosingToASettledWinner_ReportsItsState(string winnerStatus, EventStatus expected)
+	[Theory] // the winner already settled the event: its state is reported, as a receive that reads the row reports it
+	[InlineData(nameof(EventStatus.PROCESSED), EventStatus.DUPLICATE, false)]
+	[InlineData(nameof(EventStatus.SUSPENDED), EventStatus.SUSPENDED, false)]
+	[InlineData(nameof(EventStatus.ONERROR), EventStatus.ONERROR, true)]
+	[InlineData("ARCHIVED", EventStatus.DUPLICATE, false)] // an unknown status is treated as processed
+	public async Task InboxReceive_LosingToASettledWinner_ReportsItsState(string winnerStatus, EventStatus expected, bool retryAfter)
 	{
 		var race = new RaceSwitch();
 		await using ServiceProvider provider = Build(race);
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
-		race.Arm("2627", winner: entity => ((DataEventInbox)entity).SetStatus(winnerStatus));
+		race.Arm("2627", winner: entity =>
+		{
+			var row = (DataEventInbox)entity;
+			row.SetStatus(winnerStatus);
+			row.NextAttemptOn = DateTime.UtcNow.AddHours(1);
+		});
 		InboxReceiveResult result = await scope.ServiceProvider.GetRequiredService<IInboxStore>()
 			.ReceiveAsync(new SqliteShipped { Reference = "race" }, "billing");
 
 		Assert.Equal(expected, result.Status);
+		Assert.Equal(retryAfter, result.RetryAfter is not null);
 	}
 
 	private ServiceProvider Build(RaceSwitch race) =>
@@ -169,7 +178,8 @@ public sealed class EventStoreSqlServerRaceTests : IDisposable
 		private bool _abortTransaction;
 		private Action<object>? _winner;
 
-		// winner: the refused rows are first written by a concurrent receiver, changed by this action.
+		// winner: the refused rows are first written by a concurrent receiver, changed by this action. They are written on
+		// the loser's connection, so outside a transaction only: a savepoint rollback would take them back.
 		public void Arm(string errorNumber, bool abortTransaction = false, Action<object>? winner = null) =>
 			(_errorNumber, _abortTransaction, _winner) = (errorNumber, abortTransaction, winner);
 
