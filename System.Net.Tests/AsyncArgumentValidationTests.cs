@@ -1,4 +1,4 @@
-using System.Optionals;
+﻿using System.Optionals;
 using System.Results;
 
 namespace System.Net.Tests;
