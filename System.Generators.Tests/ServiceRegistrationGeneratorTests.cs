@@ -465,6 +465,244 @@ public sealed class ServiceRegistrationGeneratorTests
 	// Fix round 2: [Obsolete] on the TYPE itself (not just its constructor) was not guarded, so
 	// `new global::App.OldModule()` in the generated file was CS0619 (error form) or CS0612/CS0618 (warning
 	// form, which breaks a warnings-as-errors consumer build).
+	private const string AddServiceBody = """
+				public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services) { }
+				public void AddServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) { }
+		""";
+
+	private static string[] Instantiated(string generated) =>
+		[.. System.Text.RegularExpressions.Regex.Matches(generated, @"new (global::[\w.]+)\(\)")
+			.Select(static m => m.Groups[1].Value)
+			.Distinct()
+			.OrderBy(static n => n, StringComparer.Ordinal)];
+
+	[Fact] // deferred minor N10: raw literals and AppendLine mixed the line endings of the generated files
+	public void Generated_Files_Use_Crlf_Line_Endings_Only()
+	{
+		string source = """
+			using System;
+			using System.Composition;
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+
+			namespace App;
+
+			[CacheType("module")]
+			public sealed class Module : IAddService, IUseService
+			{
+				public int Order => 0;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			""" + AddServiceBody + """
+			}
+			""";
+
+		(GeneratorDriverRunResult result, _) = Run(ServiceStubs, PipelineStubs, CacheStubs, source);
+
+		GeneratedSourceResult[] sources = [.. result.Results.SelectMany(static r => r.GeneratedSources)];
+		Assert.Equal(3, sources.Length);
+		Assert.All(sources, s => Assert.DoesNotMatch(@"(?<!\r)\n", s.SourceText.ToString()));
+	}
+
+	[Fact] // deferred minor N10: the other type shapes
+	public void Struct_And_Record_Are_Registered_Protected_Constructor_Reports_And_Nested_In_Generic_Is_Skipped()
+	{
+		string source = """
+			using System.Composition;
+
+			namespace App;
+
+			public struct StructModule : IAddService
+			{
+			""" + AddServiceBody + """
+			}
+
+			public sealed record RecordModule : IAddService
+			{
+			""" + AddServiceBody + """
+			}
+
+			public class ProtectedModule : IAddService
+			{
+				protected ProtectedModule() { }
+			""" + AddServiceBody + """
+			}
+
+			public sealed class Outer<T>
+			{
+				public sealed class NestedModule : IAddService
+				{
+			""" + AddServiceBody + """
+				}
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Assert.Equal(["global::App.RecordModule", "global::App.StructModule"], Instantiated(GetSource(result, RegistrationHint)));
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("XSR001", diagnostic.Id);
+		Assert.Contains("global::App.ProtectedModule", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("parameterless constructor", diagnostic.GetMessage(), StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact] // deferred minor N11: an [Obsolete] type was reported as having no parameterless constructor
+	public void Obsolete_Containing_Type_Or_Warning_Form_Reports_XSR001_Naming_Obsolete()
+	{
+		string source = """
+			using System;
+			using System.Composition;
+
+			namespace App;
+
+			[Obsolete("Old.")]
+			public static class Legacy
+			{
+				public sealed class InnerModule : IAddService
+				{
+			""" + AddServiceBody + """
+				}
+			}
+
+			[Obsolete("Old.")]
+			public sealed class WarnModule : IAddService
+			{
+			""" + AddServiceBody + """
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Diagnostic[] diagnostics = [.. result.Diagnostics.OrderBy(static d => d.GetMessage(), StringComparer.Ordinal)];
+		Assert.Equal(2, diagnostics.Length);
+		Assert.All(diagnostics, d =>
+		{
+			Assert.Equal("XSR001", d.Id);
+			Assert.Contains("[Obsolete]", d.GetMessage(), StringComparison.Ordinal);
+			Assert.DoesNotContain("parameterless constructor", d.GetMessage(), StringComparison.Ordinal);
+		});
+		Assert.Empty(Instantiated(GetSource(result, RegistrationHint)));
+		AssertCompiles(result, output);
+	}
+
+	[Fact] // a service the generated code would instantiate behind an [Experimental] diagnostic broke the build
+	public void Experimental_Service_Reports_XSR001_And_Is_Skipped()
+	{
+		string source = """
+			using System.Composition;
+			using System.Diagnostics.CodeAnalysis;
+
+			namespace App;
+
+			[Experimental("XPEXP02")]
+			public sealed class PreviewModule : IAddService
+			{
+			""" + AddServiceBody + """
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, source);
+
+		Diagnostic diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("XSR001", diagnostic.Id);
+		Assert.Contains("[Experimental]", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Empty(Instantiated(GetSource(result, RegistrationHint)));
+		AssertCompiles(result, output);
+	}
+
+	[Fact] // deferred minor N12: each file instantiates its own kind only
+	public void Registration_And_Pipeline_Instantiate_Exactly_Their_Own_Kind()
+	{
+		string source = """
+			using System.Composition;
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+
+			namespace App;
+
+			public sealed class AddOnly : IAddService
+			{
+			""" + AddServiceBody + """
+			}
+
+			public sealed class UseOnly : IUseService
+			{
+				public int Order => 0;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(ServiceStubs, PipelineStubs, source);
+
+		Assert.Equal(["global::App.AddOnly"], Instantiated(GetSource(result, RegistrationHint)));
+		Assert.Equal(["global::App.UseOnly"], Instantiated(GetSource(result, PipelineHint)));
+		AssertCompiles(result, output);
+	}
+
+	[Fact] // deferred minor N12: arguments validated before the task starts; cancellation observed between services
+	public void Async_Pipeline_Validates_Synchronously_And_Checks_Cancellation_Between_Services()
+	{
+		string source = """
+			using System.Threading;
+			using System.Threading.Tasks;
+			using Microsoft.AspNetCore.Builder;
+
+			namespace App;
+
+			public sealed class UseOnly : IUseService
+			{
+				public int Order => 0;
+				public void UseServices(WebApplication application) { }
+				public Task UseServicesAsync(WebApplication application, CancellationToken cancellationToken = default) => Task.CompletedTask;
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(PipelineStubs, source);
+		string generated = GetSource(result, PipelineHint);
+
+		Assert.DoesNotContain("public static async", generated, StringComparison.Ordinal);
+		Assert.Contains("cancellationToken.ThrowIfCancellationRequested();", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
+	[Fact] // deferred minor N13: the pragma suppressed CS0612/CS0618 only, not a DiagnosticId or [Experimental] id
+	public void Cache_Types_Behind_A_Diagnostic_Id_Are_Registered_And_Compile()
+	{
+		const string source = """
+			using System;
+			using System.Diagnostics.CodeAnalysis;
+
+			namespace App;
+
+			[Experimental("XPEXP01")]
+			[CacheType("experimental")]
+			public sealed class ExperimentalEntry { }
+
+			[Obsolete("Old.", DiagnosticId = "XPOBS01")]
+			[CacheType("obsolete")]
+			public sealed class ObsoleteEntry { }
+
+			[Experimental("XPEXP03")]
+			public static class Preview
+			{
+				[CacheType("nested")]
+				public sealed class NestedEntry { }
+			}
+			""";
+
+		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
+		string generated = GetSource(result, CacheTypesHint);
+
+		Assert.Contains("[\"experimental\"] = typeof(global::App.ExperimentalEntry),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"obsolete\"] = typeof(global::App.ObsoleteEntry),", generated, StringComparison.Ordinal);
+		Assert.Contains("[\"nested\"] = typeof(global::App.Preview.NestedEntry),", generated, StringComparison.Ordinal);
+		AssertCompiles(result, output);
+	}
+
 	[Fact]
 	public void Obsolete_Type_Should_Report_XSR001_And_Skip()
 	{
@@ -488,6 +726,7 @@ public sealed class ServiceRegistrationGeneratorTests
 
 		Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Id == "XSR001");
 		Assert.Contains("global::App.OldModule", diagnostic.GetMessage(), StringComparison.Ordinal);
+		Assert.Contains("[Obsolete]", diagnostic.GetMessage(), StringComparison.Ordinal);
 		Assert.DoesNotContain("OldModule", GetSource(result, RegistrationHint), StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
@@ -857,6 +1096,7 @@ public sealed class ServiceRegistrationGeneratorTests
 
 		(GeneratorDriverRunResult result, Compilation output) = Run(CacheStubs, source);
 
+		Assert.Contains("[\"a\\\"b\\\\c\"] = typeof(global::App.Tricky),", GetSource(result, CacheTypesHint), StringComparison.Ordinal);
 		AssertCompiles(result, output);
 	}
 
@@ -1099,13 +1339,12 @@ public sealed class ServiceRegistrationGeneratorTests
 		(GeneratorDriverRunResult result, Compilation output) = Run(
 			CreateCompilation("App", [appSource], contractsImage, pluginImage));
 
-		string registration = GetSource(result, RegistrationHint);
-		Assert.Contains("new global::App.AppModule()).AddServices(services);", registration, StringComparison.Ordinal);
-		Assert.Contains("new global::Plugin.PublicModule()).AddServices(services);", registration, StringComparison.Ordinal);
-		Assert.DoesNotContain("InternalModule", registration, StringComparison.Ordinal);
+		Assert.Equal(["global::App.AppModule", "global::Plugin.PublicModule"], Instantiated(GetSource(result, RegistrationHint)));
 
-		string cacheTypes = GetSource(result, CacheTypesHint);
-		Assert.Contains("[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),", cacheTypes, StringComparison.Ordinal);
+		string[] cacheEntries = [.. System.Text.RegularExpressions.Regex
+			.Matches(GetSource(result, CacheTypesHint), @"\[""[^""]*""\] = typeof\([^)]*\),")
+			.Select(static m => m.Value)];
+		Assert.Equal(["[\"plugin.order\"] = typeof(global::Plugin.PluginOrder),"], cacheEntries);
 		AssertCompiles(result, output);
 	}
 
@@ -1365,13 +1604,7 @@ public sealed class ServiceRegistrationGeneratorTests
 		Add(typeof(IConfiguration).Assembly.Location);
 		foreach (string name in new[] { "netstandard", "System.Runtime", "System.ComponentModel", "System.ComponentModel.Primitives" })
 		{
-			try
-			{
-				Add(Assembly.Load(name).Location);
-			}
-			catch
-			{
-			}
+			Add(Assembly.Load(name).Location);
 		}
 
 		return [.. refs];

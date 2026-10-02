@@ -178,8 +178,8 @@ public sealed record OrderPlaced : EventBase;                          // "Order
 
 | ID | Severity | Meaning |
 |----|----------|---------|
-| `XSR001` | Warning | An `IAddService` or `IUseService` implementation has no accessible parameterless constructor; it is not registered. For a type of a referenced assembly the warning has no source location. |
-| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, a struct, `[Obsolete]`, or no public constructor); the message says which. |
+| `XSR001` | Warning | An `IAddService` or `IUseService` implementation cannot be instantiated by the generated code and is not registered: no accessible, non-`[Obsolete]` parameterless constructor (marked `[SetsRequiredMembers]` when the type has required members), or the type, a containing type or its assembly is `[Obsolete]` or `[Experimental]`. The message says which. For a type of a referenced assembly the warning has no source location. |
+| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, a struct, `[Obsolete]` or `[Experimental]`, or no public constructor); the message says which. |
 | `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
 | `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
 

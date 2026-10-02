@@ -16,6 +16,7 @@
 ********************************************************************************/
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -39,10 +40,10 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 	private const string EventMetadataName = "System.Events.IEvent";
 	private const string EventNameAttributeMetadataName = "System.Events.EventNameAttribute";
 
-	private static readonly DiagnosticDescriptor _noParameterlessConstructor = new(
+	private static readonly DiagnosticDescriptor _unregistrableService = new(
 		"XSR001",
-		"Service type has no accessible parameterless constructor",
-		"'{0}' implements {1} but has no accessible parameterless constructor; it is not registered",
+		"Service type cannot be registered",
+		"'{0}' implements {1} but is not registered: {2}",
 		"Usage",
 		DiagnosticSeverity.Warning,
 		isEnabledByDefault: true);
@@ -100,7 +101,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		}
 
 		Compilation compilation = ctx.SemanticModel.Compilation;
-		var known = new KnownTypes(compilation);
+		KnownTypes known = KnownTypes.For(compilation);
 		if (!known.Any)
 		{
 			return Discovery.Empty;
@@ -113,7 +114,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// diagnostic; Execute collapses them by value (see DistinctDiagnostics), since Diagnostic does not
 		// compare its message arguments by value and each part builds its own fullName string instance.
 		Location location = type.Locations.FirstOrDefault(static l => l.IsInSource) ?? Location.None;
-		Classify(type, known, compilation, location, types, diagnostics);
+		Classify(type, known, compilation, compilation.IsSymbolAccessibleWithin(type, compilation.Assembly), location, types, diagnostics);
 
 		return types.Count == 0 && diagnostics.Count == 0
 			? Discovery.Empty
@@ -124,6 +125,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		INamedTypeSymbol type,
 		KnownTypes known,
 		Compilation compilation,
+		bool accessible,
 		Location location,
 		List<ServiceTypeInfo> types,
 		List<Diagnostic> diagnostics)
@@ -136,7 +138,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			&& !HasTypeParameters(type)
 			&& Implements(type, endpointRoute))
 		{
-			if (RouteProblem(type, compilation) is not { } problem)
+			if (RouteProblem(type, accessible) is not { } problem)
 			{
 				types.Add(new ServiceTypeInfo(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), type.Name, ServiceKind.EndpointRoute));
 			}
@@ -155,7 +157,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			|| System.Generators.Reachability.IsFileLocal(type)
 			|| type.IsRefLikeType
 			|| HasTypeParameters(type)
-			|| !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+			|| !accessible)
 		{
 			return;
 		}
@@ -169,13 +171,13 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 				continue;
 			}
 
-			if (HasAccessibleParameterlessConstructor(type, compilation))
+			if (ConstructionProblem(type, compilation) is not { } problem)
 			{
 				types.Add(new ServiceTypeInfo(fullName, type.Name, kind));
 			}
 			else
 			{
-				diagnostics.Add(Diagnostic.Create(_noParameterlessConstructor, location, fullName, contract.Name));
+				diagnostics.Add(Diagnostic.Create(_unregistrableService, location, fullName, contract.Name, problem));
 			}
 		}
 
@@ -211,13 +213,13 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return;
 		}
 
-		types.Add(new ServiceTypeInfo(fullName, name, ServiceKind.CacheType));
+		types.Add(new ServiceTypeInfo(fullName, name, ServiceKind.CacheType, DiagnosticIds(type)));
 	}
 
 	/// <summary>Why the generated code cannot register <paramref name="type"/> as an endpoint route, or null.</summary>
-	private static string? RouteProblem(INamedTypeSymbol type, Compilation compilation)
+	private static string? RouteProblem(INamedTypeSymbol type, bool accessible)
 	{
-		if (System.Generators.Reachability.IsFileLocal(type) || !compilation.IsSymbolAccessibleWithin(type, compilation.Assembly))
+		if (System.Generators.Reachability.IsFileLocal(type) || !accessible)
 		{
 			return "it is not accessible from generated code; make it internal or public";
 		}
@@ -227,9 +229,9 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return "the container builds classes only; make it a class";
 		}
 
-		if (IsObsolete(type))
+		if (UsageProblem(type) is { } problem)
 		{
-			return "it is [Obsolete]";
+			return problem;
 		}
 
 		return type.InstanceConstructors.Any(static constructor =>
@@ -259,31 +261,25 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		return false;
 	}
 
-	/// <summary>
-	/// True when <paramref name="type"/> or a containing type is declared <c>file</c>. Only a top-level type can
-	/// carry the <c>file</c> modifier, so a nested type reports <see cref="INamedTypeSymbol.IsFileLocal"/> as
-	/// <see langword="false"/> for itself even though it is just as invisible outside the declaring file.
-	/// </summary>
-
 	private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
 		type.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default);
 
 	private const string ObsoleteAttributeMetadataName = "System.ObsoleteAttribute";
 	private const string SetsRequiredMembersAttributeMetadataName = "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute";
+	private const string ExperimentalAttributeMetadataName = "System.Diagnostics.CodeAnalysis.ExperimentalAttribute";
 
 	/// <summary>
-	/// A constructor the generated code can call as <c>new T()</c> and have the result compile clean, under
-	/// nullable and warnings-as-errors: <paramref name="type"/> and every containing type must not be
-	/// <c>[Obsolete]</c> (a qualified reference such as <c>Outer.Inner</c> is checked against <c>Outer</c> too),
-	/// and the constructor itself must be accessible, parameterless, not <c>[Obsolete]</c> (error or warning form
-	/// — either breaks the consumer's build), and, when <paramref name="type"/> has required members (its own or
-	/// inherited), marked <c>[SetsRequiredMembers]</c> (otherwise the required members are left unset: CS9035).
+	/// Why the generated code cannot call <c>new T()</c> on <paramref name="type"/> and have the result compile
+	/// clean, under nullable and warnings-as-errors, or null. <paramref name="type"/> must pass
+	/// <see cref="UsageProblem"/>, and the constructor must be accessible, parameterless, not <c>[Obsolete]</c>
+	/// (error or warning form — either breaks the consumer's build), and, when <paramref name="type"/> has required
+	/// members (its own or inherited), marked <c>[SetsRequiredMembers]</c> (otherwise they are left unset: CS9035).
 	/// </summary>
-	private static bool HasAccessibleParameterlessConstructor(INamedTypeSymbol type, Compilation compilation)
+	private static string? ConstructionProblem(INamedTypeSymbol type, Compilation compilation)
 	{
-		if (IsObsolete(type))
+		if (UsageProblem(type) is { } problem)
 		{
-			return false;
+			return problem;
 		}
 
 		bool hasRequiredMembers = HasRequiredMembers(type);
@@ -292,32 +288,86 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 		// attributes checked below and so is always usable — unless required members force the issue anyway.
 		if (type.IsValueType && type.InstanceConstructors.All(static c => c.Parameters.Length > 0))
 		{
-			return !hasRequiredMembers;
+			return hasRequiredMembers ? RequiredMembersProblem : null;
 		}
 
-		return type.InstanceConstructors.Any(c =>
+		if (type.InstanceConstructors.Any(c =>
 			c.Parameters.Length == 0
 			&& compilation.IsSymbolAccessibleWithin(c, compilation.Assembly)
 			&& !HasAttribute(c, ObsoleteAttributeMetadataName)
-			&& (!hasRequiredMembers || HasAttribute(c, SetsRequiredMembersAttributeMetadataName)));
+			&& (!hasRequiredMembers || HasAttribute(c, SetsRequiredMembersAttributeMetadataName))))
+		{
+			return null;
+		}
+
+		return hasRequiredMembers
+			? RequiredMembersProblem
+			: "it has no accessible parameterless constructor that is not [Obsolete]";
 	}
 
+	private const string RequiredMembersProblem =
+		"it has required members and no accessible parameterless constructor marked [SetsRequiredMembers]";
+
 	/// <summary>
-	/// True when <paramref name="type"/> or a containing type carries <c>[Obsolete]</c>. The generated code
-	/// references the type by its fully qualified name (e.g. <c>global::App.Outer.Inner</c>), which the compiler
-	/// checks obsoletion against every qualifier, not just the innermost type.
+	/// Why a use of <paramref name="type"/> in generated code raises a diagnostic, or null: <c>[Obsolete]</c> or
+	/// <c>[Experimental]</c> on the type or a containing type — the generated code references it by its fully
+	/// qualified name (e.g. <c>global::App.Outer.Inner</c>), and the compiler checks every qualifier — or
+	/// <c>[Experimental]</c> on its module or assembly.
 	/// </summary>
-	private static bool IsObsolete(INamedTypeSymbol type)
+	private static string? UsageProblem(INamedTypeSymbol type)
 	{
 		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
 		{
 			if (HasAttribute(current, ObsoleteAttributeMetadataName))
 			{
-				return true;
+				return "it or a containing type is [Obsolete]";
+			}
+
+			if (HasAttribute(current, ExperimentalAttributeMetadataName))
+			{
+				return "it or a containing type is [Experimental]";
 			}
 		}
 
-		return false;
+		return HasAttribute(type.ContainingModule, ExperimentalAttributeMetadataName)
+			|| HasAttribute(type.ContainingAssembly, ExperimentalAttributeMetadataName)
+			? "its assembly is [Experimental]"
+			: null;
+	}
+
+	/// <summary>
+	/// The diagnostic ids, other than CS0612/CS0618, that <c>typeof(<paramref name="type"/>)</c> raises: the
+	/// <c>DiagnosticId</c> of an <c>[Obsolete]</c> and the id of an <c>[Experimental]</c> on the type, a containing
+	/// type, its module or its assembly. Comma-separated, sorted, so the model stays a plain string.
+	/// </summary>
+	private static string DiagnosticIds(INamedTypeSymbol type)
+	{
+		var ids = new SortedSet<string>(StringComparer.Ordinal);
+		var holders = new List<ISymbol>();
+		for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+		{
+			holders.Add(current);
+		}
+
+		holders.Add(type.ContainingModule);
+		holders.Add(type.ContainingAssembly);
+
+		foreach (AttributeData attribute in holders.SelectMany(static h => h.GetAttributes()))
+		{
+			string? attributeName = attribute.AttributeClass?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+			string? id = attributeName == "global::" + ObsoleteAttributeMetadataName
+				? attribute.NamedArguments.FirstOrDefault(static a => a.Key == "DiagnosticId").Value.Value as string
+				: attributeName == "global::" + ExperimentalAttributeMetadataName
+					? FirstStringArgument(attribute)
+					: null;
+
+			if (!string.IsNullOrWhiteSpace(id))
+			{
+				_ = ids.Add(id!);
+			}
+		}
+
+		return string.Join(", ", ids);
 	}
 
 	/// <summary>
@@ -372,7 +422,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 
 	private static void Execute(Compilation compilation, ImmutableArray<Discovery> declared, SourceProductionContext context)
 	{
-		var known = new KnownTypes(compilation);
+		KnownTypes known = KnownTypes.For(compilation);
 		if (!known.Any)
 		{
 			// None of the contracts is referenced: nothing to register, and no referenced assembly to walk.
@@ -512,7 +562,7 @@ public sealed class ServiceRegistrationGenerator : IIncrementalGenerator
 			return;
 		}
 
-		Classify(type, known, compilation, Location.None, types, diagnostics);
+		Classify(type, known, compilation, accessible: true, Location.None, types, diagnostics);
 
 		foreach (INamedTypeSymbol nested in type.GetTypeMembers())
 		{
@@ -569,8 +619,11 @@ internal static class GeneratedServiceRegistrationExtensions
 }
 
 """);
-		return sb.ToString();
+		return Crlf(sb);
 	}
+
+	// Raw literals take the line endings of this file as checked out, AppendLine those of the build machine.
+	private static string Crlf(StringBuilder sb) => sb.Replace("\r\n", "\n").Replace("\n", "\r\n").ToString();
 
 	private static string EmitEndpointRoutes(ServiceTypeInfo[] all)
 	{
@@ -604,7 +657,7 @@ internal static class GeneratedEndpointRouteExtensions
 }
 
 """);
-		return sb.ToString();
+		return Crlf(sb);
 	}
 
 	private static string EmitPipeline(ServiceTypeInfo[] all)
@@ -634,12 +687,18 @@ internal static class GeneratedApplicationServiceExtensions
     }
 
     /// <summary>Awaits <c>UseServicesAsync(application, cancellationToken)</c> on a new instance of every discovered <c>IUseService</c>, in ascending <c>Order</c>.</summary>
-    public static async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Builder.WebApplication> UseXServicesGeneratedAsync(this global::Microsoft.AspNetCore.Builder.WebApplication application, global::System.Threading.CancellationToken cancellationToken = default)
+    public static global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Builder.WebApplication> UseXServicesGeneratedAsync(this global::Microsoft.AspNetCore.Builder.WebApplication application, global::System.Threading.CancellationToken cancellationToken = default)
     {
         global::System.ArgumentNullException.ThrowIfNull(application);
 
+        return UseServicesCoreAsync(application, cancellationToken);
+    }
+
+    private static async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Builder.WebApplication> UseServicesCoreAsync(global::Microsoft.AspNetCore.Builder.WebApplication application, global::System.Threading.CancellationToken cancellationToken)
+    {
         foreach (global::Microsoft.AspNetCore.Builder.IUseService service in CreateServices())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             await service.UseServicesAsync(application, cancellationToken).ConfigureAwait(false);
         }
 
@@ -666,7 +725,7 @@ internal static class GeneratedApplicationServiceExtensions
 }
 
 """);
-		return sb.ToString();
+		return Crlf(sb);
 	}
 
 	/// <summary>
@@ -701,8 +760,17 @@ internal static class GeneratedApplicationServiceExtensions
 		return selected;
 	}
 
+	private static readonly string[] _obsoleteIds = ["CS0612", "CS0618"];
+	private static readonly string[] _idSeparator = [", "];
+
 	private static string EmitCacheTypes(List<ServiceTypeInfo> cacheTypes)
 	{
+		// A discovered type may be [Obsolete] (warning form) or [Experimental], or carry an [Obsolete] DiagnosticId:
+		// typeof(...) below only references it, so every id it raises is suppressed around the entries.
+		string suppressed = string.Join(", ", _obsoleteIds.Concat(cacheTypes
+			.SelectMany(static t => t.DiagnosticIds.Split(_idSeparator, StringSplitOptions.RemoveEmptyEntries))
+			.Distinct(StringComparer.Ordinal)
+			.OrderBy(static id => id, StringComparer.Ordinal)));
 		var sb = new StringBuilder();
 
 		sb.Append("""
@@ -721,9 +789,9 @@ internal static class GeneratedCacheTypeExtensions
 
         var types = new global::System.Collections.Generic.Dictionary<string, global::System.Type>(global::System.StringComparer.Ordinal)
         {
-#pragma warning disable CS0612, CS0618 // a discovered type may itself be [Obsolete] (warning form); typeof(...) below only warns.
 
 """);
+		sb.Append("#pragma warning disable ").AppendLine(suppressed);
 		foreach (ServiceTypeInfo cacheType in cacheTypes)
 		{
 			sb.Append("            [")
@@ -733,8 +801,8 @@ internal static class GeneratedCacheTypeExtensions
 				.AppendLine("),");
 		}
 
+		sb.Append("#pragma warning restore ").AppendLine(suppressed);
 		sb.Append("""
-#pragma warning restore CS0612, CS0618
         };
 
         services.AddSingleton<global::System.ICacheTypeResolver>(new global::System.CacheTypeResolver(types));
@@ -743,13 +811,19 @@ internal static class GeneratedCacheTypeExtensions
 }
 
 """);
-		return sb.ToString();
+		return Crlf(sb);
 	}
 
 	/// <summary>The contract types of the compilation; null when the defining assembly is not referenced.</summary>
 	private sealed class KnownTypes
 	{
-		public KnownTypes(Compilation compilation)
+		// Looked up once per compilation, not once per candidate declaration.
+		private static readonly ConditionalWeakTable<Compilation, KnownTypes> _cache = new();
+
+		public static KnownTypes For(Compilation compilation) =>
+			_cache.GetValue(compilation, static c => new KnownTypes(c));
+
+		private KnownTypes(Compilation compilation)
 		{
 			AddService = compilation.GetTypeByMetadataName(AddServiceMetadataName);
 			UseService = compilation.GetTypeByMetadataName(UseServiceMetadataName);
@@ -789,9 +863,10 @@ internal static class GeneratedCacheTypeExtensions
 
 	/// <summary>
 	/// One discovered type. <see cref="Name"/> is the cache name for <see cref="ServiceKind.CacheType"/>, the simple
-	/// type name otherwise. Strings only, so the model compares by value and holds no symbol alive.
+	/// type name otherwise; <see cref="DiagnosticIds"/> lists, comma-separated, the ids a <c>typeof</c> of a cache
+	/// type raises beyond CS0612/CS0618. Strings only, so the model compares by value and holds no symbol alive.
 	/// </summary>
-	private sealed record ServiceTypeInfo(string FullyQualifiedName, string Name, ServiceKind Kind);
+	private sealed record ServiceTypeInfo(string FullyQualifiedName, string Name, ServiceKind Kind, string DiagnosticIds = "");
 
 	private sealed record Discovery(ImmutableArray<ServiceTypeInfo> Types, ImmutableArray<Diagnostic> Diagnostics)
 	{
