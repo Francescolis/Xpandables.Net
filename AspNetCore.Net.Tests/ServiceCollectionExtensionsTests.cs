@@ -150,6 +150,20 @@ public sealed class ServiceCollectionExtensionsTests
 			endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/generated" });
 		Assert.NotNull(endpoint);
 	}
+
+	[Fact] // test hygiene review: a route deriving from the abstract base is registered and mapped too
+	public void AddXMinimalEndpointRoutesGenerated_RouteDerivedFromTheBase_IsMapped()
+	{
+		WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+		builder.Services.AddSingleton<RouteDependency>();
+		builder.Services.AddXMinimalEndpointRoutesGenerated();
+		using WebApplication app = builder.Build();
+
+		app.UseXMinimalEndpointRoutes();
+
+		Assert.Single(((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints),
+			endpoint => endpoint is RouteEndpoint { RoutePattern.RawText: "/derived" });
+	}
 	[Fact]
 	public void AddXLazyResolved_ThrowsArgumentNullException_WhenServicesIsNull()
 	{
@@ -396,6 +410,12 @@ public sealed class ServiceCollectionExtensionsTests
 }
 
 public sealed class RouteDependency;
+
+/// <summary>A route deriving from <see cref="MinimalEndpointRoute"/>: registered by the generated AddXMinimalEndpointRoutesGenerated.</summary>
+public sealed class DerivedBaseRoute : MinimalEndpointRoute
+{
+	public override void AddRoutes(IEndpointRouteBuilder app) => app.MapGet("/derived", () => "derived");
+}
 
 /// <summary>A route with a constructor dependency: registered by the generated AddXMinimalEndpointRoutesGenerated.</summary>
 public sealed class GeneratedRegistrationRoute(RouteDependency dependency) : IMinimalEndpointRoute
