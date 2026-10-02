@@ -42,8 +42,9 @@ public interface IRequestResolver
 	/// <remarks>
 	/// The default <see cref="IRequestProvider"/> calls it with the root provider, at each untyped dispatch. The mediator
 	/// uses the delegate only when it is a <c>Func&lt;IServiceProvider, IRequest&lt;TResponse&gt;, CancellationToken,
-	/// ValueTask&lt;TResponse&gt;&gt;</c> (or the stream or paged stream form) for the call's <c>TResponse</c>; any other
-	/// delegate, or <see langword="null"/>, is treated as no handler.
+	/// ValueTask&lt;TResponse&gt;&gt;</c> (or the stream or paged stream form) for the call's <c>TResponse</c>. The same form
+	/// for another response type throws <see cref="InvalidOperationException"/> naming that type; any other delegate, or
+	/// <see langword="null"/>, is treated as no handler.
 	/// </remarks>
 	/// <param name="serviceProvider">The service provider used to obtain the handler delegate. Cannot be null.</param>
 	/// <returns>A handler delegate that processes the request for this resolver's target type.</returns>

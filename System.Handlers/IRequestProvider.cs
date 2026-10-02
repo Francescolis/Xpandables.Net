@@ -25,7 +25,10 @@ namespace System.Handlers;
 /// <remarks>
 /// Implementations of this interface provide access to request handlers that can be used to process requests
 /// at runtime. This is typically used in scenarios where handler logic needs to be applied dynamically based on the
-/// type of the request.
+/// type of the request. The default implementation returns <see langword="false"/> when no handler of the asked kind
+/// (request, stream or paged stream) is registered for the type, and throws <see cref="InvalidOperationException"/>
+/// naming the registered response type when one is registered for another response type (a request sent through a
+/// covariant view, such as an <c>IRequest&lt;object&gt;</c> holding an <c>IRequest&lt;Order&gt;</c>).
 /// </remarks>
 public interface IRequestProvider
 {

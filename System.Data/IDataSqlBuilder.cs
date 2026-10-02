@@ -517,7 +517,10 @@ public interface IDataSqlBuilder
 	/// <param name="query">The query defining which entities to update.</param>
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	/// <remarks>Only the query's predicate is written; its joins, ordering, grouping and paging are not.</remarks>
+	/// <remarks>The statement is written from the query's predicate only (no predicate: every row).</remarks>
+	/// <exception cref="NotSupportedException">The query has a join, <c>Skip</c>, <c>Take</c>, <c>Top</c>, an ordering, a
+	/// grouping, <c>Having</c> or <c>Distinct</c>: the statement would reach rows the query excludes. Select the keys with
+	/// the query, then filter on them.</exception>
 	SqlQueryResult BuildUpdate<TEntity>(
 		IDataQuery<TEntity, TEntity> query,
 		DataUpdater<TEntity> updater)
@@ -529,7 +532,10 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <param name="query">The query defining which entities to delete.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
-	/// <remarks>Only the query's predicate is written; its joins, ordering, grouping and paging are not.</remarks>
+	/// <remarks>The statement is written from the query's predicate only (no predicate: every row).</remarks>
+	/// <exception cref="NotSupportedException">The query has a join, <c>Skip</c>, <c>Take</c>, <c>Top</c>, an ordering, a
+	/// grouping, <c>Having</c> or <c>Distinct</c>: the statement would reach rows the query excludes. Select the keys with
+	/// the query, then filter on them.</exception>
 	SqlQueryResult BuildDelete<TEntity>(
 		IDataQuery<TEntity, TEntity> query)
 		where TEntity : class;

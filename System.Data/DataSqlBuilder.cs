@@ -306,6 +306,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			throw new InvalidOperationException("The updater must contain at least one property update.");
 		}
 
+		ThrowIfNotAFilter(query, "UPDATE");
+
 		SqlWriter w = NewWriter();
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", GetColumnBindingsForType(typeof(TEntity))) };
 
@@ -324,6 +326,29 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		return w.ToResult();
 	}
 
+	// An UPDATE or DELETE is written from the query's predicate only. Limits, ordering, grouping, DISTINCT and joins
+	// would be dropped, and the statement would reach rows the query excludes (every row, for a Take): refuse them.
+	private static void ThrowIfNotAFilter<TEntity>(IDataQuery<TEntity, TEntity> query, string statement)
+		where TEntity : class
+	{
+		string? clause =
+			query.Joins.Count > 0 ? "a join"
+			: query.Skip is not null ? "Skip"
+			: query.Take is not null ? "Take"
+			: query.Top is not null ? "Top"
+			: query.OrderBy.Count > 0 ? "an ordering"
+			: query.GroupBy.Count > 0 ? "a grouping"
+			: query.Having is not null ? "Having"
+			: query.IsDistinct ? "Distinct"
+			: null;
+
+		if (clause is not null)
+		{
+			throw new NotSupportedException(
+				$"{statement} by query takes a filter only, but the query has {clause}. Select the keys of the rows to change with that query, then {statement} the rows whose key is in that list.");
+		}
+	}
+
 	/// <inheritdoc />
 	public SqlQueryResult BuildDelete<TEntity>(IDataQuery<TEntity, TEntity> query)
 		where TEntity : class
@@ -334,6 +359,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		{
 			throw new InvalidOperationException("DELETE operations are not supported when a custom source is specified. Use the default table name instead.");
 		}
+
+		ThrowIfNotAFilter(query, "DELETE");
 
 		SqlWriter w = NewWriter();
 		var bindings = new List<TableBinding> { new(typeof(TEntity), "", GetColumnBindingsForType(typeof(TEntity))) };

@@ -1131,6 +1131,14 @@ WHERE (`Quantity` = @p0)
   p0 = 0
 === delete.all
 DELETE FROM `Orders`
+=== delete.take
+!! NotSupportedException: DELETE by query takes a filter only, but the query has Take. Select the keys of the rows to change with that query, then DELETE the rows whose key is in that list.
+=== delete.join
+!! NotSupportedException: DELETE by query takes a filter only, but the query has a join. Select the keys of the rows to change with that query, then DELETE the rows whose key is in that list.
+=== delete.distinct
+!! NotSupportedException: DELETE by query takes a filter only, but the query has Distinct. Select the keys of the rows to change with that query, then DELETE the rows whose key is in that list.
+=== update.top
+!! NotSupportedException: UPDATE by query takes a filter only, but the query has Top. Select the keys of the rows to change with that query, then UPDATE the rows whose key is in that list.
 === update.bykey
 UPDATE `Orders` SET `Name` = @p0, `Note` = @p1, `Quantity` = @p2, `Price` = @p3, `Ratio` = @p4, `Active` = @p5, `Archived` = @p6, `Created` = @p7, `Shipped` = @p8, `Status` = @p9, `Stage` = @p10, `Review` = @p11, `Phase` = @p12, `Flags` = @p13, `CustomerId` = @p14, `ParentId` = @p15, `Rank` = @p16, `Version` = `Version` + 1 WHERE `Id` = @p17 AND `Version` = @p18
   p0 = 'bolt'

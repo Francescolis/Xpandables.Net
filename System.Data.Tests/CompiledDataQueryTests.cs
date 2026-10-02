@@ -303,6 +303,17 @@ public sealed class CompiledDataQueryTests
 		Assert.Equal(8, Assert.Single(bound.Parameters).Value);
 	}
 
+	[Fact] // a paging slot is a limit too: the bound DELETE is refused rather than written without it
+	public void Delete_With_A_Paging_Slot_Is_Rejected()
+	{
+		var builder = new MsDataSqlBuilder();
+		CompiledDataQuery<CompiledProduct, int, CompiledProduct> compiled =
+			DataQuery.Compile<CompiledProduct, int, CompiledProduct>(args =>
+				DataQuery.For<CompiledProduct>().Where(p => p.CategoryId == 1).Take(args.Value).Build());
+
+		Assert.Throws<NotSupportedException>(() => compiled.Bind(5).BuildDelete(builder));
+	}
+
 	[Fact]
 	public void Update_Should_Bind_Slots_And_Keep_Updater_Values()
 	{

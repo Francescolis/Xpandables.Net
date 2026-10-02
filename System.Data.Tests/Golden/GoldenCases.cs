@@ -264,6 +264,10 @@ internal static class GoldenCases
 		new("update.source", b => b.BuildUpdate(DataQuery.For<GoldenOrder>(DataQuerySource.Table("t")).Build(), DataUpdater.For<GoldenOrder>().SetProperty(o => o.Name, "x"))),
 		new("delete", b => b.BuildDelete(DataQuery.For<GoldenOrder>().Where(o => o.Quantity == 0).Build())),
 		new("delete.all", b => b.BuildDelete(DataQuery.For<GoldenOrder>().Build())),
+		new("delete.take", b => b.BuildDelete(DataQuery.For<GoldenOrder>().OrderBy(o => o.Created).Take(10).Build())),
+		new("delete.join", b => b.BuildDelete(DataQuery.For<GoldenOrder>().InnerJoin<GoldenCustomer>((o, c) => o.CustomerId == c.Id).Where(o => o.Quantity == 0).Build())),
+		new("delete.distinct", b => b.BuildDelete(DataQuery.For<GoldenOrder>().Distinct().Build())),
+		new("update.top", b => b.BuildUpdate(DataQuery.For<GoldenOrder>().Top(1).Build(), DataUpdater.For<GoldenOrder>().SetProperty(o => o.Name, "x"))),
 		new("update.bykey", b => b.BuildUpdateByKey(Order)),
 		new("delete.bykey", b => b.BuildDeleteByKey(Order)),
 

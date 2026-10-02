@@ -77,6 +77,28 @@ public sealed class DataRepositoryEntityWriteTests
 	private static async Task<Doc> LoadAsync(SqliteDb db, int id) =>
 		await db.Repository<Doc>().QuerySingleAsync(DataQuery.For<Doc>().Where(d => d.Id == id).Build());
 
+	[Fact] // a limited query cannot be written as a plain DELETE: it would reach every row
+	public async Task DeleteByQuery_WithOrderAndTake_IsRejected_AndDeletesNothing()
+	{
+		await using SqliteDb db = await CreateAsync();
+
+		await Assert.ThrowsAsync<NotSupportedException>(() =>
+			db.Repository<Doc>().DeleteAsync(DataQuery.For<Doc>().OrderBy(d => d.Id).Take(1).Build()));
+
+		Assert.Equal(2L, await db.ScalarAsync("SELECT COUNT(*) FROM Docs"));
+	}
+
+	[Fact] // same for UPDATE
+	public async Task UpdateByQuery_WithTop_IsRejected_AndUpdatesNothing()
+	{
+		await using SqliteDb db = await CreateAsync();
+
+		await Assert.ThrowsAsync<NotSupportedException>(() =>
+			db.Repository<Doc>().UpdateAsync(DataQuery.For<Doc>().Top(1).Build(), DataUpdater.For<Doc>().SetProperty(d => d.Title, "x")));
+
+		Assert.Equal(0L, await db.ScalarAsync("SELECT COUNT(*) FROM Docs WHERE Title = 'x'"));
+	}
+
 	[Fact]
 	public async Task Update_WritesTheColumnsAndIncrementsTheVersion()
 	{

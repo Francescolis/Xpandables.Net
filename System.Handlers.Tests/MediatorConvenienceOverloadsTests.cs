@@ -151,6 +151,19 @@ public sealed class MediatorConvenienceOverloadsTests
 		Assert.Equal(42 * 2, result2);
 	}
 
+	[Fact] // through a covariant view the handler exists, for another response type: the error says so
+	public async Task SendAsync_ThroughCovariantView_NamesTheRegisteredResponseType()
+	{
+		ServiceProvider provider = BuildProvider();
+		IMediator mediator = provider.GetRequiredService<IMediator>();
+
+		IRequest<object> request = new ConvenienceTestRequest("hello");
+		InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(() => mediator.SendAsync(request).AsTask());
+
+		Assert.DoesNotContain("No handler registered", exception.Message, StringComparison.Ordinal);
+		Assert.Contains(typeof(string).FullName!, exception.Message, StringComparison.Ordinal);
+	}
+
 	private static ServiceProvider BuildProvider()
 	{
 		var services = new ServiceCollection();

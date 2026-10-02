@@ -35,17 +35,46 @@ internal sealed class RequestFactory(
 	public bool TryGetHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>? handler) =>
-		(handler = Find(requestType) as Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>) is not null;
+		(handler = Typed<Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>>>(requestType, typeof(TResponse))) is not null;
 
 	public bool TryGetStreamHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>>? handler) =>
-		(handler = Find(requestType) as Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>>) is not null;
+		(handler = Typed<Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>>>(requestType, typeof(TResponse))) is not null;
 
 	public bool TryGetStreamPagedHandler<TResponse>(
 		Type requestType,
 		[NotNullWhen(true)] out Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>? handler) =>
-		(handler = Find(requestType) as Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>) is not null;
+		(handler = Typed<Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>>(requestType, typeof(TResponse))) is not null;
+
+	// A handler of the same kind for another response type is not "no handler": a request sent through a
+	// covariant view (an IRequest<object> holding an IRequest<Order>) finds its resolver, whose delegate is typed
+	// for Order. A handler of another kind (a plain request asked for as a stream) is no handler of that kind.
+	private TDelegate? Typed<TDelegate>(Type requestType, Type responseType)
+		where TDelegate : Delegate
+	{
+		Delegate? found = Find(requestType);
+		if (found is null or TDelegate)
+		{
+			return found as TDelegate;
+		}
+
+		Type registered = found.GetType().GenericTypeArguments[1];
+		Type expected = typeof(TDelegate).GenericTypeArguments[1];
+		if (!registered.IsGenericType || registered.GetGenericTypeDefinition() != expected.GetGenericTypeDefinition())
+		{
+			return null;
+		}
+
+		throw new InvalidOperationException(
+			$"The request type '{requestType.FullName}' is handled as '{Describe(registered)}', so it cannot be sent as a request " +
+			$"returning '{responseType.FullName}'. Send it with the response type its handler returns.");
+	}
+
+	private static string Describe(Type type) =>
+		type.IsGenericType
+			? $"{type.Name[..type.Name.IndexOf('`', StringComparison.Ordinal)]}<{string.Join(", ", type.GenericTypeArguments.Select(argument => argument.FullName))}>"
+			: type.FullName ?? type.Name;
 
 	// Last registration wins. Several resolvers can target one request type (a custom IRequestResolver
 	// next to the one AddXRequestHandler registers); ToDictionary would throw ArgumentException on the

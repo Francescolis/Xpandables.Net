@@ -227,11 +227,13 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
-	/// <remarks>Only the query's predicate is written (<c>UPDATE … SET … WHERE …</c>): its joins, ordering, grouping,
-	/// <c>DISTINCT</c> and paging (<c>Skip</c>, <c>Take</c>, <c>Top</c>) are not applied, so a query without a predicate
-	/// updates every row. A predicate over a joined entity is not supported.</remarks>
+	/// <remarks>The statement is written from the query's predicate (<c>UPDATE … SET … WHERE …</c>); a query without a
+	/// predicate updates every row.</remarks>
 	/// <exception cref="InvalidOperationException">The updater has no property update, or the query reads from a custom
 	/// <see cref="DataQuerySource"/>.</exception>
+	/// <exception cref="NotSupportedException">The query has a join, <c>Skip</c>, <c>Take</c>, <c>Top</c>, an ordering, a
+	/// grouping, <c>Having</c> or <c>Distinct</c>: the statement would reach rows the query excludes. Select the keys with
+	/// the query, then filter on them.</exception>
 	Task<int> UpdateAsync(IDataQuery<TData, TData> query, DataUpdater<TData> updater, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -240,10 +242,12 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="query">The query defining which data to delete.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
-	/// <remarks>Only the query's predicate is written (<c>DELETE FROM … WHERE …</c>): its joins, ordering, grouping,
-	/// <c>DISTINCT</c> and paging (<c>Skip</c>, <c>Take</c>, <c>Top</c>) are not applied, so a query without a predicate
-	/// deletes every row. A predicate over a joined entity is not supported.</remarks>
+	/// <remarks>The statement is written from the query's predicate (<c>DELETE FROM … WHERE …</c>); a query without a
+	/// predicate deletes every row.</remarks>
 	/// <exception cref="InvalidOperationException">The query reads from a custom <see cref="DataQuerySource"/>.</exception>
+	/// <exception cref="NotSupportedException">The query has a join, <c>Skip</c>, <c>Take</c>, <c>Top</c>, an ordering, a
+	/// grouping, <c>Having</c> or <c>Distinct</c>: the statement would reach rows the query excludes. Select the keys with
+	/// the query, then filter on them.</exception>
 	Task<int> DeleteAsync(IDataQuery<TData, TData> query, CancellationToken cancellationToken = default);
 
 	/// <summary>

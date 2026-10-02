@@ -79,3 +79,63 @@ and XML docs describe the current behaviour. Each item still needs triage (confi
 
 45. System.AsyncPaged: the hidden overloads and the PaginationStrategy aliases (None/PerPage/PerItem, WithPerPageStrategy, ...) marked EditorBrowsable(Never) exist for compatibility with versions that were never published; on a first release they can go (owner confirms removals).
 46. System.Generators: AnalyzerReleases files: keep them in step with the DiagnosticDescriptors when a rule is added.
+
+## Triage (2026-10-02, six read-only agents)
+
+Verdicts: 41 confirmed; item 8 not reachable through the public API (a guard only); item 1 partly refuted (the
+`[DynamicallyAccessedMembers]` annotation is required); item 46 is housekeeping, closed. "Owner" marks a decision with
+the recommendation first.
+
+| # | Library | Verdict | Fix (recommended) | Owner |
+|---|---|---|---|---|
+| 22 | Data | data loss; joins dropped too | reject a query with Skip/Take/Top/OrderBy/GroupBy/Having/Distinct/Joins in BuildUpdate/BuildDelete (NotSupportedException); README shows select-keys-then-update | reject / translate per dialect / typed filter API |
+| 23, 24 | Data | dead IDE1006 suppressions | delete GlobalSuppressions.cs | delete / also align .editorconfig / rename to s_ |
+| 21 | Handlers | misleading error | RequestFactory names the registered response type | precise error / support covariance / reword |
+| 29 | Rests | wrong patch built (2 tests hit it) | keep only PatchOperation(op, path) + initializers | that / factory methods only |
+| 30 | Rests | patch silently dropped | Validate rejects more than one body interface | — |
+| 31 | Rests | misconfiguration reported as 500 | factories turn the DI failure into RestConfigurationException | that / nullable context / throwing factories |
+| 32 | Rests | 504 vs 408 for the two timeouts | both 408 | 408 / infinite HttpClient.Timeout / document |
+| 33 | Rests | explicit Authorization overwritten; bare "Bearer" | flag secured only when Authorization is absent or has no parameter | that / builder only / document |
+| 34 | Rests | header added twice | remove before add | — |
+| 44 | Rests | dropped IDisposable value leaks | move the value's ownership only when it is null or a TResult | that / dispose at conversion / throw on mismatch |
+| 10 | AsyncPaged | leak per misconfigured request | resolve type info inside the try | — |
+| 11 | AsyncPaged | strategy argument not applied | remove the parameter (WithStrategy) | remove / nullable override / keep |
+| 12 | AsyncPaged | token ignored | the parameter is the sequence's lifetime token | wire / remove (ripples into Rests) |
+| 13 | AsyncPaged | OverflowException | long arithmetic, Skip saturates | saturate / reject at construction |
+| 14 | AsyncPaged | keyset rows duplicated/skipped | "O" round-trip format for DateTime/DateTimeOffset/TimeOnly | — |
+| 15 | AsyncPaged | wrong error to the next consumer | record any exception | — |
+| 16 | AsyncPaged | ordered sequence starts from Empty | share the computed pagination | — |
+| 17 | AsyncPaged | subquery Take read as the page | walk the source chain only | — |
+| 18 | AsyncPaged | enumerates a disposed source | ObjectDisposedException | — |
+| 19 | AsyncPaged | null accepted | ArgumentNullException | — |
+| 20 | AsyncPaged | token on the wrong pages; overflow | token means "a next page exists"; long arithmetic | that / overflow only / drop offset tokens |
+| 45 | AsyncPaged | 25 hidden/alias members | remove them (keep the explicit interface bridge) | owner confirms removal |
+| 1 | Net | LazyResolved is eager | Lazy<T>(provider.GetRequiredService<T>) | — |
+| 2 | Net | keyed/open-generic decorated wrongly | skip keyed; throw for open registrations and open decorator types | keyed: skip / keep key / throw |
+| 3 | Net | wrapped service never disposed | re-register the original under a unique key; the container owns it | — |
+| 4 | Net | runtime cast failure | serialize as IEnumerable<ElementEntry> | — |
+| 5 | Net | results share mutable collections | copy them | — |
+| 6 | Net | 404 reads back as 200 | public init on the result properties | init / JsonInclude internal / keep |
+| 7 | Net | key stored with the ciphertext; fixed IV; no MAC | AES-256-GCM, random nonce, key not stored; separate password hashing API | GCM + hashing / GCM only / wrap exception only |
+| 8 | Net | unreachable | skip empty headers | — |
+| 9 | Net | biased generator | remove duplicate characters | — |
+| 43 | Net | Equals not symmetric | exact-type equality | exact type / content, symmetric |
+| 25 | Events | cancellation wrapped | no wrapping: the handler's exception, as for one event | no wrap / exclude cancellation only |
+| 26 | Events | marker read by nothing | remove IRequiresEventStorage | remove / implement / keep |
+| 27 | Events | two clocks for the commit lag | stamp CreatedOn/DeletedOn from the injected clock | clock + default / no default / database time |
+| 28 | Events | needless redelivery | a lost race reports the winner's settled state | — |
+| 35 | Validations | AndAlso missing | add the extension | — |
+| 36 | Validations | IQueryable evaluated in memory | IQueryable overloads of the 7 operators | add / remove IEnumerable ones / analyzer |
+| 37 | EntityFramework | CS0121 | require the first assembly; drop GetCallingAssembly | require / rename / remove the scan |
+| 38 | EntityFramework | late NullReferenceException | null-check | — |
+| 39 | Generators | CS0122 in generated code | accessibility check on the event type → XEC001 | — |
+| 40 | Generators | obsolete/experimental types break generated code | Usage.SuppressedIds in 4 generators; error-form [Obsolete] skipped with the existing diagnostic | new repository diagnostic: no / yes |
+| 41 | Generators | CS9035 in generated code | set required members in the placeholder | set them / XDQ002 |
+| 42 | Generators | keyword names break generated code | escape every emitted name | — |
+
+Batches (one branch each, TDD, final review): 1 Data + Handlers, 2 Rests, 3 AsyncPaged, 4 System.Net, 5 Events,
+6 Validations + EntityFramework + Generators.
+
+Owner decisions (2026-10-02): every recommendation in the table accepted; item 7 = AES-256-GCM + a separate password
+hashing API; removals of item 45 (AsyncPaged aliases, keeping the explicit interface bridge) and item 26
+(IRequiresEventStorage) confirmed; item 22 = reject.

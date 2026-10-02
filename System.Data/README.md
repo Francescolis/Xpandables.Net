@@ -465,11 +465,26 @@ await repository.UpdateAsync(target, updater, cancellationToken);
 await repository.DeleteAsync(target, cancellationToken);
 ```
 
-`UpdateAsync(query, updater)` and `DeleteAsync(query)` write only the query's predicate (`UPDATE … SET … WHERE …`,
-`DELETE FROM … WHERE …`): the query's joins, ordering, grouping, `DISTINCT` and paging (`Skip`, `Take`, `Top`) are not
-applied, so `Take(10)` does not limit the rows changed and a query without `Where` changes every row. A predicate over
-a joined entity, a query with a `DataQuerySource` and an updater without `SetProperty` throw
+`UpdateAsync(query, updater)` and `DeleteAsync(query)` take a filter: the statement is written from the query's
+predicate (`UPDATE … SET … WHERE …`, `DELETE FROM … WHERE …`), and a query without `Where` changes every row. A query
+that also has a join, an ordering, a grouping, `Having`, `Distinct` or paging (`Skip`, `Take`, `Top`, including a
+compiled query's paging argument) throws `NotSupportedException`, because a plain `UPDATE`/`DELETE` would reach the rows
+that query excludes. A query with a `DataQuerySource` and an updater without `SetProperty` throw
 `InvalidOperationException`.
+
+To change a limited or ordered set of rows, select their keys with that query, then filter on the keys:
+
+```csharp
+List<int> oldest = [];
+await foreach (int id in repository.QueryAsync(
+    DataQuery.For<Order>().OrderBy(order => order.CreatedAt).Take(10).Select(order => order.Id), cancellationToken))
+{
+    oldest.Add(id);
+}
+
+await repository.DeleteAsync(
+    DataQuery.For<Order>().Where(order => oldest.Contains(order.Id)).Build(), cancellationToken);
+```
 
 The repository also supports `QueryFirstAsync`/`QueryFirstOrDefaultAsync` (which request one row),
 `QuerySingleAsync`/`QuerySingleOrDefaultAsync` (two rows), `ExistsAsync` (`EXISTS`, no count), raw SQL queries, batch
