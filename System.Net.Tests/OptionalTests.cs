@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.Optionals;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -94,6 +95,34 @@ public sealed class OptionalTests
 		Assert.Equal(-1, ((IStructuralComparable)Optional.Empty<int>()).CompareTo(Optional.Some(2), descending));
 		Assert.Equal(1, one.CompareTo(Optional.Empty<int>(), descending));
 		Assert.Equal(0, ((IStructuralComparable)Optional.Empty<int>()).CompareTo(Optional.Empty<int>(), descending));
+	}
+
+	[Fact] // deferred minor N17: an empty optional against a value, and against any other type, sorts first
+	public void StructuralCompareTo_EmptyAgainstAValueOrAnotherType_SortsFirst()
+	{
+		IStructuralComparable empty = Optional.Empty<int>();
+		IStructuralComparable one = Optional.Some(1);
+		IComparer comparer = Comparer<int>.Default;
+
+		Assert.Equal(-1, empty.CompareTo(2, comparer));
+		Assert.Equal(-1, one.CompareTo("not an int", comparer));
+		Assert.Equal(-1, empty.CompareTo(null, comparer));
+	}
+
+	[Fact] // deferred minor N17: the unwrap to T is explicit only
+	public void Unwrap_IsExplicitOnly()
+	{
+		MethodInfo[] conversions = [.. typeof(Optional<int>).GetMethods(BindingFlags.Public | BindingFlags.Static)
+			.Where(method => method.ReturnType == typeof(int) && method.GetParameters() is [{ ParameterType: var parameter }] && parameter == typeof(Optional<int>))];
+
+		Assert.Equal(["op_Explicit"], conversions.Select(method => method.Name));
+	}
+
+	[Fact] // deferred minor N17: enumerating an empty optional allocates no iterator
+	public void GetEnumerator_Empty_ReturnsTheSharedEmptyEnumerator()
+	{
+		Assert.Same(Optional.Empty<int>().GetEnumerator(), Optional.Empty<int>().GetEnumerator());
+		Assert.Equal([3], Optional.Some(3));
 	}
 
 	[Fact]

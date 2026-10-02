@@ -30,11 +30,14 @@ namespace System.Results;
 /// or deserializing Result objects in AOT scenarios.
 /// </para>
 /// <para>
-/// To register additional <c>Result&lt;TValue&gt;</c> variants for your own value types,
-/// create a separate partial class in the same namespace:
+/// A partial class cannot span assemblies, so <c>Result&lt;TValue&gt;</c> for your own value types goes into your own
+/// context, chained before the library's:
 /// <code>
 /// [JsonSerializable(typeof(Result&lt;MyType&gt;))]
-/// public partial class ResultJsonContext : JsonSerializerContext { }
+/// internal sealed partial class AppJsonContext : JsonSerializerContext { }
+///
+/// services.AddXJsonSerializerOptions(options =&gt;
+///     options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
 /// </code>
 /// </para>
 /// </remarks>

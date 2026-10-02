@@ -37,6 +37,52 @@ public sealed class AsyncLocalScopeTests
 		}
 	}
 
+	[Fact] // deferred minor N18: the scope's value flows across awaits, and is restored after them
+	public async Task RequestScopeAccessor_Scope_FlowsAcrossAwaits()
+	{
+		StubServiceProvider provider = new();
+
+		using (RequestScopeAccessor.BeginScope(provider))
+		{
+			await Task.Yield();
+			Assert.Same(provider, RequestScopeAccessor.Current);
+			await Task.Run(() => Assert.Same(provider, RequestScopeAccessor.Current));
+			Assert.Same(provider, RequestScopeAccessor.Current);
+		}
+
+		Assert.Null(RequestScopeAccessor.Current);
+	}
+
+	[Fact] // deferred minor N18: concurrent flows each see their own scope, and a child's scope never reaches its parent
+	public async Task RequestScopeAccessor_ConcurrentFlows_AreIsolated()
+	{
+		StubServiceProvider parent = new();
+		TaskCompletionSource bothInside = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		int inside = 0;
+
+		async Task Flow(StubServiceProvider provider)
+		{
+			using (RequestScopeAccessor.BeginScope(provider))
+			{
+				if (Interlocked.Increment(ref inside) == 2)
+				{
+					bothInside.SetResult();
+				}
+
+				await bothInside.Task;
+				Assert.Same(provider, RequestScopeAccessor.Current);
+			}
+		}
+
+		using (RequestScopeAccessor.BeginScope(parent))
+		{
+			await Task.WhenAll(Task.Run(() => Flow(new StubServiceProvider())), Task.Run(() => Flow(new StubServiceProvider())))
+				.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.Same(parent, RequestScopeAccessor.Current);
+		}
+	}
+
 	[Fact]
 	public void CorrelationScope_NestedScopes_RestoreThePreviousContextThenDefault()
 	{

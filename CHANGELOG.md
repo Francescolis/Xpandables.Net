@@ -161,6 +161,26 @@
 - **Removed** the `MultipleValidationException` legacy serialization constructor and `GetObjectData` override.
 - **Added** a test per assembly that fails on any `[Obsolete]` member.
 
+### Xpandables.Net — deferred minors
+
+- **Changed** `OptionalJsonConverters.Register<T>()` is visible in IntelliSense: it is the documented fix for an
+  `Optional<T>` only reached by deserialization. Registering a type twice has no effect (the docs said "the first
+  wins", which nothing could observe).
+- **Fixed** the `NotSupportedException` of an unregistered `Optional<T>` named generic types as ``List`1``; it writes
+  `List<Money>`.
+- **Changed** enumerating an empty `Optional<T>` allocates nothing (the shared empty enumerator).
+- **Fixed** the docs: `ResultJsonContext` no longer suggests extending it from another assembly (a partial class cannot
+  span assemblies; chain your own context); `StateContext<TState>` names the previous state's exit among the callbacks a
+  losing transition may already have run, and the reference comparison's blind spot (a state replaced then restored);
+  `Disposable` and `DisposableAsync` say that a disposal that threw is not attempted again.
+- **Changed** the four `Try`/`TryAsync` overloads suppress CA1031 explicitly instead of through an exception filter that
+  was always true; `ElementCollection.Equals` returns early for two empty collections; indentation is tabs throughout
+  the library and its tests.
+- **Added** tests: a refused state transition runs nothing, `AreEqual` with another length or a default value,
+  disposal overlapping its concurrent calls (no timing), a disposal that threw, enumeration overlapping concurrent adds,
+  two collections merging into each other, `AsyncLocalScope` across awaits and concurrent flows, the empty-optional
+  comparison arms, the explicit-only unwrap.
+
 ### Xpandables.Generators — deferred minors
 
 - **Added** `XGN001` (warning): a referenced assembly whose name maps to the same identifier (`My.App`, `MyApp`)

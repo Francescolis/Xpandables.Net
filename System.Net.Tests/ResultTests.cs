@@ -1001,7 +1001,7 @@ public sealed class ResultTests
 	}
 
 	[Fact]
-	public void Merge_WithoutStrategy_MatchesConcatStrategy()
+	public void Merge_WithoutStrategy_Concatenates()
 	{
 		Result left = Result.Failure()
 			.WithError("shared", "e1").WithError("left", "l1")
@@ -1012,7 +1012,6 @@ public sealed class ResultTests
 
 		Result merged = left.Merge(right);
 
-		Assert.Equal(left.Merge(right, MergeStrategy.Concat), merged);
 		Assert.True(merged.Errors.TryGetEntry("shared", out ElementEntry? shared));
 		Assert.Equal(new[] { "e1", "e2" }, shared.Values.ToArray());
 		Assert.True(merged.Headers.TryGetEntry("h", out ElementEntry? header));

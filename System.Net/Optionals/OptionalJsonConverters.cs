@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Collections.Concurrent;
-using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Reflection;
 using System.Text.Json.Serialization;
@@ -33,11 +32,11 @@ public static class OptionalJsonConverters
 	private static readonly ConcurrentDictionary<Type, Func<JsonConverter>> _factories = new();
 	private static readonly ConcurrentDictionary<Type, bool> _probed = new();
 
-	/// <summary>Registers the JSON converter of <c>Optional&lt;T&gt;</c>. The first registration of a type wins.</summary>
+	/// <summary>Registers the JSON converter of <c>Optional&lt;T&gt;</c>; registering a type again has no effect.</summary>
 	/// <typeparam name="T">The wrapped value type.</typeparam>
-	/// <remarks>Called by generated code; call it yourself only for a type no project of yours names as
-	/// <c>Optional&lt;T&gt;</c>.</remarks>
-	[EditorBrowsable(EditorBrowsableState.Never)]
+	/// <remarks>The generated code of every project that names <c>Optional&lt;T&gt;</c> calls it. Call it yourself for a
+	/// type no project of yours names that way, such as one only reached by deserialization: the converter factory's
+	/// <see cref="NotSupportedException"/> names the call to make.</remarks>
 	public static void Register<T>() => _ = _factories.TryAdd(typeof(T), static () => new OptionalJsonConverter<T>());
 
 	/// <summary>Creates the registered converter of <c>Optional&lt;<paramref name="valueType"/>&gt;</c>, or <see langword="null"/>.</summary>

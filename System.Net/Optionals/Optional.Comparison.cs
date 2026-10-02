@@ -26,21 +26,11 @@ public readonly partial record struct Optional<T> :
 {
 	/// <inheritdoc/>
 	public readonly int CompareTo(Optional<T> other) =>
-		IsEmpty && other.IsEmpty
-			? 0
-			: IsEmpty
-				? -1
-				: other.IsEmpty
-					? 1
-					: Comparer<T>.Default.Compare(Value, other.Value);
+		CompareEmptiness(IsEmpty, other.IsEmpty) ?? Comparer<T>.Default.Compare(Value, other.Value);
 
 	/// <inheritdoc/>
 	public readonly int CompareTo(T? other) =>
-		other is not null
-			? IsNotEmpty
-				? Comparer<T>.Default.Compare(Value, other)
-				: -1
-			: IsNotEmpty ? 1 : 0;
+		CompareEmptiness(IsEmpty, other is null) ?? Comparer<T>.Default.Compare(Value, other);
 
 	/// <inheritdoc/>
 	public readonly int CompareTo(object? other, IComparer comparer)
@@ -48,17 +38,21 @@ public readonly partial record struct Optional<T> :
 		ArgumentNullException.ThrowIfNull(comparer);
 		return other switch
 		{
-			Optional<T> optional => IsEmpty && optional.IsEmpty
-				? 0
-				: IsEmpty
-					? -1
-					: optional.IsEmpty
-						? 1
-						: comparer.Compare(Value, optional.Value),
+			Optional<T> optional => CompareEmptiness(IsEmpty, optional.IsEmpty) ?? comparer.Compare(Value, optional.Value),
 			T value => IsNotEmpty ? comparer.Compare(Value, value) : -1,
 			_ => -1
 		};
 	}
+
+	// Empty sorts first and two empties are equal; null when both hold a value and the values decide.
+	private static int? CompareEmptiness(bool empty, bool otherEmpty) =>
+		(empty, otherEmpty) switch
+		{
+			(true, true) => 0,
+			(true, false) => -1,
+			(false, true) => 1,
+			_ => null,
+		};
 
 	/// <inheritdoc/>
 	public readonly bool Equals(T? other) =>

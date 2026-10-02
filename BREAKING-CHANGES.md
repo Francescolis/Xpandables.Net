@@ -135,7 +135,7 @@ in the table.
 | 403 | `SecurityException` | `UnauthorizedAccessException` |
 | 422 | `DataException` | `InvalidDataException` |
 | 400, 404, 405, 408, 500, 501 | `ArgumentException`, `KeyNotFoundException`, `NotSupportedException`, `TimeoutException`, `InvalidOperationException`, `NotImplementedException` | unchanged |
-| every other code (e.g. 402, 407, 409, 412, 423, 429, 502, 503, 504, 507, 511, and 1xx-3xx) | `InvalidOperationException`, `IOException`, `AuthenticationException`, `VersionNotFoundException`, `SynchronizationLockException`, `WebException`, `TimeoutException`, `InsufficientMemoryException`, ... | `HttpRequestException` with `StatusCode` set to the code |
+| every other code (e.g. 402, 407, 409, 411, 412, 413, 414, 416, 423, 429, 502, 503, 504, 507, 511, and 1xx-3xx) | `InvalidOperationException` (402, 406, 410, 415, 417, 424, 428, 429, 431, 451, 503, 505, 506, 508, 510, and any unlisted code), `AuthenticationException` (407, 511), `IOException` (409), `ArgumentException` (411), `VersionNotFoundException` (412), `InvalidDataException` (413), `UriFormatException` (414), `ArgumentOutOfRangeException` (416), `SynchronizationLockException` (423), `WebException` (502), `TimeoutException` (504), `InsufficientMemoryException` (507) | `HttpRequestException` with `StatusCode` set to the code |
 
 `exception.GetHttpStatusCode()` changes for:
 
@@ -330,6 +330,7 @@ tampered or truncated cipher text must be handled, same as for any other decrypt
 | `ElementEntryJsonConverter` wrote a single-value entry as `{"key":"k","values":"v"}` | `{"key":"k","values":["v"]}` |
 | Reading `{"key":"k","values":[]}` or `{"key":"k"}` threw `ArgumentOutOfRangeException` | throws `JsonException` |
 | `ElementEntryContext.Default.ElementEntry` / `ElementCollectionContext.Default.ElementEntry` threw `NotSupportedException` on read | they read and write through `ElementEntryJsonConverter` |
+| `ElementEntryContext.Default.ElementEntryJsonConverterFactory`, a stray `JsonTypeInfo` of the converter factory | removed: the context no longer declares `[JsonSerializable(typeof(ElementEntryJsonConverterFactory))]` |
 
 **Why.** `ElementEntry` now declares `[JsonConverter(typeof(ElementEntryJsonConverter))]` so the public
 source-generated contexts can read it. Writing through those contexts always produced an array, and so does

@@ -96,12 +96,13 @@ public readonly partial record struct Optional<T> : IEnumerable<T>
 	public readonly bool IsNotEmpty => HasValue;
 
 	/// <inheritdoc/>
-	public readonly IEnumerator<T> GetEnumerator()
+	/// <remarks>An empty optional returns the shared empty enumerator: nothing is allocated.</remarks>
+	public readonly IEnumerator<T> GetEnumerator() =>
+		_hasValue ? EnumerateValue(_value!) : Enumerable.Empty<T>().GetEnumerator();
+
+	private static IEnumerator<T> EnumerateValue(T value)
 	{
-		if (_hasValue)
-		{
-			yield return _value!;
-		}
+		yield return value;
 	}
 
 	readonly IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

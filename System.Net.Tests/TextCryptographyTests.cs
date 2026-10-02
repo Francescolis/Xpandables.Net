@@ -70,6 +70,22 @@ public sealed class TextCryptographyTests
 		Assert.False(result);
 	}
 
+	[Fact] // deferred minor N5: values of another length compare unequal
+	public void AreEqual_ValueOfAnotherLength_ReturnsFalse()
+	{
+		EncryptedValue encrypted = TextCryptography.Encrypt("short");
+
+		Assert.False(TextCryptography.AreEqual(encrypted, new string('x', 500)));
+		Assert.False(TextCryptography.AreEqual(encrypted, string.Empty));
+	}
+
+	[Fact] // deferred minor N5: a default value (no key, salt or cipher text) matches nothing
+	public void AreEqual_DefaultEncryptedValue_ReturnsFalse()
+	{
+		Assert.False(TextCryptography.AreEqual(default, "anything"));
+		Assert.False(TextCryptography.AreEqual(default, string.Empty));
+	}
+
 	[Fact]
 	public void AreEqual_NullValue_ThrowsArgumentNullException()
 	{

@@ -582,6 +582,11 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 			return false;
 		}
 
+		if (entries.Length == 0)
+		{
+			return true;
+		}
+
 		// Take the other collection's snapshot once (a single lock acquisition, above), rather than
 		// locking it again for every entry via TryGetEntry - the two collections' locks are never held
 		// at the same time.

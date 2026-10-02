@@ -33,6 +33,7 @@ public sealed class ElementCollectionTests
 	{
 		ElementCollection collection = [];
 		using CancellationTokenSource stop = new();
+		int passes = 0;
 
 		Task reader = Task.Run(() =>
 		{
@@ -46,10 +47,21 @@ public sealed class ElementCollectionTests
 				_ = collection.Count;
 				_ = collection.ContainsKey("key-0");
 				_ = collection.ToString();
+				_ = Interlocked.Increment(ref passes);
 			}
 		});
 
-		Parallel.For(0, 1000, i => collection.Add($"key-{i}", $"value-{i}"));
+		// Deferred minor N9(c): halfway through the adds, wait for a whole reader pass, so the reads overlap the writes.
+		int before = Volatile.Read(ref passes);
+		Parallel.For(0, 1000, i =>
+		{
+			if (i == 500)
+			{
+				Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref passes) > before + 1, TimeSpan.FromSeconds(10)));
+			}
+
+			collection.Add($"key-{i}", $"value-{i}");
+		});
 		await stop.CancelAsync();
 		await reader;
 
@@ -58,6 +70,25 @@ public sealed class ElementCollectionTests
 		{
 			Assert.Equal($"value-{i}", collection.GetStringEntry($"key-{i}"));
 		}
+	}
+
+	[Fact] // deferred minor N9(c): Merge snapshots its source before locking, so two collections merging into each other never deadlock
+	public async Task Merging_two_collections_into_each_other_concurrently_does_not_deadlock()
+	{
+		ElementCollection a = [];
+		ElementCollection b = [];
+		for (int i = 0; i < 100; i++)
+		{
+			a.Add($"a{i}", "x");
+			b.Add($"b{i}", "y");
+		}
+
+		Task ab = Task.Run(() => { for (int i = 0; i < 200; i++) { a.Merge(b); } });
+		Task ba = Task.Run(() => { for (int i = 0; i < 200; i++) { b.Merge(a); } });
+		await Task.WhenAll(ab, ba).WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.Equal(200, a.Count);
+		Assert.Equal(200, b.Count);
 	}
 
 	[Fact]

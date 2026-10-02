@@ -56,6 +56,8 @@ public abstract class DisposableAsync : IAsyncDisposable
 	/// </para>
 	/// <para>Always use SuppressFinalize() in case a subclass 
 	/// of this type implements a finalizer.</para>
+	/// <para>Only the first call runs the disposal; every later or concurrent call completes at once, without waiting
+	/// for it, even when the first one failed: a disposal that failed is not attempted again.</para>
 	/// </remarks>
 	public async ValueTask DisposeAsync()
 	{

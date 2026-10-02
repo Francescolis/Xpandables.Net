@@ -28,8 +28,12 @@ namespace System.States;
 /// transition replaced it in the meantime, the transition whose swap finds the state already replaced throws
 /// <see cref="InvalidOperationException"/>. Only the state change itself is not applied: that transition's
 /// pre-swap callbacks (<see cref="CanTransitionTo"/>, <see cref="OnStateTransitioning"/>,
-/// <see cref="StateTransitioning"/>) may already have run before the race is detected, and another thread can
-/// observe the new state before its enter callback has completed.
+/// <see cref="StateTransitioning"/>, and the previous state's <see cref="IState.ExitStateContext"/>) may already
+/// have run before the race is detected, and another thread can observe the new state before its enter callback
+/// has completed. A transition refused by <see cref="CanTransitionTo"/> runs none of the others and raises no event.
+/// <para>The swap compares references, so it does not detect a state that was replaced and then restored in the
+/// meantime (A to B to A, with the same A instance): the transition then applies over the restored state, its
+/// callbacks having seen the state before the round trip.</para>
 /// </remarks>
 /// <typeparam name="TState">The type of the state.</typeparam>
 public abstract class StateContext<TState> : IStateContext<TState>

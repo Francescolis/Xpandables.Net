@@ -71,8 +71,23 @@ public sealed partial class OptionalJsonConverterFactory : JsonConverterFactory
 		return CreateKnownConverter(valueType)
 			?? OptionalJsonConverters.TryCreate(valueType)
 			?? throw new NotSupportedException(
-				$"'Optional<{valueType.FullName}>' has no JSON converter: reference Xpandables.Net in the project that uses " +
-				$"it so that its converter is generated (or call OptionalJsonConverters.Register<{valueType.Name}>()).");
+				$"'Optional<{CSharpName(valueType, qualified: true)}>' has no JSON converter: reference Xpandables.Net in the " +
+				$"project that uses it so that its converter is generated (or call " +
+				$"OptionalJsonConverters.Register<{CSharpName(valueType, qualified: false)}>()).");
+	}
+
+	// List<Money> rather than List`1: the name a reader would write in C#.
+	private static string CSharpName(Type type, bool qualified)
+	{
+		string name = (qualified ? type.FullName ?? type.Name : type.Name).Replace('+', '.');
+		if (!type.IsGenericType)
+		{
+			return name;
+		}
+
+		int tick = name.IndexOf('`', StringComparison.Ordinal);
+		return (tick < 0 ? name : name[..tick])
+			+ "<" + string.Join(", ", type.GetGenericArguments().Select(argument => CSharpName(argument, qualified))) + ">";
 	}
 
 	/// <summary>

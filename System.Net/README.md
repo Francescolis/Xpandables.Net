@@ -67,7 +67,6 @@ Xpandables.Net brings Xpandables.Generators with it: there is nothing to install
 compiles before the first `IAddService` or `[CacheType]` is declared; a library gets them only when it declares
 something to register (so a library and its `InternalsVisibleTo` test project never both carry an empty one).
 
-
 Every concrete `IAddService` implementation in the application and in referenced assemblies that depend on
 an `Xpandables.*` package is discovered at compile time:
 

@@ -78,6 +78,24 @@ public sealed class StateContextTests
 		Assert.DoesNotContain(context.Log, entry => entry.StartsWith("OnTransitioned A->B", StringComparison.Ordinal));
 	}
 
+	[Fact] // deferred minor N3: a refused transition runs no callback, raises no event and changes nothing
+	public void TransitionToState_Refused_RunsNothing()
+	{
+		var a = new TestState("A");
+		var b = new TestState("B");
+		var context = new TestContext(a) { Allow = state => !ReferenceEquals(state, b) };
+		bool raised = false;
+		context.StateTransitioning += (_, _) => raised = true;
+		context.StateTransitioned += (_, _) => raised = true;
+		context.Log.Clear();
+
+		Assert.Throws<InvalidOperationException>(() => context.TransitionToState(b));
+
+		Assert.Empty(context.Log);
+		Assert.False(raised);
+		Assert.Same(a, context.CurrentState);
+	}
+
 	private sealed class TestState(string name) : State<TestContext>
 	{
 		public string Name { get; } = name;
@@ -92,6 +110,10 @@ public sealed class StateContextTests
 		public TestContext(TestState initialState) : base(initialState) { }
 
 		public List<string> Log { get; } = [];
+
+		public Func<TestState, bool>? Allow { get; init; }
+
+		protected override bool CanTransitionTo(TestState newState) => Allow?.Invoke(newState) ?? true;
 
 		protected override void OnStateTransitioning(TestState? currentState, TestState newState) =>
 			Log.Add($"OnTransitioning {currentState?.Name}->{newState.Name} current={CurrentState?.Name}");

@@ -56,6 +56,8 @@ public abstract class Disposable : IDisposable
 	/// </para>
 	/// <para>Always use SuppressFinalize() in case 
 	/// a subclass of this type implements a finalizer.</para>
+	/// <para>Only the first call runs the disposal; every later or concurrent call returns at once, even when the
+	/// first one threw: a disposal that failed is not attempted again.</para>
 	/// </remarks>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1063:Implement IDisposable Correctly",
 		Justification = "The Interlocked guard makes concurrent and repeated Dispose calls run the disposal once.")]

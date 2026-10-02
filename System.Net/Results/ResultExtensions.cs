@@ -146,6 +146,7 @@ public static partial class ResultExtensions
 	/// <param name="action">The action to execute. Cannot be null.</param>
 	/// <returns>A Result that represents the outcome of the action. Indicates whether the action completed
 	/// successfully or an error occurred.</returns>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
 	public static Result Try(this Action action)
 	{
 		ArgumentNullException.ThrowIfNull(action);
@@ -160,7 +161,6 @@ public static partial class ResultExtensions
 			return executionException.Result;
 		}
 		catch (Exception exception)
-			when (exception is not ResultException)
 		{
 			return exception.ToResult();
 		}
@@ -174,6 +174,7 @@ public static partial class ResultExtensions
 	/// <param name="func">The function to execute. Cannot be null.</param>
 	/// <returns>An <see cref="Result{TValue}"/> that contains the result of the function operation and information about success or
 	/// failure.</returns>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
 	public static Result<TResult> Try<TResult>(this Func<TResult> func)
 	{
 		ArgumentNullException.ThrowIfNull(func);
@@ -187,7 +188,6 @@ public static partial class ResultExtensions
 			return executionException.Result.ToResult<TResult>();
 		}
 		catch (Exception exception)
-			when (exception is not ResultException)
 		{
 			return exception.ToResult().ToResult<TResult>();
 		}
@@ -217,6 +217,7 @@ public static partial class ResultExtensions
 	/// <param name="task">The task to execute asynchronously. Cannot be null.</param>
 	/// <returns>An Result representing the result of the task operation. Returns an Result with success status
 	/// if the task completes successfully; otherwise, returns an Result describing the error.</returns>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
 	public static async Task<Result> TryAsync(this Task task)
 	{
 		ArgumentNullException.ThrowIfNull(task);
@@ -231,7 +232,6 @@ public static partial class ResultExtensions
 			return executionException.Result;
 		}
 		catch (Exception exception)
-			when (exception is not ResultException)
 		{
 			return exception.ToResult();
 		}
@@ -249,6 +249,7 @@ public static partial class ResultExtensions
 	/// <param name="task">The task to execute asynchronously. Cannot be null.</param>
 	/// <returns>An <see cref="Result{TValue}"/> representing either the successful result of the task or details about any exception
 	/// that occurred during operation.</returns>
+	[Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Try turns any exception into a failure result; a ResultException is caught first and keeps its own result.")]
 	public static async Task<Result<TValue>> TryAsync<TValue>(
 		this Task<TValue> task)
 	{
@@ -264,7 +265,6 @@ public static partial class ResultExtensions
 			return executionException.Result.ToResult<TValue>();
 		}
 		catch (Exception exception)
-			when (exception is not ResultException)
 		{
 			return exception.ToResult().ToResult<TValue>();
 		}

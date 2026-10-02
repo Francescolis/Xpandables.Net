@@ -43,13 +43,23 @@ public sealed class OptionalJsonConvertersTests
 		Assert.Equal(typeof(OptionalJsonConverter<>).MakeGenericType(typeof(Registered)), Create(typeof(Registered)).GetType());
 	}
 
-	[Fact]
-	public void Register_Twice_KeepsTheFirst()
+	[Fact] // deferred minor NR4: every registration of a type is the same; a second one changes nothing
+	public void Register_Twice_IsHarmless()
 	{
 		OptionalJsonConverters.Register<Twice>();
 		OptionalJsonConverters.Register<Twice>();
 
-		Assert.NotNull(Create(typeof(Twice)));
+		Assert.IsType<OptionalJsonConverter<Twice>>(Create(typeof(Twice)));
+	}
+
+	[Fact] // deferred minor NR3: the message named generic types as List`1
+	public void UnregisteredGenericType_MessageWritesCSharpNames()
+	{
+		NotSupportedException exception = Assert.Throws<NotSupportedException>(() => Create(typeof(List<Unregistered>)));
+
+		Assert.Contains("Optional<System.Collections.Generic.List<", exception.Message, StringComparison.Ordinal);
+		Assert.Contains("Register<List<Unregistered>>()", exception.Message, StringComparison.Ordinal);
+		Assert.DoesNotContain("`", exception.Message, StringComparison.Ordinal);
 	}
 
 	[Theory]
