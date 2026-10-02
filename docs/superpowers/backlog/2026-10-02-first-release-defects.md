@@ -149,3 +149,7 @@ wrapper misreported a disposed provider and unrelated construction failures with
 timeout catch named the wrong duration for a ConnectTimeout; the model-header Remove could throw for a content-scoped
 name) and 5 Minor (README ownership, response interceptors resolved after composing, per-send allocations, JSON
 round-trip test, doc gaps), all fixed.
+
+Batch 3 (AsyncPaged, branch fix/defects-asyncpaged): items 10-20 and 45 fixed (the hidden comparer-less and
+ValueTask<bool> forwarders, the strategy alias methods and the None/PerPage/PerItem enum names removed; the explicit
+IAsyncEnumerable<T>.GetAsyncEnumerator bridge stays).

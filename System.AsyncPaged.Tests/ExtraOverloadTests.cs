@@ -23,8 +23,9 @@ using System.Threading.Tasks;
 namespace System.AsyncPaged.Tests;
 
 /// <summary>
-/// Spec 3.3: the EXTRA overloads that duplicate a BCL-mirroring overload are kept (binary compatibility),
-/// hidden from IntelliSense, and forward to the aligned overload, so they behave exactly like it.
+/// The library exposes only the overloads that mirror <see cref="AsyncEnumerable"/> (no hidden convenience
+/// overloads, no strategy aliases); the calls those removed overloads served bind to the aligned ones and keep
+/// their behaviour.
 /// </summary>
 public sealed class ExtraOverloadTests
 {
@@ -32,32 +33,15 @@ public sealed class ExtraOverloadTests
 		items.ToAsyncEnumerable().ToAsyncPagedEnumerable();
 
 	[Fact]
-	public void Extra_Forwarders_AreHiddenFromIntelliSense()
+	public void Library_HidesNoPublicMember()
 	{
-		List<MethodInfo> hidden = [.. HiddenMethods(
-			typeof(SetExtensions), typeof(GroupingExtensions), typeof(JoinExtensions),
-			typeof(OrderingExtensions), typeof(PaginationExtensions))];
+		IEnumerable<string> hidden = typeof(IAsyncPagedEnumerable<>).Assembly.GetExportedTypes()
+			.SelectMany(type => type.GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+			.Where(member => member.GetCustomAttribute<EditorBrowsableAttribute>() is { State: EditorBrowsableState.Never })
+			.Select(member => $"{member.DeclaringType!.Name}.{member.Name}");
 
-		Assert.Equal(
-			[
-				"GroupingExtensions.GroupBy/2", "GroupingExtensions.GroupBy/3", "GroupingExtensions.GroupBy/3",
-				"JoinExtensions.GroupJoin/5", "JoinExtensions.Join/5",
-				"OrderingExtensions.Order/1", "OrderingExtensions.OrderBy/2", "OrderingExtensions.OrderByDescending/2",
-				"OrderingExtensions.OrderDescending/1", "OrderingExtensions.ThenBy/2", "OrderingExtensions.ThenByDescending/2",
-				"PaginationExtensions.SkipWhile/2", "PaginationExtensions.TakeWhile/2", "PaginationExtensions.Where/2",
-				"SetExtensions.Distinct/1", "SetExtensions.DistinctBy/2", "SetExtensions.Except/2",
-				"SetExtensions.Intersect/2", "SetExtensions.Union/2",
-			],
-			hidden.Select(Describe).Order(StringComparer.Ordinal));
-
-		// The hidden overloads are the comparer-less EXTRA ones, never the aligned (comparer = null) ones,
-		// and the hidden Where/TakeWhile/SkipWhile are the Func<T, ValueTask<bool>> ones.
-		Assert.All(hidden, method => Assert.DoesNotContain(method.GetParameters(), parameter => parameter.Name == "comparer"));
-		Assert.All(
-			hidden.Where(method => method.DeclaringType == typeof(PaginationExtensions)),
-			method => Assert.Equal(
-				typeof(Func<,>).MakeGenericType(method.GetGenericArguments()[0], typeof(ValueTask<bool>)),
-				method.GetParameters()[1].ParameterType));
+		Assert.Empty(hidden);
+		Assert.Equal(["ItemAware", "Manual", "PageAware"], Enum.GetNames<PaginationStrategy>().Order(StringComparer.Ordinal));
 	}
 
 	[Fact]
@@ -109,59 +93,6 @@ public sealed class ExtraOverloadTests
 	}
 
 	[Fact]
-	public async Task Extra_ValueTaskPredicates_FilterLikeTheCancellationAwareOverloads()
-	{
-		IAsyncPagedEnumerable<int> source = Paged(1, 2, 3, 4, 1);
-		Func<int, ValueTask<bool>> small = x => ValueTask.FromResult(x < 3);
-
-		Assert.Equal([1, 2, 1], await source.Where(small).ToListAsync());
-		Assert.Equal([1, 2], await source.TakeWhile(small).ToListAsync());
-		Assert.Equal([3, 4, 1], await source.SkipWhile(small).ToListAsync());
-		Assert.Equal("predicate", Assert.Throws<ArgumentNullException>(() => source.Where((Func<int, ValueTask<bool>>)null!)).ParamName);
-	}
-
-	[Fact]
-	public async Task Extra_ValueTaskPredicates_DisposeTheirSource()
-	{
-		Func<int, ValueTask<bool>> any = _ => ValueTask.FromResult(true);
-		Func<IAsyncPagedEnumerable<int>, IAsyncDisposable>[] operators =
-		[
-			s => s.Where(any),
-			s => s.TakeWhile(any),
-			s => s.SkipWhile(any),
-		];
-
-		foreach (Func<IAsyncPagedEnumerable<int>, IAsyncDisposable> apply in operators)
-		{
-			var source = new DisposalCountingSource(1, 2);
-
-			await apply(source).DisposeAsync();
-
-			Assert.Equal(1, source.DisposeCount);
-		}
-	}
-
-	[Fact]
-	public void Extra_SetAndJoinForwarders_KeepTheirOwnParameterNames()
-	{
-		IAsyncPagedEnumerable<int> source = Paged(1);
-		IAsyncPagedEnumerable<int> none = null!;
-
-		Assert.Equal("other", Assert.Throws<ArgumentNullException>(() => source.Union(null!)).ParamName);
-		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.Except(source)).ParamName);
-		Assert.Equal("source", Assert.Throws<ArgumentNullException>(
-			() => none.Join(source, x => x, x => x, (x, y) => x + y)).ParamName);
-	}
-
-	[Fact]
-	public void Extra_StrategyAliases_AreHiddenFromIntelliSense()
-	{
-		Assert.Equal(
-			["WithNoStrategy", "WithPerItemStrategy", "WithPerPageStrategy"],
-			HiddenMethods(typeof(IAsyncPagedEnumerableStrategyExtensions)).Select(method => method.Name).Order(StringComparer.Ordinal));
-	}
-
-	[Fact]
 	public void Extra_WithPagination_NameItsReceiverSource()
 	{
 		IAsyncPagedEnumerable<int> none = null!;
@@ -169,33 +100,5 @@ public sealed class ExtraOverloadTests
 		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.WithManualPagination()).ParamName);
 		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.WithPageAwarePagination()).ParamName);
 		Assert.Equal("source", Assert.Throws<ArgumentNullException>(() => none.WithItemAwarePagination()).ParamName);
-	}
-
-	private static IEnumerable<MethodInfo> HiddenMethods(params Type[] types) =>
-		types.SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
-			.Where(method => method.GetCustomAttribute<EditorBrowsableAttribute>() is { State: EditorBrowsableState.Never });
-
-	private static string Describe(MethodInfo method) =>
-		$"{method.DeclaringType!.Name}.{method.Name}/{method.GetParameters().Length}";
-
-	private sealed class DisposalCountingSource(params int[] items) : IAsyncPagedEnumerable<int>
-	{
-		private readonly IAsyncPagedEnumerable<int> _inner = items.ToAsyncEnumerable().ToAsyncPagedEnumerable();
-
-		public int DisposeCount { get; private set; }
-
-		public IAsyncPagedEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-			_inner.GetAsyncEnumerator(cancellationToken);
-
-		public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
-			_inner.GetPaginationAsync(cancellationToken);
-
-		public IAsyncPagedEnumerable<int> WithStrategy(PaginationStrategy strategy) => _inner.WithStrategy(strategy);
-
-		public ValueTask DisposeAsync()
-		{
-			DisposeCount++;
-			return ValueTask.CompletedTask;
-		}
 	}
 }

@@ -194,7 +194,7 @@ public sealed class AsyncPagedStateTests
 		TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		var source = new FailingDisposeSource(gate.Task);
 		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(source, static _ => ValueTask.FromResult(Pagination.FromTotalCount(0)));
-		IAsyncPagedEnumerable<int> view = sut.WithStrategy(PaginationStrategy.PerItem);
+		IAsyncPagedEnumerable<int> view = sut.WithStrategy(PaginationStrategy.ItemAware);
 
 		Task first = sut.DisposeAsync().AsTask();
 		Task joined = view.DisposeAsync().AsTask();

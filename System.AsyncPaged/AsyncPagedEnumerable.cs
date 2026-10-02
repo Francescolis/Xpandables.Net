@@ -55,7 +55,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	internal AsyncPagedEnumerable(
 		IAsyncEnumerable<T> source,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.None,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
 		IAsyncDisposable? owner = null)
 	{
 		ArgumentNullException.ThrowIfNull(source);
@@ -85,7 +85,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		IQueryable<T> query,
 		CursorOptions<T>? cursorOptions = null,
 		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory = default,
-		PaginationStrategy strategy = PaginationStrategy.None,
+		PaginationStrategy strategy = PaginationStrategy.Manual,
 		Func<IQueryable<T>, CancellationToken, ValueTask<long>>? totalCountAsync = null)
 	{
 		ArgumentNullException.ThrowIfNull(query);

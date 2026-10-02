@@ -40,22 +40,7 @@ public enum PaginationStrategy
     /// <summary>
     /// Updates pagination on every item, exposing item-level progress during enumeration.
     /// </summary>
-    ItemAware = 2,
-
-    /// <summary>
-    /// Alias for <see cref="Manual"/>.
-    /// </summary>
-    None = Manual,
-
-    /// <summary>
-    /// Alias for <see cref="PageAware"/>.
-    /// </summary>
-    PerPage = PageAware,
-
-    /// <summary>
-    /// Alias for <see cref="ItemAware"/>.
-    /// </summary>
-    PerItem = ItemAware
+    ItemAware = 2
 }
 
 /// <summary>

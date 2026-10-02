@@ -125,12 +125,12 @@ as declared and reads them case-insensitively; the JSON APIs below use it for th
 | --- | --- | --- |
 | `source.ToAsyncPagedEnumerable(pagination)` | The given value | `Manual` |
 | `source.ToAsyncPagedEnumerable(totalCount)` | `Pagination.FromTotalCount(totalCount)`; a negative total throws `ArgumentOutOfRangeException` | `Manual` |
-| `source.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` (`None`) |
-| `source.ToAsyncPagedEnumerable(strategy)` | Counted by materializing the source (see below) | `Manual` (`None`) |
+| `source.ToAsyncPagedEnumerable(paginationFactory, strategy)` | The factory's result | `Manual` |
+| `source.ToAsyncPagedEnumerable(strategy)` | Counted by materializing the source (see below) | `Manual` |
 | `AsyncPagedEnumerable.Create(source, paginationFactory?, strategy)` | The factory's result, or counted by materialization | `Manual` |
 | `AsyncPagedEnumerable.Create(query, cursorOptions?, paginationFactory?, strategy)` | The factory's result, or derived from the query ([IQueryable](#-iqueryable-integration)) | `Manual` |
 | `AsyncPagedEnumerable.Create(query, totalCountAsync, cursorOptions?, strategy)` | Derived from the query, counted asynchronously | `Manual` |
-| `query.ToAsyncPagedEnumerable(strategy, cursorOptions)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy, cursorOptions)` | As `AsyncPagedEnumerable.Create(query, …)` | `Manual` (`None`) |
+| `query.ToAsyncPagedEnumerable(strategy, cursorOptions)` / `query.ToAsyncPagedEnumerable(paginationFactory, strategy, cursorOptions)` | As `AsyncPagedEnumerable.Create(query, …)` | `Manual` |
 | `AsyncPagedEnumerable.Create(factory)` | The pagination of the sequence the factory returns | The strategy of the sequence the factory returns (see [Deferred sequences](#deferred-sequences)) |
 | `AsyncPagedEnumerable.Empty<T>(pagination?)` | The given value, or `Pagination.Empty` | `Manual` |
 
@@ -186,11 +186,11 @@ materialized sequence can be enumerated any number of times. The source is enume
 
 ## 🧮 Pagination Strategies
 
-| Strategy (alias) | Enumerator behaviour |
+| Strategy | Enumerator behaviour |
 | --- | --- |
-| `Manual` (`None`) | The pagination stays the snapshot taken when the enumerator was created. |
-| `PageAware` (`PerPage`) | After each item, `CurrentPage` becomes `(itemIndex - 1) / PageSize + 1` (1 when `PageSize` is 0). |
-| `ItemAware` (`PerItem`) | After each item, `CurrentPage` becomes the item index (and `PageSize` becomes 1 when it was 0). At the end of the sequence an unknown `TotalCount` becomes the number of items read. |
+| `Manual` | The pagination stays the snapshot taken when the enumerator was created. |
+| `PageAware` | After each item, `CurrentPage` becomes `(itemIndex - 1) / PageSize + 1` (1 when `PageSize` is 0). |
+| `ItemAware` | After each item, `CurrentPage` becomes the item index (and `PageSize` becomes 1 when it was 0). At the end of the sequence an unknown `TotalCount` becomes the number of items read. |
 
 Counts past `int.MaxValue` saturate (`CurrentPage`) or stay unknown (`TotalCount`) instead of overflowing.
 
@@ -205,9 +205,6 @@ while (await enumerator.MoveNextAsync())
     Console.WriteLine($"item {enumerator.Pagination.CurrentPage}");
 }
 ```
-
-`WithPerPageStrategy()`, `WithPerItemStrategy()` and `WithNoStrategy()` are aliases of the three methods above,
-hidden from IntelliSense.
 
 A view returned by `WithStrategy` shares its source, its computed pagination and its lifetime with the original. When
 the source is a single-pass `IAsyncEnumerable<T>`, enumerate only one of the views.
@@ -226,11 +223,8 @@ behaviour**: argument validation, `ParamName`, exceptions, enumeration order, la
 generated from the BCL surface by Xpandables.Generators while this library builds (see System.Generators' README,
 "Paged operators"); `ThenBy`/`ThenByDescending` are written by hand.
 
-A few convenience overloads are hidden from IntelliSense and forward to the BCL-shaped overload: the comparer-less
-`Distinct`, `DistinctBy`, `Union`, `Intersect`, `Except`, `GroupBy`, `Join`, `GroupJoin`, `Order`, `OrderDescending`,
-`OrderBy`, `OrderByDescending`, `ThenBy` and `ThenByDescending`, and the `Where`, `TakeWhile` and `SkipWhile`
-overloads whose predicate is `Func<T, ValueTask<bool>>` (prefer the cancellation-aware `(item, cancellationToken)`
-form).
+The paged operators are exactly the BCL ones: a comparer is passed (or left `null`) on the aligned overload, and an
+asynchronous predicate takes the cancellation token, `(item, cancellationToken) => …`.
 
 ```csharp
 using System.Linq;

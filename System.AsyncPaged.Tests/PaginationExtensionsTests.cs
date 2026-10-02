@@ -227,7 +227,7 @@ public sealed class PaginationExtensionsTests
 	{
 		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(1, 5).ToAsyncPagedEnumerable();
 		IAsyncPagedEnumerable<int> filtered = source.Where(
-			x => ValueTask.FromResult(x > 2));
+			(x, _) => ValueTask.FromResult(x > 2));
 
 		List<int> items = await filtered.ToListAsync();
 		Assert.Equal([3, 4, 5], items);
@@ -237,7 +237,7 @@ public sealed class PaginationExtensionsTests
 	public void WhereAsync_NullPredicate_ThrowsArgumentNull()
 	{
 		IAsyncPagedEnumerable<int> source = AsyncEnumerable.Range(0, 3).ToAsyncPagedEnumerable();
-		Func<int, ValueTask<bool>> predicate = null!;
+		Func<int, CancellationToken, ValueTask<bool>> predicate = null!;
 		Assert.Throws<ArgumentNullException>(() => source.Where(predicate));
 	}
 
@@ -257,7 +257,7 @@ public sealed class PaginationExtensionsTests
 	{
 		IAsyncPagedEnumerable<int> source = new[] { 1, 2, 3, 4 }.ToAsyncEnumerable().ToAsyncPagedEnumerable();
 		IAsyncPagedEnumerable<int> taken = source.TakeWhile(
-			x => ValueTask.FromResult(x < 4));
+			(x, _) => ValueTask.FromResult(x < 4));
 
 		List<int> items = await taken.ToListAsync();
 		Assert.Equal([1, 2, 3], items);
@@ -279,7 +279,7 @@ public sealed class PaginationExtensionsTests
 	{
 		IAsyncPagedEnumerable<int> source = new[] { 1, 2, 3, 4, 5 }.ToAsyncEnumerable().ToAsyncPagedEnumerable();
 		IAsyncPagedEnumerable<int> skipped = source.SkipWhile(
-			x => ValueTask.FromResult(x < 3));
+			(x, _) => ValueTask.FromResult(x < 3));
 
 		List<int> items = await skipped.ToListAsync();
 		Assert.Equal([3, 4, 5], items);
