@@ -51,11 +51,10 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 		ArgumentNullException.ThrowIfNull(context.ProblemDetails);
 		ArgumentNullException.ThrowIfNull(context.HttpContext);
 
-		// A caller-supplied ProblemDetails is authoritative. It used to be discarded outright whenever
-		// an Exception was also present — which is exactly what ResultEndpointFilter and
-		// ResultMiddleware do — so the status, title, detail, extensions and any
-		// ValidationProblemDetails errors computed from the Result were thrown away and re-derived
-		// from the raw exception. The exception is now only used when nothing was supplied.
+		// A caller-supplied ProblemDetails is authoritative, even when an Exception is also present — which is
+		// exactly what ResultEndpointFilter and ResultMiddleware supply — so the status, title, detail,
+		// extensions and validation errors computed from the Result are kept. The exception is only used when
+		// nothing was supplied (see IsPopulated).
 		if (context.Exception is not null && !IsPopulated(context.ProblemDetails))
 		{
 			context.ProblemDetails = HttpResultContext
@@ -70,9 +69,8 @@ public sealed class ResultProblemDetailsService(IEnumerable<IProblemDetailsWrite
 			context.ProblemDetails.Title ??= statusCodeExtension.GetTitle(statusCode);
 			context.ProblemDetails.Detail ??= statusCodeExtension.GetDetail(statusCode);
 
-			// RFC 9457: both are URI references. 'instance' previously embedded the HTTP verb and the
-			// full query string; 'type' was a CLR type name shown only in development, which meant the
-			// field was absent in production rather than correct in both.
+			// RFC 9457: both are URI references. 'instance' is the path alone (no HTTP verb, no query string,
+			// which may carry tokens); 'type' is a status URI, present in every environment.
 			context.ProblemDetails.Instance ??= context.HttpContext.Request.Path;
 			context.ProblemDetails.Type ??= $"https://httpstatuses.io/{context.ProblemDetails.Status}";
 		}

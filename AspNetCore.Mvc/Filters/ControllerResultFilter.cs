@@ -24,13 +24,14 @@ using Microsoft.Extensions.Options;
 namespace Microsoft.AspNetCore.Mvc.Filters;
 
 /// <summary>
-/// Provides an ASP.NET Core result filter that processes controller action results, handling execution result headers
-/// for HTTP responses.
+/// An ASP.NET Core result filter that writes a <see cref="Result"/> returned by a controller action: its status,
+/// location and headers, then its value or its problem details.
 /// </summary>
-/// <remarks>This filter is intended for use in scenarios where controller actions may return execution results.
-/// It automatically writes execution result headers. 
-/// The filter always runs asynchronously and is typically registered as part of the
-/// application's filter pipeline.</remarks>
+/// <remarks>It acts on an <see cref="ObjectResult"/> whose value is a <see cref="Result"/> and leaves any other action
+/// result alone. The headers are written by the registered <see cref="IResultHeaderWriter"/>, or by
+/// <see cref="ResultHeaderWriter"/> when none is registered. As an <see cref="IAsyncAlwaysRunResultFilter"/>, it runs
+/// even when another filter short-circuits the action. <c>AddXControllerResultMvcOptions()</c> registers it as a global
+/// filter.</remarks>
 public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 {
 	// The header writer used when none is registered: stateless, shared.
@@ -38,8 +39,8 @@ public sealed class ControllerResultFilter : IAsyncAlwaysRunResultFilter
 
 	/// <inheritdoc/>
 	/// <remarks>A failure becomes problem details with its status, as on the minimal API path; a success without a
-	/// value becomes an empty response with its status. Both used to be serialized as the <see cref="Result"/>
-	/// envelope itself.</remarks>
+	/// value becomes an empty response with its status; a success with a value is written as that value. The
+	/// <see cref="Result"/> envelope itself is never serialized.</remarks>
 	public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
 	{
 		ArgumentNullException.ThrowIfNull(context);

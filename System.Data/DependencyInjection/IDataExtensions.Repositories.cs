@@ -29,7 +29,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static partial class IDataExtensions
 {
 	/// <summary>
-	/// Registers a scoped data repository for the specified data type in the service collection.
+	/// Registers a data repository for the specified data type in the service collection, with the given lifetime
+	/// (transient by default). The container resolves its connection scope, SQL service accessor and interceptor.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
@@ -50,13 +51,12 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a scoped data repository for the specified data type, enabling dependency injection of a repository that
-	/// manages database connections within a scoped lifetime.
+	/// Registers a data repository for the specified data type over a connection scope of its own, created by
+	/// <paramref name="factory"/>, with the given lifetime (transient by default).
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>Use this method when configuring services to ensure that each <see cref="IDataRepository{TData}"/> instance
-	/// receives a new database connection scope per request. This approach supports proper resource management and
-	/// isolation of database operations within each dependency injection scope.</remarks>
+	/// <remarks>Each resolution calls <paramref name="factory"/> once: the repository owns that scope, outside any unit of
+	/// work, and disposes it with itself.</remarks>
 	/// <typeparam name="TData">Specifies the type of data managed by the repository. This type must be a class with public properties.</typeparam>
 	/// <param name="factory">A factory function that provides an instance of IDataConnectionScope for each repository scope. Cannot be null.</param>
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
@@ -88,8 +88,9 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a keyed scoped data repository service for the specified data type in the dependency injection
-	/// container.
+	/// Registers a keyed data repository service for the specified data type in the dependency injection container, with
+	/// the given lifetime (transient by default). It works on the database registered with <c>AddXData(key, …)</c> when
+	/// there is one, else on the default database.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>Use this method when you need to register multiple <see cref="IDataRepository{TData}"/> implementations
@@ -122,13 +123,12 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a keyed data repository service for the specified data type, enabling dependency injection of a scoped
-	/// data connection within the service collection.
+	/// Registers a keyed data repository service for the specified data type over a connection scope of its own, created
+	/// by <paramref name="factory"/>, with the given lifetime (transient by default).
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method is intended for use in configuring services in a dependency injection container. It
-	/// ensures that the data repository is scoped to the lifetime of the request and allows multiple repositories to be
-	/// registered with distinct keys.</remarks>
+	/// <remarks>Each resolution calls <paramref name="factory"/> once: the repository owns that scope, outside any unit of
+	/// work, and disposes it with itself.</remarks>
 	/// <typeparam name="TData">The type of data managed by the repository. Must be a class with public properties accessible at runtime.</typeparam>
 	/// <param name="key">The unique key used to identify the data repository service within the service collection. Cannot be null.</param>
 	/// <param name="factory">A factory function that creates an instance of IDataConnectionScope for managing database connections. Cannot be
@@ -162,8 +162,8 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a data repository implementation of the specified interface with the scoped service lifetime in the
-	/// dependency injection container.
+	/// Registers a data repository implementation of the specified interface with the given lifetime (transient by
+	/// default) in the dependency injection container.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <param name="serviceLifetime">The lifetime of the service to register. Defaults to Transient.</param>
@@ -188,7 +188,7 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a keyed data repository implementation with the scoped service lifetime.
+	/// Registers a keyed data repository implementation with the given lifetime (transient by default).
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>This method enables registration of a data repository with a specific key, allowing retrieval by
@@ -216,8 +216,8 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a scoped data repository service with the specified implementation and a factory for creating database
-	/// connection scopes.
+	/// Registers a data repository service with the specified implementation, the given lifetime (transient by default)
+	/// and a factory for creating its database connection scope.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks><para>This method is typically used in dependency injection setups to ensure that the repository is
@@ -259,14 +259,14 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a keyed scoped service for a data repository implementation, allowing multiple repository types to be
-	/// distinguished by a unique key within the service collection.
+	/// Registers a keyed service for a data repository implementation, with the given lifetime (transient by default),
+	/// allowing multiple repository types to be distinguished by a unique key within the service collection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>Use this method to register multiple implementations of the same repository interface, each
 	/// distinguished by a unique key. Ensure that each key is unique within the service collection to prevent conflicts.
 	/// The factory parameter allows for custom creation of database connection scopes for each repository
-	/// instance.</remarks>
+	/// instance; <typeparamref name="TImplementation"/> must dispose that scope, which no one else owns.</remarks>
 	/// <typeparam name="TRepository">The type of the data repository interface to register. Must implement IDataRepository.</typeparam>
 	/// <typeparam name="TImplementation">The concrete implementation type of the repository. Must be a class and derive from TRepository.</typeparam>
 	/// <param name="key">The unique key used to identify the registered repository service. Must not be null.</param>

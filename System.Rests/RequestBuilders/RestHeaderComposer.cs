@@ -26,13 +26,15 @@ namespace System.Rests.RequestBuilders;
 /// Composes HTTP request headers from a given RestRequestContext. It adds headers based on the request's model name or
 /// directly from the header source.
 /// </summary>
-/// <remarks>A content header (Content-Language, Content-Disposition...) goes to the body's headers; without a body it is
-/// ignored.</remarks>
+/// <remarks>Each header replaces any value already set under the same name. A content header (Content-Language,
+/// Content-Disposition...) goes to the body's headers; without a body it is ignored. With a model name
+/// (<see cref="IRestHeader.GetHeaderModelName"/>), the entries are added as one header of that name,
+/// <c>key1,value1;key2,value2</c>.</remarks>
 public sealed class RestHeaderComposer : IRestRequestComposer
 {
     /// <inheritdoc/>
-    /// <remarks>After the body composers (100): a content header is applied to the content, which exists by then. It
-    /// used to run first (30), when there was no content yet, and content headers were dropped.</remarks>
+    /// <remarks>After the body composers (100): a content header is applied to the content, which exists by
+    /// then.</remarks>
     public int Order => 110;
 
     /// <inheritdoc/>

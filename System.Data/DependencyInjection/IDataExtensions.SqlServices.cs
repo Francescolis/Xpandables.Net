@@ -36,7 +36,7 @@ public static partial class IDataExtensions
 	/// meaning a single instance will be used throughout the application's lifetime. It is important that the type
 	/// parameter TSqlMapper has a public constructor to be instantiated by the dependency injection
 	/// framework.</remarks>
-	/// <typeparam name="TSqlMapper">The type of the SQL mapper to register. Must implement the ISqlMapper interface and have a public
+	/// <typeparam name="TSqlMapper">The type of the SQL mapper to register. Must implement the <see cref="IDataSqlMapper"/> interface and have a public
 	/// constructor.</typeparam>
 	/// <returns>The IServiceCollection instance with the SQL mapper registration added, enabling method chaining.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
@@ -48,13 +48,13 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Adds the SqlMapper services to the current IServiceCollection for dependency injection.
+	/// Adds <see cref="DataSqlMapper"/> as the singleton <see cref="IDataSqlMapper"/> of the current IServiceCollection for dependency injection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>This method requires that the IServiceCollection instance is not null. It configures
 	/// the SqlMapper for use within the application, allowing database mapping functionality to be injected where
 	/// needed.</remarks>
-	/// <returns>The IServiceCollection instance with the SqlMapper services registered. This enables method chaining for
+	/// <returns>The IServiceCollection instance with the SQL mapper registered. This enables method chaining for
 	/// further service configuration.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataSqlMapper(this IServiceCollection services)
@@ -64,10 +64,10 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers the SQL Server implementation of the ISqlBuilder interface in the service collection.
+	/// Registers the SQL Server implementation of the <see cref="IDataSqlBuilder"/> interface in the service collection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method adds a singleton instance of SqlServerSqlBuilder, which provides SQL
+	/// <remarks>This method adds a singleton <see cref="MsDataSqlBuilder"/>, which provides SQL
 	/// query building functionality specific to Microsoft SQL Server. The services collection must not be null when
 	/// calling this method.</remarks>
 	/// <returns>The IServiceCollection instance that can be used to configure additional services.</returns>
@@ -79,10 +79,10 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers the PostgreSQL implementation of the ISqlBuilder interface in the service collection.
+	/// Registers the PostgreSQL implementation of the <see cref="IDataSqlBuilder"/> interface in the service collection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method adds a singleton instance of PostgreSqlBuilder to the service collection.
+	/// <remarks>This method adds a singleton <see cref="PostgreDataSqlBuilder"/> to the service collection.
 	/// Ensure that the service collection is not null before calling this method.</remarks>
 	/// <returns>The IServiceCollection instance that can be used to configure additional services.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
@@ -93,10 +93,10 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers the MySQL implementation of the ISqlBuilder interface in the service collection.
+	/// Registers the MySQL implementation of the <see cref="IDataSqlBuilder"/> interface in the service collection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method adds a singleton service of type ISqlBuilder with a MySqlBuilder
+	/// <remarks>This method adds a singleton service of type <see cref="IDataSqlBuilder"/> with a <see cref="MyDataSqlBuilder"/>
 	/// implementation to the service collection. The method throws an ArgumentNullException if the service
 	/// collection is null.</remarks>
 	/// <returns>The IServiceCollection instance that can be used to configure additional services.</returns>

@@ -17,10 +17,9 @@
 namespace System.Rests;
 
 /// <summary>
-/// Gets or sets the underlying HTTP request message to be sent with the REST request.
+/// The HTTP request message composed for a REST request, ready to be sent.
 /// </summary>
-/// <remarks>Use this property to configure the HTTP method, headers, URI, and content for the REST request.
-/// Changes to this message will affect how the request is sent and processed by the server.</remarks>
+/// <remarks>Owns the message: disposing this instance disposes the message and its content.</remarks>
 public sealed class RestRequest : IDisposable
 {
     /// <summary>

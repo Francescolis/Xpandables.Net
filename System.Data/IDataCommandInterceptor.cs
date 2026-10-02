@@ -64,9 +64,10 @@ public readonly record struct DataCommandContext(
 /// </list>
 /// </para>
 /// <para>
-/// A default logging implementation (<see cref="DataLoggingCommandInterceptor"/>) is registered
-/// automatically via <c>AddXDataUnitOfWork()</c>. Use <c>AddXDataCommandInterceptor&lt;T&gt;()</c>
-/// to replace it with a custom implementation.
+/// A logging implementation (<see cref="DataLoggingCommandInterceptor"/>) is added with
+/// <c>AddXDataCommandInterceptor()</c> or <c>DataBuilder.AddLogging()</c>, and a custom one with
+/// <c>AddXDataCommandInterceptor&lt;T&gt;()</c> or <c>DataBuilder.AddInterceptor&lt;T&gt;()</c>. Every interceptor
+/// added runs, in registration order, through a <see cref="DataCommandInterceptorChain"/>.
 /// </para>
 /// </remarks>
 public interface IDataCommandInterceptor

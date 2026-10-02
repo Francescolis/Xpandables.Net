@@ -22,9 +22,9 @@ namespace System.Collections.Generic;
 /// Provides extension methods for configuring and managing pagination strategies in asynchronous paged enumerators.
 /// </summary>
 /// <remarks>
-/// This class contains helper methods that extend the functionality of <see cref="IAsyncPagedEnumerator{T}"/>
-/// by providing fluent API methods for configuring pagination strategies. These methods simplify the process
-/// of customizing the behavior of asynchronous paged enumerators to suit specific use cases or performance requirements.
+/// This class contains fluent helpers over <see cref="IAsyncPagedEnumerable{T}.WithStrategy(PaginationStrategy)"/>:
+/// each returns a view of the sequence whose enumerators update their <see cref="IAsyncPagedEnumerator{T}.Pagination"/>
+/// with the chosen <see cref="PaginationStrategy"/>.
 /// </remarks>
 public static class IAsyncPagedEnumerableStrategyExtensions
 {
@@ -71,8 +71,8 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// <param name="enumerable">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
 	/// <remarks>
-	/// Alias of <see cref="WithPageAwarePagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, kept for binary
-	/// compatibility and hidden from IntelliSense.
+	/// Alias of <see cref="WithPageAwarePagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, hidden from
+	/// IntelliSense.
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> WithPerPageStrategy<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
@@ -88,8 +88,8 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// <param name="enumerable">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
 	/// <remarks>
-	/// Alias of <see cref="WithItemAwarePagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, kept for binary
-	/// compatibility and hidden from IntelliSense.
+	/// Alias of <see cref="WithItemAwarePagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, hidden from
+	/// IntelliSense.
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> WithPerItemStrategy<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)
@@ -105,8 +105,8 @@ public static class IAsyncPagedEnumerableStrategyExtensions
 	/// <param name="enumerable">The source asynchronous paged sequence.</param>
 	/// <returns>The configured enumerable instance to support fluent chaining.</returns>
 	/// <remarks>
-	/// Alias of <see cref="WithManualPagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, kept for binary
-	/// compatibility and hidden from IntelliSense.
+	/// Alias of <see cref="WithManualPagination{TSource}(IAsyncPagedEnumerable{TSource})"/>, hidden from
+	/// IntelliSense.
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	public static IAsyncPagedEnumerable<TSource> WithNoStrategy<TSource>(this IAsyncPagedEnumerable<TSource> enumerable)

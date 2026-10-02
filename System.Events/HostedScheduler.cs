@@ -46,8 +46,6 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 	private volatile SchedulerOptions _options;
 	private readonly TimeProvider _clock;
 
-	// The backoff ceiling now comes from SchedulerOptions.BackoffMaxDelayMs rather than a constant.
-
 	#endregion
 
 	#region LoggerMessage Delegates (High-Performance Logging)
@@ -242,8 +240,8 @@ public sealed class HostedScheduler : BackgroundService, IHostedScheduler
 						await _scheduler.ScheduleAsync(stoppingToken).ConfigureAwait(false);
 
 						// A run can fail without throwing: if most of the batch errored, the
-						// scheduler records it but returns normally. Pacing on exceptions alone let
-						// that case spin at full frequency.
+						// scheduler records it but returns normally. Pacing on exceptions alone would
+						// let that case spin at full frequency.
 						TimeSpan partialFailureDelay = SchedulerBackoff.GetDelay(
 							_scheduler.ConsecutiveFailures,
 							_options);

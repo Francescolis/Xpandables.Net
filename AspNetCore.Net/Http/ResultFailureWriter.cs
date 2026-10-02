@@ -27,8 +27,8 @@ namespace Microsoft.AspNetCore.Http;
 /// <para>Shared by the result endpoint filter, the result middleware and the endpoint validator, so a failure is
 /// rendered the same way wherever it is produced.</para>
 /// <para>The header writer is resolved from the request, and falls back to <see cref="ResultHeaderWriter"/> when
-/// none is registered: the middleware used to require one, and threw on the error path — replacing the error it
-/// was reporting. The body goes through the registered <see cref="IProblemDetailsService"/>; when no writer
+/// none is registered: a missing registration never throws on the error path, where it would replace the error being
+/// reported. The body goes through the registered <see cref="IProblemDetailsService"/>; when no writer
 /// accepts the request (a client that accepts only <c>text/html</c>), the problem details are written as JSON
 /// rather than throwing.</para>
 /// </remarks>
@@ -76,8 +76,8 @@ internal static class ResultFailureWriter
 /// A failed <see cref="Result"/> as an <see cref="IResult"/>: executing it writes the failure response.
 /// </summary>
 /// <remarks>Returned by the endpoint validator, so that a validation failure is a complete response whatever the
-/// order of the endpoint filters. A <see cref="Result"/> returned by an outer validation filter never reached the
-/// result filter and was serialized as is, with status 200.</remarks>
+/// order of the endpoint filters: a bare <see cref="Result"/> returned by an outer validation filter would never reach
+/// the result filter and would be serialized as is, with status 200.</remarks>
 /// <param name="result">The failure to write.</param>
 internal sealed class ResultFailureHttpResult(Result result) : IResult
 {

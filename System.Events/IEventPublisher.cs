@@ -49,8 +49,9 @@ public enum EventRegistryMode
 /// Defines a contract for asynchronously publishing events to all registered event handlers.
 /// </summary>
 /// <remarks>Implementations of this interface are responsible for delivering events to all appropriate
-/// subscribers. Thread safety and delivery guarantees may vary depending on the implementation. Events are dispatched
-/// based on their type, and only handlers registered for the specific event type will be invoked.</remarks>
+/// subscribers. Thread safety and delivery guarantees may vary depending on the implementation.
+/// <see cref="EventPublisherSubscriber"/> dispatches by the event's runtime type: the handlers of that type, of its base
+/// types and of its interfaces are invoked.</remarks>
 public interface IEventPublisher
 {
 	/// <summary>
@@ -60,9 +61,9 @@ public interface IEventPublisher
 	/// <param name="event">The event to be published.</param>
 	/// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
 	/// <returns>A task that represents the asynchronous publishing operation.</returns>
-	/// <exception cref="InvalidOperationException">
-	/// Thrown when publishing the event fails. See inner exception for additional details.
-	/// </exception>
+	/// <remarks>A handler's failure propagates as it is: <see cref="EventPublisherSubscriber"/> does not wrap it.
+	/// <see cref="EventBusPublisher"/> throws <see cref="InvalidOperationException"/> for an event that is not an
+	/// integration event.</remarks>
 	[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "<Pending>")]
 	Task PublishAsync<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
 		where TEvent : class, IEvent;
@@ -88,7 +89,9 @@ public static partial class IEventPublisherExtensions
 		/// <param name="events">The events to be published. Cannot be null. Each event in the collection will be dispatched to subscribers.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the publish operation.</param>
 		/// <returns>A task that represents the asynchronous publish operation.</returns>
-		/// <exception cref="InvalidOperationException">Thrown when publishing the event fails. See inner exception for additional details.</exception>
+		/// <exception cref="InvalidOperationException">Thrown when publishing an event fails, a cancellation included: the
+		/// events are published in order and the first failure stops the others. A failure other than
+		/// <see cref="InvalidOperationException"/> is the inner exception.</exception>
 		public async Task PublishAsync(IEnumerable<IEvent> events, CancellationToken cancellationToken = default)
 		{
 			ArgumentNullException.ThrowIfNull(eventPublisher);

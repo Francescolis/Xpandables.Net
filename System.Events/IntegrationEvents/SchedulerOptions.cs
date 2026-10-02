@@ -52,7 +52,6 @@ public sealed record SchedulerOptions
 
 	/// <summary>
 	/// Gets the maximum number of events per batch for the scheduler, at most <see cref="MaxBatchSize"/>.
-	/// This replaces the previous MaxSchedulerEventPerThread for clarity.
 	/// </summary>
 	[Range(1, MaxBatchSize)]
 	public ushort BatchSize { get; set; } = 100;
@@ -142,8 +141,9 @@ public sealed record SchedulerOptions
 	/// <summary>
 	/// Gets a value indicating whether the scheduler reports its state for health checks.
 	/// </summary>
-	/// <remarks>When enabled, <c>AddXSchedulerHealthCheck</c> reports the scheduler as unhealthy once its
-	/// circuit breaker has opened, and degraded while it is retrying. When disabled the check always
+	/// <remarks>When enabled, <c>AddXSchedulerHealthCheck</c> reports the scheduler as degraded once a run
+	/// fails or while the outbox holds parked events, and unhealthy after
+	/// <see cref="UnhealthyAfterConsecutiveFailures"/> consecutive failed runs. When disabled the check always
 	/// reports healthy, so a deployment can keep the endpoint registered without letting scheduler state
 	/// affect readiness.</remarks>
 	public bool EnableHealthChecks { get; set; } = true;

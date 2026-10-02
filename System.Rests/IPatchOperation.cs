@@ -101,6 +101,10 @@ public sealed record PatchOperation : IPatchOperation
 	/// path depend on the patch specification being used.</param>
 	/// <param name="value">The value to use for the operation. This is required for operations that add or replace data, and may be ignored
 	/// for others.</param>
+	/// <remarks>A <see cref="string"/> value must be passed typed as <see cref="object"/> (or by name,
+	/// <c>value: "text"</c>): three string arguments select <see cref="PatchOperation(string, string, string)"/>, which sets
+	/// <see cref="From"/> and <see cref="Path"/>. <see cref="RestSettings.Patch"/> builds the operations without that
+	/// ambiguity.</remarks>
 	public PatchOperation(string op, string path, object value)
 	{
 		Op = op;
@@ -116,6 +120,9 @@ public sealed record PatchOperation : IPatchOperation
 	/// <param name="from">The source path for the operation, used in operations that require a source (such as "move" or "copy"). May be
 	/// null for operations that do not require a source.</param>
 	/// <param name="path">The target path where the operation will be applied. Cannot be null or empty.</param>
+	/// <remarks>Three string arguments always select this overload, for a <c>move</c> or a <c>copy</c>; for an operation
+	/// whose value is a string, use <see cref="PatchOperation(string, string, object)"/> with the value typed as
+	/// <see cref="object"/>.</remarks>
 	public PatchOperation(string op, string from, string path)
 	{
 		Op = op;

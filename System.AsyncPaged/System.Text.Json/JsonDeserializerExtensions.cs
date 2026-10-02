@@ -43,10 +43,13 @@ public static class JsonDeserializerExtensions
 	{
 
 		/// <summary>
-		/// Deserializes a UTF-8 encoded JSON pipe reader into an asynchronous paged enumerable of values.
+		/// Deserializes a UTF-8 encoded JSON stream into an asynchronous paged enumerable of values.
 		/// </summary>
+		/// <remarks>The returned enumerable owns the stream: it is closed when the enumeration of the items ends (at the
+		/// end, on a failure, or when the enumerator is disposed early) or when the enumerable is disposed, whichever
+		/// comes first.</remarks>
 		/// <typeparam name="TValue">The type of objects to deserialize from the JSON data.</typeparam>
-		/// <param name="utf8Json">The pipe reader that provides the UTF-8 encoded JSON data to be deserialized.</param>
+		/// <param name="utf8Json">The stream that provides the UTF-8 encoded JSON data to be deserialized.</param>
 		/// <param name="jsonTypeInfo">Metadata used to control the deserialization of objects of type TValue.</param>
 		/// <param name="strategy">The pagination strategy to use when deserializing the JSON data.</param>
 		/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
@@ -73,8 +76,8 @@ public static class JsonDeserializerExtensions
 		/// </summary>
 		/// <remarks>The returned enumerable reads and deserializes items from the stream as they are
 		/// requested, enabling efficient processing of large or paged JSON datasets. The returned enumerable owns
-		/// the stream: it is closed when the items have been enumerated to the end or when the enumerable is
-		/// disposed, whichever comes first.</remarks>
+		/// the stream: it is closed when the enumeration of the items ends (at the end, on a failure, or when the
+		/// enumerator is disposed early) or when the enumerable is disposed, whichever comes first.</remarks>
 		/// <typeparam name="TValue">The type of elements to deserialize from the JSON stream.</typeparam>
 		/// <param name="utf8Json">The stream containing UTF-8 encoded JSON data representing a paged collection of TValue elements. Must not
 		/// be null.</param>
@@ -171,7 +174,7 @@ public static class JsonDeserializerExtensions
 
 		// The reader owns the stream. The items iterator completes it once the items have been enumerated to the
 		// end; the wrapper completes it when the sequence is disposed, so a sequence whose items are never
-		// enumerated no longer keeps the stream open. Completing a reader twice is a no-op.
+		// enumerated does not keep the stream open. Completing a reader twice is a no-op.
 		var reader = PipeReader.Create(
 			utf8Json,
 			new StreamPipeReaderOptions(
@@ -210,14 +213,14 @@ public static class JsonDeserializerExtensions
 
 	/// <summary>
 	/// The single parser behind a paged JSON sequence: the items and the pagination are read by the same code,
-	/// from the same pipe position, whichever consumer asks first (archive 99f1a3e3, System.Rests R2).
+	/// from the same pipe position, whichever consumer asks first.
 	/// </summary>
 	/// <remarks>
-	/// <para>A <see cref="PipeReader"/> has one read position. The items iterator and the pagination request used to
-	/// each drive it with their own loop, and the pagination loop reached its property by walking over everything
-	/// before it: asked first on a body that places <c>pagination</c> after <c>items</c>, it consumed the items, and
-	/// asked mid-array it left the iterator inside the array's closing tokens.</para>
-	/// <para>Every read now goes through <see cref="PumpAsync"/>, which parses one buffer of the root object: items it
+	/// <para>A <see cref="PipeReader"/> has one read position, so the items iterator and the pagination request
+	/// share one parse: a pagination request does not skip over the items to reach its property, whether the body
+	/// places <c>pagination</c> before or after <c>items</c>, and whether it is asked before, during or after the
+	/// enumeration.</para>
+	/// <para>Every read goes through <see cref="PumpAsync"/>, which parses one buffer of the root object: items it
 	/// meets are queued for the iterator, the root <c>pagination</c> value is kept. Only properties of the root object
 	/// are recognised. Every value is taken whole or not at all: when a buffer ends inside one, the reader is rewound
 	/// to the token that started it (property name included) and the next buffer parses it again.</para>
@@ -505,7 +508,7 @@ public static class JsonDeserializerExtensions
 				else if (reader.CurrentDepth == 0
 					&& reader.TokenType is not (JsonTokenType.StartObject or JsonTokenType.EndObject))
 				{
-					// A string, a number, true, false or null: not a paged body (it used to give zero items silently).
+					// A string, a number, true, false or null: not a paged body, reported rather than read as zero items.
 					_failure = new JsonException(
 						$"A paged JSON body must be an object with an \"items\" array; its root is a {reader.TokenType} value.");
 					_completed = true;

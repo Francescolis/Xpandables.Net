@@ -58,7 +58,9 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds default unit of work services with a specific <see cref="DataContext"/>> to the specified service collection.
+	/// Adds default unit of work services with a specific <see cref="DataContext"/> to the specified service collection:
+	/// <see cref="IEntityUnitOfWork{TContext}"/> as <see cref="EntityUnitOfWork{TContext}"/> (scoped), and
+	/// <see cref="IEntityUnitOfWork"/> as the same instance.
 	/// </summary>
 	/// <typeparam name="TDataContext">The type of the DataContext.</typeparam>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
@@ -80,7 +82,7 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <remarks>This method registers TUnitOfWork as the implementation for IEntityUnitOfWork using scoped
 	/// lifetime. Each scope (such as a web request) will receive its own instance of TUnitOfWork.</remarks>
-	/// <typeparam name="TUnitOfWork">The type that implements the IUnitOfWork interface to be registered. Must be a class with a public
+	/// <typeparam name="TUnitOfWork">The type that implements the IEntityUnitOfWork interface to be registered. Must be a class with a public
 	/// constructor.</typeparam>
 	/// <returns>The IServiceCollection instance with the unit of work service registered. This enables method chaining.</returns>
 	public static IServiceCollection AddXEntityUnitOfWork<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TUnitOfWork>(this IServiceCollection services)
@@ -92,7 +94,7 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <remarks>Use this method to register multiple IEntityUnitOfWork implementations distinguished by a
 	/// key. This enables resolving different unit of work types by key at runtime.</remarks>
-	/// <typeparam name="TUnitOfWork">The type of the unit of work to register. Must implement the IUnitOfWork interface and have a public
+	/// <typeparam name="TUnitOfWork">The type of the unit of work to register. Must implement the IEntityUnitOfWork interface and have a public
 	/// constructor.</typeparam>
 	/// <param name="services"></param>
 	/// <param name="key">The unique key that identifies the unit of work registration. Cannot be null.</param>
@@ -112,7 +114,7 @@ public static class ServiceCollectionExtensions
 	/// <remarks>Use this method to configure dependency injection for unit of work patterns in test
 	/// scenarios or applications that require scoped lifetimes. Each scope will receive its own instance of the
 	/// unit of work implementation.</remarks>
-	/// <typeparam name="TInterface">The interface type that represents the unit of work contract. Must implement IUnitOfWork.</typeparam>
+	/// <typeparam name="TInterface">The interface type that represents the unit of work contract. Must implement IEntityUnitOfWork.</typeparam>
 	/// <typeparam name="TImplementation">The concrete type that implements the unit of work interface. Must have a public constructor.</typeparam>
 	/// <returns>The IServiceCollection instance for chaining additional service registrations.</returns>
 	public static IServiceCollection AddXEntityUnitOfWork<TInterface, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(this IServiceCollection services)
@@ -127,7 +129,7 @@ public static class ServiceCollectionExtensions
 	/// <remarks>Use this method to register multiple unit of work implementations under different
 	/// keys, allowing keyed resolution of IEntityUnitOfWork services. This is useful when your application requires more
 	/// than one unit of work implementation to be resolved by key.</remarks>
-	/// <typeparam name="TInterface">The interface type of the unit of work to register. Must implement IUnitOfWork.</typeparam>
+	/// <typeparam name="TInterface">The interface type of the unit of work to register. Must implement IEntityUnitOfWork.</typeparam>
 	/// <typeparam name="TImplementation">The concrete implementation type of the unit of work to register. Must implement TInterface and have a
 	/// public constructor.</typeparam>
 	/// <param name="services"></param>
@@ -142,7 +144,8 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds a custom repository implementation to the service collection.
+	/// Adds a custom repository implementation to the service collection, unless <typeparamref name="TRepository"/> is
+	/// already registered.
 	/// </summary>
 	/// <typeparam name="TRepository">The repository interface type.</typeparam>
 	/// <typeparam name="TImplementation">The repository implementation type.</typeparam>
@@ -163,13 +166,17 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds multiple repositories that implement <see cref="IEntityRepository"/> interface to the service collection.
+	/// Adds multiple repositories that implement <see cref="IEntityRepository"/> interface to the service collection; a
+	/// type already registered is left as it is.
 	/// </summary>
 	/// <param name="services"></param>
 	/// <param name="repositoryRegistrations">The repository registrations containing interface and implementation types.</param>
 	/// <param name="lifetime">The service lifetime.</param>
 	/// <returns>The service collection so that additional calls can be chained.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when services or repositoryRegistrations is null.</exception>
+	/// <exception cref="ArgumentOutOfRangeException">Thrown when repositoryRegistrations is empty.</exception>
+	/// <exception cref="ArgumentException">Thrown when an interface type does not implement <see cref="IEntityRepository"/>,
+	/// or an implementation type does not implement its interface type.</exception>
 	public static IServiceCollection AddXEntityRepositories(this IServiceCollection services,
 		ServiceLifetime lifetime,
 		params (Type InterfaceType, Type ImplementationType)[] repositoryRegistrations)
@@ -203,8 +210,9 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <remarks>This method scans the given assemblies for sealed, non-abstract classes that
 	/// implement IEntityRepository and registers them with the dependency injection container using their implemented
-	/// interfaces. Only interfaces derived from IEntityRepository are registered. Ensure that the assemblies contain the
-	/// desired repository implementations before calling this method.</remarks>
+	/// interfaces. Only interfaces derived from IEntityRepository are registered, and a type already registered is left
+	/// as it is. Ensure that the assemblies contain the desired repository implementations before calling this
+	/// method.</remarks>
 	/// <param name="services"></param>
 	/// <param name="lifetime">The lifetime to use when registering repository services. Determines how long each service instance is
 	/// retained by the dependency injection container.</param>

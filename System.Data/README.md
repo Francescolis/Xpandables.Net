@@ -19,7 +19,7 @@ dotnet add package Microsoft.Data.Sqlite
 ```
 
 The library resolves a provider by its invariant name through `DbProviderFactories`, so register the provider's factory
-once at start-up:
+once at start-up (an unregistered provider throws `ArgumentException` when its connection factory is built):
 
 ```csharp
 DbProviderFactories.RegisterFactory("Npgsql", NpgsqlFactory.Instance);
@@ -27,7 +27,8 @@ DbProviderFactories.RegisterFactory("Npgsql", NpgsqlFactory.Instance);
 
 A connection string read from configuration names its provider with `Provider=` (for example
 `Host=db;Database=shop;Provider=Npgsql`); the keyword is removed before the string reaches the driver, and a string
-without it is rejected rather than handed to SQL Server's client.
+without it is rejected (`InvalidOperationException`) rather than handed to SQL Server's client, unless the provider
+invariant name is passed explicitly (`GetFactory(name, providerInvariantName)`).
 
 The package brings **Xpandables.Generators**: the code for `[DataRecord]` and `[DataQueryArgs]` types is generated when
 the application builds. There is nothing else to install.
@@ -107,9 +108,9 @@ To adjust a dialect, derive from its built-in definition and override what diffe
 a hook can use an operand twice without declaring its parameters twice.
 
 ```csharp
-public sealed class LegacySqlServerDialect : SqlServerDialect
+public sealed class CompactSqlServerDialect : SqlServerDialect
 {
-    // An older server with a lower IN-list ceiling, and CONCAT written with +.
+    // A lower IN-list ceiling, and concatenation written with +.
     public override int MaxInClauseValues => 500;
 
     public override void WriteConcat(SqlWriter writer, SqlFragment left, SqlFragment right) =>
@@ -118,10 +119,10 @@ public sealed class LegacySqlServerDialect : SqlServerDialect
 
 services.AddXData(data => data
     .UseSqlServer(connectionString)
-    .UseSqlDialect(new LegacySqlServerDialect()));   // the ConfigureSqlBuilder options apply to it
+    .UseSqlDialect(new CompactSqlServerDialect()));   // the ConfigureSqlBuilder options apply to it
 
 // Without AddXData: register the builder yourself.
-services.AddSingleton<IDataSqlBuilder>(new DataSqlBuilder(new LegacySqlServerDialect()));
+services.AddSingleton<IDataSqlBuilder>(new DataSqlBuilder(new CompactSqlServerDialect()));
 ```
 
 A definition is stateless and shared by every statement. `DataSqlBuilder` itself has no virtual member: deriving from
@@ -151,6 +152,10 @@ the parameters of the widest lambda. Two lambdas whose joined types cannot share
 (`Where<A>(...)` then `Where<B>(...)`) throw `NotSupportedException` at `Build()`/`Select`; write them in one lambda,
 `Where<A, B>(...)`. Several `Having` calls combine with `AND` too.
 
+Paging is `Skip`, `Take`, `Page(pageIndex, pageSize)` (a zero-based index) or `Top`. `Top` cannot be combined with the
+other three: the builder throws `InvalidOperationException`. A negative value, a page size below 1, or an offset
+beyond `int.MaxValue` throws `ArgumentOutOfRangeException`.
+
 ### Supported Predicate Shapes
 
 | Category | Examples |
@@ -166,6 +171,7 @@ the parameters of the widest lambda. Two lambdas whose joined types cannot share
 | Math | `Abs`, `Ceiling`, `Floor`, `Round` (a `decimal`, with `MidpointRounding.AwayFromZero`), `Sqrt`, `Pow`, `Exp`, `Log` (natural), `Log10`, `Sign` |
 | Set | `collection.Contains(e.Id)`, `SqlFunctions.In` |
 | Markers | `SqlFunctions.Like`, `NotLike`, `Between`, `In`, `InTable`, `InArray`, `Exists` |
+| Aggregates | `SqlFunctions.Count`, `CountDistinct`, `Sum`, `Avg`, `Min`, `Max` (in `Select` and `Having` of a grouped query) |
 
 An expression is translated exactly or the builder throws `NotSupportedException`: `Math.Round` needs a `decimal` and `MidpointRounding.AwayFromZero` (SQL's `ROUND` on exact numbers; C# rounds half to even by default, and databases round floating-point values differently), `IndexOf` takes no start index, MySQL trims a single character only, `enum.ToString()` over a numeric column is only compared with a constant name, concatenation accepts strings, characters and integers only (SQL formats other values differently from C#), and `SqlFunctions.Exists(text)` accepts a string literal only.
 
@@ -173,8 +179,6 @@ String and date functions are emitted per dialect, with the meaning of the C# ex
 
 - `a + b` and `string.Concat` concatenate, a `null` operand counting as empty (`CONCAT`, `CONCAT_WS('', …)` on MySQL,
   `||` on Oracle, `COALESCE(…, '') || …` on SQLite).
-- Oracle commands bind parameters by name (`OracleCommand.BindByName`), so a placeholder the SQL uses twice gets one
-  value.
 - Without a `StringComparison`, `Contains`/`StartsWith`/`EndsWith` follow the column's collation, as `==` does.
   `StringComparison.Ordinal` compares bytes (`COLLATE Latin1_General_100_BIN2` on SQL Server, `COLLATE utf8mb4_bin` on
   MySQL, which therefore needs a `utf8mb4` column); an `*IgnoreCase` comparison compares `LOWER`/`UPPER` (`ILIKE` on
@@ -229,9 +233,9 @@ hand with `DataQueryArgs.Register(placeholder, slotNames)`, treat every referenc
 
 ### Large `IN` Sets
 
-A set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, PostgreSQL and MySQL 10000). Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
+A set is expanded into an inline `IN` list, split into `OR`-ed batches at the dialect's limit (SQL Server 2000, Oracle 1000, SQLite 900, PostgreSQL and MySQL 10000). `InClauseBatchSize` lowers that batch size; it never raises it past the dialect's limit. Batching bounds one `IN` list, not the command's total parameter count, so several large sets in one predicate can still exceed a provider ceiling.
 
-Above `CollectionParameterThreshold` (200 by default), a set can instead be bound as a single parameter:
+At or above `CollectionParameterThreshold` (200 by default) values, a set can instead be bound as a single parameter:
 
 - **PostgreSQL** binds a native array and emits `col = ANY(@p0)`. This needs no schema changes, so the automatic path works out of the box.
 - **SQL Server** binds a table-valued parameter and emits `col IN (SELECT * FROM @p0)`. This requires a user-defined table type that already exists in the database, bound to one column type — so it is opt-in, either per call site with `SqlFunctions.InTable` or per element type:
@@ -259,7 +263,9 @@ Above `CollectionParameterThreshold` (200 by default), a set can instead be boun
   a table type without `ConfigureTableValuedParameter` throws `NotSupportedException` when the SQL is built.
 - **MySQL, Oracle and SQLite** have no equivalent. They always use chunked `IN` lists, and throw `NotSupportedException` only for an explicit `SqlFunctions.InTable` or `InArray` call.
 
-Set `UseCollectionParameters = false` to disable the provider-binding path entirely.
+Set `UseCollectionParameters = false` to disable the automatic provider-binding path; an explicit `SqlFunctions.InTable`
+or `InArray` still binds one parameter. PostgreSQL binds both as an array; SQL Server has no array, so `InArray`
+throws `NotSupportedException` there unless the set reaches the threshold with a type registered in `TableTypeNames`.
 
 ### Compiled Queries
 
@@ -283,7 +289,7 @@ await foreach (ProductDto dto in repository.QueryAsync(ActiveAbove, new ProductF
 }
 ```
 
-The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours — a `partial` type marked `[DataQueryArgs]`, a positional `record` being the natural fit — and Xpandables.Generators (a dependency of this package) emits everything the machinery needs: the `IDataQueryArgs` implementation, `ReadSlots()`, and a registration of the slot order with a placeholder factory that calls the real constructor. Nothing about the type is discovered at run time, so there is no reflection to trim and no behaviour that differs under Native AOT. A type written without the generator is registered by hand with `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile`. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
+The factory runs once. Inside it, a read of a property of the argument type is emitted as a SQL parameter placeholder; everything else — captured locals, `DateTime.UtcNow`, literal paging — is evaluated at that moment and stays fixed. The argument type is yours — a `partial` type marked `[DataQueryArgs]`, a positional `record` being the natural fit — and Xpandables.Generators (a dependency of this package) emits everything the machinery needs: the `IDataQueryArgs` implementation, `ReadSlots()`, and a registration of the slot order with a placeholder factory that calls the real constructor. Nothing about the type is discovered at run time, so there is no reflection to trim and no behaviour that differs under Native AOT. A type written without the generator is registered by hand with `DataQueryArgs.Register<T>(placeholder, slotNames)`; an unregistered type is rejected by `Compile` (`InvalidOperationException`). A type has at most `DataQueryArgs.MaxArity` (64) slots. For a one-off, the ready-made `DataQueryArgs<T1, …, T8>` holders expose `Value` / `Value1`…`Value8` instead:
 
 ```csharp
 DataQuery.Compile<Product, decimal, ProductDto>(args =>
@@ -315,7 +321,7 @@ Measured with BenchmarkDotNet (`System.Data.Benchmarks`, .NET 10, SQL Server dia
 
 The second pair also applies to a plain `DataQuery` kept in a `static readonly` field: the mapper shares the compiled selector across readers as long as the same expression instance is reused.
 
-Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`) costs about 40 ns whether `ReadSlots()` is generated or hand-written; the 400 B allocated are the array and the boxed values, which `DbParameter.Value` needs anyway. An earlier reflection-based reader measured 108 ns for the same record and was removed, along with its Native AOT hazards.
+Reading the arguments of a 12-property record at `Bind` (`ArgsReadBenchmarks`) costs about 40 ns whether `ReadSlots()` is generated or hand-written; the 400 B allocated are the array and the boxed values, which `DbParameter.Value` needs anyway. No argument is read by reflection.
 
 ## Data Records
 
@@ -354,7 +360,7 @@ The type does not need to be `partial`: the reader calls a public constructor, a
 |---|---|
 | `XDR001` | the type has no public constructor the reader can call |
 | `XDR002` | a mapped property's type is not a column type (mark it `[NotMapped]`) |
-| `XDR003` | the type is generic, abstract or static, or generated code cannot reach it (a private nested or file-local type) |
+| `XDR003` | the type is not a class or a struct; is generic (or nested in a generic type), abstract or static; generated code cannot reach it (a private nested or file-local type); or it is a struct with `required` members and no public `[SetsRequiredMembers]` constructor |
 | `XDR004` | a `[ConcurrencyCheck]` property is not an `int`/`long` with a `set` accessor, or is declared on a struct |
 | `XDR005` | (warning) a database-generated column has no setter: it is not refreshed after writes |
 | `XDR006` | two properties map to the same column |
@@ -365,8 +371,10 @@ anonymous type or an object initializer in an expression tree with `Expression.N
 `Expression.Bind(…)`, which .NET marks `[RequiresUnreferencedCode]`, so the warning appears in your own code whatever
 the LINQ provider; the query still runs.
 
-A record reads each column by name. When a result set has two columns of the same name (a raw `SELECT` over a join),
-the first occurrence binds.
+A record reads each column by name, ignoring case: a constructor parameter or a property by its `[Column]` name, then by
+its own name. When a result set has two columns of the same name (a raw `SELECT` over a join), the first occurrence
+binds. A record with a public parameterless constructor is built with it; otherwise the reader calls the widest public
+constructor whose every parameter matches a column, and throws `InvalidOperationException` when none does.
 
 ## Value Objects
 
@@ -398,7 +406,7 @@ The primitive is a column type (not another data value). The generator registers
 |---|---|
 | `XDV001` | the type has no single scalar value (constructor or factory, and property) |
 | `XDV002` | the primitive is not a column type |
-| `XDV003` | the type is generic, abstract or static, or generated code cannot reach it |
+| `XDV003` | the type is not a class or a struct; is generic (or nested in a generic type), abstract or static; or generated code cannot reach it |
 
 A data value is then a column (a key too), stored as its primitive: `DataColumnMetadata.ClrType` is the primitive and
 `ValueType` the declared type. It works everywhere a scalar does, and is always bound as its primitive:
@@ -414,8 +422,8 @@ repository.QueryRawAsync<OrderId>("SELECT Id FROM Orders");
 
 A compiled-query argument of a data value type is bound as its primitive. An operator the type defines (`<`, `>`) is not
 translated — it may mean anything — and throws `NotSupportedException`: compare the value property instead. A wrapper
-type that is not a data value reaches the provider unchanged; the implicit conversion operators the library used to
-call by reflection are no longer looked for.
+type that is not a data value reaches the provider unchanged (some providers bind custom types through their own type
+handlers); its conversion operators are never called.
 
 ## Table and Column Metadata
 
@@ -457,20 +465,29 @@ await repository.UpdateAsync(target, updater, cancellationToken);
 await repository.DeleteAsync(target, cancellationToken);
 ```
 
+`UpdateAsync(query, updater)` and `DeleteAsync(query)` write only the query's predicate (`UPDATE … SET … WHERE …`,
+`DELETE FROM … WHERE …`): the query's joins, ordering, grouping, `DISTINCT` and paging (`Skip`, `Take`, `Top`) are not
+applied, so `Take(10)` does not limit the rows changed and a query without `Where` changes every row. A predicate over
+a joined entity, a query with a `DataQuerySource` and an updater without `SetProperty` throw
+`InvalidOperationException`.
+
 The repository also supports `QueryFirstAsync`/`QueryFirstOrDefaultAsync` (which request one row),
 `QuerySingleAsync`/`QuerySingleOrDefaultAsync` (two rows), `ExistsAsync` (`EXISTS`, no count), raw SQL queries, batch
-inserts and identity retrieval:
+inserts and identity retrieval. A compiled query keeps its prepared SQL: it is read without the row limit, and
+`ExistsAsync` counts it.
 
 - `QueryPagedAsync` reads the total from a `COUNT(*) OVER()` column of the page itself; DISTINCT, GROUP BY and compiled
   queries count separately.
-- `QueryRawAsync(sql, selector)` materialises the entity from the caller's SQL, then runs the selector on it.
+- `QueryRawAsync(sql, selector)` materialises the entity from the caller's SQL, then runs the selector on it;
+  `ExecuteAsync(sql, parameters)` runs a raw `INSERT`/`UPDATE`/`DELETE` and returns the affected rows.
 - `InsertAsync<TIdentity>` returns the generated key converted to `TIdentity` (`OUTPUT INSERTED`, `RETURNING`,
   `SELECT LAST_INSERT_ID()` on MySQL, an output parameter on Oracle).
 - `InsertAsync(entities)` splits the batch into statements within the builder's `MaxParametersPerCommand` and
   `MaxRowsPerInsert`; several statements run in a transaction of their own unless the caller has one.
 
-An `IDataCommandInterceptor` observes every command: an exception it throws is written to `System.Diagnostics.Trace`
-and never changes the command's outcome.
+An `IDataCommandInterceptor` observes every command: an exception it throws never changes the command's outcome. The
+registered chain logs it (see *Interceptors*); an interceptor handed straight to a repository's constructor has its
+failure written to `System.Diagnostics.Trace`.
 
 ### Update and delete by entity
 
@@ -536,10 +553,13 @@ Disposing a transaction that was not committed rolls it back, so `await using` i
   outer commit then rolls back and throws `InvalidOperationException`, so work an inner part refused is never
   committed. A participant cannot change the isolation level of the running transaction.
 - **Isolation.** The default is `IsolationLevel.Unspecified`, the provider's own default; pass a level to choose one.
-- **Savepoints.** `BeginSavepointAsync(name?)` rolls back part of a transaction: rolling the savepoint back undoes only
-  the work done since, and the transaction can still commit. Without an active transaction it begins one. A name is
-  checked against the dialect's limit (SQL Server 32, PostgreSQL 63, MySQL 64, Oracle 128 characters), and a savepoint
-  inside an ambient `TransactionScope` throws `NotSupportedException` (it needs a local transaction).
+- **Savepoints.** `IDataConnectionScope.BeginSavepointAsync(name?)` (`unitOfWork.ConnectionScope` from a unit of
+  work) rolls back part of a transaction: rolling the savepoint back undoes only the work done since, and the
+  transaction can still commit; committing the savepoint releases it, and disposing it without either rolls back to
+  it. Without an active transaction it begins one. A name holds letters, digits and underscores, does not start with a
+  digit, and is checked against the dialect's limit (SQL Server 32, PostgreSQL 63, MySQL 64, Oracle 128 characters);
+  otherwise `ArgumentException`. A savepoint inside an ambient `TransactionScope` throws `NotSupportedException` (it
+  needs a local transaction).
 - **`TransactionScope`.** Inside an ambient `System.Transactions` transaction the connection enlists in it;
   `BeginTransaction(Async)` returns a handle whose commit does nothing (call `Complete()` on the scope) and whose
   rollback — or disposal without a commit — aborts the ambient transaction. A connection opened before the scope is
@@ -559,6 +579,16 @@ Outside DI, build the unit of work from a scope you own, or let `DataUnitOfWorkF
 await using IDataConnectionScope scope = scopeFactory.CreateScope();
 await using IDataUnitOfWork unitOfWork = new DataUnitOfWork(scope, sqlServiceAccessor);
 ```
+
+A unit of work built over a scope you pass borrows it: disposing the unit of work leaves the scope to you. One built
+from a scope factory (`new DataUnitOfWork(scopeFactory, sqlServiceAccessor)`, or `DataUnitOfWorkFactory`) owns its
+scope and disposes it. `GetRepository<TEntity>()` returns one repository per entity type, safe to call from racing
+threads; disposing the unit of work disposes every repository it handed out, then the scope it owns, even when one of
+them throws (a single failure is rethrown, several are thrown as an `AggregateException`).
+
+`IRequiresDataUnitOfWork` marks a request (of Xpandables.Handlers) that runs inside a unit of work transaction:
+the pipeline behaviour of Xpandables.AspNetCore.Net commits it on success, and a failed result or an exception rolls it
+back.
 
 ## Dependency Injection
 
@@ -583,19 +613,53 @@ services.AddXData(data => data
 | `UseSqlServer`, `UsePostgreSql`, `UseMySql`, `UseOracle`, `UseSqlite(connectionString)` | Connections from the registered provider |
 | `UseConnectionStringName(name)` | Connection string read from `IConfiguration`, with `Provider=` |
 | `ConfigureSqlBuilder(…)` | SQL builder options of this database |
-| `AddRepository<TEntity>()`, `AddRepository<TService, TImplementation>()` | Scoped repositories over this database's scope |
+| `AddRepository<TEntity>()`, `AddRepository<TService, TImplementation>()` | Scoped repositories over this database's scope (a custom one receives the scope, the SQL service accessor and the interceptor chain its constructor asks for) |
 | `AddInterceptor<TInterceptor>()`, `AddLogging(…)` | Interceptors of this database, run in order |
 | `ConfigureTelemetry(…)` | Telemetry options (`RecordCommandText`) |
 
-Exactly one `Use…` call is required. The individual `AddXData*` methods (`AddXDataConnectionPostgreSql`,
-`AddXDataConnectionScopeFactory`, `AddXDataConnectionScope`, `AddXDataSqlServiceAccessorFor`, `AddXDataUnitOfWork`,
-`AddXDataRepository<TEntity>`, `AddXDataCommandInterceptor<TInterceptor>`, …) still work for finer control;
-`AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor. The repository overloads that
-take a scope factory give their repository its own connection, outside the unit of work.
+Exactly one `Use…` call is required; without one, or with a second, `AddXData` throws `InvalidOperationException`.
+Invalid `ConfigureSqlBuilder` options (a `CollectionParameterThreshold` or `InClauseBatchSize` not greater than zero) are
+rejected too. A `UseSqlDialect` definition whose `Dialect` is not the connection's throws `InvalidOperationException`
+when the database's services are resolved.
+
+The individual `AddXData*` methods give finer control:
+
+| Method | Registers |
+|---|---|
+| `AddXDataConnectionMsSqlServer`, `AddXDataConnectionPostgreSql`, `AddXDataConnectionMySql`, `AddXDataConnectionOracle`, `AddXDataConnectionSQLite`, `AddXDataConnectionFactory` | The `IDataConnectionFactory` |
+| `AddXDataConnectionFactoryProvider(s)`, `AddXDataConnectionScopeFactoryProvider` | Named connection factories / scope factories (`GetFactory(name)`, `GetScopeFactory(name)`) |
+| `AddXDataConnectionScopeFactory`, `AddXDataConnectionScope` | The scope factory and the scoped `IDataConnectionScope` |
+| `AddXDataMsSqlBuilder`, `AddXDataPostgreSqlBuilder`, `AddXDataMySqlBuilder`, `AddXDataSqlBuilder<TBuilder>`, `AddXDataSqlBuilderOptions` | The SQL builder and its options |
+| `AddXDataSqlMapper`, `AddXDataSqlServiceAccessor<T>`, `AddXDataSqlServiceAccessorFor`, `AddXDataSqlServiceAccessorFactory` | The mapper and the accessor pairing builder and mapper |
+| `AddXDataUnitOfWork`, `AddXDataUnitOfWork<T>`, `AddXDataUnitOfWorkKeyed<T>` | The scoped unit of work |
+| `AddXDataRepository<TEntity>`, `AddXDataRepository<TService, TImplementation>`, `AddXDataRepositoryKeyed<…>`, `AddXDataRepositories(lifetime, (interface, implementation)…)` | Repositories (transient unless a lifetime is passed) |
+| `AddXDataCommandInterceptor(options)`, `AddXDataCommandInterceptor<TInterceptor>()` | Members of the interceptor chain |
+
+`AddXDataUnitOfWork()` resolves with only a connection factory and a SQL service accessor (or a SQL builder and mapper)
+beside it, and registers no interceptor. The repository overloads that take a scope factory
+(`Func<IServiceProvider, IDataConnectionScope>`) give their repository its own connection, outside the unit of work:
+`DataRepository<TEntity>` owns that scope and disposes it with itself, and a custom implementation must dispose it.
 
 An assembly that declares repository classes (`sealed class OrderRepository : DataRepository<Order>, IOrderRepository`)
-gets a generated `services.AddXDataRepositoriesGenerated(lifetime)` that registers each under its repository
-interfaces, unless one is already registered.
+gets a generated, internal `services.AddXDataRepositoriesGenerated(lifetime)` (scoped by default) that registers each
+sealed, non-generic one under its repository interfaces, unless one is already registered.
+
+Outside a container, `DataUnitOfWorkFactory` (`IDataUnitOfWorkFactory.Create`/`CreateAsync`) builds a unit of work that
+owns a new connection scope, from a scope factory, an `IDataSqlServiceAccessorFactory` and a provider invariant name.
+`DataSqlBuilderFactory` and `DataSqlServiceAccessorFactory` return the builder or accessor of a `SqlDialect` or a
+provider invariant name.
+
+### Connections
+
+`IDataConnectionFactory` creates the provider's connections (`CreateConnection`/`CreateConnectionAsync` return them
+closed, `CreateOpenConnection`/`CreateOpenConnectionAsync` open them). An `IDataConnectionScope` wraps one connection,
+its dialect and its current transaction:
+
+- `CreateScope()`/`CreateScopeAsync()` give a scope whose connection opens on first use (`EnsureOpenAsync`), so no
+  thread blocks while the connection is established; `CreateOpenScope()`/`CreateOpenScopeAsync()` open it at once.
+- The scope owns its connection and disposes it, rolling back a transaction still open.
+- A connection whose state is `Broken` is closed and reopened by `EnsureOpen(Async)`.
+- `CreateCommand(SqlQueryResult)` creates a command bound to the scope's transaction, with the statement's parameters.
 
 ### Multiple databases
 
@@ -612,9 +676,41 @@ public sealed class SalesReport([FromKeyedServices("reporting")] IDataRepository
 
 ### Interceptors
 
+An `IDataCommandInterceptor` (or a `DataCommandInterceptor` subclass, whose methods do nothing by default) is told
+about each command: `CommandExecutingAsync` before it runs, `CommandExecutedAsync` with its duration and affected rows
+(`null` for a reader), `CommandFailedAsync` with its duration and exception. The `DataCommandContext` carries the SQL
+text, the parameters, the `DataCommandOperationType` (`Reader`, `Scalar`, `NonQuery`) and the entity type name.
+
 Every interceptor added — `AddInterceptor<T>()` on the builder, or `AddXDataCommandInterceptor<T>()` — runs in
-registration order through a `DataCommandInterceptorChain`. An interceptor that throws is logged through
-`ILogger<DataCommandInterceptorChain>` and skipped; the next one still runs, and the command's outcome never changes.
+registration order, once per type, through a `DataCommandInterceptorChain`. An interceptor that throws is logged at
+`Warning` through `ILogger<DataCommandInterceptorChain>` (its type, the operation and the entity, never the SQL text or
+the parameter values; a cancellation at `Debug`) and skipped; the next one still runs, and the command's outcome never
+changes. An interceptor registered directly as the `IDataCommandInterceptor` becomes a member of the chain. No
+interceptor runs unless one is added.
+
+`AddLogging(…)` on the builder, or `AddXDataCommandInterceptor(options => …)`, adds `DataLoggingCommandInterceptor`,
+which logs through source-generated `[LoggerMessage]` methods:
+
+| Level | When |
+|---|---|
+| `Debug` | before execution: SQL text and parameter names |
+| `Information` | after success: duration, row count and SQL text |
+| `Warning` | instead of `Information`, after a success slower than `SlowCommandThreshold` |
+| `Error` | on failure: duration, SQL text and exception |
+
+| `DataCommandInterceptorOptions` | Default | Purpose |
+|---|---|---|
+| `EnableSensitiveDataLogging` | `false` | Log parameter values (`@p0='Widget'`) as well as their names |
+| `CategoryName` | the interceptor's full type name | Log category |
+| `SlowCommandThreshold` | `null` | Duration above which a success is logged at `Warning` |
+
+```csharp
+services.AddXData(data => data
+    .UseSqlServer(connectionString)
+    .AddLogging(options => options.SlowCommandThreshold = TimeSpan.FromSeconds(2)));
+```
+
+The logging options are shared by every database.
 
 ### Telemetry
 
@@ -644,9 +740,13 @@ trimmed application can see come from its own expression trees that build anonym
 ## Main Types
 
 - `DataRepository<TEntity>`
-- `DataUnitOfWork`
-- `DataConnectionScope`
+- `DataUnitOfWork` and `DataUnitOfWorkFactory`
+- `DataConnectionFactory`, `DataConnectionScope` and `DataConnectionScopeFactory`
 - `DataTransaction`
+- `DataBuilder` (`AddXData`)
+- `IDataCommandInterceptor`, `DataCommandInterceptor`, `DataCommandInterceptorChain` and `DataLoggingCommandInterceptor`
+- `SqlDialectDefinition` and the five dialect definitions (`SqlServerDialect`, `PostgreSqlDialect`, `MySqlDialect`,
+  `OracleDialect`, `SqliteDialect`)
 - `DataQuery`, `DataQuerySource`, `CompiledDataQuery<...>` and `DataQueryArgs<...>`
 - `DataUpdater<TEntity>`
 - `DataRecordAttribute`, `DataRecords`, `DataRecordMetadata<T>` and `DataRecordPlan`

@@ -55,7 +55,7 @@ public interface IEvent
 	/// <para>The simple type name is a poor discriminator for stored events: renaming the class orphans every row
 	/// already written under the old name, and two events with the same class name in different namespaces collide
 	/// in the type registry. Declare <see cref="EventNameAttribute"/> on every persisted event type — the fallback
-	/// exists for compatibility with stores already written without it, not as the recommended choice.</para>
+	/// keeps an undecorated event usable, but is not the recommended choice.</para>
 	/// </remarks>
 	/// <returns>The name under which events of this type are persisted.</returns>
 	string GetEventName() => EventNameResolver.GetName(GetType());

@@ -38,6 +38,7 @@ public static class Optional
 	/// </summary>
 	/// <typeparam name="T">The type of the value.</typeparam>
 	/// <param name="value">The value to wrap in an <see cref="Optional{T}"/>.</param>
-	/// <returns>An <see cref="Optional{T}"/> with the specified value.</returns>
+	/// <returns>An <see cref="Optional{T}"/> with the specified value, or an empty one when <paramref name="value"/> is
+	/// <see langword="null"/>.</returns>
 	public static Optional<T> Some<T>(T value) => new(value);
 }

@@ -17,7 +17,8 @@
 namespace System.Rests;
 
 /// <summary>
-/// Represents the context for an HTTP response, including the response message and JSON serializer options.
+/// Represents the context for composing a REST response: the request, the HTTP response message and the caller's
+/// services.
 /// </summary>
 public sealed class RestResponseContext
 {

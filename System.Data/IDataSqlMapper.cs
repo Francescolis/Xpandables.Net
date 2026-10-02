@@ -42,11 +42,8 @@ public interface IDataSqlMapper
 	/// Maps the first column of the current record to the scalar type <typeparamref name="TResult"/>.
 	/// </summary>
 	/// <remarks>
-	/// This is the trim-safe and AOT-safe counterpart to <see cref="MapToResult{TResult}(DbDataReader)"/>. That
-	/// method has to be annotated because the same signature also materialises entities, which requires reflection
-	/// over constructors and properties — so a caller reading nothing but scalars would still inherit a warning it
-	/// cannot act on. Scalar conversion needs no reflection at all, so it is exposed separately and carries no
-	/// requirement.
+	/// The scalar counterpart of <see cref="MapToResult{TResult}(DbDataReader)"/>: it reads the first column only and
+	/// converts it without a data record's metadata, so it serves any scalar type, trimmed or Native AOT alike.
 	/// </remarks>
 	/// <typeparam name="TResult">The scalar type to produce. Supported: strings, the numeric types, bool, char,
 	/// <see cref="Guid"/>, enums, the date and time types, <see langword="byte"/> arrays, and their nullable forms.</typeparam>

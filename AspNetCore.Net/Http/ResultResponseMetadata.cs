@@ -25,7 +25,7 @@ namespace Microsoft.AspNetCore.Http;
 /// Describes what a result endpoint sends: the value of a <see cref="Result{TValue}"/>, not the result.
 /// </summary>
 /// <remarks>The Request Delegate Generator describes the returned type, but the result filter writes the value (or
-/// problem details), so OpenAPI documents showed the result's members as the response body. A <see cref="Result"/>
+/// problem details): left as is, OpenAPI documents would show the result's members as the response body. A <see cref="Result"/>
 /// without value is described without a body. The failure statuses depend on the endpoint: declare them with
 /// <c>Produces400BadRequest</c>… .</remarks>
 internal static class ResultResponseMetadata

@@ -30,16 +30,19 @@ public static partial class IDataExtensions
 {
 	/// <summary>
 	/// Registers the database connection factory and scope factory providers in the service collection.
+	/// The connection strings come from <c>IConfiguration</c> and name their provider with <c>Provider=</c>:
 	/// <code language="csharp">
-	///     You can use the registered providers in your services as shown below:
-	///     public sealed class ReportingRepository(IDataConnectionScopeFactoryProvider provider)
+	/// public sealed class ReportingReader(IDataConnectionScopeFactoryProvider provider)
+	/// {
+	///     public async Task&lt;object?&gt; ReadAsync(CancellationToken cancellationToken)
 	///     {
-	///         private readonly IDataConnectionScope _scope = provider.CreateScope("Reporting");
-	///         public Task OpenReporting()
-	///         {
-	///             var command = _scope.Connection.CreateCommand();
-	///         }
+	///         await using IDataConnectionScope scope = provider.CreateScope("Reporting");
+	///         await scope.EnsureOpenAsync(cancellationToken);
+	///         await using DbCommand command = scope.CreateCommand();
+	///         command.CommandText = "SELECT COUNT(*) FROM Sales";
+	///         return await command.ExecuteScalarAsync(cancellationToken);
 	///     }
+	/// }
 	/// </code>
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
@@ -133,9 +136,9 @@ public static partial class IDataExtensions
 	/// collection.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
-	/// <remarks>This method adds a singleton implementation of IDbConnectionFactory configured for
-	/// SQL Server to the service collection. Ensure that the provided connection string is valid to avoid runtime
-	/// errors when creating database connections.</remarks>
+	/// <remarks>This method adds a singleton implementation of <see cref="IDataConnectionFactory"/> configured for
+	/// SQL Server to the service collection, unless one is already registered. Ensure that the provided connection string
+	/// is valid to avoid runtime errors when creating database connections.</remarks>
 	/// <param name="connectionString">The connection string used to establish connections to the SQL Server database. This value must not be null,
 	/// empty, or consist only of white-space characters.</param>
 	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>
@@ -158,7 +161,7 @@ public static partial class IDataExtensions
 	/// <remarks>Throws an ArgumentNullException if the services collection is null, or an
 	/// ArgumentException if the connection string is null or consists only of white-space characters. Use this
 	/// method during application startup to configure PostgreSQL database connectivity for services that depend on
-	/// IDbConnectionFactory.</remarks>
+	/// <see cref="IDataConnectionFactory"/>; an earlier registration of it is kept.</remarks>
 	/// <param name="connectionString">The connection string used to establish connections to the PostgreSQL database. This value cannot be null or
 	/// whitespace.</param>
 	/// <returns>The updated IServiceCollection instance, enabling method chaining.</returns>

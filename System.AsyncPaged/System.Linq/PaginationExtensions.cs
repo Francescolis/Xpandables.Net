@@ -36,7 +36,7 @@ public static partial class PaginationExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: prefer the cancellation-aware
+	/// <para>Hidden from IntelliSense: prefer the cancellation-aware
 	/// <c>Where((item, cancellationToken) =&gt; …)</c>, to which this overload forwards.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -57,7 +57,7 @@ public static partial class PaginationExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: prefer the cancellation-aware
+	/// <para>Hidden from IntelliSense: prefer the cancellation-aware
 	/// <c>TakeWhile((item, cancellationToken) =&gt; …)</c>, to which this overload forwards.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -78,7 +78,7 @@ public static partial class PaginationExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or predicate is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: prefer the cancellation-aware
+	/// <para>Hidden from IntelliSense: prefer the cancellation-aware
 	/// <c>SkipWhile((item, cancellationToken) =&gt; …)</c>, to which this overload forwards.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]

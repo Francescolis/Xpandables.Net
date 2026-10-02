@@ -24,10 +24,13 @@ namespace System.ComponentModel.DataAnnotations;
 /// <remarks>
 /// <para>The composite validator executes each contained validator and aggregates all validation
 /// results. This allows for modular validation logic by composing multiple validators.</para>
-/// <para>By default, validators are executed sequentially in <see cref="Validator{TArgument}.Order"/> order.
-/// Set <paramref name="enableParallelValidation"/> to <see langword="true"/> to execute validators
-/// concurrently via <see cref="Task.WhenAll(IEnumerable{Task})"/>. Use parallel validation only when
-/// validators are independent and thread-safe; ordering is not guaranteed in parallel mode.</para>
+/// <para>The validators are sorted by <see cref="IValidator.Order"/> once, at construction, and their results are
+/// concatenated in that order. By default, they are executed sequentially. Set <paramref name="enableParallelValidation"/>
+/// to <see langword="true"/> for <see cref="ValidateAsync"/> to start every validator at once and await them together
+/// (<see cref="Task.WhenAll(IEnumerable{Task})"/>); <see cref="Validate(TArgument)"/> stays sequential. Use parallel validation
+/// only when validators are independent and thread-safe; their execution order is not defined in parallel mode.</para>
+/// <para><see cref="Validate(TArgument)"/> and <see cref="ValidateAsync"/> throw <see cref="InvalidOperationException"/> when no
+/// validator was given: a type that requires validation and has no validator is a configuration error.</para>
 /// </remarks>
 /// <typeparam name="TArgument">The type of the object to validate. Must be a reference type that implements <see cref="IRequiresValidation"/>.</typeparam>
 /// <param name="validators">The collection of validators to apply to the argument instance. Cannot be null.</param>
@@ -128,8 +131,7 @@ public sealed class CompositeValidator<[DynamicallyAccessedMembers(DynamicallyAc
 	}
 
 	/// <summary>A type that requires validation and has no validator is a configuration error, reported as such.</summary>
-	/// <remarks>It used to validate as successful: every request then went through unvalidated without any sign
-	/// (archive 808dba44).</remarks>
+	/// <remarks>Reporting success instead would let every request through unvalidated without any sign.</remarks>
 	private void ThrowIfNoValidator()
 	{
 		if (_validators.Length == 0)

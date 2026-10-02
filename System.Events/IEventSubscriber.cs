@@ -51,9 +51,8 @@ public interface IEventSubscriber
 	/// <summary>
 	/// Registers an event consumer to receive notifications for events of the specified type.
 	/// </summary>
-	/// <remarks>Multiple consumers can be registered for the same event type. Consumers are invoked in the
-	/// order they are subscribed. This method is not thread-safe; external synchronization may be required when
-	/// subscribing from multiple threads.</remarks>
+	/// <remarks>Multiple consumers can be registered for the same event type; the same instance subscribed twice is kept
+	/// once. Consumers are started in the order they are subscribed. This method is thread-safe.</remarks>
 	/// <typeparam name="TEvent">The type of event to subscribe to. Must be a reference type that implements <see cref="IEvent"/>.</typeparam>
 	/// <param name="consumer">The event consumer instance that will be invoked when an event of type <typeparamref name="TEvent"/> is
 	/// published. Cannot be null.</param>

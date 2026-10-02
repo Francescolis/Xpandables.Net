@@ -24,16 +24,16 @@ namespace System.Events.IntegrationEvents;
 /// Reports the outbox scheduler's state to the health-check system.
 /// </summary>
 /// <remarks>
-/// <para>Backs <see cref="SchedulerOptions.EnableHealthChecks"/>, which previously configured nothing.
+/// <para>Backs <see cref="SchedulerOptions.EnableHealthChecks"/>.
 /// Health is derived from <see cref="IScheduler.ConsecutiveFailures"/>: a scheduler that keeps failing is
 /// not delivering integration events, which is invisible from the outside because the process stays up
 /// and keeps serving requests.</para>
 /// <para>With <see cref="SchedulerOptions.EnableHealthChecks"/> disabled the check always reports
 /// healthy, so the endpoint can stay registered without scheduler state affecting readiness.</para>
-/// </remarks>
 /// <para>When a scope factory is available, the check also asks the outbox for its parked events (those that failed
 /// <see cref="SchedulerOptions.MaxSchedulerRetries"/> times): while there are any, a scheduler whose runs succeed is
 /// reported degraded, since those events will never be delivered without intervention.</para>
+/// </remarks>
 /// <param name="scheduler">The scheduler to report on.</param>
 /// <param name="options">The scheduler options supplying the thresholds.</param>
 /// <param name="scopeFactory">The factory for the scope the outbox is resolved from; without it, parked events are not

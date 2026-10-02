@@ -22,19 +22,18 @@ namespace System.Data;
 public interface IDataUnitOfWorkFactory
 {
 	/// <summary>
-	/// Creates a new unit of work asynchronously with an open connection.
+	/// Creates a new unit of work asynchronously, over a new connection scope it owns.
 	/// </summary>
 	/// <remarks>
-	/// This method returns a <see cref="ValueTask{TResult}"/> to optimize for the common synchronous case,
-	/// avoiding heap allocation when the unit of work is created synchronously (which is typical for
-	/// connection-pooled scenarios). The method completes synchronously in most cases.
+	/// This method returns a <see cref="ValueTask{TResult}"/> because creating the unit of work opens no connection: the
+	/// scope opens it on first use, so the built-in factory completes synchronously.
 	/// </remarks>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>A <see cref="ValueTask{TResult}"/> representing a new unit of work instance.</returns>
 	ValueTask<IDataUnitOfWork> CreateAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Creates a new unit of work synchronously with an open connection.
+	/// Creates a new unit of work synchronously, over a new connection scope it owns; the connection opens on first use.
 	/// </summary>
 	/// <returns>A new unit of work instance.</returns>
 	IDataUnitOfWork Create();

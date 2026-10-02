@@ -92,7 +92,12 @@ public static partial class ResultExtensions
 	/// </summary>
 	/// <remarks>The exception message never reaches the result by itself: pass it as <paramref name="reason"/> when the
 	/// audience may see it (Xpandables.AspNetCore.Net does so in development only). The exception is kept on the
-	/// result.</remarks>
+	/// result, and its errors come from <see cref="ExceptionExtensions.GetElementEntries(Exception)"/>.
+	/// <para>Two exceptions are converted differently, ignoring <paramref name="statusCode"/> and
+	/// <paramref name="reason"/> and without attaching the exception: a <see cref="ResultException"/> becomes a failure
+	/// with its result's status code, that code's title and detail, and its result's errors, extensions and headers; a
+	/// <see cref="ValidationException"/> becomes a 400 titled <c>one or more validation errors occurred.</c> with its
+	/// validation results as errors.</para></remarks>
 	/// <param name="exception">The exception to convert into a result. Cannot be null.</param>
 	/// <param name="statusCode">The HTTP status code to associate with the operation result. If <see langword="null"/>, the status code is
 	/// determined from the exception.</param>

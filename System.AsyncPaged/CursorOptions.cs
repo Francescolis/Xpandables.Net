@@ -40,12 +40,15 @@ public enum CursorDirection
 /// </summary>
 /// <typeparam name="TSource">The type of the items returned by the query.</typeparam>
 /// <remarks>
-/// Provide an instance of this type when constructing <see cref="IAsyncPagedEnumerable{T}"/>.
+/// Pass an instance to an <see cref="IQueryable{T}"/> entry point of <see cref="AsyncPagedEnumerable"/>: the library
+/// does not rewrite the query (apply the keyset filter yourself), and uses the options only to format the
+/// continuation token, <c>cursor:{FormatAppliedToken()}</c>.
 /// </remarks>
 public sealed record CursorOptions<TSource>
 {
 	/// <summary>
-	/// Gets the expression used to order source items when applying the cursor.
+	/// Gets the expression that selects the cursor key from a source item. It describes the key; the library does not
+	/// apply it to the query.
 	/// </summary>
 	public required LambdaExpression KeySelector { get; init; }
 

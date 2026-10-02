@@ -26,8 +26,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace System.Composition;
 
 /// <summary>
-/// Incremental source generator that replaces the reflection-based discovery of Xpandables.Net with compile-time
-/// registration code. Contracts are matched by metadata name, so the generator never references Xpandables.Net;
+/// Incremental source generator that discovers the service modules, endpoint routes and cache types of Xpandables.Net at
+/// compile time and writes their registration code, so nothing is discovered by reflection. Contracts are matched by metadata name, so the generator never references Xpandables.Net;
 /// each contract family present in the compilation gets its own generated extension class.
 /// </summary>
 [Generator]

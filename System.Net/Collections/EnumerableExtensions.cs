@@ -38,9 +38,6 @@ public static class EnumerableExtensions
 		/// <returns>A string that consists of the elements of the collection delimited by the separator string. Returns an empty
 		/// string if the collection contains no elements.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when source is null.</exception>
-		/// <exception cref="InvalidOperationException">Thrown when an element in the source does not implement <see cref="IFormattable"/>.</exception>
-		/// <exception cref="FormatException">Thrown when an element in the source is not in a valid format.</exception>
-		/// <exception cref="OverflowException">Thrown when an element in the source represents a number that is out of the range of the <see cref="int"/> type.</exception>
 		public string StringJoin(string separator) => string.Join(separator, source);
 
 		/// <summary>
@@ -50,9 +47,6 @@ public static class EnumerableExtensions
 		/// <returns>A string that consists of the elements in the source collection delimited by the specified separator.
 		/// Returns an empty string if the source collection contains no elements.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when source is null.</exception>
-		/// <exception cref="InvalidOperationException">Thrown when an element in the source does not implement <see cref="IFormattable"/>.</exception>
-		/// <exception cref="FormatException">Thrown when an element in the source is not in a valid format.</exception>
-		/// <exception cref="OverflowException">Thrown when an element in the source represents a number that is out of the range of the <see cref="int"/> type.</exception>        /// 
 		public string StringJoin(char separator) => string.Join(separator, source);
 	}
 }

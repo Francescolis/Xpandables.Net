@@ -39,7 +39,7 @@ public readonly record struct ReadStreamRequest
 	public readonly required long FromVersion { get; init; } = 0;
 
 	/// <summary>
-	/// Gets the maximum number of events to read. The default value is int.MaxValue, indicating no limit.
+	/// Gets the maximum number of events to read. int.MaxValue, or a value of 0 or less, reads every event.
 	/// </summary>
 	public readonly required int MaxCount { get; init; } = int.MaxValue;
 }

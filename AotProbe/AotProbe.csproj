@@ -3,7 +3,7 @@
   <!--
     The AOT acceptance gate.
 
-    Every library sets IsAotCompatible (now from Directory.Build.props), which only turns on the
+    Every library sets IsAotCompatible (from Directory.Build.props), which only turns on the
     analyzers for that library's own source. It says nothing about whether a consumer can publish an app
     that calls into them. This project is that consumer: it references all nine AOT-compatible packages,
     touches each public entry point, and is published with PublishAot so ILLink and ILCompiler analyse
@@ -49,10 +49,10 @@
   </ItemGroup>
 
   <!--
-    Every shipped library that claims IsAotCompatible is referenced here, including the two that used to
-    arrive only transitively. A transitive reference is not equivalent: the probe drives the gate through
-    the entry points it calls, and nothing called System.Net's or System.Validations' own public surface
-    directly, so their code was pulled in only where a referencing library happened to touch it.
+    Every shipped library that claims IsAotCompatible is referenced here directly, including System.Net
+    and System.Validations, which other libraries also bring transitively. A transitive reference is not
+    equivalent: the probe drives the gate through the entry points it calls, and a library whose own
+    public surface is never called is analysed only where a referencing library happens to touch it.
 
     System.EntityFramework is deliberately absent — it is the one library that does not claim AOT
     compatibility, because EF Core compiles queries at run time. See its README.

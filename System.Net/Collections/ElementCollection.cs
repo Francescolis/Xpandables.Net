@@ -48,8 +48,8 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 	// whose names are case-insensitive by RFC 9110. The distinction is invisible against
 	// Kestrel, which echoes the casing the server wrote - and fatal behind any Go-based
 	// reverse proxy (Caddy, Traefik), which canonicalises "ReturnToken" to "Returntoken" on
-	// HTTP/1.1 and to "returntoken" on HTTP/2. An Ordinal index made every such lookup miss,
-	// so a client behind the proxy read null headers from responses that carried them.
+	// HTTP/1.1 and to "returntoken" on HTTP/2. An Ordinal index would make every such lookup
+	// miss, so a client behind the proxy would read null headers from responses that carry them.
 	// Add() merges through this index, so a collection can never hold two keys differing
 	// only in case - which keeps ToDictionary conversions collision-free.
 	private readonly Dictionary<string, int> _index;
@@ -394,8 +394,8 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 
 	/// <summary>
 	/// Adds an <see cref="ElementEntry"/> to the collection.
-	/// If an entry with the same key already exists,
-	/// it merges the values of the existing entry with the new entry only if they are not already present.
+	/// If an entry with the same key (compared case-insensitively) already exists, the new values are appended to the
+	/// existing ones, unless they are identical to the existing values (the same values in the same order).
 	/// </summary>
 	/// <param name="entry">The <see cref="ElementEntry"/> to add.</param>
 	/// <exception cref="ArgumentException">Thrown when the entry key is null or empty.</exception>
@@ -861,10 +861,12 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 /// <summary>
 /// Provides a source generation context for serializing and deserializing ElementCollection objects using System.Text.Json.
 /// </summary>
-/// <remarks>This context enables efficient, compile-time generation of serialization logic for the ElementCollection
-/// type and its associated ElementEntry and StringValues types. Use this context with System.Text.Json serialization APIs
-/// to improve performance and reduce runtime reflection when working with ElementCollection instances. This approach is
-/// preferred over custom JsonConverter implementations for better AOT compatibility and performance in .NET 10.</remarks>
+/// <remarks>This context generates, at compile time, the metadata of the ElementCollection type, its associated
+/// ElementEntry and StringValues types, and their array, list and dictionary variants. The metadata of
+/// <see cref="ElementCollection"/> and <see cref="ElementEntry"/> uses their own converters
+/// (<see cref="ElementCollectionJsonConverter"/> and <see cref="ElementEntryJsonConverter"/>, declared on the types with
+/// <see cref="JsonConverterAttribute"/>). The context writes indented, camel-cased JSON, omits <see langword="null"/>
+/// values, reads property names case-insensitively and writes enums as strings.</remarks>
 [JsonSourceGenerationOptions(
 	WriteIndented = true,
 	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

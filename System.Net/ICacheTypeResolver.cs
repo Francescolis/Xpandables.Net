@@ -29,9 +29,8 @@ public interface ICacheTypeResolver
 	/// <summary>
 	/// Resolves a type by its name and returns the corresponding <see cref="Type"/> object.
 	/// </summary>
-	/// <param name="typeName">The name of the type to resolve. Cannot be null or empty.</param>
-	/// <returns>A <see cref="Type"/> object representing the resolved type, or <see langword="null"/> if the type cannot be
-	/// found.</returns>
+	/// <param name="typeName">The name of the type to resolve. Cannot be null.</param>
+	/// <returns>A <see cref="Type"/> object representing the resolved type.</returns>
 	/// <exception cref="InvalidOperationException">Thrown when the type cannot be resolved.</exception>
 	Type Resolve(string typeName);
 
@@ -40,7 +39,7 @@ public interface ICacheTypeResolver
 	/// </summary>
 	/// <remarks>This method does not throw an exception if the type cannot be resolved. Use the return value
 	/// to determine whether the resolution was successful.</remarks>
-	/// <param name="typeName">The name of the type to resolve. Cannot be null or empty.</param>
+	/// <param name="typeName">The name of the type to resolve. Cannot be null.</param>
 	/// <returns>A <see cref="Type"/> object representing the resolved type if found; otherwise, <see langword="null"/>.</returns>
 	Type? TryResolve(string typeName);
 }

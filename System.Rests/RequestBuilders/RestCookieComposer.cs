@@ -55,10 +55,9 @@ public sealed class RestCookieComposer : IRestRequestComposer
             return ValueTask.CompletedTask;
         }
 
-        // Cookies used to be written into HttpRequestMessage.Options, which is a per-request
-        // property bag local to the client — nothing ever transferred it onto the wire, so
-        // IRestCookie was silently a no-op. They belong in a Cookie header, as name=value pairs
-        // separated by "; " per RFC 6265 section 4.2.1.
+        // Not HttpRequestMessage.Options: that is a property bag local to the client, never sent
+        // on the wire. Cookies go in a Cookie header, as name=value pairs separated by "; " per
+        // RFC 6265 section 4.2.1.
         StringBuilder builder = new();
 
         foreach (KeyValuePair<string, object?> parameter in cookieSource)

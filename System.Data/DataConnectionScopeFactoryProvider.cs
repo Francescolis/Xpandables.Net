@@ -17,7 +17,7 @@
 namespace System.Data;
 
 /// <summary>
-/// Provides a factory for creating database connection scopes, utilizing an underlying IDbConnectionFactoryProvider.
+/// Provides a factory for creating database connection scopes, utilizing an underlying <see cref="IDataConnectionFactoryProvider"/>.
 /// </summary>
 /// <remarks>This class is sealed and cannot be inherited. It ensures that the provided factory provider is not
 /// null and facilitates the creation of connection scopes based on the specified name and provider invariant

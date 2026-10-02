@@ -33,9 +33,9 @@ public static partial class IDataExtensions
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>This method registers the <c>DataUnitOfWork</c> as the implementation for the unit of
-	/// work pattern. The services parameter must not be null.
-	/// Also registers the default <see cref="DataLoggingCommandInterceptor"/> if no interceptor has been
-	/// registered yet.</remarks>
+	/// work pattern, over a scoped connection scope shared with the repositories of the same DI scope. It needs a
+	/// connection factory registered beside it, and registers no interceptor: add one with
+	/// <see cref="AddXDataCommandInterceptor(IServiceCollection, Action{DataCommandInterceptorOptions})"/>.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XData unit of work service registered.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
 	public static IServiceCollection AddXDataUnitOfWork(this IServiceCollection services)

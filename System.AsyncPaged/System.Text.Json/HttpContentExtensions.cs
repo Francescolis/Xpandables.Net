@@ -35,10 +35,14 @@ public static class HttpContentExtensions
 	/// Deserializes the HTTP JSON content into an <see cref="IAsyncPagedEnumerable{T}"/> using
 	/// the provided <see cref="JsonTypeInfo{T}"/> metadata.
 	/// </summary>
+	/// <remarks>The content stream is opened on first use (the first pagination request or enumeration), with the
+	/// token of that call, which the enumeration of the items then observes too. An unsupported <c>charset</c> throws
+	/// <see cref="InvalidOperationException"/> on that first use.</remarks>
 	/// <param name="content">The HTTP content to read and deserialize.</param>
 	/// <param name="jsonTypeInfo">The type metadata to use when deserializing the JSON content.</param>
 	/// <param name="strategy">The pagination strategy to use when deserializing the paged data.</param>
-	/// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+	/// <param name="cancellationToken">Not observed: the content is read with the token of the call that first uses
+	/// the returned sequence.</param>
 	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this HttpContent content,
 		JsonTypeInfo<TValue> jsonTypeInfo,
 		PaginationStrategy strategy = PaginationStrategy.Manual,
@@ -58,7 +62,10 @@ public static class HttpContentExtensions
 	/// <param name="content">The HTTP content to read and deserialize.</param>
 	/// <param name="context">The source-generated JSON serialization context that contains metadata for <typeparamref name="TValue"/>.</param>
 	/// <param name="strategy">The pagination strategy to use when deserializing the paged data.</param>
-	/// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+	/// <param name="cancellationToken">Not observed: the content is read with the token of the call that first uses
+	/// the returned sequence.</param>
+	/// <remarks>As the overload taking a <see cref="JsonTypeInfo{T}"/>; the context must register
+	/// <typeparamref name="TValue"/>, otherwise this call throws <see cref="InvalidOperationException"/>.</remarks>
 	public static IAsyncPagedEnumerable<TValue?> ReadFromJsonAsAsyncPagedEnumerable<TValue>(this HttpContent content,
 		JsonSerializerContext context,
 		PaginationStrategy strategy = PaginationStrategy.Manual,
@@ -89,8 +96,8 @@ public static class HttpContentExtensions
 				reader, jsonTypeInfo, strategy, ct);
 
 			// The deserializer borrows the reader rather than owning it, and the reader owns the
-			// content stream. Without this wrapper nothing completed either, so every call leaked
-			// the HTTP response body.
+			// content stream. The wrapper completes the reader when the sequence is disposed, which
+			// releases the HTTP response body.
 			return new OwningAsyncPagedEnumerable<TValue?>(inner, reader);
 		});
 	}

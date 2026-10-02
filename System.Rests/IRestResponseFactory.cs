@@ -22,13 +22,13 @@ namespace System.Rests;
 public interface IRestResponseFactory
 {
 	/// <summary>
-	/// Asynchronously constructs and sends a response using the specified context information.
+	/// Asynchronously builds the REST response of the HTTP response the context carries.
 	/// </summary>
 	/// <remarks>This method may throw exceptions if the provided context is invalid or if the operation is
 	/// canceled via the cancellation token.</remarks>
 	/// <param name="context">The context that provides the data and settings required to build the response. Cannot be null.</param>
 	/// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
-	/// <returns>A value task that represents the asynchronous operation of building and sending the response.</returns>
+	/// <returns>A value task that represents the asynchronous operation of building the response.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when the <paramref name="context"/> is null.</exception>
 	/// <exception cref="OperationCanceledException">Thrown when the operation is canceled via the cancellation token.</exception>
 	/// <exception cref="InvalidOperationException">Thrown when the context cannot be composed into a valid response.</exception>

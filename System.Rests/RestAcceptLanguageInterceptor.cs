@@ -23,9 +23,9 @@ namespace System.Rests;
 /// Sends the caller's UI culture (<see cref="CultureInfo.CurrentUICulture"/>) as the <c>Accept-Language</c>
 /// header of every request that does not set one.
 /// </summary>
-/// <remarks>Opt in with <c>AddXRestAcceptLanguage()</c>. The header is no longer added by default: the
-/// culture of the calling thread is rarely what a service-to-service call should negotiate, and
-/// <see cref="CultureInfo.CurrentCulture"/> (formatting) was used where the UI language was meant.</remarks>
+/// <remarks>Opt in with <c>AddXRestAcceptLanguage()</c>. The header is not added by default: the culture of the
+/// calling thread is rarely what a service-to-service call should negotiate. The UI culture is sent, not
+/// <see cref="CultureInfo.CurrentCulture"/>, which governs formatting.</remarks>
 public sealed class RestAcceptLanguageInterceptor : IRestRequestInterceptor
 {
 	/// <inheritdoc/>

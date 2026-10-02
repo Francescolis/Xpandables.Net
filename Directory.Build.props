@@ -3,13 +3,12 @@
   <!--
     Repository-wide defaults.
 
-    This file exists for one reason: IsAotCompatible was set individually in each shipped library's
-    .csproj, on line 52 of ten near-identical files. Nothing enforced that. A library added without the
-    property would compile with the trim and AOT analyzers silently off, ship, and be discovered only
-    when a consumer's Native AOT publish failed — which is how an AOT guarantee erodes in practice.
+    IsAotCompatible is set here rather than in each shipped library's .csproj. A library that had to set
+    the property itself would, if it forgot, compile with the trim and AOT analyzers silently off, ship,
+    and be discovered only when a consumer's Native AOT publish failed.
 
-    Setting it here inverts the default: a new library is analysed unless it deliberately opts out, and
-    an opt-out has to be written down next to a reason.
+    Setting it here makes analysis the default: a new library is analysed unless it deliberately opts
+    out, and an opt-out has to be written down next to a reason.
 
     Only project-independent properties belong here. Packaging, signing, versioning and icon settings
     stay in the individual .csproj files because they resolve against paths relative to each project
@@ -42,9 +41,9 @@
       And '$(MSBuildProjectName)' != 'AspNetCore.Mvc'">true</IsAotCompatible>
 
     <!--
-      Pack on Release builds only. Each shipped .csproj used to set GeneratePackageOnBuild=true
-      unconditionally, so every Debug build (IDE, test run) re-packed the library and overwrote the
-      Release .nupkg of the same version in PackageOutputPath with a Debug one. Test projects never
+      Pack on Release builds only. Packing every build would let a Debug build (IDE, test run) re-pack
+      the library and overwrite the Release .nupkg of the same version in PackageOutputPath with a
+      Debug one. Test projects never
       pack (and are IsPackable=false anyway); AotProbe and System.Data.Benchmarks are IsPackable=false,
       which the Pack target honours. A project or command line can still override the value.
     -->

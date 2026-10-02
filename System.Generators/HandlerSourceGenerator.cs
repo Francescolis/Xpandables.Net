@@ -34,8 +34,9 @@ namespace System.Handlers;
 /// once per request of the assembly whose shape and type arguments satisfy its constraints. The built-in behaviors
 /// selected by <c>HandlerBehaviors</c> are registered per request: exception for every request, authorization for the
 /// requests implementing <c>IAuthorizedRequest</c>, caching for the void and response requests implementing
-/// <c>ICacheableRequest</c>, and — when the assembly references Xpandables.AspNetCore.Net — validation for the requests
-/// implementing <c>IRequiresValidation</c> and unit of work for the void and response requests implementing
+/// <c>ICacheableRequest</c>, and — when the assembly references Xpandables.AspNetCore.Net — validation for the
+/// reference-type requests implementing <c>IRequiresValidation</c> and unit of work for the void and response
+/// reference-type requests implementing
 /// <c>IRequiresDataUnitOfWork</c>, including those of the referenced libraries that do not reference
 /// Xpandables.AspNetCore.Net themselves (the usual application layer).</para>
 /// <para>The class and method names carry the assembly name, so two assemblies using the generator can be referenced

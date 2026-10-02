@@ -28,8 +28,9 @@ namespace Microsoft.AspNetCore.Http;
 /// What the result middleware, the problem details service and the result extensions read from the request: the host
 /// environment, the status texts, and the failure an exception becomes.
 /// </summary>
-/// <remarks>The middleware and the problem details service each had their own mapping, and the service's lacked the
-/// unwrapping of <see cref="TargetInvocationException"/> and the binding errors.</remarks>
+/// <remarks>The middleware and the problem details service share this one mapping, so both unwrap a
+/// <see cref="TargetInvocationException"/> and report the binding errors of a <see cref="BadHttpRequestException"/>
+/// alike.</remarks>
 internal static class HttpResultContext
 {
 	private static readonly HttpStatusCodeExtension s_statusCodeExtension = new();

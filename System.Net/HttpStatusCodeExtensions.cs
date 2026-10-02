@@ -42,7 +42,7 @@ public static class HttpStatusCodeExtensions
 		/// <summary>
 		/// Determines whether the current status code represents a failure condition.
 		/// </summary>
-		/// <returns><see langword="true"/> if the status code indicates a failure; otherwise, <see langword="false"/>.</returns>
+		/// <returns><see langword="true"/> if the status code is neither 2xx nor 1xx; otherwise, <see langword="false"/>.</returns>
 		public bool IsFailure => !statusCode.IsSuccess && !statusCode.IsInformational;
 
 		/// <summary>
@@ -256,7 +256,7 @@ public static class HttpStatusCodeExtensions
 		/// <summary>
 		/// Determines whether the specified HTTP status code represents a validation problem (4xx client errors).
 		/// </summary>
-		/// <returns><see langword="true"/> if the status code indicates a validation problem; otherwise, <see langword="false"/>.</returns>
+		/// <returns><see langword="true"/> if the status code is in the range 400-499; otherwise, <see langword="false"/>.</returns>
 		public bool IsValidationProblem => (int)statusCode is >= (int)HttpStatusCode.BadRequest and < (int)HttpStatusCode.InternalServerError;
 
 		/// <summary>
@@ -287,9 +287,9 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Throws an exception if the HTTP status code represents a successful response.
+		/// Throws an exception if the HTTP status code represents a successful or an informational response.
 		/// </summary>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code indicates success.</exception>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx or 1xx.</exception>
 		public void EnsureFailure()
 		{
 			if (statusCode.IsSuccess || statusCode.IsInformational)
@@ -299,10 +299,11 @@ public static class HttpStatusCodeExtensions
 		}
 
 		/// <summary>
-		/// Returns the HTTP status code if it represents a failure.
+		/// Returns the HTTP status code unless it represents a successful response.
 		/// </summary>
-		/// <returns>The HTTP status code that indicates a failure.</returns>
-		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code represents a successful response.</exception>
+		/// <remarks>Only a 2xx code throws: an informational (1xx) code is returned, unlike <c>EnsureFailure()</c>.</remarks>
+		/// <returns>The HTTP status code.</returns>
+		/// <exception cref="InvalidOperationException">Thrown if the HTTP status code is 2xx.</exception>
 		public HttpStatusCode Failure()
 		{
 			if (statusCode.IsSuccess)
@@ -327,8 +328,8 @@ public static class HttpStatusCodeExtensions
 		/// Gets the standard reason phrase associated with the HTTP status code for the response.
 		/// </summary>
 		/// <remarks>The value corresponds to the official reason phrase defined for the HTTP status code,
-		/// such as "Not Found" for 404 or "OK" for 200. If the status code is not recognized, the value is
-		/// "Unknown".</remarks>
+		/// such as "Not Found" for 404, except for 200, whose title is "Success". If the status code is not recognized,
+		/// the value is "Unknown".</remarks>
 		public string Title => statusCode switch
 		{
 			HttpStatusCode.OK => "Success",

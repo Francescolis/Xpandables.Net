@@ -28,7 +28,7 @@ namespace System.Linq;
 /// overloads, so that a keyed set operation does not drop the sequence back to a plain
 /// <see cref="IAsyncEnumerable{T}"/>.
 /// <para>
-/// <b>Pagination Note:</b> the source pagination metadata is preserved as-is; it may no longer match
+/// <b>Pagination Note:</b> the source pagination metadata is preserved as-is; it may not match
 /// the element count once elements have been removed. Use
 /// <see cref="MaterializationExtensions.MaterializeAsync{TSource}(IAsyncPagedEnumerable{TSource}, CancellationToken)"/>
 /// when an accurate post-filter count is required.

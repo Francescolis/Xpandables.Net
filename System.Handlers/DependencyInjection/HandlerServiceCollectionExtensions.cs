@@ -31,7 +31,9 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class HandlerServiceCollectionExtensions
 {
 	/// <summary>
-	/// Registers the <see cref="IMediator"/> implementation in the dependency injection container as a scoped service.
+	/// Registers the <see cref="IMediator"/> implementation as a scoped service, the singleton
+	/// <see cref="IRequestProvider"/> used by untyped dispatch, and <see cref="HandlerOptions.Default"/> unless options
+	/// are already registered.
 	/// </summary>
 	/// <param name="services">The service collection.</param>
 	/// <returns>The service collection for chaining.</returns>
@@ -40,14 +42,12 @@ public static class HandlerServiceCollectionExtensions
 		ArgumentNullException.ThrowIfNull(services);
 		services.TryAddScoped<IMediator, Mediator>();
 
-		// Registered so that pipeline ordering is configurable at all. Nothing registered
-		// HandlerOptions, so GetService<HandlerOptions>() in the pipeline caches always returned null
-		// and silently fell back to Default — making the whole ordering surface unreachable.
+		// The default pipeline order; AddXHandlerOptions replaces this registration to change it.
 		services.TryAddSingleton(HandlerOptions.Default);
 
 		// Singleton: the resolvers are stateless (Resolve ignores the provider it is handed and
-		// returns a delegate built once), so rebuilding the type map for every scope was pure
-		// per-request cost.
+		// returns a delegate built once), so the type map is built once for the container rather
+		// than once per scope.
 		services.TryAddSingleton<IRequestProvider>(static sp =>
 		{
 			IEnumerable<IRequestResolver> resolvers = sp.GetServices<IRequestResolver>();
@@ -64,6 +64,9 @@ public static class HandlerServiceCollectionExtensions
 	/// <param name="configure">Receives the default options and returns the options to use. <see cref="HandlerOptions"/>
 	/// is an immutable record, so use a <see langword="with"/> expression.</param>
 	/// <returns>The service collection for chaining.</returns>
+	/// <remarks>The result replaces any registered options; <paramref name="configure"/> receives
+	/// <see cref="HandlerOptions.Default"/>, not the options registered so far.</remarks>
+	/// <exception cref="InvalidOperationException"><paramref name="configure"/> returned <see langword="null"/>.</exception>
 	/// <example>
 	/// <code>
 	/// services.AddXHandlerOptions(defaults => defaults with

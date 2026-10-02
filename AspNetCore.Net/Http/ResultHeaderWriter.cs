@@ -29,7 +29,7 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides functionality to write HTTP response headers for a result in an ASP.NET Core context.
 /// </summary>
-/// <remarks>Writes the status, the content type of a success with a body, the location and the result's headers;
+/// <remarks>Writes the status, the content type of a success with a body, the location of a success and the result's headers;
 /// a header whose name is not a token, or whose value is not visible ASCII (space and tab allowed), is dropped. It writes no authentication challenge: that is the
 /// authentication handler's (a 401 from a result carries none).</remarks>
 public sealed class ResultHeaderWriter : IResultHeaderWriter
@@ -62,8 +62,7 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 
 		// Only for a success with a body, and only as the endpoint declares it for this status. A failure's
 		// body is problem details, whose writer sets its own content type; a bodiless success has none. The
-		// JSON default used to be applied to every response, and the content type chosen regardless of the
-		// status sent successes as application/problem+json.
+		// declared type is the one for this status, so a success never goes out as application/problem+json.
 		if (result.IsSuccess && result.GetObjectValue() is { } value)
 		{
 			string? declared = context.GetContentType();

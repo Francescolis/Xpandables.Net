@@ -43,8 +43,8 @@ public static class RestResponseExtensions
 		}
 
 		// The conversion takes the response over (its HTTP response, its timeout source) and keeps headers, location and
-		// extensions: it used to rebuild a bare result, so disposing the original closed a converted binary or
-		// streaming response, and disposing only the converted one leaked the connection.
+		// extensions: disposing the original does not close a converted binary or streaming response, and disposing the
+		// converted one releases the connection.
 		return response.ToRestResponse<TResult>();
 	}
 }

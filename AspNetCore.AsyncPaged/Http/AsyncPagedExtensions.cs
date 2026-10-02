@@ -20,9 +20,8 @@ namespace Microsoft.AspNetCore.Http;
 /// Provides extension methods for converting asynchronous paged enumerables to result objects suitable for
 /// serialization or further processing.
 /// </summary>
-/// <remarks>These extension methods enable seamless transformation of asynchronous paged data sources into result
-/// types that can be used in APIs or other layers requiring standardized result representations. The methods support
-/// customization of serialization behavior through optional parameters.</remarks>
+/// <remarks>The result streams the sequence as JSON with the item metadata of the given
+/// <see cref="IJsonSerializerContext"/>, then disposes the sequence (see <see cref="AsyncPagedResult{TResult}"/>).</remarks>
 public static class AsyncPagedExtensions
 {
 	/// <summary>

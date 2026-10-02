@@ -25,8 +25,12 @@ namespace System.Rests;
 /// Initializes a new instance of 
 /// <see cref="RestAuthorizationHandler"/> class.
 /// You need to register your handler in the DI container using one of the
-/// extension methods like 
+/// extension methods like
 /// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)"/>.
+/// <see cref="ApplySecurityAsync(HttpRequestMessage, CancellationToken)"/> is called for every secured request
+/// (<see cref="RestAttribute.IsSecured"/>), including one that already carries an <c>Authorization</c> header (from
+/// <see cref="IRestBasicAuthentication"/>, <c>RequiresAuthentication</c> or an interceptor): check the header before
+/// replacing it. It is called again for each attempt a retry policy makes.
 /// </remarks>
 public abstract class RestAuthorizationHandler : HttpClientHandler
 {
@@ -41,10 +45,8 @@ public abstract class RestAuthorizationHandler : HttpClientHandler
 	/// <param name="request">The HTTP request message.</param>
 	/// <param name="cancellationToken">A cancellation 
 	/// token to cancel the operation.</param>
-	/// <exception cref="ArgumentNullException">The 
+	/// <exception cref="ArgumentNullException">The
 	/// <paramref name="request"/> is null.</exception>
-	/// <exception cref="InvalidOperationException">The token is not available. 
-	/// See inner exception.</exception>
 	protected sealed override async Task<HttpResponseMessage> SendAsync(
 		HttpRequestMessage request,
 		CancellationToken cancellationToken)

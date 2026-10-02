@@ -41,7 +41,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class IEventExtensions
 {
 	/// <summary>
-	/// Adds services required for event context propagation and enrichment to the dependency injection container.
+	/// Registers <see cref="ICorrelationContextAccessor"/> as the <see cref="AsyncLocalCorrelationContextAccessor"/>
+	/// singleton, the correlation context the enrichers read.
 	/// <code>
 	/// If you want to set correlation/causation for a scope
 	///
@@ -91,10 +92,9 @@ public static class IEventExtensions
 	/// <summary>
 	/// Adds the specified integration event enricher type to the service collection for dependency injection.
 	/// </summary>
-	/// <remarks>This method registers the specified integration event enricher as a scoped service.
-	/// Subsequent calls to resolve IIntegrationEventEnricher will return an instance of the specified type. Use
-	/// this method to enable custom enrichment of integration events within the application's dependency injection
-	/// pipeline.</remarks>
+	/// <remarks>This method registers the specified integration event enricher as a scoped service when no
+	/// IIntegrationEventEnricher is registered yet: the first registration wins. Use this method to enable custom
+	/// enrichment of integration events within the application's dependency injection pipeline.</remarks>
 	/// <typeparam name="TIntegrationEventEnricher">The type of the integration event enricher to register. Must implement the IIntegrationEventEnricher
 	/// interface and have a public constructor.</typeparam>
 	/// <returns>The IServiceCollection instance with the integration event enricher registered.</returns>
@@ -181,8 +181,8 @@ public static class IEventExtensions
 		services.AddXAggregateStore(typeof(AggregateStore<>));
 
 	/// <summary>
-	/// Registers the specified subscriber type as an implementation of <see cref="IEventSubscriber"/> with scoped
-	/// lifetime in the service collection.
+	/// Registers the specified subscriber type as an implementation of <see cref="IEventSubscriber"/> with the given
+	/// lifetime (singleton by default) in the service collection.
 	/// </summary>
 	/// <param name="services"></param>
 	/// <param name="lifetime">The service lifetime for the publisher registration. Defaults to <see cref="ServiceLifetime.Singleton"/>.</param>
@@ -270,9 +270,9 @@ public static class IEventExtensions
 	/// <summary>
 	/// Adds the default hosted Scheduler service to the dependency injection container.
 	/// </summary>
-	/// <remarks>This method registers the standard <see cref="Scheduler"/> implementation as a hosted
-	/// service. Call this method during application startup to enable background scheduling
-	/// functionality.</remarks>
+	/// <remarks>This method registers <see cref="HostedScheduler"/> as the singleton <see cref="IHostedScheduler"/> and
+	/// as a hosted service; it runs the registered <see cref="IScheduler"/> (<c>AddXScheduler</c>). Call this method
+	/// during application startup to enable background scheduling functionality.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the Scheduler hosted service registered.</returns>
 	public static IServiceCollection AddXHostedScheduler(this IServiceCollection services) =>
 		services.AddXHostedScheduler<HostedScheduler>();
@@ -312,9 +312,9 @@ public static class IEventExtensions
 	/// Registers the specified event bus implementation and related services with the dependency injection
 	/// container.
 	/// </summary>
-	/// <remarks>This method adds the specified event bus as a singleton service for IEventBus and
-	/// registers EventBusPublisher as a scoped service for IEventPublisher. Call this method during application
-	/// startup to enable event bus functionality.</remarks>
+	/// <remarks>This method adds the specified event bus as a singleton service for IEventBus and registers
+	/// EventBusPublisher as the singleton IEventPublisher when no IEventPublisher is registered yet. Call this method
+	/// during application startup to enable event bus functionality.</remarks>
 	/// <typeparam name="TEventBus">The type of the event bus to register. Must implement the IEventBus interface and have a public constructor.</typeparam>
 	/// <returns>The IServiceCollection instance for chaining additional service registrations.</returns>
 	public static IServiceCollection AddXEventBus<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TEventBus>(this IServiceCollection services)
@@ -329,7 +329,9 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers a composite <see cref="IEventPublisher"/> that invokes all currently registered publishers.
+	/// Replaces <see cref="IEventPublisher"/> with a singleton <see cref="CompositeEventPublisher"/> over the
+	/// <see cref="EventPublisherSubscriber"/> and, when an <see cref="IEventBus"/> is registered, the
+	/// <see cref="EventBusPublisher"/>.
 	/// <code>
 	/// In-process subscribers + external bus
 	///     services.AddXEventPublisher();     // in-process handler dispatch (EventPublisherSubscriber)
@@ -371,8 +373,8 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers the specified publisher type as the scoped implementation of <see cref="IEventPublisher"/> in the
-	/// dependency injection container.
+	/// Registers the specified publisher type as the implementation of <see cref="IEventPublisher"/>, with the given
+	/// lifetime (singleton by default), in the dependency injection container.
 	/// </summary>
 	/// <remarks>If an <see cref="IEventPublisher"/> service is already registered, this method does not
 	/// overwrite the existing registration. Use this method to enable dependency injection of a custom publisher
@@ -396,12 +398,13 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Adds the default Publisher implementation to the service collection for dependency injection.
-	/// It also registers the same instance as an IEventSubscriber, along with the necessary event handler registries.
-	/// <code language="csharp"> Sample usage:
+	/// Registers <see cref="EventPublisherSubscriber"/> as itself, as <see cref="IEventSubscriber"/> and, when no
+	/// <see cref="IEventPublisher"/> is registered yet, as <see cref="IEventPublisher"/> (one instance), along with the
+	/// consumer registry of <paramref name="registryMode"/>.
+	/// <code language="csharp"> Sample usage (EventRegistryMode.Dynamic or EventRegistryMode.Composite):
 	///
-	///     var dynamicRegistry = app.Services.GetRequiredService&lt;DynamicEventHandlerRegistry&gt;();
-	///     dynamicRegistry.Register(new[] { new PluginEventHandler() }); // runtime registration
+	///     var dynamicRegistry = app.Services.GetRequiredService&lt;DynamicEventConsumerRegistry&gt;();
+	///     dynamicRegistry.Register&lt;PluginEvent&gt;([new PluginEventHandler()]); // runtime registration
 	///
 	///     // Later:
 	///     dynamicRegistry.Unregister&lt;PluginEvent&gt;();
@@ -421,9 +424,9 @@ public static class IEventExtensions
 		ArgumentNullException.ThrowIfNull(services);
 
 		// EventPublisherSubscriber is registered under its concrete type, and both interfaces forward
-		// to it, so publishing and subscribing always share one instance. Resolving IEventSubscriber
-		// by casting IEventPublisher (the previous approach) throws InvalidCastException as soon as a
-		// composite or a custom publisher is registered ahead of it.
+		// to it, so publishing and subscribing always share one instance. IEventSubscriber is
+		// not resolved by casting IEventPublisher: that cast would throw InvalidCastException as soon as
+		// a composite or a custom publisher is registered ahead of it.
 		services.TryAdd(new ServiceDescriptor(typeof(EventPublisherSubscriber), typeof(EventPublisherSubscriber), lifetime));
 
 		services.TryAdd(new ServiceDescriptor(
@@ -682,7 +685,8 @@ public static class IEventExtensions
 	}
 
 	/// <summary>
-	/// Registers an event converter as a singleton service for converting data events to domain events.
+	/// Registers an event converter between <typeparamref name="TDataEvent"/> and <typeparamref name="TEvent"/> as a
+	/// singleton service; <see cref="EventConverterProvider"/> keeps the last converter registered for a data event type.
 	/// </summary>
 	/// <typeparam name="TDataEvent">The source data event type.</typeparam>
 	/// <typeparam name="TEvent">The target event type.</typeparam>

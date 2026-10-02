@@ -20,7 +20,7 @@ namespace System.Handlers;
 /// Defines a handler for managing exceptions that occur during the processing of a void request.
 /// </summary>
 /// <typeparam name="TRequest">The type of the request being processed. Must implement <see cref="IRequest"/>.</typeparam>
-[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Public name since 1.0: an exception *handler*, not an exception type; renaming it would break every implementation.")]
+[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "An exception *handler*, not an exception type: the name says what it handles.")]
 public interface IRequestHandlerException<TRequest>
 	where TRequest : class, IRequest
 {
@@ -39,11 +39,13 @@ public interface IRequestHandlerException<TRequest>
 }
 
 /// <summary>
-/// Defines a handler for managing exceptions that occur during the processing of a request.
+/// Defines a handler for managing exceptions that occur during the processing of a response, stream or paged stream
+/// request.
 /// </summary>
-/// <typeparam name="TRequest">The type of the request being processed. Must implement <see cref="IRequest{TResponse}"/>.</typeparam>
-/// <typeparam name="TResponse">The type of the response returned after processing the request.</typeparam>
-[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Public name since 1.0: an exception *handler*, not an exception type; renaming it would break every implementation.")]
+/// <typeparam name="TRequest">The type of the request being processed: an <see cref="IRequest{TResponse}"/>,
+/// <see cref="IStreamRequest{TResponse}"/> or <see cref="IStreamPagedRequest{TResponse}"/>.</typeparam>
+/// <typeparam name="TResponse">The response type, or the item type of a stream or paged stream.</typeparam>
+[Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "An exception *handler*, not an exception type: the name says what it handles.")]
 public interface IRequestHandlerException<TRequest, TResponse>
 	where TRequest : class, IRequestBase
 {
@@ -54,8 +56,8 @@ public interface IRequestHandlerException<TRequest, TResponse>
 	/// <param name="exception">The exception that occurred during processing.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
 	/// The default value is <see cref="CancellationToken.None"/>.</param>
-	/// <returns>A task representing the asynchronous operation. The task result contains the execution result of type
-	/// <typeparamref name="TResponse"/>.</returns>
+	/// <returns>A task representing the asynchronous operation. The task result becomes the response of a response
+	/// request, or the one item that ends a stream or paged stream.</returns>
 	ValueTask<TResponse> HandleAsync(
 		TRequest request,
 		Exception exception,

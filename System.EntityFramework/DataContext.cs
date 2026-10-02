@@ -150,7 +150,7 @@ public class DataContext : DbContext
 		&& entry.Property(nameof(IEntity.DeletedOn)).OriginalValue is null;
 
 	/// <summary>A soft-deleted entity leaves the context once saved, as a deleted one does: <c>Find</c>, <c>Local</c> and
-	/// loaded navigations no longer return it. Saved without accepting the changes, it stays tracked.</summary>
+	/// loaded navigations do not return it afterwards. Saved without accepting the changes, it stays tracked.</summary>
 	private static void Detach(List<EntityEntry<IEntity>>? softDeleted, bool acceptAllChangesOnSuccess)
 	{
 		if (softDeleted is null || !acceptAllChangesOnSuccess)

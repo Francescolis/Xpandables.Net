@@ -28,7 +28,8 @@ public interface IDataEventInbox : IDataEvent
     string? ErrorMessage { get; set; }
 
     /// <summary>
-    /// Gets the number of publish attempts made for the current operation.
+    /// Gets the number of processing attempts made for the event by its consumer; every accepted receive counts as an
+    /// attempt.
     /// </summary>
     int AttemptCount { get; set; }
 
@@ -38,7 +39,8 @@ public interface IDataEventInbox : IDataEvent
     DateTime? NextAttemptOn { get; set; }
 
     /// <summary>
-    /// Identifier of the scheduler instance that claims the event for processing.
+    /// Identifier of the receive that holds the event for processing (<c>InboxReceiveResult.ClaimId</c>);
+    /// <see langword="null"/> when no receiver holds it.
     /// </summary>
     Guid? ClaimId { get; set; }
 

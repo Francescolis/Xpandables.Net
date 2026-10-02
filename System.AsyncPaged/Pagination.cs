@@ -43,17 +43,17 @@ public enum PaginationStrategy
     ItemAware = 2,
 
     /// <summary>
-    /// Compatibility alias for <see cref="Manual"/>.
+    /// Alias for <see cref="Manual"/>.
     /// </summary>
     None = Manual,
 
     /// <summary>
-    /// Compatibility alias for <see cref="PageAware"/>.
+    /// Alias for <see cref="PageAware"/>.
     /// </summary>
     PerPage = PageAware,
 
     /// <summary>
-    /// Compatibility alias for <see cref="ItemAware"/>.
+    /// Alias for <see cref="ItemAware"/>.
     /// </summary>
     PerItem = ItemAware
 }
@@ -313,7 +313,10 @@ public readonly record struct Pagination
     /// <summary>
     /// Gets the total number of pages based on the page size and total count.
     /// </summary>
-    /// <remarks>Returns null if the total count is unknown or page size is zero.</remarks>
+    /// <remarks>Returns null if the total count is unknown or page size is zero. Computed with checked arithmetic:
+    /// throws <see cref="OverflowException"/> when <c>TotalCount + PageSize - 1</c> exceeds <see cref="int.MaxValue"/>
+    /// (for example a total clamped to <see cref="int.MaxValue"/> by <see cref="FromSkipTake"/> with a page size above
+    /// 1).</remarks>
     public int? TotalPages => TotalCount.HasValue && PageSize > 0
         ? (TotalCount.Value + PageSize - 1) / PageSize
         : null;

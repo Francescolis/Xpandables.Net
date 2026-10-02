@@ -24,7 +24,8 @@ namespace System;
 /// logical operation. It is suitable for scenarios where correlation context must flow with async operations, such as in web
 /// request handling or background tasks.</para>
 /// <para><strong>Lifecycle:</strong> The <see cref="AsyncLocal{T}"/> value automatically flows into child async
-/// contexts but is isolated — changes in a child do not propagate back to the parent. In long-running or
+/// contexts but is isolated — changes in a child do not propagate back to the parent. The storage is static: every
+/// instance of this accessor reads and writes the same ambient context. In long-running or
 /// high-throughput scenarios (e.g., background services or fire-and-forget tasks), always use
 /// <see cref="CorrelationContextScopeExtensions.BeginScope"/> to ensure the context is restored (or cleared)
 /// when the operation completes:</para>

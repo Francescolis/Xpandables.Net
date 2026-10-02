@@ -40,7 +40,7 @@ public static partial class OrderingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>OrderBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -58,7 +58,7 @@ public static partial class OrderingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>OrderByDescending(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -78,7 +78,7 @@ public static partial class OrderingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>Order(source, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -94,7 +94,7 @@ public static partial class OrderingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>OrderDescending(source, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -116,7 +116,7 @@ public static partial class OrderingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>ThenBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -155,7 +155,7 @@ public static partial class OrderingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>ThenByDescending(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]

@@ -29,7 +29,7 @@ public interface IDataEventOutbox : IDataEvent
     string? ErrorMessage { get; set; }
 
     /// <summary>
-    /// Gets the number of publish attempts made for the current operation.
+    /// Gets the number of publish attempts made for the event; a claim counts as an attempt.
     /// </summary>
     int AttemptCount { get; set; }
 
@@ -39,7 +39,8 @@ public interface IDataEventOutbox : IDataEvent
     DateTime? NextAttemptOn { get; set; }
 
     /// <summary>
-    /// Identifier of the scheduler instance that claims the event for processing.
+    /// Identifier of the claim that holds the event for processing (<c>OutboxClaim.ClaimId</c>); <see langword="null"/>
+    /// when no claim holds it.
     /// </summary>
     Guid? ClaimId { get; set; }
 

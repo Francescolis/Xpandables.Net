@@ -37,7 +37,8 @@ public interface IValidatorResolver
 	/// Resolves an instance of an <see cref="IValidator"/> using the specified service provider.
 	/// </summary>
 	/// <param name="serviceProvider">The service provider used to obtain the <see cref="IValidator"/> instance. Cannot be null.</param>
-	/// <returns>An <see cref="IValidator"/> instance resolved from the service provider.</returns>
+	/// <returns>An <see cref="IValidator"/> instance resolved from the service provider, or <see langword="null"/> when
+	/// none is registered.</returns>
 	IValidator? Resolve(IServiceProvider serviceProvider);
 }
 

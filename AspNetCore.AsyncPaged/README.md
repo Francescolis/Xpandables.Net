@@ -5,15 +5,26 @@
 [![NuGet Version](https://img.shields.io/nuget/v/Xpandables.AspNetCore.AsyncPaged.svg)](https://www.nuget.org/packages/Xpandables.AspNetCore.AsyncPaged)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.AspNetCore.AsyncPaged.svg)](https://www.nuget.org/packages/Xpandables.AspNetCore.AsyncPaged)
 
-**ASP.NET Core integration for streaming large or paged datasets asynchronously as JSON — endpoint filter, IResult wrapper, and DI extensions**
+**ASP.NET Core integration for streaming large or paged datasets asynchronously as JSON — an `IResult`, an endpoint filter, and the extensions that wire them**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Streaming Responses](#-streaming-responses) • [Endpoint Filter](#-endpoint-filter) • [DI Registration](#-di-registration)
+[Overview](#-overview) • [Getting Started](#-getting-started) • [Streaming Responses](#-streaming-responses) • [Endpoint Filter](#-endpoint-filter) • [JSON Metadata](#-json-metadata-and-native-aot) • [Failures](#-failures-while-streaming)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.AspNetCore.AsyncPaged** bridges `IAsyncPagedEnumerable<T>` into ASP.NET Core by providing an `AsyncPagedResult<TResult>` (implementing `IResult`) that streams serialized JSON directly to `PipeWriter`, and an `AsyncPagedEndpointFilter<TResult>` (implementing `IEndpointFilter`) that automatically intercepts endpoint results returning `IAsyncPagedEnumerable<TResult>` and wraps them in the streaming result.
+**Xpandables.AspNetCore.AsyncPaged** bridges `IAsyncPagedEnumerable<T>` (Xpandables.AsyncPaged) into ASP.NET Core:
+
+- `AsyncPagedResult<TResult>` — an `IResult` that streams the sequence as
+  `{ "pagination": { … }, "items": [ … ] }` straight to the response `PipeWriter`, flushing in batches, then disposes
+  the sequence;
+- `ToResult(jsonSerializerContext)` — the extension that creates it;
+- `AsyncPagedEndpointFilter<TResult>` — an `IEndpointFilter` that turns an `IAsyncPagedEnumerable<TResult>` returned by
+  an endpoint into that result;
+- `WithXAsyncPagedSupport<…>()` — the extensions that add the filter to an endpoint or a route group.
+
+The package registers no service. It serializes through the `IJsonSerializerContext` registered by
+`AddXJsonSerializerOptions()` (Xpandables.AspNetCore.Net).
 
 ---
 
@@ -23,11 +34,24 @@
 dotnet add package Xpandables.AspNetCore.AsyncPaged
 ```
 
+```csharp
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+builder.Services.AddXJsonSerializerOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Insert(0, AppJsonContext.Default));
+
+var app = builder.Build();
+
+app.MapGet("/api/events", (IEventStore store, CancellationToken ct) => store.ReadAllAsync(ct))
+   .WithXAsyncPagedSupport<Event>();
+```
+
 ---
 
 ## 🌊 Streaming Responses
 
-### Direct IResult
+### `ToResult`
 
 ```csharp
 using Microsoft.AspNetCore.Http;
@@ -37,20 +61,38 @@ app.MapGet("/api/events", (IEventStore store, IJsonSerializerContext json, Cance
 {
     IAsyncPagedEnumerable<Event> events = store.ReadAllAsync(ct);
 
-    // Wrap in streaming IResult; the context resolves the item type's metadata
+    // Wrap in a streaming IResult; the context resolves the item type's metadata
     return events.ToResult(json);
 });
 // Response: { "pagination": { … }, "items": [ … ] } streamed asynchronously with Transfer-Encoding: chunked
 ```
 
-### AsyncPagedResult
+`ToResult` and the `AsyncPagedResult<TResult>` constructor throw `ArgumentNullException` for a `null` sequence or
+context.
+
+### `AsyncPagedResult<TResult>`
 
 ```csharp
-// Manual creation
 IAsyncPagedEnumerable<Event> events = store.ReadAllAsync(ct);
 var result = new AsyncPagedResult<Event>(events, httpContext.RequestServices.GetRequiredService<IJsonSerializerContext>());
 await result.ExecuteAsync(httpContext);
 ```
+
+`ExecuteAsync`:
+
+1. sets `Content-Type`, when the response has none yet, to the content type the endpoint declares (for example with
+   `.Produces<T>()`) for the current status code, otherwise `application/json; charset=utf-8`;
+2. resolves `JsonTypeInfo<TResult>` from the `IJsonSerializerContext` (`InvalidOperationException` when the context
+   has no metadata for `TResult`: it propagates before serialization starts, and the sequence is not disposed);
+3. serializes with `JsonSerializer.SerializeAsyncPaged` to `Response.BodyWriter`, observing
+   `HttpContext.RequestAborted`: the pagination is computed first, then the items are written and flushed in batches
+   (see Xpandables.AsyncPaged, "JSON Serialization"), so the client receives items while the sequence is still being
+   read; if the client goes away, serialization stops at the next flush;
+4. disposes the sequence once serialization ends, successfully or not — an `IResult` has no other disposal hook, and
+   the sequence commonly owns a database reader, an HTTP response or a `PipeReader`.
+
+The item type's own JSON metadata applies to the items; the `pagination` object is written with
+`PaginationJsonContext`.
 
 ---
 
@@ -61,24 +103,27 @@ await result.ExecuteAsync(httpContext);
 ```csharp
 using Microsoft.AspNetCore.Http;
 
-app.MapGet("/api/events", async (IEventStore store, CancellationToken ct) =>
+app.MapGet("/api/events", (IEventStore store, CancellationToken ct) =>
 {
     // Return IAsyncPagedEnumerable<T> directly
     return store.ReadAllAsync(ct);
 })
-.WithXAsyncPagedSupport<Event>(); // Adds AsyncPagedEndpointFilter
+.WithXAsyncPagedSupport<Event>(); // adds AsyncPagedEndpointFilter<Event>
 ```
 
-The `AsyncPagedEndpointFilter<TResult>` intercepts endpoint results that are:
-- `IAsyncPagedEnumerable<TResult>` directly, or
-- Wrapped in `ObjectResult { Value = IAsyncPagedEnumerable<TResult> }`
+After the endpoint runs, `AsyncPagedEndpointFilter<TResult>` replaces its result when it is:
 
-And converts them to `AsyncPagedResult<TResult>` using the `IJsonSerializerContext` resolved from DI.
+- an `IAsyncPagedEnumerable<TResult>`, or
+- an MVC `ObjectResult` whose `Value` is an `IAsyncPagedEnumerable<TResult>`,
 
-### Generic endpoint filter
+with an `AsyncPagedResult<TResult>` built from the `IJsonSerializerContext` resolved from the request services
+(`InvalidOperationException` when none is registered). Any other result, including `null` and a paged sequence of
+another item type, passes through unchanged.
+
+### Registration overloads
 
 ```csharp
-// Strongly-typed
+// A route handler
 app.MapGet("/api/events", handler)
    .WithXAsyncPagedSupport<Event>();
 
@@ -87,19 +132,15 @@ app.MapGroup("/api/events")
    .WithXAsyncPagedSupport<RouteGroupBuilder, Event>();
 ```
 
+Both return the builder for chaining. They live in `Microsoft.Extensions.DependencyInjection.ServiceCollectionExtensions`.
+
 ---
 
-## 🔧 DI Registration
+## 🧾 JSON Metadata and Native AOT
 
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-
-// The package has no service registrations. Add the typed endpoint filter per route.
-app.MapGet("/api/events", handler)
-   .WithXAsyncPagedSupport<Event>();
-```
-
-`AsyncPagedResult<TResult>` serializes through the `IJsonSerializerContext` that `AddXJsonSerializerOptions()` (Xpandables.AspNetCore.Net) registers. For Native AOT, insert the application's source-generated context into its resolver chain:
+`AsyncPagedResult<TResult>` serializes through the `IJsonSerializerContext` that `AddXJsonSerializerOptions()`
+(Xpandables.AspNetCore.Net) registers. For Native AOT, insert the application's source-generated context into its
+resolver chain:
 
 ```csharp
 builder.Services.AddXJsonSerializerOptions(options =>
@@ -116,15 +157,25 @@ endpoints, and a missing one fails every endpoint of the application.
 internal sealed partial class AppJsonContext : JsonSerializerContext;
 ```
 
+The package itself uses no reflection: item metadata comes from the context, and the pagination from the
+source-generated `PaginationJsonContext`.
+
 ---
 
-## ⚠️ Failures while streaming
+## 🚨 Failures while streaming
 
-The serializer flushes the page in batches, so the response starts before the sequence is fully read:
+The serializer computes the pagination and reads the first item before writing anything, then flushes the page in
+batches, so the response starts before the sequence is fully read:
 
-- a failure before the first flush clears the response (500) and the exception reaches `ResultMiddleware`, which answers with the status it maps the exception to and the problem details;
-- a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks complete;
-- a request the client aborted is not answered.
+- a failure before the first flush clears the response (500) and the exception is rethrown, reaching `ResultMiddleware`
+  (`UseXResultMiddleware`, Xpandables.AspNetCore.Net), which answers with the status it maps the exception to and the
+  problem details;
+- a failure after it aborts the connection: the client sees a broken response, never a truncated page that looks
+  complete;
+- once the client has aborted the request (`HttpContext.RequestAborted` is cancelled), any exception passes through
+  untouched: the response is neither cleared nor aborted.
+
+In every case the sequence is disposed before the exception leaves `ExecuteAsync`.
 
 ---
 
@@ -133,7 +184,7 @@ The serializer flushes the page in batches, so the response starts before the se
 | Namespace | Types |
 |-----------|-------|
 | `Microsoft.AspNetCore.Http` | `AsyncPagedResult<TResult>`, `AsyncPagedExtensions`, `AsyncPagedEndpointFilter<TResult>` |
-| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` |
+| `Microsoft.Extensions.DependencyInjection` | `ServiceCollectionExtensions` (`WithXAsyncPagedSupport`) |
 
 ---
 
@@ -147,6 +198,6 @@ Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
 
 **Built with ❤️ using .NET 10**
 
-[⬆ back to top](#-xpandablesnet)
+[⬆ back to top](#-aspnetcoreasyncpaged)
 
 </div>

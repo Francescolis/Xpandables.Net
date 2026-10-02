@@ -50,7 +50,8 @@ public interface IRestClient
 	/// </remarks>
 	/// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
 	/// <exception cref="RestConfigurationException">The request or the application is misconfigured (no JSON metadata, a
-	/// location that disagrees with the request, no composer for its values, no <see cref="IRestAttributeBuilder"/>).</exception>
+	/// location that disagrees with the request, no composer for its values, no response composer for the response, no
+	/// stream deserializer, no <see cref="IRestAttributeBuilder"/>).</exception>
 	Task<RestResponse> SendAsync<TRestRequest>(TRestRequest request, CancellationToken cancellationToken = default)
 		where TRestRequest : IRestRequest;
 }

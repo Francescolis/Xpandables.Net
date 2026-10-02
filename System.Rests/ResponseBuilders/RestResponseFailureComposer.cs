@@ -63,7 +63,7 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 			$"{(int)response.StatusCode} ({response.ReasonPhrase}).";
 		if (!string.IsNullOrEmpty(errorContent))
 		{
-			// Capped: an unbounded error body used to be copied whole into the message.
+			// Capped, so an unbounded error body is never copied whole into the message.
 			exceptionMessage += errorContent.Length <= _maxBodyLength
 				? " " + errorContent
 				: string.Concat(" ", errorContent.AsSpan(0, _maxBodyLength), "…[truncated]");

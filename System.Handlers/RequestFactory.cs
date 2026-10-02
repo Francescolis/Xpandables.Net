@@ -47,10 +47,9 @@ internal sealed class RequestFactory(
 		[NotNullWhen(true)] out Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>? handler) =>
 		(handler = Find(requestType) as Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>>) is not null;
 
-	// Last registration wins. ToDictionary throws on a duplicate key, and duplicates are easy to
-	// produce: AddXRequestHandler registers a resolver unconditionally, so calling it explicitly for
-	// a handler that assembly scanning also finds threw ArgumentException on every resolution of
-	// IRequestProvider — far from the registration that caused it.
+	// Last registration wins. Several resolvers can target one request type (a custom IRequestResolver
+	// next to the one AddXRequestHandler registers); ToDictionary would throw ArgumentException on the
+	// duplicate key at every resolution of IRequestProvider, far from the registration that caused it.
 	private static FrozenDictionary<Type, IRequestResolver> BuildResolverMap(IEnumerable<IRequestResolver> resolvers)
 	{
 		Dictionary<Type, IRequestResolver> map = [];

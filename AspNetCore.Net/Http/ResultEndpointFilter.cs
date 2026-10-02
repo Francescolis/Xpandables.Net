@@ -22,11 +22,11 @@ using Microsoft.Extensions.Logging;
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Provides an endpoint filter that processes execution results for minimal API endpoints.
+/// Provides an endpoint filter that writes a <see cref="Result"/> returned by a minimal API endpoint.
 /// </summary>
-/// <remarks>This filter handles responses of type <see cref="Result"/> by writing execution headers and
-/// returning the underlying value. The filter is intended for use in minimal API pipelines to standardize
-/// result handling and response formatting.</remarks>
+/// <remarks>A success has its status, location and headers written, then its value is returned (or
+/// <see cref="Results.Empty"/> when it has none); a failure is written as problem details and <see cref="Results.Empty"/>
+/// is returned. Any other return value passes through unchanged. Added by <c>WithXResultSupport()</c>.</remarks>
 public sealed class ResultEndpointFilter : IEndpointFilter
 {
 	private readonly ILogger _logger;

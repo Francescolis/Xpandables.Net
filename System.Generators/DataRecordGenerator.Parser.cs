@@ -325,7 +325,7 @@ public sealed partial class DataRecordGenerator
 				: null;
 		}
 
-		// The reflection mapper's rule: [Required] is not null; a value type is nullable when it is Nullable<T>; a
+		// The nullability rule: [Required] is not null; a value type is nullable when it is Nullable<T>; a
 		// reference type unless annotated not-null (oblivious counts as nullable).
 		private static bool IsNullable(IPropertySymbol property)
 		{

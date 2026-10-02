@@ -20,7 +20,7 @@ namespace System.Rests.RequestBuilders;
 
 /// <summary>
 /// Composes a multipart HTTP request body if the context specifies a body location and multipart format. It sets the
-/// request content accordingly.
+/// request content, replacing any content already set.
 /// </summary>
 public sealed class RestMultipartComposer : IRestRequestComposer
 {

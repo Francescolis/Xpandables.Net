@@ -23,11 +23,10 @@ namespace System.Events.Data;
 /// Represents a domain event associated with an entity, providing event metadata and data payload for event-driven
 /// operations.
 /// </summary>
-/// <remarks>EntityEvent serves as a base class for events that capture changes or actions related to entities in
-/// the domain. It includes metadata such as the event name, fully qualified name, and a structured data payload.
-/// Instances are typically used in event sourcing, auditing, or integration scenarios where tracking entity changes is
-/// required. The class implements IDisposable to ensure proper release of resources associated with the event
-/// data.</remarks>
+/// <remarks>DataEvent is the base class of the stored event rows (<see cref="DataEventDomain"/>,
+/// <see cref="DataEventSnapshot"/>, <see cref="DataEventOutbox"/>, <see cref="DataEventInbox"/>). It holds the columns
+/// they share: the key, the event name, the status, the causation and correlation identifiers, the creation, update and
+/// deletion dates, and the database-generated sequence.</remarks>
 public abstract class DataEvent : IDataEvent
 {
 	/// <summary>

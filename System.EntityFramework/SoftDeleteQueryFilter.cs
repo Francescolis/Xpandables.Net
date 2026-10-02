@@ -24,8 +24,9 @@ using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 namespace Microsoft.EntityFramework;
 
 /// <summary>
-/// The query filter <see cref="DataContext"/> puts on every <see cref="IEntity"/> type that maps a
-/// <see cref="IEntity.DeletedOn"/> property: soft-deleted rows are hidden.
+/// The query filter <see cref="DataContext"/> puts on the root of every <see cref="IEntity"/> hierarchy that maps a
+/// <see cref="IEntity.DeletedOn"/> property (owned types excepted): soft-deleted rows of the hierarchy are hidden,
+/// <c>ExecuteUpdate</c> and <c>ExecuteDelete</c> included.
 /// </summary>
 /// <remarks>Show them with <c>IgnoreQueryFilters()</c>, or drop this filter only with
 /// <c>IgnoreQueryFilters([SoftDeleteQueryFilter.Name])</c>. An application's own filters on such a type must be named

@@ -86,8 +86,9 @@ public static class MvcResultExtensions
 	/// <remarks>Use this method to integrate operation result errors with ASP.NET Core model
 	/// validation workflows, such as displaying validation messages in views or APIs. The
 	/// <see cref="ValidationResultExtensions.ObjectLevelKey"/> errors go under the empty key, MVC's model level.</remarks>
-	/// <returns>A ModelStateDictionary containing all errors from the operation result. Each error is added under its
-	/// associated key. The dictionary will be empty if there are no errors.</returns>
+	/// <returns>A ModelStateDictionary containing the non-blank error messages of the result, each under its key, and, when
+	/// <paramref name="isDevelopment"/> is <see langword="true"/>, the result's exception under <c>exception</c>. The
+	/// dictionary is empty if there are no errors.</returns>
 	public static ModelStateDictionary ToModelStateDictionary(this Result result, bool isDevelopment = false)
 	{
 		ArgumentNullException.ThrowIfNull(result);

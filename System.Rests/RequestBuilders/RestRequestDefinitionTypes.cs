@@ -30,10 +30,9 @@ namespace System.Rests.RequestBuilders;
 /// <para>
 /// The path, authentication header and headers may come from factories that read the caller's
 /// services (the signed-in user's token, a per-tenant base path). Those values belong to one send,
-/// not to the definition. They used to be written into fields of the definition by
-/// <see cref="IRestAttributeBuilder.Build(IServiceProvider)"/> and read back by the composers after
-/// the interceptors had awaited, so two concurrent sends of a shared definition read each other's
-/// values: one user's bearer token went out on another user's request.
+/// not to the definition: writing them into fields of a shared definition, read back by the composers
+/// after the interceptors have awaited, would let two concurrent sends read each other's values and
+/// send one user's bearer token on another user's request.
 /// </para>
 /// <para>
 /// <see cref="RestClient"/> calls <see cref="Resolve(IServiceProvider)"/> once per send. It returns
@@ -69,7 +68,7 @@ internal class RestRequestDefinition :
 			: new ReadOnlyDictionary<string, object?>(_state.Cookies);
 
 		// Without factories nothing depends on the send: the values and the attribute are computed once, and Resolve
-		// returns this definition. A snapshot with three new views used to be built on every send.
+		// returns this definition, so no snapshot is built per send.
 		if (_state.PathFactory is null && _state.AuthenticationFactory is null && _state.HeadersFactory is null)
 		{
 			_resolved = new ResolvedValues(_state.Path ?? "/", _state.AuthenticationHeader, Freeze(_state.Headers));

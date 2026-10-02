@@ -7,13 +7,16 @@
 
 **Shared foundation package providing Result types, optionals, collections, JSON contexts, caching, correlation state, and general utilities**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Result Pattern](#-result-pattern) • [Collections](#-element-collections) • [Utilities](#-utilities) • [AOT Compatibility](#-aot-compatibility)
+[Features](#-key-features) • [Getting Started](#-getting-started) • [Result Pattern](#-result-pattern) • [Optionals](#-optionals) • [Collections](#-element-collections) • [Utilities](#-utilities) • [AOT Compatibility](#-aot-compatibility)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.Net** is the shared foundation package for the Xpandables ecosystem. It contains the `System.Results`, `System.Collections`, `System.Optionals`, `System.States`, and shared JSON, cache, correlation, cryptography, and HTTP utilities used by the other packages. It targets .NET 10 and is AOT-compatible.
+**Xpandables.Net** is the shared foundation package for the Xpandables ecosystem. It contains the `System.Results`,
+`System.Collections`, `System.Optionals`, `System.States` and `System.Composition` types, and the shared JSON, cache,
+correlation, cryptography and HTTP utilities used by the other packages. It targets .NET 10, has no reflection-based
+code path, and is Native AOT and trimming safe.
 
 ---
 
@@ -21,12 +24,17 @@
 
 | Feature | Description |
 |---------|-------------|
-| ✅ **Result Pattern** | `Result` / `Result<TValue>` with HTTP-aware status codes, fluent builder, monadic operations, and implicit conversions |
-| 🔗 **Element Collections** | `ElementCollection` — immutable-by-design key-value collection with `ElementEntry`, AOT-ready JSON serialization |
-| 🌐 **HTTP Status Extensions** | Extension methods on `HttpStatusCode` — `.IsSuccess`, `.Title`, `.Detail`, `.EnsureFailure()`, and exception mapping |
-| ⚠️ **Exception Utilities** | Exception-to-Result conversion, `GetHttpStatusCode()`, `GetElementEntries()`, `GetFullExceptionMessage()` |
-| 🧹 **Disposable Pattern** | `Disposable` abstract base class implementing `IDisposable` with the standard dispose pattern |
-| 🚀 **AOT Ready** | Source-generated JSON serialization contexts for all Result and Collection types |
+| ✅ **Result Pattern** | `Result` / `Result<TValue>` carrying an HTTP status code, title, detail, location, errors, headers, extensions and exception; factory methods, fluent builder, `Match`/`Map`/`Bind`/LINQ, merge strategies |
+| ❔ **Optionals** | `Optional<T>` value-or-nothing struct with `Map`/`Bind`/`Empty`, async variants, LINQ, comparison and JSON support |
+| 🔗 **Element Collections** | `ElementCollection` — thread-safe, insertion-ordered, case-insensitive key → values collection of `ElementEntry` |
+| 🌐 **HTTP Status Extensions** | `IsSuccess`, `IsFailure`, `Title`, `Detail`, `EnsureSuccess()`, `GetException()` and 30+ predicates on `HttpStatusCode` |
+| ⚠️ **Exception Utilities** | Exception → `Result`, `GetHttpStatusCode()`, `GetElementEntries()` (problem-details aware), `GetFullExceptionMessage()` |
+| 🧩 **Service Composition** | `IAddService` modules and the `[CacheType]` name map, registered by source-generated code |
+| 🎁 **Decorators** | `XTryDecorate` wraps existing service registrations, in registration order |
+| 🧭 **Ambient Context** | `CorrelationContext` with an `AsyncLocal` accessor, and `RequestScopeAccessor` for the current request scope |
+| 🔄 **State Pattern** | `State<TContext>` / `StateContext<TState>` with lock-free, compare-and-swap transitions and events |
+| 🧰 **Utilities** | MIME types, weak-reference cache, PBKDF2 text encryption, random text, culture-aware formatting, `Disposable` / `DisposableAsync` |
+| 🚀 **AOT Ready** | Source-generated JSON contexts and source-generated registrations, no reflection fallback |
 
 ---
 
@@ -38,39 +46,58 @@
 dotnet add package Xpandables.Net
 ```
 
+The package brings **Xpandables.Generators** with it (its analyzer flows to your project): nothing else needs to be
+installed for the generated registrations and `Optional<T>` converters described below.
+
+---
+
 ## 🔧 Dependency Injection
 
-The package is usable without dependency injection. Register the optional infrastructure services only when the application needs them:
+The package is usable without dependency injection. Register the optional infrastructure services only when the
+application needs them. All registration methods live in `Microsoft.Extensions.DependencyInjection`. The library's
+`AddXJsonSerializerContext`, `AddXHttpStatusCodeExtension` and `AddXCacheTypeResolver` use `TryAdd*`, so an earlier
+registration of the same service wins. The generated `AddXCacheTypesGenerated` registers its resolver with
+`AddSingleton`, so it wins over an earlier `ICacheTypeResolver` registration and a later `AddXCacheTypeResolver` call
+has no effect.
+
+| Method | Registers |
+|--------|-----------|
+| `AddXJsonSerializerContext()` | `IJsonSerializerContext` → `DefaultJsonSerializerContext` (singleton) |
+| `AddXJsonSerializerContext<TContext>()` | `IJsonSerializerContext` → your implementation (singleton) |
+| `AddXHttpStatusCodeExtension()` | `IHttpStatusCodeExtension` → `HttpStatusCodeExtension` (singleton) |
+| `AddXHttpStatusCodeExtension<TExtension>()` | `IHttpStatusCodeExtension` → your implementation (singleton) |
+| `AddXCacheTypeResolver<TResolver>()` / `AddXCacheTypeResolver(Type)` | `ICacheTypeResolver` → your implementation (singleton) |
+| `AddXServicesGenerated(configuration)` / `AddXServicesGenerated()` | every `IAddService` module (source-generated) |
+| `AddXCacheTypesGenerated()` | `ICacheTypeResolver` → `CacheTypeResolver` over the generated name map (source-generated) |
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
 
-// The options need a source-generated resolver: DefaultJsonSerializerContext refuses options without one.
+// DefaultJsonSerializerContext takes the JsonSerializerOptions registered in the container and requires a
+// source-generated resolver on them (see "AOT Compatibility").
 services.AddSingleton(new JsonSerializerOptions
 {
     TypeInfoResolverChain = { AppJsonContext.Default, ResultJsonContext.Default, OptionalJsonContext.Default },
 });
 services.AddXJsonSerializerContext();
 services.AddXHttpStatusCodeExtension();
-```
 
-Use a custom JSON context when required:
-
-```csharp
+// Or a custom implementation
 services.AddXJsonSerializerContext<MyJsonContext>();
 ```
 
-### Service discovery (source-generated)
+`IJsonSerializerContext` exposes the `SerializerOptions` and `ResolveJsonTypeInfo(Type)`; the extension
+`ResolveJsonTypeInfo<T>()` returns a typed `JsonTypeInfo<T>`. `DefaultJsonSerializerContext.ResolveJsonTypeInfo`
+throws `InvalidOperationException` for a type its resolvers do not know.
 
-Xpandables.Net brings Xpandables.Generators with it: there is nothing to install. The generated entry points
-(`AddXServicesGenerated`, `AddXCacheTypesGenerated`) always exist in an application (an executable project), so the call
-compiles before the first `IAddService` or `[CacheType]` is declared; a library gets them only when it declares
-something to register (so a library and its `InternalsVisibleTo` test project never both carry an empty one).
+### Service modules (source-generated)
 
-Every concrete `IAddService` implementation in the application and in referenced assemblies that depend on
-an `Xpandables.*` package is discovered at compile time:
+Implement `IAddService` (or derive from `AddService`, whose configuration overload calls the plain one by default)
+to group registrations:
 
 ```csharp
+using System.Composition;
+
 public sealed class OrderingServices : AddService
 {
     public override void AddServices(IServiceCollection services) =>
@@ -78,115 +105,219 @@ public sealed class OrderingServices : AddService
 }
 
 // Program.cs
-builder.Services.AddXServicesGenerated(builder.Configuration);
+builder.Services.AddXServicesGenerated(builder.Configuration); // calls AddServices(services, configuration)
+// or builder.Services.AddXServicesGenerated();                 // calls AddServices(services)
 ```
 
-No reflection, no assembly scanning: the call list is emitted by the compiler and is Native AOT safe. The
-generated `AddXServicesGenerated` extension class is `internal`, so call it from the application project itself
-(it is not visible from a downstream package).
+Every concrete `IAddService` in the application, and in referenced assemblies that are or reference an
+`Xpandables.*` assembly, is discovered at compile time. The generated code calls `new T()` on each module (in ordinal
+order of their full names), so no reflection or assembly scanning is involved.
+
+- The generated `AddXServicesGenerated` and `AddXCacheTypesGenerated` always exist in an application (an executable
+  project), so the call compiles before the first module or `[CacheType]` is declared. A library gets them only when
+  it declares something to register.
+- The generated extension classes are `internal`: call them from the application project itself.
+- Abstract, static, generic, file-local, inaccessible and `ref struct` types are skipped. A module the generated
+  code cannot construct (no accessible parameterless constructor, `[Obsolete]` on it or a containing type, required
+  members without `[SetsRequiredMembers]`, or declared inside a generic type) is reported as warning **`XSR001`**.
+
+### Decorators
+
+`XTryDecorate` replaces every existing registration of a service with one that wraps it. Decorators apply in
+registration order (the first registered wraps the original service, the next wraps the first, and so on). The
+decorated registration keeps the lifetime of the registration it wraps. When the service is not registered, nothing
+happens. An open generic service type (`typeof(IHandler<>)`) decorates every closed registration of it.
+
+```csharp
+services.AddScoped<IOrderService, OrderService>();
+
+services.XTryDecorate<IOrderService, LoggingOrderService>();          // type: constructor-injected, wrapped service included
+services.XTryDecorate<IOrderService>((inner, provider) => new CachingOrderService(inner, provider.GetRequiredService<IMemoryCache>()));
+services.XTryDecorate<IOrderService>(inner => new TimingOrderService(inner));
+services.XTryDecorate(typeof(IOrderService), typeof(AuditOrderService)); // non-generic overloads also take a Func<object, …>
+```
+
+A decorator type is built with `ActivatorUtilities` (annotated for the trimmer), the way Microsoft's container builds
+every registered type.
+
+- Each registration is replaced by a factory registration. The wrapped service is rebuilt from the original
+  registration (its instance, its factory, or its implementation type through
+  `ActivatorUtilities.GetServiceOrCreateInstance`) each time the decorator is created. A wrapped service built from an
+  implementation type is not tracked by the container, so it is not disposed with the scope.
+- With an open generic service type, the decorator must be a delegate or a closed type that fits every closed
+  registration: an open generic decorator type (`typeof(LoggingHandler<>)`) cannot be constructed. An open generic
+  registration (`services.AddScoped(typeof(IHandler<>), typeof(Handler<>))`) is matched too and replaced by a factory
+  registration, which the container rejects when the provider is built: decorate closed registrations only.
+- Keyed registrations of the service type are matched too and replaced by non-keyed registrations whose resolution
+  throws `InvalidOperationException`: do not decorate a service type that also has keyed registrations.
+
+### Lazy resolution
+
+`LazyResolved<T>` is a `Lazy<T>` built from an `IServiceProvider`, for registering `Lazy<>` as an open generic
+service. It resolves `T` with `GetRequiredService<T>()` when the `LazyResolved<T>` itself is constructed, not on the
+first read of `Value`: resolving `Lazy<T>` creates `T` at once (`IsValueCreated` is already `true`), and a missing
+registration of `T` throws `InvalidOperationException` when `Lazy<T>` is resolved.
+
+```csharp
+services.AddTransient(typeof(Lazy<>), typeof(LazyResolved<>));
+```
 
 ---
 
 ## ✅ Result Pattern
 
-The Result pattern represents the outcome of an operation using HTTP status codes. It enables railway-oriented programming where errors are captured as values rather than exceptions.
+A `Result` represents the outcome of an operation with an HTTP status code. Errors are captured as values rather than
+thrown. `IsSuccess` is true for 2xx, `IsInformational` for 1xx, and `IsFailure` for everything else.
+
+| Member | Description |
+|--------|-------------|
+| `StatusCode` | The `HttpStatusCode` (default `OK`) |
+| `Title` / `Detail` | Short summary and occurrence-specific explanation |
+| `Location` | A `Uri` relevant to the outcome |
+| `Errors` / `Headers` / `Extensions` | `ElementCollection`s |
+| `Exception` | The exception attached (never serialized) |
+| `Value` (`Result<TValue>`) | The typed value; `default` when unset |
+| `GetObjectValue()` / `TryGetValue<T>(out T)` | Untyped access, and type-checked access without casting |
 
 ### Creating Results
 
-Use the static factory methods on `Result`:
-
 ```csharp
+using System.Net;
 using System.Results;
 
 // Success
-Result ok = Result.Success();
-Result<User> userResult = Result.Success(new User { Id = 1, Name = "Alice" });
-Result created = Result.Created();
-Result<User> createdResult = Result.Created(new User { Id = 2 });
+Result ok = Result.Success();                                   // 200
+Result<User> user = Result.Success(new User { Id = 1 });        // 200 with a value
+Result<User> accepted = Result.Success(new User { Id = 3 }, HttpStatusCode.Accepted);
+Result created = Result.Created();                              // 201
+Result<User> createdUser = Result.Created(new User { Id = 2 });
+Result noContent = Result.NoContent();                          // 204
+Result queued = Result.Accepted();                              // 202
 
 // Failure
-Result failure = Result.Failure(); // HTTP 400
-Result<User> notFound = Result.Failure<User>(HttpStatusCode.NotFound);
-Result<User> conflict = Result.Conflict<User>("orderId", "Order already exists");
-
-// Named helpers
-Result forbidden = Result.Forbidden();
-Result unauthorized = Result.Unauthorized();
-Result serviceDown = Result.ServiceUnavailable();
+Result failure = Result.Failure();                              // 400
+Result<User> missing = Result.Failure<User>(HttpStatusCode.NotFound);
+Result notFound = Result.NotFound("id", "User 42 does not exist");      // 404 + error
+Result<User> conflict = Result.Conflict<User>("email", "Already taken"); // 409 + error
+Result crash = Result.InternalServerError(exception);           // 500 + exception
+Result unauthorized = Result.Unauthorized();                    // 401
+Result forbidden = Result.Forbidden();                          // 403
+Result unprocessable = Result.UnprocessableEntity();            // 422
+Result unavailable = Result.ServiceUnavailable();               // 503
 ```
+
+Each named helper also has a `<TValue>` overload.
 
 ### Fluent Builder
 
-All `With*` methods mutate the instance and return it for chaining:
+`With*` methods mutate the instance and return it for chaining. The typed overloads of `WithError`, `WithErrors` and
+`WithException` return `Result<TValue>`.
 
 ```csharp
 Result result = Result
     .Failure(HttpStatusCode.BadRequest)
     .WithTitle("Validation failed")
+    .WithDetail("See errors")
     .WithError("email", "Email is required")
-    .WithError("age", "Must be at least 18")
+    .WithError(new ElementEntry("age", "Must be at least 18"))
+    .WithHeader("Retry-After", "30")
+    .WithExtension("traceId", traceId)
+    .WithLocation(new Uri("/orders/42", UriKind.Relative))
     .WithException(new ValidationException("Invalid input"));
 ```
 
+`WithStatusCode`, `WithValue`, `WithErrors`, `WithHeaders` and `WithExtensions` complete the set. A second
+`WithException` combines both exceptions into an `AggregateException`.
+
+### Value Access
+
+```csharp
+Result<Product> result = FetchProduct(id);
+
+if (result.IsSuccess)            // [MemberNotNullWhen]: Value is not null here
+{
+    Console.WriteLine(result.Value.Name);
+}
+
+// Type-checked access on any Result, without casting
+if (result.TryGetValue(out Product? product)) { /* ... */ }
+
+// Re-type a result, keeping status, title, detail, location, errors, headers, extensions and exception
+Result<string> asString = result.ToResult<string>();
+```
+
+`ToResult<TValue>()` (and `Map`, `Bind` and `Try` on a failure, which use it) shares the `Errors`, `Headers` and
+`Extensions` collections with the source result: a `With*` call on one is seen by the other. Its value is the
+`value` argument when it is a `TValue`, else the source value when it is one, else `default`.
+
 ### Monadic Operations
 
-`Match`, `Switch`, `Map`, `Bind`, `Select`, and `SelectMany` enable functional composition:
+`Match`, `Switch`, `Map`, `Bind`, `Select` and `SelectMany` compose `Result<TValue>`. On failure, `Map`/`Bind` carry
+the failing result over to the new value type.
 
 ```csharp
 Result<User> result = FetchUser(id);
 
-// Match — fold into a single value
 string message = result.Match(
     ok: user => $"Found: {user.Name}",
-    fail: r => $"Error: {r.StatusCode}"
-);
+    fail: r => $"Error: {r.StatusCode}");
 
-// Map — transform the value
-Result<string> nameResult = result.Map(user => user.Name);
+Result<string> name = result.Map(user => user.Name);
+Result<Order> order = result.Bind(user => FetchOrder(user.Id));
 
-// Bind — chain with another result-returning operation
-Result<Order> orderResult = result.Bind(user => FetchOrders(user.Id));
-
-// Switch — execute side effects
 result.Switch(
-    ok: user => Console.WriteLine($"Found {user.Name}"),
-    fail: r => Console.WriteLine($"Error {r.StatusCode}")
-);
+    ok: user => Console.WriteLine(user.Name),
+    fail: r => Console.WriteLine(r.StatusCode));
 
 // LINQ query syntax
 Result<OrderSummary> summary =
     from user in FetchUser(id)
-    from order in FetchOrders(user.Id)
-    select new OrderSummary(user.Name, order.Total);
+    from o in FetchOrder(user.Id)
+    select new OrderSummary(user.Name, o.Total);
 ```
 
-### Implicit Conversions
+### Implicit Conversion
+
+A value converts implicitly to a successful `Result<TValue>` (`Result.Success(value)` is the named alternative):
 
 ```csharp
-// Value → Result<TValue>
-Result<User> result1 = new User { Id = 1, Name = "Alice" };
-
-// Exception → Result<TValue>
-Result<User> result2 = new InvalidOperationException("Service unavailable");
+Result<User> result = new User { Id = 1, Name = "Alice" };
 ```
 
-### Try/TryAsync — Exception to Result
+Failures are always built explicitly.
+
+### Try / TryAsync
+
+`Try` runs a delegate and `TryAsync` awaits a task; a thrown `ResultException` returns its own result, any other
+exception is converted with `ToResult()` (see below).
 
 ```csharp
-using System.Results;
+Result<int> parsed = ((Func<int>)(() => int.Parse("123"))).Try();
+Result done = ((Action)(() => Save())).Try();
+Result withArg = ((Action<Order>)Save).Try(order);
 
-// Synchronous
-Result<int> result = ((Func<int>)(() => int.Parse("123"))).Try();
-Result parseResult = ((Action)(() => Console.WriteLine("ok"))).Try();
-
-// Asynchronous
-Task<Result<User>> userTask = FetchUserAsync(id).TryAsync();
-Task<Result> voidTask = SaveAsync(order).TryAsync();
+Result<User> user = await FetchUserAsync(id).TryAsync();
+Result saved = await SaveAsync(order).TryAsync();
 ```
+
+### Exception to Result
+
+```csharp
+Result result = exception.ToResult();                                    // status from GetHttpStatusCode()
+Result custom = exception.ToResult(HttpStatusCode.BadGateway, reason: "Upstream failed");
+```
+
+- The title is the status title, or the `reason` you pass: the exception message never becomes the title by itself.
+  The detail is the status detail. The exception is attached to the result, and the errors come from
+  `exception.GetElementEntries()`, so a problem-details `errors` object carried by the message (a downstream API's
+  failure) becomes the result's errors.
+- A `ValidationException` becomes a 400 titled `one or more validation errors occurred.` with its validation results
+  as errors (a `MultipleValidationException` contributes all of them).
+- A `ResultException` becomes a failure with its result's status code, that code's title and detail, and its result's
+  errors, extensions and headers.
+- For these two, the `statusCode` and `reason` arguments are ignored and the exception is not attached.
 
 ### Validation Results
-
-Convert `System.ComponentModel.DataAnnotations.ValidationResult` collections to Results:
 
 ```csharp
 using System.ComponentModel.DataAnnotations;
@@ -194,282 +325,217 @@ using System.Results;
 
 var results = new List<ValidationResult>
 {
-    new ValidationResult("Email is required", ["email"]),
-    new ValidationResult("Age must be 18+", ["age"])
+    new("Email is required", ["email"]),
+    new("Age must be 18+", ["age"]),
 };
 
-Result validationResult = results.ToResult();
-// HTTP 400 with errors: { email → "Email is required", age → "Age must be 18+" }
+Result validation = results.ToResult();
+// 400, title "one or more validation errors occurred.", errors { email → …, age → … }
+
+Result fromException = new ValidationException("Email is required").ToResult();
 ```
 
-An error that names no member (an `IValidatableObject` rule across properties) is kept under
-`ValidationResultExtensions.ObjectLevelKey`, `$`, as System.Text.Json and ASP.NET Core name the root object.
+`ToResult()` on an empty sequence throws `ArgumentOutOfRangeException`. An error that names no member (an
+`IValidatableObject` rule across properties) is kept under `ValidationResultExtensions.ObjectLevelKey`, `$`, as
+System.Text.Json and ASP.NET Core name the root object. An error with several member names is recorded under each of
+them. `validationResult.ToElementCollection()` and `validationResults.ToElementCollection()` give the same entries
+without building a result.
 
-### Exception-to-Result Conversion
+### Problem-details messages
 
 ```csharp
-using System.Results;
-
-try
-{
-    // some operation
-}
-catch (Exception ex)
-{
-    // Auto-maps exception type to HTTP status code:
-    // ArgumentNullException → 400, UnauthorizedAccessException → 403,
-    // AuthenticationException → 401, KeyNotFoundException → 404, TimeoutException → 408, etc.
-    Result result = ex.ToResult();
-}
+Result r = "Response: 409 {\"title\":\"Conflict\",\"errors\":{\"sku\":[\"Taken\"]}}".ToResult();
+ElementCollection errors = message.ToErrors();
 ```
 
-The title is the status title, or the `reason` you pass (`ex.ToResult(reason: ex.Message)`): the exception message
-never becomes the title by itself, and no environment variable is read. The exception stays on the result, and a
-problem-details `errors` object carried by the message (a downstream API's failure) is copied into its errors.
+`string.ToResult()` reads the first balanced `{…}` or `[…]` segment of the message; when it is a JSON object, it reads
+it as problem details: `status` (or else the
+status code that follows the message's first colon, as in `...: 409 {...}`, or else 400), `title` and `detail`
+(defaulting to the status code's title and detail), `errors`, `instance` (as `Location`) and any other property
+except `type` (as an extension). A message without such a payload becomes a 400 whose title is the message. `ToErrors()` returns only the `errors` section, or
+an empty collection.
 
 ### Merge Results
 
-Combine two Results into a new instance:
+`Merge` returns a new `Result`; neither operand is modified. The status code, location, value and title/detail come
+from the first result, except that a non-empty title or detail of the second replaces them. Errors, headers and
+extensions are combined according to a `MergeStrategy`, and exceptions are combined.
 
 ```csharp
-Result first = Result.Failure().WithError("email", "Required");
-Result second = Result.Failure().WithError("age", "Must be 18+");
+Result first = Result.Failure().WithError("code", "error1");
+Result second = Result.Failure().WithError("code", "error2");
 
-Result combined = first.Merge(second);
-// New Result with both errors: { email → "Required", age → "Must be 18+" }
-// Original instances are not modified.
+var merged = first.Merge(second);                             // Concat (default): ["error1", "error2"]
+var replaced = first.Merge(second, MergeStrategy.Replace);    // ["error2"]
+var kept = first.Merge(second, MergeStrategy.KeepExisting);   // ["error1"]
+var strict = first.Merge(second, MergeStrategy.Throw);        // InvalidOperationException on the duplicate key
 ```
 
 ### Equality
 
-Results support value equality:
+Results compare by value: status code, title, detail, location, errors, headers, extensions and value (the exception
+is not compared).
 
 ```csharp
-var a = Result.Success(42);
-var b = Result.Success(42);
-bool equal = a == b; // true — same StatusCode and Value
+bool equal = Result.Success(42) == Result.Success(42); // true
 ```
 
-### Safe Value Extraction with TryGetValue
+### ResultException
 
-Extract values safely with automatic type checking:
-
-```csharp
-Result<Product> result = FetchProduct(id);
-
-// ✅ Type-safe extraction without casting
-if (result.TryGetValue(out Product? product))
-{
-    Console.WriteLine($"Found: {product.Name}");
-}
-else
-{
-    Console.WriteLine("No product or type mismatch");
-}
-```
-
-**Benefits:**
-- No casting or `as` operators
-- Type checking built-in
-- Avoids exceptions on type mismatch
-- High-performance for hot paths
-
-### Advanced Merging with Strategies
-
-Combine results with explicit duplicate key handling:
-
-```csharp
-Result first = Result.Failure().WithError("code", "error1");
-Result second = new Result().WithError("code", "error2");
-
-// Concatenate (default): "code" has ["error1", "error2"]
-var merged = first.Merge(second, MergeStrategy.Concat);
-
-// Replace: "code" has ["error2"]
-var replaced = first.Merge(second, MergeStrategy.Replace);
-
-// KeepExisting: "code" has ["error1"]
-var kept = first.Merge(second, MergeStrategy.KeepExisting);
-
-// Throw: Raises InvalidOperationException on duplicate
-var strict = first.Merge(second, MergeStrategy.Throw);
-```
+`ResultException` carries a failure `Result` through code that throws: `result.ToResultException()` or
+`new ResultException(result)`. Its constructors require a failure status (`EnsureFailure()` throws
+`InvalidOperationException` otherwise). `Try`/`TryAsync` and `ToResult()` unwrap it.
 
 ---
 
-## Current API Notes
+## ❔ Optionals
 
-### Explicit Result Construction
-
-All failures now require explicit construction, eliminating implicit exception conversions:
-
-```csharp
-// ✅ RECOMMENDED: Explicit and clear
-Result.Failure<Product>(HttpStatusCode.BadRequest, "Invalid input");
-
-// ❌ NO LONGER WORKS: Implicit exception conversion removed for safety
-// Result<Product> result = new ValidationException();
-```
-
-**Why?** Explicit APIs are:
-- Safer (no silent conversions)
-- More debuggable (clear intent in code)
-- Better for AOT (no runtime type assumptions)
-- Trim-friendly (explicit dependencies visible to tooling)
-
-### Validated REST response conversion
-
-Type-safe conversion with validation, no implicit conversions:
+`Optional<T>` (`System.Optionals`) is a `readonly record struct` that holds a value or nothing. A `null` value is
+always empty, so a non-empty optional never holds `null`.
 
 ```csharp
-RestResponse response = await httpClient.GetAsync(url);
+using System.Optionals;
 
-// ✅ Explicit validated conversion
-var typed = response.ToRestResponseValidated<Product>(throwOnMismatch: true);
+Optional<User> some = Optional.Some(user);
+Optional<User> none = Optional.Empty<User>();
+Optional<User> fromValue = user;                 // implicit: null becomes empty
+Optional<string> fromNullable = maybeName.ToOptional();
 
-// Safe fallback without throwing
-var silent = response.ToRestResponseValidated<Product>(throwOnMismatch: false);
+User u = some.Value;                             // InvalidOperationException when empty
+User fallback = none.GetValueOrDefault(User.Guest);
+User lazy = none.GetValueOrDefault(() => LoadGuest());
+bool present = some.IsNotEmpty;                  // IsEmpty is the opposite
+if (some.TryGetValue(out User? found)) { /* ... */ }
+User cast = (User)some;                          // explicit: throws when empty
 ```
 
-### ValueTask-based factories
-
-The unit-of-work factory now returns `ValueTask` to eliminate allocations when result is synchronous:
+| Operation | Description |
+|-----------|-------------|
+| `Map(Func<T, T>)` / `Map(Func<T, Optional<T>>)` / `Map(Action<T>)` / `Map(Action)` | Run on a value; empty stays empty |
+| `Bind<TU>(Func<T, TU>)` / `Bind<TU>(Func<T, Optional<TU>>)` | Project to another type |
+| `Empty(Func<T>)` / `Empty(Func<Optional<T>>)` / `Empty(Action)` | Run only when empty (fallback) |
+| `ToOptional<TU>()` | The value as `TU` when it is one, otherwise empty |
+| `MapAsync`, `BindAsync`, `EmptyAsync` | Async forms, on `Optional<T>` and on `Task<Optional<T>>` |
+| `Where`, `Select`, `SelectMany`, `SelectAsync`, `SelectManyAsync` | LINQ support |
 
 ```csharp
-// Faster for synchronous completion (no Task heap allocation)
-IDataUnitOfWork unitOfWork = await factory.CreateAsync(ct);
-// Same API as before, better performance under the hood
+Optional<string> email =
+    from customer in FindCustomer(id)
+    where customer.IsActive
+    select customer.Email;
+
+Optional<Order> first = orders.FirstOrEmpty(o => o.IsOpen);
+IEnumerable<Order> present = optionals.WhereSome();
+Optional<Order> firstAsync = await asyncOrders.FirstOrEmptyAsync();
 ```
 
-### Reference-type identities
+`Optional<T>` enumerates zero or one item, compares and sorts (empty sorts first; `<`, `<=`, `>`, `>=` are
+defined), implements `IFormattable`, and its `ToString()` is the value's text or an empty string.
 
-Repositories now support both value type and reference type identities:
+### JSON
+
+An empty optional is written as `null` and a non-empty one as its value; `null` reads back as empty. Add
+`OptionalJsonConverterFactory` to the options (or to your context's `[JsonSourceGenerationOptions(Converters = …)]`):
 
 ```csharp
-// ✅ Value types: still works
-long id = await repo.InsertAsync<long>(entity, ct);
+[JsonSourceGenerationOptions(Converters = [typeof(OptionalJsonConverterFactory)])]
+[JsonSerializable(typeof(MoneyOrder))]
+internal sealed partial class AppJsonContext : JsonSerializerContext;
 
-// ✅ Reference types: now works too!
-string customId = await repo.InsertAsync<string>(entity, ct);
-ProductId typed = await repo.InsertAsync<ProductId>(entity, ct);
+public sealed record MoneyOrder(Optional<Money> Total, Optional<string> Label);
 ```
 
-### Thread-safe metadata collections
-
-`ElementCollection` is a thread-safe `sealed class`: every read and write takes an internal lock and
-enumeration walks an immutable snapshot, so it is safe to share across threads (a `Result`'s `Errors` /
-`Headers` / `Extensions` included):
-
-```csharp
-ElementCollection concurrent = ElementCollection.With("key", "value");
-
-// Multiple threads can safely add/read the same instance
-Task.Run(() => concurrent.Add("thread1-key", "value"));
-Task.Run(() => concurrent.Add("thread2-key", "value"));
-```
-
-**See:** [Architectural Highlights](#-architectural-highlights)
-
----
-
-## 📖 Architectural Highlights
-
-**v2.0 introduces significant improvements while maintaining backward compatibility:**
-
-| Aspect | Improvement | Impact |
-|--------|-------------|--------|
-| **Safety** | Explicit APIs, validated conversions, no implicit ops | Code is self-documenting and AOT-friendly |
-| **Performance** | `ValueTask` factories, `TryGetValue` optimization | Zero-allocation paths for fast completion |
-| **Flexibility** | Reference type identities, configurable merge strategies | Supports modern domain-driven design patterns |
-| **Concurrency** | `ElementCollection` is a thread-safe sealed class (internal lock, snapshot enumeration) | Safe async/multi-threaded scenarios |
-| **Observability** | Exception preservation, structured metadata, merge tracking | Better diagnostics and error correlation |
-
-**Key Breaking Changes:**
-- ❌ Implicit exception-to-result conversion removed
-- ❌ Implicit RestResponse-to-RestResponse<T> conversion removed
-- ✅ All APIs have explicit replacement methods
-- ✅ See [MIGRATION.md](../MIGRATION.md) for detailed upgrade guide
-
-**For Complete API Documentation:**
-- See [RESULT_PATTERN.md](../RESULT_PATTERN.md) for Result/Result<T> API reference
-- See [SECURITY.md](../SECURITY.md) for SQL safety and parameterized query guidance
-- See [MIGRATION.md](../MIGRATION.md) for migration steps and replacement patterns
+The wrapped value's metadata comes from your options' resolver, falling back to `OptionalJsonContext` for the
+built-in types (`string`, `int`, `long`, `short`, `float`, `double`, `decimal`, `ushort`, `byte`, `bool`, `DateTime`,
+`DateTimeOffset`, `Guid`); when neither knows `T`, reading or writing throws `JsonException`. The converter for every
+other `Optional<T>` is generated (see
+[AOT Compatibility](#-aot-compatibility)); a `T` with no converter makes the factory throw `NotSupportedException`
+naming the `OptionalJsonConverters.Register<T>()` call to make.
 
 ---
 
 ## 🔗 Element Collections
 
-`ElementCollection` is a key-value collection where each key maps to one or more string values. It is used by `Result` for errors, headers, and extensions.
+`ElementCollection` (`System.Collections`) maps keys to one or more string values. `Result` uses it for errors,
+headers and extensions.
 
 ### ElementEntry
+
+`ElementEntry` is an immutable `sealed record` of a `Key` and `StringValues Values`. Its constructor requires at
+least one value.
 
 ```csharp
 using System.Collections;
 
-// A single-valued entry
-var entry1 = new ElementEntry("email", "Email is required");
-
-// A multi-valued entry (errors keyed by the same property)
-var entry2 = new ElementEntry("roles", new StringValues(["admin", "user"]));
+var single = new ElementEntry("email", "Email is required");
+var multi = new ElementEntry("roles", new StringValues(["admin", "user"]));
 ```
 
 ### ElementCollection
 
-`ElementCollection` is a thread-safe `sealed class` (not a struct): it keeps entries in insertion order,
-keys are case-insensitive, and there is no static `Empty` — use `[]` to create an empty instance. It
-converts to `ReadOnlyDictionary<string, StringValues>` with `ToReadOnlyDictionary()`, not implicitly.
+- **Thread-safe**: every read and write takes an internal lock; enumeration walks an immutable snapshot cached until
+  the next write, so enumerating while other threads write never throws.
+- **Insertion-ordered, case-insensitive keys** (`OrdinalIgnoreCase`, as HTTP header names are).
+- **`Add` merges** into an existing key (its values are appended unless they are identical); a null or empty key
+  throws.
+- **Equality** is content-based and ignores entry order. The collection is mutable, so do not use it as a dictionary
+  key.
+- No static empty instance: use `[]`.
 
 ```csharp
-using System.Collections;
-
-// Create collections
 ElementCollection empty = [];
 ElementCollection errors = ElementCollection.With("email", "Required");
-ElementCollection errors2 = [
-    new ElementEntry("name", "Name is required"),
-    new ElementEntry("age", "Must be 18+")
-];
+ElementCollection others = [new ElementEntry("name", "Required"), new ElementEntry("age", "Must be 18+")];
+ElementCollection fromDict = ElementCollection.FromDictionary(dictionary);
 
-// Add and merge
 errors.Add("age", "Must be 18+");
 errors.AddRange([new ElementEntry("email", "Invalid format")]);
-errors.Merge(errors2);
+errors.Merge(others);
+errors.Remove("name");
 
 // Lookup
-if (errors.TryGetValue("email", out ElementEntry entry))
+ElementEntry? byIndexer = errors["email"];                 // null when absent
+if (errors.TryGetEntry("email", out ElementEntry? entry))
 {
-    Console.WriteLine(entry.Key);   // "email"
-    Console.WriteLine(entry.Values); // "Required,Invalid format"
+    Console.WriteLine(entry.Values);                       // "Required,Invalid format"
 }
+string? first = errors.TryGetStringEntry("email");
+StringValues values = errors.GetStringValues("email");     // KeyNotFoundException when absent
+ElementCollection headers = ElementCollection.With("Retry-After", "30");
+int retryAfter = headers.GetValue("retry-after", (string v) => int.Parse(v, CultureInfo.InvariantCulture)); // TryGetValue: default when absent
 
-// Subtraction
-var reduced = errors - "email";
+// Operators return new collections and leave the operands unchanged
+ElementCollection plus = errors + new ElementEntry("x", "y");
+ElementCollection minus = errors - "email";
+ElementCollection diff = errors - others;
 
 // Conversion
-ReadOnlyDictionary<string, StringValues> dict = errors.ToReadOnlyDictionary();
+ReadOnlyDictionary<string, StringValues> readOnly = errors.ToReadOnlyDictionary();
 Dictionary<string, StringValues> mutable = errors.ToDictionary();
+ElementCollection copy = errors.Copy();
+string text = errors.ToString();                           // "key=v1,v2" lines
 ```
+
+`GetValue` and `TryGetValue` take a `Converter<string, T>` (the values joined with commas) or a
+`Converter<StringValues, T>`; type the lambda parameter to pick one. `GetValue`, `GetEntry`, `GetStringEntry` and
+`GetStringValues` throw `KeyNotFoundException` for an absent key; a `null` or empty key throws `ArgumentException`.
+
+Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (indented JSON; the source must be an
+`ElementCollection` instance, any other sequence fails at runtime), `ToDictionaryObject()` and `ToDictionaryString()`
+(values joined by spaces); `HttpHeaders.ToElementCollection()` (header values as received); `string.ToElementCollection()`
+(deserializes the JSON form); `IEnumerable<T>.StringJoin(separator)`.
 
 ### Serialization
 
-`ElementCollection` and `ElementEntry` serialize as JSON arrays:
+`ElementCollection` and `ElementEntry` carry their converters (`[JsonConverter]`), so every context and options
+instance uses them. A collection is a JSON array (`null` reads as an empty collection); an entry's values are always
+written as an array and read either as an array or as a single string:
 
 ```json
 [
   { "key": "email", "values": ["Required", "Invalid format"] },
   { "key": "age", "values": ["Must be 18+"] }
 ]
-```
-
-Use the source-generated contexts for AOT:
-
-```csharp
-var options = new JsonSerializerOptions
-{
-    TypeInfoResolver = ResultJsonContext.Default
-};
-
-string json = JsonSerializer.Serialize(result, options);
 ```
 
 ---
@@ -481,68 +547,156 @@ using System.Net;
 
 HttpStatusCode code = HttpStatusCode.NotFound;
 
-bool isSuccess = code.IsSuccess;     // false
-bool isFailure = code.IsFailure;     // true
-string title = code.Title;           // "Not Found"
-string detail = code.Detail;         // "Please refer to the errors property for additional details"
-bool isClientError = code.IsClientError; // true
-bool isServerError = code.IsServerError; // false
+bool isSuccess = code.IsSuccess;           // false (2xx)
+bool isFailure = code.IsFailure;           // true  (not 2xx, not 1xx)
+bool isClientError = code.IsClientError;   // true  (4xx); also IsServerError, IsRedirect, IsInformational, IsValidationProblem
+bool isNotFound = code.IsNotFound;         // one predicate per common code: IsOk, IsCreated, IsConflict, IsTooManyRequests, …
+string title = code.Title;                 // "Not Found" ("Success" for 200, "Unknown" for an unlisted code)
+string detail = code.Detail;               // "Please refer to the errors property for additional details"
 
-// Guard
-code.EnsureFailure();  // OK — it's a failure code
-// code.EnsureSuccess();  // throws InvalidOperationException — it IS a failure code
+code.EnsureFailure();                      // InvalidOperationException for a success or informational code
+HttpStatusCode failure = code.Failure();   // returns the code, throws for a success code
+// code.EnsureSuccess() / code.Success()   // throw InvalidOperationException for a failure code
 
-// Map to .NET exception
-Exception ex = code.GetException("User not found");
-// Returns KeyNotFoundException for 404
+Exception ex = code.GetException("User not found"); // KeyNotFoundException
 ```
+
+`IHttpStatusCodeExtension` (`GetTitle`, `GetDetail`, `GetException`) exposes the same mapping as a service.
+`HttpStatusCodeExtension` is the default; derive from it (its members are virtual) to localize titles or details and
+register it with `AddXHttpStatusCodeExtension<T>()`.
 
 ---
 
 ## ⚠️ Exception Extensions
 
 ```csharp
-using System;
+HttpStatusCode code = new ArgumentNullException("id").GetHttpStatusCode();   // 400
 
-// Get HTTP status code from exception type
-HttpStatusCode code = new ArgumentNullException("id").GetHttpStatusCode();
-// Returns HttpStatusCode.BadRequest (400)
-
-// Extract error details from exception message (including problem-details JSON)
+// Errors from validation exceptions and from problem-details JSON in messages, across inner and aggregate exceptions
 ElementCollection errors = new HttpRequestException("Response: 400 {\"errors\":{\"email\":[\"Required\"]}}")
     .GetElementEntries();
 
-// Full exception chain as string
-string fullMessage = new InvalidOperationException("Outer",
-    new ArgumentException("Inner")).GetFullExceptionMessage();
+// Every message of the chain, one per line
+string fullMessage = new InvalidOperationException("Outer", new ArgumentException("Inner")).GetFullExceptionMessage();
 ```
-
----
 
 ### Status code ⇄ exception mapping
 
-`HttpStatusCode.GetException(message)` and `Exception.GetHttpStatusCode()` are inverse functions: for every
-4xx and 5xx code, `code.GetException(m).GetHttpStatusCode() == code`. Codes without a matching .NET exception
-produce an `HttpRequestException` that carries the status code.
+| Exception (first match wins) | Status |
+|------------------------------|--------|
+| `HttpRequestException` with a `StatusCode` | that code |
+| `ArgumentException` (and subclasses), `ValidationException`, `FormatException` | 400 |
+| `AuthenticationException` | 401 |
+| `UnauthorizedAccessException`, `SecurityException` | 403 |
+| `KeyNotFoundException`, `FileNotFoundException`, `DirectoryNotFoundException` | 404 |
+| `NotSupportedException` | 405 |
+| `TimeoutException` | 408 |
+| `InvalidDataException` | 422 |
+| `NotImplementedException` | 501 |
+| `OperationCanceledException` caused by a `TimeoutException` | 504 |
+| any other `OperationCanceledException` | 499 (client closed request) |
+| anything else | 500 |
+
+`HttpStatusCode.GetException(message)` is the inverse: 400 `ArgumentException`, 401 `AuthenticationException`, 403
+`UnauthorizedAccessException`, 404 `KeyNotFoundException`, 405 `NotSupportedException`, 408 `TimeoutException`, 422
+`InvalidDataException`, 500 `InvalidOperationException`, 501 `NotImplementedException`, and an
+`HttpRequestException` carrying the code for every other code, so `code.GetException(m).GetHttpStatusCode() == code`
+for every 4xx and 5xx code.
+
+### Validation exceptions
+
+```csharp
+ValidationException ex = validationResults.ToValidationException();
+// one result → ValidationException; several → MultipleValidationException (ValidationResults holds them all)
+// an empty sequence → InvalidOperationException
+```
 
 ---
 
 ## 🧭 Type resolution by name
 
-`ICacheTypeResolver` maps a persisted name back to a CLR type. Mark the types with `[CacheType]`
-(or implement `System.Events.IEvent`, named by `[EventName]`) and register the generated map:
+`ICacheTypeResolver` maps a persisted name back to a CLR type: `Resolve(name)` throws `InvalidOperationException`
+for an unknown name, `TryResolve(name)` returns `null`. Mark the types with `[CacheType]` (or implement
+`System.Events.IEvent`, named by `[EventName]`) and register the generated map:
 
 ```csharp
-[CacheType("order-placed")]
+[CacheType("Ordering.OrderPlaced.v1")]
 public sealed record OrderPlaced(Guid OrderId);
 
 builder.Services.AddXCacheTypesGenerated();
 ```
 
-Two types sharing a name is a compile-time error (`XCT001`). For an `IEvent` type, the resolver registers it
-under its persisted `[EventName]` (or the type name when none is set); `[CacheType]` naming applies to every
-other type. The generated `AddXCacheTypesGenerated` extension class is `internal`, so call it from the
-application project.
+- The name is a wire contract: once values are stored under it, keep it even if the type is renamed or moved. Without
+  a name, the type's simple name is used.
+- Two types sharing a name are a compile-time error (**`XCT001`**); an empty or whitespace name is **`XCT002`**.
+- An `IEvent` type is registered under its `[EventName]` (or its type name); `[CacheType]` names every other type.
+- `CacheTypeResolver` copies its map into a `FrozenDictionary` with ordinal comparison; it holds no static state.
+  Register a hand-built one with `services.AddSingleton<ICacheTypeResolver>(new CacheTypeResolver(map))`.
+
+---
+
+## 🔁 Correlation and request scope
+
+`CorrelationContext` carries a `CorrelationId` and a `CausationId`. `AsyncLocalCorrelationContextAccessor`
+(an `ICorrelationContextAccessor`) flows it with the logical execution: a child async flow sees the parent's context,
+and changes in a child do not reach the parent. `Current` is the default context outside any scope. The storage is
+static: every instance of the accessor sees the same ambient context.
+
+```csharp
+using (accessor.BeginScope(new CorrelationContext { CorrelationId = id, CausationId = causeId }))
+{
+    // accessor.Current is the context here
+}
+// the previous context (or none) is restored
+```
+
+`BeginScope` requires the accessor to be an `AsyncLocalCorrelationContextAccessor` and throws
+`InvalidOperationException` otherwise.
+
+`RequestScopeAccessor` flows the current request-scoped `IServiceProvider` the same way, so singletons resolve scoped
+services from the caller's scope instead of an isolated child scope. The pipeline entry point sets it; when
+`Current` is `null` (a background service), create a scope with `IServiceScopeFactory`.
+
+```csharp
+using (RequestScopeAccessor.BeginScope(scope.ServiceProvider))
+{
+    IServiceProvider? current = RequestScopeAccessor.Current;
+}
+```
+
+---
+
+## 🔄 State Pattern
+
+`System.States` provides `IState`, `IStateContext`, the `State<TStateContext>` and `StateContext<TState>` base
+classes, and `IOriginator` / `IMemento` for memento snapshots.
+
+```csharp
+public sealed class Door : StateContext<DoorState>
+{
+    public Door() : base(new Closed()) { }
+
+    protected override bool CanTransitionTo(DoorState newState) => newState is not Locked || CurrentState is Closed;
+}
+
+public abstract class DoorState : State<Door>;
+
+public sealed class Closed : DoorState
+{
+    protected override void OnEnteringStateContext(Door context) => Console.WriteLine("closed");
+}
+
+door.StateTransitioned += (_, e) => Console.WriteLine($"{e.PreviousState} → {e.NewState} at {e.TransitionTime}");
+door.TransitionToState(new Open());
+```
+
+A transition runs, in order: `CanTransitionTo` (a refusal throws `InvalidOperationException` and runs nothing else),
+`OnStateTransitioning`, `StateTransitioning`, exit of the previous state, the swap, entry of the new state,
+`OnStateTransitioned`, `StateTransitioned`. No lock is held while user code runs. The swap is an atomic
+compare-and-swap against the state the transition started from: when a concurrent transition replaced it first, this
+one throws `InvalidOperationException` and its state change is not applied (its pre-swap callbacks may already have
+run). The comparison is by reference, so a state replaced and then restored with the same instance is not detected.
+A state entered with a context of the wrong type throws `InvalidOperationException`.
 
 ---
 
@@ -551,50 +705,101 @@ application project.
 ### MIME types
 
 ```csharp
-string? type = MimeTypes.GetMimeType("reports/2026.pdf");      // "application/pdf"
-
-// Allocation-free lookup on a span
-if (MimeTypes.TryGetMimeType(path.AsSpan(), out string? mimeType)) { /* ... */ }
+string? type = MimeTypes.GetMimeType("reports/2026.pdf");                    // "application/pdf"
+if (MimeTypes.TryGetMimeType(path.AsSpan(), out string? mimeType)) { }     // allocation-free
 ```
 
-`MimeTypes.Mappings` is the read-only extension → MIME type table. Extensions are matched case-insensitively
-(`".PDF"` and `".pdf"` both match); a path without an extension returns `null`.
+`MimeTypes.Mappings` is the read-only extension → MIME type table (the ASP.NET Core
+`FileExtensionContentTypeProvider` set). Extensions match case-insensitively; a path without an extension (or a
+`null`/empty one) returns `null`, and invalid path characters do not throw.
 
 ### Weak-reference cache
 
 `MemoryAwareCache<TKey, TValue>` holds its values through `WeakReference<T>` (`WeakCacheEntry<T>`), so a value no
-longer referenced elsewhere can be garbage collected. A timer removes collected entries and entries older than
-`maxAge` (measured from insertion) every `cleanupInterval`; `TimeSpan.Zero` disables the cleanup.
+other code references can be garbage collected. A timer removes collected entries and entries older than `maxAge`
+(measured from insertion, not from the last read) every `cleanupInterval`; `TimeSpan.Zero` (the default) or a negative
+interval disables the cleanup and `maxAge` with it, and a zero `maxAge` removes only collected entries. Reads do not
+check the age: an expired entry is returned until the next sweep removes it. Sweeps never overlap. The cache is safe
+for concurrent use; `GetOrAdd` is not atomic, so concurrent callers may each run the factory (the last stored value
+wins).
 
 ```csharp
 using var cache = new MemoryAwareCache<string, Template>(
     cleanupInterval: TimeSpan.FromMinutes(1),
     maxAge: TimeSpan.FromMinutes(30));
 
-Template template = cache.GetOrAdd("invoice", key => LoadTemplate(key));
+Template template = cache.GetOrAdd("invoice", key => LoadTemplate(key)); // re-creates a collected value
+cache.AddOrUpdate("receipt", receiptTemplate);
+bool hit = cache.TryGetValue("invoice", out Template? cached);
+cache.Clear();
 
-// Tests: pass a TimeProvider to control the timer and the entry ages
+// Tests: a TimeProvider drives the timer and the entry ages
 using var testCache = new MemoryAwareCache<string, Template>(
     TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30), fakeTimeProvider);
 ```
+
+`GetOrAdd` and `AddOrUpdate` throw `ObjectDisposedException` after `Dispose`; `TryGetValue` returns `false` and
+`Clear` does nothing.
+
+### Text encryption
+
+`TextCryptography` encrypts with AES using a key derived by PBKDF2-HMAC-SHA256 (600 000 iterations):
+
+```csharp
+EncryptedValue encrypted = TextCryptography.Encrypt("secret");           // key and salt generated when omitted
+string plain = TextCryptography.Decrypt(encrypted);
+bool same = TextCryptography.AreEqual(encrypted, "secret");             // constant-time comparison
+string salt = TextCryptography.GenerateSalt(32);                         // base64, 1..65535 bytes
+```
+
+`EncryptedValue` holds the `Key`, `Value` and `Salt`; all three are needed to decrypt. A default `EncryptedValue`
+matches nothing. A generated key is 12 characters from `TextGenerator`; a salt you pass must be base64, as
+`GenerateSalt` returns it. The AES-256-CBC key and IV are both derived from the key and salt, so the same text, key and
+salt always give the same cipher text (which is what `AreEqual` relies on). A salt or cipher text that is not base64
+throws `InvalidOperationException`; decrypting with a wrong key or salt usually throws the `CryptographicException`
+of the padding check, unwrapped.
+
+### Random text
+
+```csharp
+string token = TextGenerator.Generate(16);                     // from TextGenerator.LookupCharacters
+string digits = TextGenerator.Generate(6, "0123456789");       // length 1..65535
+```
+
+Characters are drawn with `RandomNumberGenerator`.
 
 ### String formatting
 
 ```csharp
 string a = "Total: {0:N2}".StringFormat(CultureInfo.GetCultureInfo("de-DE"), 1234.5); // "Total: 1.234,50"
 string b = "{0}-{1}".StringFormat(1.5, 2);                                            // invariant culture: "1.5-2"
+string c = "HttpRequestMessage".SplitTypeName();                                       // "Http Request Message"
 ```
 
-For a template formatted many times, parse it once with `CompositeFormat.Parse` and call
+`StringFormat` takes up to six arguments, with or without a culture (invariant by default); a `null` argument
+formats as an empty string. For a template formatted many times, parse it once with `CompositeFormat.Parse` and call
 `string.Format(provider, compositeFormat, args)`.
 
----
-
-## 🧹 Disposable Base Class
+### Object and delegate helpers
 
 ```csharp
-using System;
+bool isNull = value.IsNull;
+Order? order = obj.As<Order>();                 // null when obj is not an Order
+Order required = obj.AsRequired<Order>();       // ArgumentNullException / InvalidCastException
+var options = new ExportOptions().When(isDevelopment, o => o.Verbose = true);
 
+// Wrap any failure (except InvalidOperationException and cancellation) in an InvalidOperationException
+int value = ((Func<int>)Compute).ThrowInvalidOperationException();
+await LoadAsync().ThrowInvalidOperationException();
+```
+
+### Disposable base classes
+
+`Disposable` and `DisposableAsync` implement the standard dispose pattern. Only the first `Dispose` /
+`DisposeAsync` call runs the disposal; later and concurrent calls return at once, even when the first one failed.
+`IsDisposed` becomes `true` once the base `Dispose(bool)` has run.
+
+```csharp
 public sealed class MyResource : Disposable
 {
     private readonly FileStream _stream = File.OpenRead("data.bin");
@@ -605,12 +810,23 @@ public sealed class MyResource : Disposable
         {
             _stream.Dispose();
         }
+
         base.Dispose(disposing);
     }
 }
 
-using var resource = new MyResource();
-// Automatically disposed when scope exits
+public sealed class MyAsyncResource : DisposableAsync
+{
+    protected override async ValueTask DisposeAsync(bool disposing)
+    {
+        if (disposing)
+        {
+            await _connection.DisposeAsync();
+        }
+
+        await base.DisposeAsync(disposing);
+    }
+}
 ```
 
 ---
@@ -618,33 +834,45 @@ using var resource = new MyResource();
 ## 🚀 AOT Compatibility
 
 The package contains no `RequiresUnreferencedCode` or `RequiresDynamicCode` API and no reflection fallback: an
-application behaves the same whether or not it is trimmed or published with Native AOT. Xpandables.Net brings
-Xpandables.Generators, which generates at compile time:
+application behaves the same whether or not it is trimmed or published with Native AOT. Xpandables.Generators
+generates at compile time:
 
 - the `IAddService` registration (`AddXServicesGenerated`) and the cache-type map (`AddXCacheTypesGenerated`);
 - the JSON converter of every `Optional<T>` your code names (a property, a field, a parameter, a local, a generic
-  argument or a `[JsonSerializable(typeof(Optional<X>))]`), registered from a module initializer. A `T` generated code
-  cannot reach (a private nested or file-local type) is reported as warning `XOJ001`; register it yourself with
-  `OptionalJsonConverters.Register<T>()`. The built-in value types (`int`, `long`, `Guid`, `DateTime`, …) need nothing.
-  An `Optional<T>` your code never names closed — the member `Optional<T> Item` of a generic `Page<T>` serialized as
-  `Page<Money>` — gets no converter: name it once (`[JsonSerializable(typeof(Optional<Money>))]`) or call
-  `OptionalJsonConverters.Register<Money>()` at startup.
+  argument or a `[JsonSerializable(typeof(Optional<X>))]`), registered from a module initializer. The built-in value
+  types (`int`, `long`, `Guid`, `DateTime`, …) need nothing. An `Optional<T>` your code never names closed — the
+  member `Optional<T> Item` of a generic `Page<T>` serialized as `Page<Money>` — gets no converter: name it once
+  (`[JsonSerializable(typeof(Optional<Money>))]`) or call `OptionalJsonConverters.Register<Money>()` at startup.
 
 `XTryDecorate` builds decorators with `ActivatorUtilities`, annotated for the trimmer: that is how Microsoft's
 dependency injection activates every registered type, so it is as AOT-safe as the container itself.
-`DefaultJsonSerializerContext` requires a source-generated `TypeInfoResolver` on its options, so JSON never falls back
-to reflection.
 
-It also provides source-generated JSON serialization contexts for Native AOT:
+### Diagnostics
+
+| Id | Severity | Reported when |
+|----|----------|---------------|
+| `XSR001` | Warning | A concrete `IAddService` cannot be constructed by generated code (no accessible parameterless constructor, `[Obsolete]` on it or a containing type, required members without `[SetsRequiredMembers]`, declared inside a generic type) |
+| `XCT001` | Error | Two types share a cache type name (`[CacheType]` or `[EventName]`) |
+| `XCT002` | Error | A `[CacheType]` (or, for an event, `[EventName]`) name is empty or whitespace |
+| `XOJ001` | Warning | `Optional<T>` names a `T` generated code cannot reach (a private nested or file-local type): register it with `OptionalJsonConverters.Register<T>()` |
+
+### JSON contexts
+
+`DefaultJsonSerializerContext` requires a `TypeInfoResolver` on its options and throws `InvalidOperationException`
+at construction when there is none, so JSON never falls back to reflection.
 
 | Context | Types |
 |---------|-------|
 | `ResultJsonContext` | `Result`, `Result<TValue>` (for `object`, `string`, `int`, `long`, `bool`, `Guid`, `DateTime`, `DateTimeOffset`), `ElementCollection`, `ElementEntry` |
-| `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, dictionary variants |
-| `ElementEntryContext` | `ElementEntry`, `StringValues` |
+| `OptionalJsonContext` | `Optional<T>` and `T` for the built-in value types and `string` |
+| `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, array, list and dictionary variants |
+| `ElementEntryContext` | `ElementEntry`, `StringValues`, array and list variants |
 
-Declare other `Result<TValue>` variants on your own context and put it in the resolver chain next to the library's
-(a partial class cannot span assemblies, so `ResultJsonContext` itself cannot be extended):
+`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write indented JSON. `ResultJsonContext`
+uses camel case and omits `null` values. It is meant for writing results: reading a `Result` back restores `Errors`
+and, on `Result<TValue>`, `Value`, since the other properties have non-public setters that System.Text.Json does not
+use. Declare other `Result<TValue>` variants on your own
+context and put it in the resolver chain next to the library's (a partial class cannot span assemblies):
 
 ```csharp
 [JsonSerializable(typeof(Result<MyCustomType>))]
@@ -654,21 +882,30 @@ options.TypeInfoResolverChain.Add(AppJsonContext.Default);
 options.TypeInfoResolverChain.Add(ResultJsonContext.Default);
 ```
 
+`JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions` (`GetReadOnlyTypeInfo`) and
+`JsonSerializerContextExtensions` (`GetRequiredTypeInfo`, which throws `InvalidOperationException` for an unknown
+type) are small helpers over `JsonTypeInfo` resolution.
+
 ---
 
 ## 📦 Package Contents
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Results` | `Result`, `Result<TValue>`, `ResultException`, `ResultJsonContext` |
-| `System.Collections` | `ElementCollection`, `ElementEntry`, `ElementCollectionContext`, `ElementEntryContext` |
-| `System` | `Disposable`, `HttpStatusCodeExtensions`, `ExceptionExtensions`, `JsonPayloadParser`, `CacheTypeAttribute`, `CacheTypeResolver`, `ICacheTypeResolver`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `WeakCacheEntry<T>`, `StringExtensions` |
+| `System.Results` | `Result`, `Result<TValue>`, `MergeStrategy`, `ResultException`, `ResultExtensions`, `ResultJsonContext` |
+| `System.Optionals` | `Optional<T>`, `Optional`, `OptionalExtensions`, `EnumerableExtensions`, `OptionalJsonConverter<T>`, `OptionalJsonConverterFactory`, `OptionalJsonConverters`, `OptionalJsonContext` |
+| `System.Collections` | `ElementCollection`, `ElementEntry`, their JSON converters and contexts, `ElementCollectionExtensions`, `HttpHeadersExtensions`, `ValidationResultExtensions`, `EnumerableExtensions` |
+| `System.States` | `IState`, `IState<T>`, `State`, `State<T>`, `IStateContext`, `IStateContext<T>`, `StateContext<T>`, `StateTransitionEventArgs`, `IOriginator`, `IMemento` |
+| `System.Composition` | `IAddService`, `AddService` |
+| `System.ComponentModel.DataAnnotations` | `MultipleValidationException`, `ValidationExtensions` |
+| `System` | `Disposable`, `DisposableAsync`, `HttpStatusCodeExtensions`, `IHttpStatusCodeExtension`, `HttpStatusCodeExtension`, `ExceptionExtensions`, `ThrowExceptionExtensions`, `ObjectExtensions`, `StringExtensions`, `IJsonSerializerContext`, `IJsonSerializerContextExtensions`, `DefaultJsonSerializerContext`, `JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions`, `JsonSerializerContextExtensions`, `CacheTypeAttribute`, `ICacheTypeResolver`, `CacheTypeResolver`, `CorrelationContext`, `ICorrelationContextAccessor`, `AsyncLocalCorrelationContextAccessor`, `CorrelationContextScopeExtensions`, `RequestScopeAccessor`, `LazyResolved<T>`, `MimeTypes`, `MemoryAwareCache<TKey, TValue>`, `WeakCacheEntry<T>`, `TextCryptography`, `EncryptedValue`, `TextGenerator` |
+| `Microsoft.Extensions.DependencyInjection` | `NetServiceCollectionExtensions`, `IServiceDecoratorExtensions` |
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **Apache License 2.0** - see the [LICENSE](../LICENSE) file for details.
+This project is licensed under the **Apache License 2.0** - see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 
@@ -676,6 +913,6 @@ This project is licensed under the **Apache License 2.0** - see the [LICENSE](..
 
 **Built with ❤️ using .NET 10**
 
-[⬆ back to top](#-xpandablesnet)
+[⬆ back to top](#systemnet)
 
 </div>

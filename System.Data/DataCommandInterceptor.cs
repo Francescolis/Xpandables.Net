@@ -25,10 +25,11 @@ namespace System.Data;
 /// allowing derived classes to override only the methods they need.
 /// </para>
 /// <para>
-/// The default DI registration uses <see cref="DataLoggingCommandInterceptor"/> (which derives
-/// from this class) to provide structured logging out of the box.
-/// Use <c>AddXDataCommandInterceptor&lt;T&gt;()</c> to replace it with a custom implementation,
-/// or use <see cref="Default"/> for a no-op interceptor when constructing repositories directly.
+/// No interceptor is registered unless one is added: <see cref="DataLoggingCommandInterceptor"/> (which derives
+/// from this class) with <c>AddXDataCommandInterceptor()</c> or <c>DataBuilder.AddLogging()</c>, a custom one with
+/// <c>AddXDataCommandInterceptor&lt;T&gt;()</c> or <c>DataBuilder.AddInterceptor&lt;T&gt;()</c>; each one added runs
+/// beside the others. <see cref="Default"/> is the no-op interceptor a repository or unit of work uses when it is given
+/// none.
 /// </para>
 /// </remarks>
 public class DataCommandInterceptor : IDataCommandInterceptor

@@ -25,19 +25,21 @@ namespace Microsoft.AspNetCore.Http;
 /// response to a request.
 /// </summary>
 /// <remarks>This result is intended for use in ASP.NET Core endpoints that return large or paged datasets,
-/// enabling efficient streaming of JSON data to the client. The serialization can be customized using optional JSON
-/// serializer options or type information. The response content type is set to "application/json; charset=utf-8" unless
-/// otherwise specified by endpoint metadata. Thread safety is ensured for serializer options caching. A failure before
-/// the first flush is answered 500 (and rethrown for the result middleware); after it, the connection is
-/// aborted.</remarks>
+/// enabling efficient streaming of JSON data to the client. The item metadata comes from the
+/// <see cref="IJsonSerializerContext"/>. The response content type, when not already set, is the one the endpoint
+/// declares for the response status, otherwise "application/json; charset=utf-8". A failure before the first flush is
+/// answered 500 (and rethrown for the result middleware); after it, the connection is aborted. The sequence is
+/// disposed once its serialization ends, successfully or not. When the context has no metadata for
+/// <typeparamref name="TResult"/>, the <see cref="InvalidOperationException"/> propagates before serialization starts
+/// and the sequence is not disposed.</remarks>
 /// <typeparam name="TResult">The type of elements contained in the paged enumerable to be serialized and streamed.</typeparam>
 /// <remarks>
-/// Initializes a new instance of the AsyncPagedEnumerableResult class to provide asynchronous, paged access to a
-/// sequence of results with optional JSON serialization settings.
+/// Initializes a new instance of the <see cref="AsyncPagedResult{TResult}"/> class that streams
+/// <paramref name="results"/> with the metadata of <paramref name="jsonSerializerContext"/>.
 /// </remarks>
 /// <param name="results">An asynchronous paged enumerable that supplies the sequence of result items. Cannot be null.</param>
 /// <param name="jsonSerializerContext">The JSON serializer context that provides type metadata for serializing the result items. Cannot be null.</param>
-/// <exception cref="ArgumentNullException">Thrown if the results parameter is null.</exception>
+/// <exception cref="ArgumentNullException">Thrown if <paramref name="results"/> or <paramref name="jsonSerializerContext"/> is null.</exception>
 public sealed class AsyncPagedResult<TResult>(
 	IAsyncPagedEnumerable<TResult> results,
 	IJsonSerializerContext jsonSerializerContext) : IResult
@@ -91,7 +93,7 @@ public sealed class AsyncPagedResult<TResult>(
 		{
 			// IResult offers no disposal hook, so this is the only place the sequence can be released.
 			// It commonly owns a database reader, an HTTP response, or a PipeReader over one; leaving
-			// it undisposed leaked a handle per request.
+			// it undisposed would leak a handle per request.
 			await _results.DisposeAsync().ConfigureAwait(false);
 		}
 	}

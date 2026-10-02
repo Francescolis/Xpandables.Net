@@ -22,7 +22,7 @@ using System.Text.Json.Serialization.Metadata;
 namespace System;
 
 /// <summary>
-/// Provides internal extension methods for JSON serialization types.
+/// Provides extension methods for JSON serialization types.
 /// </summary>
 public static class JsonTypeInfoExtensions
 {
@@ -47,7 +47,7 @@ public static class JsonTypeInfoExtensions
 }
 
 /// <summary>
-/// Provides internal extension methods for JSON serialization types.
+/// Provides extension methods for JSON serialization types.
 /// </summary>
 public static class JsonSerializerOptionsExtensions
 {
@@ -56,6 +56,8 @@ public static class JsonSerializerOptionsExtensions
 		/// <summary>
 		/// Gets the JSON type information for the specified type.
 		/// </summary>
+		/// <remarks>The options are made read-only first (<see cref="JsonSerializerOptions.MakeReadOnly()"/>), so they cannot be
+		/// changed afterwards.</remarks>
 		/// <param name="type">The type to retrieve type information for.</param>
 		/// <returns>The JSON type information for the specified type.</returns>
 		public JsonTypeInfo GetReadOnlyTypeInfo(Type type)
@@ -68,7 +70,7 @@ public static class JsonSerializerOptionsExtensions
 }
 
 /// <summary>
-/// Provides internal extension methods for JSON serialization types.
+/// Provides extension methods for JSON serialization types.
 /// </summary>
 public static class JsonSerializerContextExtensions
 {

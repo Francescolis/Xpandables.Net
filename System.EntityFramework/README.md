@@ -13,9 +13,9 @@ The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFram
 ## Features
 
 - `DataContext`, a `DbContext` base class that stamps `IEntity` timestamps when saving and soft-deletes removed entities.
-- `IEntity` and `Entity<TKey>` base contracts.
-- `IEntityRepository` and `EntityRepository` abstractions.
-- `IEntityUnitOfWork<TContext>` and `EntityUnitOfWork<TContext>`.
+- `IEntity`, `IEntity<TKey>` and the `Entity<TKey>` base class.
+- `IEntityRepository`, `EntityRepository` and `EntityRepository<TContext>`.
+- `IEntityUnitOfWork`, `IEntityUnitOfWork<TContext>` and `EntityUnitOfWork<TContext>`.
 - Timestamps and soft delete with a named query filter (`SoftDeleteQueryFilter`).
 - Synchronous and asynchronous transactions, external transaction enlistment, and `SaveChanges` execution-strategy support.
 - Dependency injection extensions in `Microsoft.Extensions.DependencyInjection`.
@@ -25,6 +25,7 @@ The package references `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFram
 ```csharp
 using Microsoft.EntityFramework;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 public sealed class Order : Entity<int>
 {
@@ -41,15 +42,26 @@ services.AddXDataContext<OrdersContext>(options =>
     options.UseSqlServer(connectionString));
 ```
 
-`Entity<TKey>` carries the key (`KeyId`, `[Key]`) and the `IEntity` timestamps.
+## Entities
+
+- `IEntity` declares `KeyId` (as `object`), `CreatedOn`, `UpdatedOn`, `DeletedOn` and `IsDeleted`.
+- `IEntity<TKey>` (`TKey : notnull, IComparable`) adds a typed `KeyId`; its `object` view is hidden from IntelliSense and
+  ignored by `System.Text.Json`.
+- `Entity<TKey>` implements it: `KeyId` is `required`, `init`-only and marked `[Key]`; `CreatedOn` starts at
+  `DateTime.UtcNow`; `UpdatedOn` and `DeletedOn` start `null`; `IsDeleted` is `DeletedOn.HasValue`.
 
 ## Entity Lifecycle
 
-When the context saves (`SaveChanges`, `SaveChangesAsync`, through the unit of work or not), `DataContext` sets:
+When the context saves (`SaveChanges`, `SaveChangesAsync`, through the unit of work or not), `DataContext` sets, with one
+UTC timestamp per save:
 
 - `CreatedOn` on an added `IEntity`;
-- `UpdatedOn` on a modified one, including one attached with `Update()` without being loaded;
+- `UpdatedOn` on a modified one, including one attached with `Update()` without being loaded (only `UpdatedOn` is
+  marked modified in addition to what EF Core detected);
 - `DeletedOn` on a removed one, which is **soft-deleted** (below).
+
+An entity whose `DeletedOn` goes from `null` to a value (set by your code) is a soft delete, not an update: it does not
+get `UpdatedOn`.
 
 ## Soft Delete
 
@@ -57,14 +69,16 @@ A type is soft-deletable when the root of its hierarchy implements `IEntity` and
 `Entity<TKey>` and its derived types are. `Remove()` on such an entity does not delete the row: only `DeletedOn` is
 written. The other columns of an entity removed without being loaded (`Remove(new Order { KeyId = 1 })`) are kept, and a
 concurrency token is still checked. Once saved, the entity leaves the context, as a deleted one does (`Find`, `Local`
-and loaded navigations no longer return it; saved with `acceptAllChangesOnSuccess: false`, it stays tracked). Its
-dependents are untouched, foreign keys included: `DataContext` sets `ChangeTracker.CascadeDeleteTiming` to
-`OnSaveChanges`, so EF Core no longer applies a cascade as soon as `Remove()` is called; remove or soft-delete the
+and loaded navigations do not return it afterwards; saved with `acceptAllChangesOnSuccess: false`, it stays tracked).
+
+Its dependents are untouched, foreign keys included: `DataContext` sets `ChangeTracker.CascadeDeleteTiming` to
+`OnSaveChanges`, so EF Core does not apply a cascade as soon as `Remove()` is called; remove or soft-delete the
 dependents yourself if they must go too. Any other type, a principal that is not soft-deletable included, is deleted
 (and cascades) when saving.
 
 A named query filter, `SoftDeleteQueryFilter.Name` (`"Xpandables.SoftDelete"`), hides soft-deleted rows from every query
-on a soft-deletable type, `ExecuteUpdate` and `ExecuteDelete` included:
+on a soft-deletable type, `ExecuteUpdate` and `ExecuteDelete` included. It is added to the root of each hierarchy once
+the model is complete, whatever order the model was configured in:
 
 ```csharp
 var orders = await context.Orders.ToListAsync();                                              // not deleted
@@ -76,7 +90,7 @@ await context.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
 ```
 
 - Name your own filters on these types (`HasQueryFilter("Tenant", …)`): EF Core 10 cannot combine an anonymous filter
-  with named ones, and the model build reports the entity type to change.
+  with named ones, and building the model throws `InvalidOperationException` naming the entity type to change.
 - A context that overrides `ConfigureConventions` must call `base.ConfigureConventions(configurationBuilder)`: the filter
   is added by a convention registered there.
 - A required dependent of a soft-deletable principal: EF Core warns that the filter can hide the principal; make the
@@ -85,10 +99,10 @@ await context.Orders.IgnoreQueryFilters([SoftDeleteQueryFilter.Name])
 ## Saving
 
 `IEntityUnitOfWork.SaveChanges` / `SaveChangesAsync` save the context, which runs the save through its execution
-strategy:
+strategy. The unit of work opens no transaction of its own:
 
 - outside a transaction, EF Core wraps the save in its own transaction and accepts the changes only once it succeeded,
-  so an attempt the strategy retries saves them again (no extra transaction is opened);
+  so an attempt the strategy retries saves them again;
 - inside a transaction you began (`BeginTransaction*`, `UseTransaction*`), the save joins it. With a retrying strategy
   (SQL Server's `EnableRetryOnFailure`, …), EF Core requires the whole transaction to run inside the strategy:
 
@@ -105,18 +119,59 @@ await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
 EF Core's exceptions are not wrapped: catch `DbUpdateConcurrencyException` for a concurrency conflict and
 `DbUpdateException` for a rejected save.
 
+### Transactions
+
+| Method | Description |
+|---|---|
+| `BeginTransaction()` / `BeginTransactionAsync(cancellationToken)` | Begins a transaction on the context's connection (`Database.BeginTransaction*`) |
+| `UseTransaction(transaction)` / `UseTransactionAsync(transaction, cancellationToken)` | Enlists the context in an existing `DbTransaction`; throws `ArgumentNullException` for `null`, `InvalidOperationException` if EF Core returns no transaction |
+
+The returned `IDbContextTransaction` is yours to commit, roll back and dispose. Disposing it never commits: disposing a
+transaction begun with `BeginTransaction*` without committing it rolls it back. An external `DbTransaction` stays under
+the control of its owner: disposing what `UseTransaction*` returned releases the context from it without disposing it.
+
+### Lifetime
+
+The unit of work does not own the context: disposing it (`Dispose`, `DisposeAsync`) leaves the context to the container
+that created it. Once disposed, `GetRepository`, the transaction methods and the saves throw `ObjectDisposedException`; derived classes can override
+`Dispose(bool)` / `DisposeAsync(bool)` and read `IsDisposed`.
+
 ## Repositories
+
+`IEntityRepository` is the marker of repository types; it declares `SaveChangesAsync(cancellationToken)`.
+
+`EntityRepository` (over `DataContext`) and `EntityRepository<TContext>` (typed `Context`) are base classes:
+
+- the context comes from the constructor, or from the unit of work through `IDataContextReceiver<TContext>.Receive`;
+- `Context` throws `InvalidOperationException` when neither has provided it;
+- `SaveChangesAsync` saves the context, as the unit of work does.
 
 `IEntityUnitOfWork.GetRepository<TRepository>()`:
 
 1. returns the registered repository (class or interface) from the container;
 2. otherwise builds an unregistered class with its dependencies from the container: through a constructor that takes the
    context, given the unit of work's context, or else through one whose parameters all come from the container (a
-   parameterless one, for instance);
-3. throws `InvalidOperationException` for an unregistered interface or abstract type, naming `AddXEntityRepository`.
+   parameterless one, for instance). The constructor is looked up once per repository type;
+3. throws `InvalidOperationException` for an unregistered interface or abstract type, naming `AddXEntityRepository`, and
+   for a class it cannot build, naming the constructors it accepts.
 
 A repository that implements `IDataContextReceiver<TContext>` (as `EntityRepository` and `EntityRepository<TContext>`
 do) then receives the unit of work's context, so every repository of a unit of work shares one context.
+
+```csharp
+public interface IOrderRepository : IEntityRepository
+{
+    Task<Order?> FindAsync(int id, CancellationToken cancellationToken = default);
+}
+
+public sealed class OrderRepository : EntityRepository<OrdersContext>, IOrderRepository
+{
+    public Task<Order?> FindAsync(int id, CancellationToken cancellationToken = default) =>
+        Context.Orders.FirstOrDefaultAsync(o => o.KeyId == id, cancellationToken);
+}
+
+IOrderRepository orders = unitOfWork.GetRepository<IOrderRepository>();
+```
 
 ## Dependency Injection
 
@@ -133,7 +188,8 @@ services.AddXEntityUnitOfWorkDefault<OrdersContext>();
 services.AddXEntityRepository<IOrderRepository, OrderRepository>();
 ```
 
-`AddXDataContext<TContext>` uses scoped context and options lifetimes by default. Use `AddXDataContextFactory<TContext>` when application code requires an `IDbContextFactory<TContext>`.
+`AddXDataContext<TContext>` calls EF Core's `AddDbContext`, with scoped context and options lifetimes by default. Use
+`AddXDataContextFactory<TContext>` when application code requires an `IDbContextFactory<TContext>`.
 
 ```csharp
 services.AddXDataContextFactory<OrdersContext>((_, options) =>
@@ -144,27 +200,32 @@ The available registrations are:
 
 | Method | Registration |
 |---|---|
-| `AddXDataContext<TContext>` | Registers a scoped `DataContext` subclass through EF Core |
-| `AddXDataContextFactory<TContext>` | Registers an EF Core context factory |
-| `AddXEntityUnitOfWorkDefault<TContext>` | Registers `IEntityUnitOfWork<TContext>` and `IEntityUnitOfWork` using `EntityUnitOfWork<TContext>` |
-| `AddXEntityUnitOfWork<TUnitOfWork>` | Registers a custom unit of work |
-| `AddXEntityUnitOfWorkKeyed<TUnitOfWork>(key)` | Registers a keyed custom unit of work |
-| `AddXEntityRepository<TService, TImplementation>` | Registers one repository implementation |
-| `AddXEntityRepositories(lifetime, assemblies)` | Reflection-scans sealed repository implementations |
+| `AddXDataContext<TContext>(optionsAction, contextLifetime, optionsLifetime)` | A `DataContext` subclass through `AddDbContext` (both lifetimes default to `Scoped`) |
+| `AddXDataContextFactory<TContext>(optionsAction, factoryLifetime)` | An EF Core context factory through `AddDbContextFactory` (`factoryLifetime` defaults to `Singleton`) |
+| `AddXEntityUnitOfWorkDefault<TContext>()` | `IEntityUnitOfWork<TContext>` → `EntityUnitOfWork<TContext>` and `IEntityUnitOfWork` → the same instance (scoped) |
+| `AddXEntityUnitOfWork<TUnitOfWork>()` | `IEntityUnitOfWork` → a custom unit of work (scoped) |
+| `AddXEntityUnitOfWork<TInterface, TImplementation>()` | A custom unit of work contract and implementation (scoped) |
+| `AddXEntityUnitOfWorkKeyed<TUnitOfWork>(key)` | `IEntityUnitOfWork` → a custom unit of work under a key (keyed scoped) |
+| `AddXEntityUnitOfWorkKeyed<TInterface, TImplementation>(key)` | A custom contract and implementation under a key (keyed scoped) |
+| `AddXEntityRepository<TRepository, TImplementation>(lifetime)` | One repository, unless `TRepository` is registered (`TryAdd`; `lifetime` defaults to `Scoped`) |
+| `AddXEntityRepositories(lifetime, params (Type, Type)[])` | Explicit interface/implementation pairs (`TryAdd`); throws `ArgumentException` for a pair that does not implement `IEntityRepository` or does not match, `ArgumentOutOfRangeException` for an empty list |
+| `AddXEntityRepositories(lifetime, assemblies)` | Reflection-scans the assemblies (the calling assembly when the list is empty) for sealed repository classes and registers each against its interfaces derived from `IEntityRepository` (`TryAdd`) |
 
-Assembly scanning relies on reflection and is not suitable for trimmed or Native AOT applications. Prefer explicit registrations for those deployments.
+Assembly scanning relies on reflection (`[RequiresUnreferencedCode]`) and is not suitable for trimmed applications.
+Prefer explicit registrations for those deployments.
 
 ## Native AOT
 
-**This package does not support Native AOT.** It is the one library in the solution that does not set `IsAotCompatible`, and it is excluded from the solution's AOT acceptance gate.
+**This package does not support Native AOT.** It is not marked `IsAotCompatible`.
 
 The reason is EF Core rather than anything in this assembly: EF Core compiles queries at run time, which Native AOT cannot do. That applies however this package is used, so no amount of care in the calling code removes it. The `DataContext` constructors are annotated `[RequiresDynamicCode]` and `[RequiresUnreferencedCode]` to make the cost visible at the call site.
 
-For a trimmed or Native AOT deployment, use `Xpandables.Data` instead — it is ADO.NET based, carries no EF dependency, and is covered by the AOT gate.
+For a trimmed or Native AOT deployment, use `Xpandables.Data` instead — it is ADO.NET based and carries no EF dependency.
 
 ## Package Namespace
 
-The public types are in the `Microsoft.EntityFramework` namespace.
+The public types are in the `Microsoft.EntityFramework` namespace; the registration extensions are in
+`Microsoft.Extensions.DependencyInjection` (`ServiceCollectionExtensions`).
 
 ## License
 

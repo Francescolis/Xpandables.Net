@@ -50,7 +50,10 @@ public sealed class EventConverterInbox : IEventConverter<DataEventInbox, IInteg
 		}
 	}
 
-	/// <inheritdoc/>
+	/// <summary>Not supported: an inbox row holds the event's id, name and correlation, not its payload.</summary>
+	/// <param name="entity">The inbox row.</param>
+	/// <returns>Never returns.</returns>
+	/// <exception cref="NotSupportedException">Always.</exception>
 	public IIntegrationEvent ConvertDataToEvent(DataEventInbox entity) =>
 		throw new NotSupportedException("Conversion to event is not supported.");
 }

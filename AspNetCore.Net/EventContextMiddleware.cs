@@ -62,7 +62,8 @@ public sealed class EventContextMiddleware : IMiddleware
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		// Read per request: the middleware is transient, so a subscription to changes was made on every request.
+		// Read per request rather than subscribed to: the middleware is transient, and a change subscription would be
+		// made, and leaked, on every request.
 		EventContextOptions options = _options.CurrentValue;
 
 		// activity.Id is the W3C "traceparent" when the id format is W3C.
@@ -93,7 +94,7 @@ public sealed class EventContextMiddleware : IMiddleware
 
 	/// <summary>
 	/// <paramref name="value"/> when the event tables can hold it — 1 to 100 visible ASCII characters — otherwise
-	/// <see langword="null"/>: a longer header failed every event append, and is not echoed back either.
+	/// <see langword="null"/>: a longer header would fail every event append, so it is neither used nor echoed back.
 	/// </summary>
 	private static string? Identifier(string? value) =>
 		value is { Length: > 0 and <= MaxIdentifierLength } && !value.AsSpan().ContainsAnyExceptInRange('!', '~')

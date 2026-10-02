@@ -25,9 +25,8 @@ namespace System.Data;
 /// </summary>
 /// <remarks>
 /// <see cref="SqlQueryResult.ApplyParameters(DbCommand, SqlDialect)"/> and the repository's raw-SQL
-/// overloads both need this, and both used to carry their own copy of it — including a private
-/// unwrapper cache each, so the reflection to find a wrapper type's implicit conversion was paid
-/// twice for the same type. There is one copy and one cache here.
+/// overloads both bind through this one implementation, so an enum or a data value
+/// (<see cref="DataValueAttribute"/>) is unwrapped to the same primitive whichever path binds it.
 /// </remarks>
 internal static class SqlParameterBinder
 {

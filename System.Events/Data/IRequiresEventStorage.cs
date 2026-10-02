@@ -22,7 +22,8 @@ namespace System.Events.Data;
 /// </summary>
 /// <remarks>Implementing this interface indicates that a type depends on aggregate storage for its operations or
 /// state management. This interface is typically used in scenarios where dependency injection or service location is
-/// employed to provide storage capabilities.</remarks>
+/// employed to provide storage capabilities. Xpandables.Events only declares the marker: no component of the library
+/// reads it, so a pipeline behavior of your own acts on it.</remarks>
 #pragma warning disable CA1040 // Avoid empty interfaces
 public interface IRequiresEventStorage;
 #pragma warning restore CA1040 // Avoid empty interfaces

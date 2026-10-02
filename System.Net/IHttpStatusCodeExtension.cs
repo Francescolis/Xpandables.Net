@@ -31,16 +31,15 @@ public interface IHttpStatusCodeExtension
 	/// Retrieves a detailed description for the specified HTTP status code.
 	/// </summary>
 	/// <param name="httpStatusCode">The HTTP status code for which to obtain a detailed description.</param>
-	/// <returns>A string containing the detailed description of the specified HTTP status code. Returns an empty string if no
-	/// description is available.</returns>
+	/// <returns>A string containing the detailed description of the specified HTTP status code.</returns>
 	string GetDetail(HttpStatusCode httpStatusCode);
 
 	/// <summary>
 	/// Returns a short, human-readable title that describes the specified HTTP status code.
 	/// </summary>
 	/// <param name="httpStatusCode">The HTTP status code for which to retrieve the descriptive title.</param>
-	/// <returns>A string containing the title associated with the specified HTTP status code. Returns an empty string if the status
-	/// code is not recognized.</returns>
+	/// <returns>A string containing the title associated with the specified HTTP status code. The default
+	/// <see cref="HttpStatusCodeExtension"/> returns "Unknown" for a code it does not list.</returns>
 	string GetTitle(HttpStatusCode httpStatusCode);
 
 	/// <summary>

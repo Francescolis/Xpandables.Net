@@ -22,11 +22,12 @@ namespace Microsoft.Extensions.DependencyInjection;
 #pragma warning restore IDE0130 // Namespace does not match folder structure
 
 /// <summary>
-/// Provides extension methods for registering and configuring endpoint routes in an ASP.NET Core application.
+/// Provides extension methods that add asynchronous paged streaming to ASP.NET Core endpoints.
 /// </summary>
-/// <remarks>These extension methods enable the discovery and registration of endpoint route implementations from
-/// specified assemblies, as well as the configuration of the application's request pipeline to use those routes. Use
-/// these methods to simplify the integration of modular endpoint routing patterns in your application.</remarks>
+/// <remarks>Each method adds <see cref="AsyncPagedEndpointFilter{TResult}"/> to an endpoint, which streams an
+/// <see cref="IAsyncPagedEnumerable{T}"/> returned by the endpoint as JSON. The filter resolves the
+/// <see cref="IJsonSerializerContext"/> registered by <c>AddXJsonSerializerOptions</c> (Xpandables.AspNetCore.Net); this
+/// package registers no service of its own.</remarks>
 public static class ServiceCollectionExtensions
 {
 	/// <summary>

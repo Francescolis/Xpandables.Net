@@ -88,14 +88,15 @@ public static class RestSettings
 	public enum Location
 	{
 		/// <summary>
-		/// Used in the content of the request. 
-		/// You can use <see cref="IRestString"/>,
-		/// <see cref="IRestPatch"/>, <see cref="IRestStream"/>, 
-		/// <see cref="IRestByteArray"/>, 
+		/// Used in the content of the request.
+		/// The body comes from the interface the request implements for its
+		/// <see cref="BodyFormat"/>: <see cref="IRestString"/> (whose default
+		/// <see cref="IRestString.GetStringContent"/> returns the request itself, serialized as JSON),
+		/// <see cref="IRestPatch"/>, <see cref="IRestStream"/>,
+		/// <see cref="IRestByteArray"/>,
 		/// <see cref="IRestMultipart"/> or
-		/// <see cref="IRestFormUrlEncoded"/>
-		/// to customize the body content, otherwise the 
-		/// whole class will be serialized.
+		/// <see cref="IRestFormUrlEncoded"/>. A request that implements none of them
+		/// is sent without a body.
 		/// </summary>
 		Body = 1,
 
@@ -121,8 +122,8 @@ public static class RestSettings
 		Header = 8,
 
 		/// <summary>
-		/// Used to pass a specific cookie value to the API. 
-		/// You must <see cref="IRestCookie"/> to provide with content.
+		/// Used to pass a specific cookie value to the API.
+		/// You must implement <see cref="IRestCookie"/> to provide with content.
 		/// </summary>
 		Cookie = 16,
 
@@ -140,10 +141,10 @@ public static class RestSettings
 	public enum BodyFormat
 	{
 		/// <summary>
-		/// Body content matching the <see cref="StringContent"/>.
-		/// The target class should implement <see cref="IRestString"/> or
-		/// <see cref="IRestPatch"/>, otherwise the 
-		/// whole class will be serialized.
+		/// JSON body content, sent as UTF-8 bytes.
+		/// The target class should implement <see cref="IRestString"/> (whose default
+		/// <see cref="IRestString.GetStringContent"/> returns the request itself) or
+		/// <see cref="IRestPatch"/>; a request that implements neither is sent without a body.
 		/// </summary>
 		String,
 
@@ -177,7 +178,7 @@ public static class RestSettings
 	/// Media types that <see cref="MediaTypeNames"/> does not provide, and the accept lists.
 	/// </summary>
 	/// <remarks>Use <see cref="MediaTypeNames"/> for the others (<c>application/json</c>, <c>application/json-patch+json</c>,
-	/// <c>text/plain</c>...): this class used to repeat twenty of them.</remarks>
+	/// <c>text/plain</c>...).</remarks>
 	public static class ContentType
 	{
 		/// <summary>
@@ -264,8 +265,6 @@ public static class RestSettings
 		/// added.</param>
 		/// <returns>The "Add" operation with the specified path and value
 		/// .</returns>
-		/// <exception cref="ArgumentNullException">The <paramref name="path"/> 
-		/// or <paramref name="value"/> is null.</exception>
 		public static IPatchOperation Add(string path, object value)
 			=> new PatchOperation(Operation.Add, path, value);
 
@@ -296,8 +295,6 @@ public static class RestSettings
 		/// </summary>
 		/// <param name="path">The target location.</param>
 		/// <returns>The "Remove" operation with the specified path.</returns>
-		/// <exception cref="ArgumentNullException">The <paramref name="path"/> 
-		/// is null.</exception>
 		public static IPatchOperation Remove(string path)
 			=> new PatchOperation(Operation.Remove, path);
 
@@ -319,8 +316,6 @@ public static class RestSettings
 		/// <param name="value">The content of the new value.</param>
 		/// <returns>The "Replace" operation with the specified path and the 
 		/// value.</returns>
-		/// <exception cref="ArgumentNullException">The <paramref name="path"/> 
-		/// or <paramref name="value"/> is null.</exception>
 		public static IPatchOperation Replace(string path, object value)
 			=> new PatchOperation(Operation.Replace, path, value);
 

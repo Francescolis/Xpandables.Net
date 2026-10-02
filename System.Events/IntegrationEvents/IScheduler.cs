@@ -39,8 +39,7 @@ public interface IScheduler : IDisposable
 	/// <remarks>
 	/// Exposed so the host driving the loop can pace itself with <see cref="SchedulerBackoff"/>. A run
 	/// can fail without throwing — most of a batch erroring is still a failure — so the host cannot
-	/// derive this from exceptions alone, which is why partial failures previously had no effect on
-	/// the retry cadence.
+	/// derive this from exceptions alone: this count is what lets partial failures pace the retries.
 	/// </remarks>
 	int ConsecutiveFailures { get; }
 }

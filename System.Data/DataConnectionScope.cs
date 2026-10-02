@@ -395,9 +395,8 @@ public sealed class DataConnectionScope(DbConnection connection, SqlDialect dial
 	private void OnTransactionCompleted()
 	{
 		// Clear the current transaction reference when it's completed so a new one can be started in
-		// the same scope — and dispose the completed one on the way out. Dropping the reference alone
-		// meant that after a commit the scope could no longer clean it up, so unless the caller had
-		// written 'await using' the DbTransaction survived until finalization.
+		// the same scope — and dispose the completed one on the way out, so the DbTransaction is released
+		// at completion even when the caller did not write 'await using'.
 		DataTransaction? completed = _currentTransaction;
 		_currentTransaction = null;
 

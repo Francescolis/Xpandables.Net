@@ -119,11 +119,9 @@ public static class DbProviders
 	/// Attempts to map a provider invariant name to its <see cref="SqlDialect"/>.
 	/// </summary>
 	/// <remarks>
-	/// This is the single mapping used across the library. Two independent implementations previously
-	/// disagreed: one silently defaulted every unrecognised provider to <see cref="SqlDialect.SqlServer"/>
-	/// (so an unknown provider quietly received T-SQL), while the other uppercased its input before
-	/// comparing it against these mixed-case constants — making those comparisons unreachable and leaving
-	/// SQLite unmapped even though a SQLite builder and registration helper both exist.
+	/// This is the single mapping used across the library. Names are compared case-insensitively, and an
+	/// unrecognised provider returns <see langword="false"/> rather than defaulting to
+	/// <see cref="SqlDialect.SqlServer"/>, so an unknown provider never receives T-SQL.
 	/// </remarks>
 	/// <param name="providerInvariantName">The invariant name of the provider.</param>
 	/// <param name="dialect">The mapped dialect when this method returns <see langword="true"/>.</param>
@@ -137,8 +135,8 @@ public static class DbProviders
 			return false;
 		}
 
-		// Exact invariant names first, then the substring heuristics that accommodate the older
-		// System.Data.SqlClient / MySql.Data style names.
+		// Exact invariant names first, then the substring heuristics that accommodate other provider
+		// names such as System.Data.SqlClient / MySql.Data.
 		dialect = providerInvariantName switch
 		{
 			_ when Matches(providerInvariantName, MsSqlServer.InvariantName) => SqlDialect.SqlServer,
@@ -209,7 +207,7 @@ public static class DbProviders
 	///     Microsoft.Data.SqlClient.SqlClientFactory.Instance);
 	/// 
 	/// // Then get the factory
-	/// var factory = DbProviders.GetFactory(DbProviders.SqlServer.InvariantName);
+	/// var factory = DbProviders.GetFactory(DbProviders.MsSqlServer.InvariantName);
 	/// using var connection = factory.CreateConnection();
 	/// </code>
 	/// </example>

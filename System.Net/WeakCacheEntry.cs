@@ -132,10 +132,10 @@ public readonly struct WeakCacheEntry<T> : IEquatable<T>, IEquatable<WeakCacheEn
 	/// </summary>
 	/// <remarks>
 	/// Two entries that wrap the same underlying reference are equal even after the target has been collected.
-	/// Comparing only the targets made the relation non-reflexive — a collected entry was not equal to itself —
-	/// which silently broke every compare-and-swap over a collection of these entries, including
-	/// <see cref="Collections.Concurrent.ConcurrentDictionary{TKey, TValue}"/>'s retry loops, where it caused an
-	/// unbounded spin rather than a wrong answer.
+	/// This keeps the relation reflexive: comparing only the targets would make a collected entry unequal to
+	/// itself, which breaks every compare-and-swap over a collection of these entries, including
+	/// <see cref="Collections.Concurrent.ConcurrentDictionary{TKey, TValue}"/>'s retry loops, where it would cause
+	/// an unbounded spin rather than a wrong answer.
 	/// </remarks>
 	/// <param name="other">The <see cref="WeakCacheEntry{T}"/> instance to compare with the current instance.</param>
 	/// <returns><see langword="true"/> if both instances wrap the same reference; otherwise, <see

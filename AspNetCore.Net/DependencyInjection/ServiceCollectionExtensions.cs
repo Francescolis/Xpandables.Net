@@ -128,9 +128,8 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <param name="builder">The route builder.</param>
 	/// <returns>The route builder.</returns>
-	/// <remarks>Declares a 200 with no body. Pairing <c>typeof(void)</c> with a JSON content type made
-	/// OpenAPI emit a JSON body schema for a response that has none; use the generic overload when the
-	/// endpoint does return a payload.</remarks>
+	/// <remarks>Declares a 200 with no body and no content type, so OpenAPI emits no body schema for it; use the
+	/// generic overload when the endpoint does return a payload.</remarks>
 	public static TBuilder Produces200OK<TBuilder>(
 		this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder =>
@@ -259,8 +258,9 @@ public static class ServiceCollectionExtensions
 	/// collection.
 	/// </summary>
 	/// <remarks>Use this method to allow constructor injection of <see cref="Lazy{T}"/> in services registered with
-	/// the dependency injection container. Each <see cref="Lazy{T}"/> will resolve its value from the container when first
-	/// accessed.</remarks>
+	/// the dependency injection container. <see cref="LazyResolved{T}"/> takes its value from the container when the
+	/// <see cref="Lazy{T}"/> itself is resolved. The registration is open-generic (transient), closed by the container at
+	/// run time: under Native AOT it works for reference types only.</remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
 	/// <returns>The IServiceCollection instance with <see cref="Lazy{T}"/> registration added. This enables <see cref="Lazy{T}"/> to be injected and
 	/// resolved by the dependency injection container.</returns>
@@ -311,9 +311,8 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(app);
 
-		// IServiceProviderIsService asks the container a question; GetService answers it by building
-		// the middleware, which rooted an instance in the singleton container purely to check that a
-		// registration existed.
+		// IServiceProviderIsService checks the registration without building the middleware; GetService would
+		// build one and root it in the singleton container purely to check that a registration exists.
 		if (!app.Services.GetRequiredService<IServiceProviderIsService>().IsService(typeof(TEventContextMiddleware)))
 		{
 			throw new InvalidOperationException(
@@ -364,7 +363,7 @@ public static class ServiceCollectionExtensions
 	/// <returns>The <see cref="IApplicationBuilder"/> instance with the Result middleware configured. This allows for
 	/// further chaining of middleware registrations.</returns>
 	/// <exception cref="InvalidOperationException">Thrown if the Result middleware has not been registered in the application's services. Ensure that
-	/// AddXResultSupport() is called during service registration before invoking this method.</exception>
+	/// AddXResultMiddleware() is called during service registration before invoking this method.</exception>
 	public static IApplicationBuilder UseXResultMiddleware(this IApplicationBuilder builder)
 	{
 		ArgumentNullException.ThrowIfNull(builder);
@@ -397,11 +396,11 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds result pattern validation for endpoint results to the current builder.
+	/// Adds argument validation to the endpoints of the current builder.
 	/// </summary>
-	/// <remarks>This method configures the builder to use a minimal validation filter for endpoint
-	/// results. Use this when only basic validation is required for endpoint responses. The returned builder can be
-	/// further configured or used to build the endpoint.</remarks>
+	/// <remarks>Adds <see cref="ResultEndpointValidationFilter"/>, which validates every <c>IRequiresValidation</c>
+	/// argument with the registered <see cref="IResultEndpointValidator"/> (<c>AddXResultEndpointValidator()</c>) before
+	/// the handler runs; a failure is written as problem details and the handler does not run.</remarks>
 	/// <returns>The builder instance with minimal result pattern validation applied.</returns>
 	public static TBuilder WithXValidationSupport<TBuilder>(this TBuilder builder)
 		where TBuilder : IEndpointConventionBuilder
@@ -411,12 +410,12 @@ public static class ServiceCollectionExtensions
 	}
 
 	/// <summary>
-	/// Adds the default X-Execution-Result header writer to the service collection for use in HTTP responses.
+	/// Adds the default result header writer to the service collection for use in HTTP responses.
 	/// </summary>
-	/// <remarks>This method registers <see cref="ResultHeaderWriter"/> as the implementation
-	/// for writing X-Execution-Result headers. Call this method during application startup to enable automatic
-	/// inclusion of execution result information in HTTP response headers.</remarks>
-	/// <returns>The updated <see cref="IServiceCollection"/> instance with the X-Execution-Result header writer registered.</returns>
+	/// <remarks>This method registers <see cref="ResultHeaderWriter"/> (scoped) as the implementation of
+	/// <see cref="IResultHeaderWriter"/>, which writes a result's status, location and headers, unless an
+	/// implementation is already registered.</remarks>
+	/// <returns>The updated <see cref="IServiceCollection"/> instance with the result header writer registered.</returns>
 	public static IServiceCollection AddXResultHeaderWriter(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);

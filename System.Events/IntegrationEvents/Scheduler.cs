@@ -35,7 +35,8 @@ namespace System.Events.Integration;
 /// <list type="bullet">
 /// <item>Parallel event processing with configurable concurrency</item>
 /// <item>Circuit breaker pattern for fault tolerance</item>
-/// <item>Exponential backoff retry strategy with secure random jitter</item>
+/// <item>Failed events retried after an exponential delay; <see cref="ConsecutiveFailures"/> lets the host pace failed
+/// runs with <see cref="SchedulerBackoff"/></item>
 /// <item>One claim per run, fenced by its claim id, with a lease covering the whole batch</item>
 /// <item>One DI scope and a hard timeout per event; events that reach the retry limit are parked</item>
 /// <item>High-performance logging with <see cref="LoggerMessageAttribute"/> source generators</item>
@@ -62,7 +63,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 	// sign of recovery; after it, the retries were delivered (by this or another instance) or parked.
 	private long _retriesDueTicks;
 
-	// Ticks rather than a captured closure: the previous 'volatile Func<DateTime>' allocated a
+	// Ticks rather than a captured closure: a 'volatile Func<DateTime>' would allocate a
 	// delegate per failure to carry a single timestamp.
 	private long _circuitBreakerLastFailureTicks = DateTime.MinValue.Ticks;
 
@@ -134,7 +135,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		if (_circuitBreakerState == CircuitBreakerState.Open)
 		{
-			// A single atomic transition. Testing the state and then assigning it left a window in
+			// A single atomic transition. Testing the state and then assigning it would leave a window in
 			// which two concurrent callers both saw Open, both decided to probe, and both moved to
 			// HalfOpen — defeating the point of a half-open state, which is to admit exactly one
 			// trial request.
@@ -489,8 +490,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 		RecordCircuitBreakerFailure();
 
 		// The delay itself is not computed here. The scheduler cannot apply one — it returns to its
-		// host, which owns the loop — so computing a value here only ever produced a log line. The
-		// host reads ConsecutiveFailures and paces itself through SchedulerBackoff.
+		// host, which owns the loop. The host reads ConsecutiveFailures and paces itself through SchedulerBackoff.
 	}
 
 	private void RecordCircuitBreakerFailure()

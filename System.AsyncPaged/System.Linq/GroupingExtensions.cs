@@ -38,7 +38,7 @@ public static partial class GroupingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>GroupBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>;
 	/// a <see langword="null"/> key forms its own group.</para>
 	/// </remarks>
@@ -59,7 +59,7 @@ public static partial class GroupingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence, key selector, or element selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>GroupBy(source, keySelector, elementSelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>;
 	/// a <see langword="null"/> key forms its own group.</para>
 	/// </remarks>
@@ -82,7 +82,7 @@ public static partial class GroupingExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence, key selector, or result selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>GroupBy(source, keySelector, resultSelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>;
 	/// a <see langword="null"/> key forms its own group.</para>
 	/// </remarks>

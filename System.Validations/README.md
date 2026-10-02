@@ -15,7 +15,7 @@
 
 **Xpandables.Validations** extends `System.ComponentModel.DataAnnotations` with a validator hierarchy (`IValidator<T>`, `Validator<T>`, `ICompositeValidator<T>`), validators generated at compile time for your DataAnnotations rules, one lookup (`IValidatorProvider`), and a Specification pattern (`ISpecification<T>`, `Specification<T>`).
 
-It is Native AOT compatible: nothing in it uses reflection. Xpandables.Generators comes with the package and generates, in your project, the attribute validators and `AddX{Assembly}Validators()`.
+It is Native AOT compatible: the validation path uses no reflection. Xpandables.Generators comes with the package and generates, in your project, the attribute validators and `AddX{Assembly}Validators()`.
 
 ---
 
@@ -26,6 +26,9 @@ dotnet add package Xpandables.Validations
 ```
 
 ```csharp
+using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.DependencyInjection;
+
 public sealed record CreateUser : IRequiresValidation
 {
     [Required, StringLength(50)] public string? Name { get; init; }
@@ -35,13 +38,24 @@ public sealed record CreateUser : IRequiresValidation
 builder.Services.AddXMyAppValidators(); // generated for the assembly "MyApp"
 
 // In a request scope:
-IValidator validator = provider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(CreateUser));
+IValidator validator = scope.ServiceProvider.GetRequiredService<IValidatorProvider>().GetRequiredValidator(typeof(CreateUser));
 IReadOnlyCollection<ValidationResult> errors = validator.Validate(new CreateUser { Name = "Ada" });
 ```
+
+`IRequiresValidation` is an empty marker interface: every validated type implements it, and every validator contract is
+constrained to it (`where T : class, IRequiresValidation`).
 
 ---
 
 ## ✔️ Validators
+
+| Type | Role |
+|------|------|
+| `IValidator` | Non-generic view: `Order`, `Validate(object)`, `ValidateAsync(object, CancellationToken)` |
+| `IValidator<T>` | `Validate(T)` and `ValidateAsync(T, CancellationToken)`; its `IValidator` members cast the instance to `T` |
+| `Validator<T>` | Base class: `Order` is `0` (virtual), `Validate` is abstract, `ValidateAsync` checks the token and calls `Validate` |
+| `ICompositeValidator<T>` | The validator that runs every validator registered for `T` |
+| `CompositeValidator<T>` | The default `ICompositeValidator<T>` |
 
 ```csharp
 public sealed class CreateUserValidator(IUserRepository users) : Validator<CreateUser>
@@ -51,12 +65,17 @@ public sealed class CreateUserValidator(IUserRepository users) : Validator<Creat
     public override IReadOnlyCollection<ValidationResult> Validate(CreateUser instance) =>
         users.Exists(instance.Email) ? [new ValidationResult("The e-mail is taken.", [nameof(CreateUser.Email)])] : [];
 
-    // ValidateAsync defaults to Validate; override it for asynchronous rules.
+    // ValidateAsync calls Validate by default; override it for asynchronous rules.
 }
 ```
 
-A validator takes its services in its constructor: it is built by the container, in the caller's scope (a scoped
-`DbContext` is fine).
+- A validator returns an empty collection when the instance is valid, and one `ValidationResult` per failure.
+- A validator takes its services in its constructor: it is built by the container (transient), in the caller's scope,
+  so a scoped `DbContext` is fine.
+- `ValidateAsync` receives a `CancellationToken`: validators that reach a database or a remote service should honour it;
+  purely in-memory ones may ignore it. The default implementation throws `OperationCanceledException` when the token is
+  already cancelled.
+- A validator used concurrently must be thread-safe; the container builds a new one for each resolution.
 
 ### Composite Validator
 
@@ -72,9 +91,18 @@ ICompositeValidator<CreateUser> validator = scope.ServiceProvider.GetRequiredSer
 var composite = new CompositeValidator<CreateUser>([new CreateUserValidator(users)], enableParallelValidation: true);
 ```
 
+- The validators are sorted by `Order` once, when the composite is built; results are concatenated in that order.
+- `Validate` runs them one after the other. `ValidateAsync` does the same and checks the token between validators, so
+  a cancelled sequence stops at the next validator.
+- With `enableParallelValidation: true`, `ValidateAsync` starts every validator at once and awaits them together
+  (`Task.WhenAll`); their execution order is not defined. `Validate` stays sequential.
+- A `null` instance throws `ArgumentNullException`; a `null` validator collection throws `ArgumentNullException` at
+  construction.
+
 A type that implements `IRequiresValidation` and has **no** validator is a configuration error:
-`CompositeValidator<T>` and `GetRequiredValidator` throw `InvalidOperationException` naming the registration to add,
-instead of letting the request through unvalidated.
+`CompositeValidator<T>` (when it validates) and `GetRequiredValidator` throw `InvalidOperationException` naming the registration to add
+(`services.AddXValidator<T, TValidator>()` or the generated `AddX{Assembly}Validators()`), so a request is never let
+through unvalidated.
 
 `MultipleValidationException`, which carries several `ValidationResult`s (the validation behavior of
 Xpandables.AspNetCore.Net throws it), lives in Xpandables.Net.
@@ -94,38 +122,63 @@ reflection:
 3. only when steps 1–2 found nothing: `IValidatableObject.Validate`.
 
 - The attributes are rebuilt at compile time (constructor and named arguments, your own `ValidationAttribute` types
-  included) and the display name comes from `[Display(Name = …)]`, else the property name. Nested objects are not
-  validated recursively (as `TryValidateObject`).
+  included). Attributes on an overridden property or on a base type apply as their `[AttributeUsage]` says
+  (`Inherited`, `AllowMultiple`), as with reflection.
+- The display name comes from `[Display(Name = …)]` (resource types included), else the property name; for the type's
+  attributes and `IValidatableObject`, from the type's `[Display]`, else the type name. `[DisplayName]` is not read
+  (as by `ValidationContext`).
+- The `ValidationContext` carries the caller's scoped `IServiceProvider`: a custom attribute or `IValidatableObject` can
+  call `validationContext.GetService(...)`.
+- Nested objects are not validated recursively (as `TryValidateObject`).
 - An attribute whose constructor is annotated `RequiresUnreferencedCode` — `[Compare(nameof(Password))]` and
   `[Range(typeof(decimal), "0", "9")]` are the common ones — keeps its trim warning (IL2026) in your trimmed or Native
   AOT build: the generated code calls the constructor as you wrote it, and a warning raised in generated code cannot be
   suppressed at the attribute (use `<NoWarn>` or `.editorconfig`). They still work: `[Compare]` reads the other
-  property, which the validator keeps. The same holds for an attribute marked `[Experimental]`; a constructor marked
-  `[Obsolete]` (warning form) is not reported again.
+  property, which the validator keeps. An attribute marked `[Experimental]` likewise raises its diagnostic id again in
+  the generated code (suppress it with `<NoWarn>`); a constructor marked `[Obsolete]` (warning form) is not reported
+  again.
 - The validator of `T` validates `T`'s rules: given an instance of a derived type through `Validate(T)`, it does not
-  validate the derived type's own rules (`TryValidateObject` read the runtime type). The lookup by type
-  (`TryGetValidator(instance.GetType())`, as the endpoint filter does) finds the derived type's validator.
-- Static properties and properties without a public getter are not validated (as by the BCL).
+  validate the derived type's own rules (`TryValidateObject` reads the runtime type). The lookup by runtime type
+  (`GetRequiredValidator(instance.GetType())`, as the endpoint filter does) finds the derived type's validator.
+- Static properties, indexers and properties without a public getter are not validated (as by the BCL). Abstract and
+  static classes get no validator.
 - The generated validator runs first (`Order` is `int.MinValue`): its errors come before those of your validators.
 - A record's positional parameter attribute targets the parameter, not the property, and is ignored (as by the BCL):
   write `[property: Required]`.
+- The generated validators are `internal sealed` classes in `System.ComponentModel.DataAnnotations.Generated`; they
+  call `GeneratedValidation`, a public helper that is not meant to be called directly.
 
-`AddX{Assembly}Validators()` (in `Microsoft.Extensions.DependencyInjection`) registers every validator class of the
-assembly and every generated attribute validator, with closed types; calling it twice registers nothing more. The
-application calls each library's method too: `services.AddXMyLibraryValidators()`.
+### Registration
+
+`AddX{Assembly}Validators()` (class `{Assembly}ValidatorRegistrations`, namespace
+`Microsoft.Extensions.DependencyInjection`) registers, through `AddXValidator<T, TValidator>()`:
+
+- every validator class of the assembly: a non-abstract, non-generic class implementing `IValidator<T>` for a closed
+  `T` (once per `IValidator<T>` it implements), with a public constructor; `ICompositeValidator<T>` implementations
+  are left out;
+- every generated attribute validator.
+
+The registrations are closed types; calling the method twice registers nothing more. `{Assembly}` is the assembly name
+as an identifier: dots dropped with each segment capitalized (`My.App` → `AddXMyAppValidators()`). The method is
+generated when the assembly has something to register, and always in an executable project. The application calls
+each library's method too: `services.AddXMyLibraryValidators()`.
+
+A validator or validated type marked `[Obsolete]` (warning form) or `[Experimental]` is registered, the generated file
+disabling the ids it raises; one marked `[Obsolete]` as an error cannot be referenced and is reported (`XVA001`).
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|
-| `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local), or a validator has no public constructor; it is not registered. |
+| `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local), is `[Obsolete]` as an error, validates a type the generated code cannot reference, or (a validator) has no public constructor; it is not registered. |
 | `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
-| `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, an argument that cannot be written as C#). |
+| `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, an argument that cannot be written as C#); the type gets no attribute validator. |
+| `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the registration class. |
 
 ---
 
 ## 🔍 Resolution
 
-`IValidatorProvider` (scoped) finds the validator of a type: every validator registered for it, composed when there are
-several, built in the caller's scope.
+`IValidatorProvider` (scoped) finds the validator of a type: every validator registered for it, built in the caller's
+scope.
 
 ```csharp
 IValidatorProvider validators = scope.ServiceProvider.GetRequiredService<IValidatorProvider>();
@@ -135,8 +188,16 @@ IValidator? generic = validators.TryGetValidator<CreateUser>();
 IValidator required = validators.GetRequiredValidator(typeof(CreateUser)); // throws when none is registered
 ```
 
-The lookup by type goes through the registered `IValidatorResolver`s (one `ValidatorResolver<T>` per validated type,
-registered by `AddXValidator`), indexed once.
+- No validator: `null` (`GetRequiredValidator` throws `InvalidOperationException`). One validator: that validator.
+  Several: a `CompositeValidator<T>` over them (sequential).
+- `TryGetValidator(Type)` throws `ArgumentException` for a type that does not implement `IRequiresValidation`.
+- The lookup goes through the registered `IValidatorResolver`s (one `ValidatorResolver<T>` per validated type,
+  registered by `AddXValidator`), indexed once by type; the last resolver registered for a type wins. The resolver
+  returns every `IValidator<T>` service of the type. A validator registered as a plain `IValidator<T>` service,
+  without `AddXValidator`, adds no resolver: when no other validator of `T` is registered with `AddXValidator`, the
+  provider does not find it (an injected `ICompositeValidator<T>`, once registered, does run it).
+- `IValidatorResolver` exposes `TargetType` and `Resolve(IServiceProvider)`; implement `IValidatorResolver<T>` to get
+  `TargetType` for free.
 
 ---
 
@@ -152,7 +213,7 @@ ISpecification<User> either = Specification.Any(named, adult);
 ISpecification<User> notAdult = Specification.Not(adult);
 ISpecification<User> combined = named & adult;   // operators on Specification<T>: &, |, !
 
-// The factory methods return ISpecification<T>: combine those with All, Any, Not (or And, Or, AndAlso, OrElse)
+// The factory methods return ISpecification<T>: combine those with All, Any, Not (or And, Or, OrElse; AndAlso through Specification.AndAlso)
 ISpecification<User> grown = Specification.GreaterThan<User, int>(u => u.Age, 17).And(Specification.IsNotNull<User, string>(u => u.Name));
 
 // Evaluate: the predicate is compiled once per specification
@@ -165,38 +226,73 @@ var predicate = (Func<User, bool>)adult;         // explicit
 IQueryable<User> query = dbContext.Users.Where(adult);
 ```
 
-Two specifications are equal when they hold the same expression. A specification built from a `Func<T, bool>` keeps it
-as its predicate. Combining with a `null` operand throws `ArgumentNullException`.
+- `ISpecification<T>` exposes `Expression` and `IsSatisfiedBy(T)`; on `Specification<T>`, `IsSatisfiedBy(null)` throws
+  `ArgumentNullException`.
+- `Specification<T>` compiles its expression once, on first evaluation, and caches the delegate (thread-safe: a race
+  compiles twice at worst, one result is kept). An `ISpecification<T>` of your own is compiled on each LINQ call.
+- `new Specification<T>()` is always satisfied.
+- A specification converted from a `Func<T, bool>` (implicit conversion) keeps the delegate as its predicate; its
+  expression only invokes the delegate, so use an expression for `IQueryable`.
+- Conversions: implicit from `Expression<Func<T, bool>>` and `Func<T, bool>`; explicit to `Expression<Func<T, bool>>`
+  and `Func<T, bool>`.
+- Two specifications are equal when they hold the same expression instance (the cached delegate takes no part).
+- Combining with a `null` operand throws `ArgumentNullException`; combining with an `ExpressionType` other than
+  `And`, `AndAlso`, `Or`, `OrElse` throws `InvalidOperationException`.
+- Combined expressions share one parameter, so a query provider can translate them.
 
-### Factory methods
+### Factory methods (`Specification`)
 
 | Method | Description |
 |--------|-------------|
 | `Equal<T, TValue>(selector, value)` / `NotEqual<T, TValue>(selector, value)` | Property equals / differs from the value |
-| `GreaterThan<T, TValue>(selector, value)` / `LessThan<T, TValue>(selector, value)` | Comparison with the value |
-| `IsNull<T, TValue>(selector)` / `IsNotNull<T, TValue>(selector)` | Property is / is not null |
-| `Contains<T>(selector, value)` / `StartsWith<T>(selector, value)` / `EndsWith<T>(selector, value)` | String tests |
-| `True<T>()` / `False<T>()` / `FromExpression<T>(expression)` | Constants and wrapping |
+| `GreaterThan<T, TValue>(selector, value)` / `LessThan<T, TValue>(selector, value)` | Comparison with the value (`TValue : IComparable<TValue>`) |
+| `IsNull<T, TValue>(selector)` / `IsNotNull<T, TValue>(selector)` | Property is / is not null (`TValue : class`) |
+| `Contains<T>(selector, value, comparisonType)` / `StartsWith<T>(…)` / `EndsWith<T>(…)` | String tests; `comparisonType` defaults to `StringComparison.Ordinal`; a `null` `value` throws `ArgumentNullException` |
+| `True<T>()` / `False<T>()` | Always / never satisfied |
+| `FromExpression<T>(expression)` / `ToExpression<T>(specification)` | Wrap an expression / read a specification's expression |
 
 ### Combinators
 
 | Method | Operator | Description |
 |--------|----------|-------------|
-| `Specification.All(specs)` / `And` / `AndAlso` | `&` | Every specification must be satisfied |
-| `Specification.Any(specs)` / `Or` / `OrElse` | `\|` | At least one specification must be satisfied |
-| `Specification.Not(spec)` | `!` | The specification must not be satisfied |
+| `Specification.And(a, b)` / `a.And(b)` | `&` | Both, evaluated without short-circuit (`ExpressionType.And`) |
+| `Specification.AndAlso(a, b)` / `a.AndAlso(b)` (`a` a `Specification<T>`) | | Both, with short-circuit (`ExpressionType.AndAlso`) |
+| `Specification.Or(a, b)` / `a.Or(b)` | `\|` | Either, evaluated without short-circuit (`ExpressionType.Or`) |
+| `Specification.OrElse(a, b)` / `a.OrElse(b)` | | Either, with short-circuit (`ExpressionType.OrElse`) |
+| `Specification.Not(a)` / `a.Not()` | `!` | Negation |
+| `Specification.All(specs)` / `specs.AllOf()` | | Every specification (`And`); none given: always satisfied |
+| `Specification.Any(specs)` / `specs.AnyOf()` | | At least one (`Or`); none given: never satisfied |
+
+On `Specification<T>`, `And(expression)` and `Or(expression)` combine with an expression using short-circuit
+(`AndAlso` / `OrElse`). `expression.ToSpecification()` wraps an expression.
+
+### LINQ extensions (`SpecificationExtensions`)
+
+| Method | Description |
+|--------|-------------|
+| `IQueryable<T>.Where(spec)` | Filters with the specification's expression, translated by the query provider |
+| `IEnumerable<T>.Where(spec)` | Filters with the compiled predicate |
+| `Any(spec)` / `All(spec)` / `Count(spec)` | As the LINQ operators, with the compiled predicate |
+| `First(spec)` / `FirstOrDefault(spec)` / `Single(spec)` / `SingleOrDefault(spec)` | As the LINQ operators (same exceptions) |
+
+`Where` is the only operator with an `IQueryable<T>` overload. `Any`, `All`, `Count`, `First`, `Single` and their
+`OrDefault` forms extend `IEnumerable<T>`: called on an `IQueryable<T>` with a specification, they enumerate the query
+and test every row in memory. Filter first (`query.Where(spec).Count()`) to keep the test in the database.
 
 ---
 
 ## 🔧 DI Registration
 
-| Method | Description |
-|--------|-------------|
-| `AddX{Assembly}Validators()` | (generated) Every validator of the assembly and its generated attribute validators |
-| `AddXValidator<T, TValidator>()` | One validator, with the resolver, the composite and the default provider (TryAdd: idempotent) |
-| `AddXCompositeValidator<T>()` | The `ICompositeValidator<T>` of a type (TryAdd) |
-| `AddXValidatorProvider()` | The default `IValidatorProvider` (scoped), unless one is registered |
-| `AddXValidatorProvider<T>()` / `AddXValidatorProvider(instance)` | Replaces the provider |
+| Method | Registers | Lifetime |
+|--------|-----------|----------|
+| `AddX{Assembly}Validators()` | (generated) Every validator of the assembly and its generated attribute validators | — |
+| `AddXValidator<T, TValidator>()` | `IValidator<T>` → `TValidator`, the `ValidatorResolver<T>`, the composite and the default provider; idempotent (`TryAddEnumerable` / `TryAdd`) | Validator transient, resolver singleton |
+| `AddXCompositeValidator<T>()` | `ICompositeValidator<T>` → `CompositeValidator<T>`, unless one is registered | Scoped |
+| `AddXValidatorProvider()` | The default `IValidatorProvider`, unless one is registered | Scoped |
+| `AddXValidatorProvider<TProvider>()` | `TProvider` as the `IValidatorProvider`, replacing any earlier one | Scoped |
+| `AddXValidatorProvider(instance)` | `instance` as the `IValidatorProvider`, replacing any earlier one | Singleton |
+
+Every method throws `ArgumentNullException` for a `null` argument and returns the `IServiceCollection` for chaining.
 
 ---
 

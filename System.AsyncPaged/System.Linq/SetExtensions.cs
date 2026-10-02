@@ -38,7 +38,7 @@ public static partial class SetExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>Union(first, second, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -60,7 +60,7 @@ public static partial class SetExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>Intersect(first, second, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -82,7 +82,7 @@ public static partial class SetExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the current sequence or the other sequence is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>Except(first, second, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -107,7 +107,7 @@ public static partial class SetExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>Distinct(source, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]
@@ -125,7 +125,7 @@ public static partial class SetExtensions
 	/// <exception cref="ArgumentNullException">Thrown when the source sequence or key selector is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>DistinctBy(source, keySelector, comparer: null)</c>, the overload that mirrors <see cref="AsyncEnumerable"/>.</para>
 	/// </remarks>
 	[EditorBrowsable(EditorBrowsableState.Never)]

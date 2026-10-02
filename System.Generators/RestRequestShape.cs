@@ -247,7 +247,8 @@ internal sealed class RestRequestShape
 				return null;
 			}
 
-			// A base compiled without the generator: its attribute applies as reflection found it (AttributeUsage.Inherited).
+			// A base compiled without the generator: its attribute applies when its usage is Inherited, as for
+			// GetCustomAttributes(inherit: true).
 			return own || IsInherited(declared[0].AttributeClass!) ? declared[0] : null;
 		}
 

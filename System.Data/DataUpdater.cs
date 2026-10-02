@@ -25,8 +25,8 @@ namespace System.Data;
 /// <remarks>DataUpdater is typically used in scenarios where you need to construct update operations for
 /// data in a type-safe manner, such as building update expressions for data access layers or ORMs. The methods
 /// allow you to define which properties to update and how their new values are determined, supporting both constant
-/// assignments and computed expressions. All methods require non-null arguments and will throw an ArgumentNullException
-/// if any required parameter is null.</remarks>
+/// assignments and computed expressions. A null property or value expression throws an ArgumentNullException; a constant
+/// value may be null.</remarks>
 public abstract class DataUpdater
 {
 	/// <summary>
@@ -42,8 +42,9 @@ public abstract class DataUpdater
 	/// Creates a new updater with a property set to a computed value.
 	/// <example>
 	/// <code>
-	/// var updater = Updater&lt;User&gt;.SetProperty(u =&gt; u.LastUpdated, u =&gt; DateTime.UtcNow)
-	///                              .SetProperty(u =&gt; u.Status, "Active");
+	/// DataUpdater&lt;User&gt; updater = DataUpdater
+	///     .SetProperty&lt;User, int&gt;(u =&gt; u.LoginCount, u =&gt; u.LoginCount + 1)
+	///     .SetProperty(u =&gt; u.Status, "Active");
 	/// </code>
 	/// </example>
 	/// </summary>
@@ -69,8 +70,9 @@ public abstract class DataUpdater
 	/// Creates a new updater with a property set to a constant value.
 	/// <example>
 	/// <code>
-	/// var updater = Updater&lt;User&gt;.SetProperty(u =&gt; u.Status, "Active")
-	///                              .SetProperty(u =&gt; u.IsEnabled, true);
+	/// DataUpdater&lt;User&gt; updater = DataUpdater
+	///     .SetProperty&lt;User, string&gt;(u =&gt; u.Status, "Active")
+	///     .SetProperty(u =&gt; u.IsEnabled, true);
 	/// </code>
 	/// </example>
 	/// </summary>
@@ -97,7 +99,7 @@ public abstract class DataUpdater
 /// Provides a fluent API for building update operations on data.
 /// <example>
 /// <code>
-/// var updater = EntityUpdater
+/// DataUpdater&lt;Product&gt; updater = DataUpdater
 ///     .For&lt;Product&gt;()
 ///     .SetProperty(e=&gt; e.Price, e =&gt; e.Price * 1.1m) // Increase price by 10%
 ///     .SetProperty(e=&gt; e.LastUpdated, DateTime.UtcNow); // Set last updated to now

@@ -7,13 +7,24 @@
 
 **Event-driven architecture framework with in-process pub/sub, domain event sourcing, outbox/inbox pattern, and aggregate persistence**
 
-[Features](#-key-features) • [Getting Started](#-getting-started) • [Event Bus](#-event-bus-pubsub) • [Event Sourcing](#-event-sourcing) • [Aggregates](#-aggregates) • [Outbox/Inbox](#-outboxinbox-pattern) • [Scheduler](#-background-scheduler) • [DI Registration](#-di-registration)
+[Getting Started](#-getting-started) • [Events](#-events) • [Event Bus](#-event-bus-pubsub) • [Event Sourcing](#-event-sourcing) • [Aggregates](#️-aggregates) • [Correlation](#-correlation-and-enrichment) • [Outbox/Inbox](#-outboxinbox-pattern) • [Scheduler](#-background-scheduler) • [Storage](#️-storage) • [DI Registration](#-di-registration) • [Native AOT](#-native-aot)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.Events** provides a complete event-driven architecture for .NET 10 applications. It implements in-process publish-subscribe messaging, domain event sourcing with full stream management (append, read, subscribe, snapshot, truncate), aggregate persistence with state machine support, reliable outbox/inbox patterns for integration events with idempotency and retry, a background scheduler with configurable concurrency and circuit breaker, and SQL DDL scripts for SQL Server, PostgreSQL, and SQLite.
+**Xpandables.Events** provides a complete event-driven architecture for .NET 10 applications:
+
+- in-process publish-subscribe messaging, with DI consumers and delegate subscribers;
+- domain event sourcing with full stream management (append with optimistic concurrency, read, read all, polling
+  subscriptions, soft/hard delete, truncate, snapshots);
+- aggregates with event handlers, business versioning, snapshots (memento) and an optional state machine, persisted
+  atomically with their integration events;
+- a transactional outbox and an idempotent inbox for integration events, with leases, fenced claims, retries and parking;
+- a background scheduler that delivers the outbox in parallel, with a circuit breaker, backoff and a health check;
+- ADO.NET stores over Xpandables.Data, and SQL DDL scripts for SQL Server, PostgreSQL and SQLite.
+
+Everything is Native AOT compatible: consumers, event names and data records are generated at compile time.
 
 ---
 
@@ -23,8 +34,101 @@
 dotnet add package Xpandables.Events
 ```
 
-Xpandables.Events brings Xpandables.Generators: the consumer registrations, the event-name registry and the data
-records of the stores are generated at compile time (see [Native AOT](#-native-aot)).
+Xpandables.Events depends on Xpandables.Net and Xpandables.Data, and brings Xpandables.Generators: the consumer
+registrations, the event-name registry and the data records of the stores are generated at compile time (see
+[Native AOT](#-native-aot)).
+
+A complete registration, for an application assembly named `MyApp` on PostgreSQL:
+
+```csharp
+using System.Data.Common;
+using System.Events.Generated;      // AddXMyAppEventConsumers (generated)
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+// Database (Xpandables.Data): the stores write through its IDataUnitOfWork. UsePostgreSql takes its connections
+// from the provider registered in DbProviderFactories.
+DbProviderFactories.RegisterFactory("Npgsql", NpgsqlFactory.Instance);
+builder.Services.AddXData(data => data.UsePostgreSql(connectionString));
+
+// Serialization (Xpandables.Net): every event and memento type must be in the JSON context.
+builder.Services.AddSingleton<IJsonSerializerContext>(new DefaultJsonSerializerContext(
+    new JsonSerializerOptions { TypeInfoResolver = OrdersJsonContext.Default }));
+
+// Event names (generated): the stores read events back by their persisted name.
+builder.Services.AddXCacheTypesGenerated();
+
+builder.Services
+    .AddXEventContextAccessor()          // correlation/causation context
+    .AddXDomainEventEnricher()           // used by the aggregate store
+    .AddXIntegrationEventEnricher()      // used by the outbox store
+    .AddXEventPublisher()                // in-process publisher, subscriber and consumer registry (singleton)
+    .AddXMyAppEventConsumers()           // every IEventConsumer<T> of the assembly (generated)
+    .AddXEventConverterProvider()
+    .AddXEventConverters()               // domain, snapshot, outbox and inbox converters
+    .AddXAllEventStores()                // IEventStore, IOutboxStore, IInboxStore
+    .AddXPendingIntegrationEvents()
+    .AddXAggregateStore<OrderAggregate>()
+    .AddXScheduler()                     // the outbox scheduler
+    .AddXHostedScheduler()               // runs it as a background service
+    .AddXSchedulerHealthCheck();
+
+[JsonSerializable(typeof(OrderCreatedEvent))]
+[JsonSerializable(typeof(ItemAddedEvent))]
+[JsonSerializable(typeof(OrderSubmittedIntegrationEvent))]
+[JsonSerializable(typeof(OrderMemento))]
+internal sealed partial class OrdersJsonContext : JsonSerializerContext;
+```
+
+Create the tables with the [built-in scripts](#supported-databases-built-in-sql-scripts) before the first use.
+
+---
+
+## 🧾 Events
+
+Every event implements `IEvent`: `EventId` (a version 7 GUID by default), `OccurredOn` (UTC now by default),
+`CausationId` and `CorrelationId` (strings, for instance a W3C `traceparent`), `GetEventName()`, and
+`TryGetCausationGuidId`/`TryGetCorrelationGuidId` to parse those ids as GUIDs.
+
+| Base type | Namespace | Use |
+|---|---|---|
+| `EventBase` | `System.Events` | Any in-process event |
+| `DomainEvent` | `System.Events.DomainEvents` | An event of an event-sourced stream: `StreamId` (required), `StreamName`, `StreamVersion`, `Metadata` |
+| `IntegrationEvent` | `System.Events.IntegrationEvents` | An event crossing service boundaries (outbox, inbox, bus) |
+| `IntegrationEvent<TDomainEvent>` | `System.Events.IntegrationEvents` | An integration event carrying the domain event it was raised for (`DomainEvent`) |
+| `SnapshotEvent` | `System.Events.DomainEvents` | A snapshot of an aggregate (written by the aggregate store) |
+
+`DomainEvent` and `IntegrationEvent` are immutable records changed through `With…` methods that return a copy:
+`WithStreamId`, `WithStreamVersion`, `WithStreamName`, `WithCausation`, `WithCorrelation` and `WithMetadata` on
+`IDomainEvent`; `WithCausation` and `WithCorrelation` on `IIntegrationEvent`. Domain event `Metadata` holds JSON
+primitives only (`string`, `int`, `long`, `float`, `double`, `decimal`, `bool`, `null`); any other value throws
+`JsonException` when it is written, and numbers are read back as `long` (integers) or `double`.
+
+### Event names
+
+An event is persisted under `GetEventName()`: its `[EventName]` value, else its simple type name. The name is a wire
+contract: renaming or moving the class must not change it, so declare it on every persisted event.
+
+```csharp
+[EventName("Ordering.OrderCreated.v1")]
+public sealed record OrderCreatedEvent : DomainEvent
+{
+    public required string OrderNumber { get; init; }
+    public decimal Amount { get; init; }
+}
+```
+
+An empty or whitespace name throws `ArgumentException`. `EventNameResolver.GetName(Type)` returns the name (cached per
+type), and `EventNameResolver.HasDeclaredName(Type)` tells whether a type declares one, for a startup check. Two event
+types of an assembly sharing a name fail the build (`XCT001`).
+
+### Event status
+
+`EventStatus` holds the states the stores persist, by name: `ACTIVE` and `DELETED` (stream events), `PENDING`,
+`PROCESSING`, `ONERROR` and `PROCESSED` (outbox and inbox rows), `SUSPENDED` (inbox), and the receive results
+`ACCEPTED` and `DUPLICATE`.
 
 ---
 
@@ -33,51 +137,111 @@ records of the stores are generated at compile time (see [Native AOT](#-native-a
 ```csharp
 using System.Events;
 
-// Define an event
 public sealed record OrderSubmittedEvent : EventBase
 {
     public required Guid OrderId { get; init; }
     public required decimal Amount { get; init; }
 }
 
-// Publish
+// Publish (IEventPublisher is registered by AddXEventPublisher(); here built by hand)
 IEventPublisher publisher = new EventPublisherSubscriber(registry);
-await publisher.PublishAsync(new OrderSubmittedEvent
-{
-    OrderId = Guid.NewGuid(),
-    Amount = 99.95m
-});
+await publisher.PublishAsync(new OrderSubmittedEvent { OrderId = Guid.NewGuid(), Amount = 99.95m });
 
-// Subscribe
+// Several events, one after another
+await publisher.PublishAsync([firstEvent, secondEvent], ct);
+
+// Subscribe a delegate (sync or async) or a consumer instance
 IEventSubscriber subscriber = (IEventSubscriber)publisher;
-subscriber.Subscribe<OrderSubmittedEvent>(evt =>
-{
-    Console.WriteLine($"Order {evt.OrderId} submitted for {evt.Amount}");
-});
+subscriber.Subscribe<OrderSubmittedEvent>(evt => Console.WriteLine($"Order {evt.OrderId} submitted"));
+subscriber.Subscribe<OrderSubmittedEvent>(async (evt, token) => await audit.WriteAsync(evt, token));
 
-// Composite publisher (multiple backends)
-var composite = new CompositeEventPublisher([publisher, busPublisher]);
-await composite.PublishAsync(evt);
+Action<OrderSubmittedEvent> handler = evt => metrics.Count(evt);
+subscriber.Subscribe(handler);
+subscriber.Unsubscribe(handler);   // false when it was not subscribed
+
+using IDisposable subscription = subscriber.SubscribeDisposable<OrderSubmittedEvent>(evt => { });   // disposing unsubscribes
 ```
 
-### Event Consumers
+`EventPublisherSubscriber` is both the publisher and the subscriber; `AddXEventPublisher()` registers one instance
+(singleton by default) as `EventPublisherSubscriber`, `IEventSubscriber` and, when no `IEventPublisher` is registered
+yet, `IEventPublisher`. A publish reaches:
+
+- the **delegate subscribers** of the event's runtime type, of its base types and of its interfaces; they run
+  concurrently, and the same handler subscribed twice is kept once;
+- the **DI consumers** (`IEventConsumer<T>`) of the event's own type first, then of its base types (most derived
+  first), then of its interfaces, one after another.
+
+The delegate subscribers and the chain of DI consumers run concurrently. A delegate that throws does not stop the
+other delegates nor the DI consumers; a DI consumer that throws stops the DI consumers after it. The publish then
+throws the failure (the handler's own exception, not wrapped). Publishing an event nobody handles does nothing.
+Subscriptions are thread-safe; publishing reads a snapshot of them cached per event type.
+The `PublishAsync(IEnumerable<IEvent>)` extension publishes in order, stops at the first failure and wraps a failure
+other than `InvalidOperationException` (a cancellation included) in an `InvalidOperationException`.
+
+### Event consumers
 
 ```csharp
-public sealed class OrderSubmittedHandler : IEventConsumer<OrderSubmittedEvent>
+public sealed class OrderSubmittedHandler(IEmailService emailService) : IEventConsumer<OrderSubmittedEvent>
 {
-    public async Task ConsumeAsync(OrderSubmittedEvent @event, CancellationToken ct)
-    {
-        await emailService.SendOrderConfirmationAsync(@event.OrderId, ct);
-    }
+    public async Task ConsumeAsync(OrderSubmittedEvent @event, CancellationToken cancellationToken) =>
+        await emailService.SendOrderConfirmationAsync(@event.OrderId, cancellationToken);
 }
 
-// Register every consumer of the assembly (generated for the assembly "MyApp", in System.Events.Generated:
-// using System.Events.Generated;)
+// Register every consumer of the assembly (generated for the assembly "MyApp", in System.Events.Generated)
 services.AddXMyAppEventConsumers();
 
 // ... or one consumer by hand
 services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: null);
+services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(
+    sp => new OrderSubmittedHandler(sp.GetRequiredService<IEmailService>()));
 ```
+
+Consumers are transient. A consumer type is registered once per event, so that it runs once: a registration without a
+factory adds nothing when the consumer is already registered, and one with a factory replaces the consumer's other
+registration (generated or not, in any order). A factory typed as an abstract class or an interface is always added.
+
+Consumers are resolved from the ambient request scope when there is one. Without it (a background service, a broker
+callback), the consumers of one publish get a new scope, shared by the consumers of the event's type, base types and
+interfaces, and disposed after the publish.
+
+### Registry modes
+
+`AddXEventPublisher(EventRegistryMode registryMode = Default, ServiceLifetime lifetime = Singleton)` chooses where DI
+consumers come from:
+
+| Mode | Registry | Consumers |
+|---|---|---|
+| `Default`, `Static` | `StaticEventConsumerRegistry` | The registered `IEventConsumerWrapper`s, fixed at startup |
+| `Dynamic` | `DynamicEventConsumerRegistry` | Consumer instances registered at run time |
+| `Composite` | `CompositeEventConsumerRegistry` | Both; for one event type the dynamic registration wins |
+
+```csharp
+services.AddXEventPublisher(EventRegistryMode.Composite);
+
+var dynamicRegistry = app.Services.GetRequiredService<DynamicEventConsumerRegistry>();
+dynamicRegistry.Register<PluginEvent>([new PluginEventHandler()]);   // replaces earlier ones for PluginEvent
+dynamicRegistry.Unregister<PluginEvent>();                             // false when none was registered
+```
+
+### External bus and composite publisher
+
+```csharp
+public sealed class RabbitBus : IEventBus
+{
+    public Task PublishAsync(IIntegrationEvent @event, CancellationToken cancellationToken = default) => ...;
+}
+
+services.AddXEventPublisher();             // in-process consumers (EventPublisherSubscriber)
+services.AddXEventBus<RabbitBus>();        // IEventBus, and EventBusPublisher
+services.AddXCompositeEventPublisher();    // IEventPublisher publishes to both
+```
+
+`EventBusPublisher` sends integration events to the `IEventBus` and throws `InvalidOperationException` for any other
+event. `AddXEventBus<T>()` registers it as `IEventPublisher` only when no publisher is registered yet.
+`AddXCompositeEventPublisher()` replaces `IEventPublisher` with a `CompositeEventPublisher` over the in-process
+publisher and, when an `IEventBus` is registered, the bus publisher: they publish concurrently, and domain events never
+reach the bus. Register `AddXEventPublisher()` as well, in any order: it provides the consumer registry the in-process
+publisher needs. A `CompositeEventPublisher` built by hand ignores nested composites.
 
 ---
 
@@ -86,10 +250,10 @@ services.AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: 
 ```csharp
 using System.Events.DomainEvents;
 
-// The store is registered by AddXEventStore() over Xpandables.Data (see DI Registration).
+// The store is registered by AddXEventStore() (or AddXAllEventStores()) over Xpandables.Data.
 IEventStore store = scope.ServiceProvider.GetRequiredService<IEventStore>();
 
-// Append events to a stream: ExpectedVersion is the stream's current version (-1 for a new stream);
+// Append: ExpectedVersion is the stream's current version (-1 for a new stream);
 // null appends after whatever the stream holds, without a check.
 AppendResult result = await store.AppendToStreamAsync(new AppendRequest
 {
@@ -97,32 +261,51 @@ AppendResult result = await store.AppendToStreamAsync(new AppendRequest
     Events = [new OrderCreatedEvent { StreamId = streamId, OrderNumber = "ORD-1" }],
     ExpectedVersion = -1,
 }, ct);
-// result.FirstAssignedStreamVersion == 0, result.LastAssignedStreamVersion == 0
+// result.FirstAssignedStreamVersion == 0, result.LastAssignedStreamVersion == 0, result.EventIds
 
-// Read a stream: FromVersion is inclusive (0 reads from the first event)
+// Read a stream: FromVersion is inclusive (0 reads from the first event); MaxCount 0 or less, or int.MaxValue, reads all
 await foreach (EnvelopeResult envelope in store.ReadStreamAsync(
     new ReadStreamRequest { StreamId = streamId, FromVersion = 0, MaxCount = 100 }, ct))
 {
     ProcessEvent(envelope.Event);
 }
 
-// Subscribe (polling): the callback receives each new event from FromVersion on
+// Read every stream in global order: FromPosition is inclusive; MaxCount 0 means no limit
+await foreach (EnvelopeResult envelope in store.ReadAllStreamsAsync(
+    new ReadAllStreamsRequest { FromPosition = 0, MaxCount = 0 }, ct)) { }
+
+long version = await store.GetStreamVersionAsync(streamId, ct);   // -1 when the stream does not exist
+bool exists = await store.StreamExistsAsync(streamId, ct);
+
+// Subscribe (polling): the callback receives each event from FromVersion on, then each new one
 await using IAsyncDisposable subscription = store.SubscribeToStream(new SubscribeToStreamRequest
 {
     StreamId = streamId,
     FromVersion = 0,
+    PollingInterval = TimeSpan.FromSeconds(1),   // the default
     OnEvent = @event => { ProcessEvent(@event); return ValueTask.CompletedTask; },
 }, ct);
 
 // Delete: a soft delete hides the stream and keeps its id taken (a tombstone: appending to it throws
 // EventStreamDeletedException); a hard delete removes its events and its snapshots, and frees the id.
 await store.DeleteStreamAsync(new DeleteStreamRequest { StreamId = streamId, HardDelete = false }, ct);
+
+// Truncate: removes the events before a version, for good (typically once a snapshot covers them)
+await store.TruncateStreamAsync(new TruncateStreamRequest { StreamId = streamId, TruncateBeforeVersion = 100 }, ct);
 ```
 
-An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`, `ExpectedVersion`,
-`ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the database's unique
-`(StreamId, StreamVersion)` index refuses the loser, under any isolation level: under a snapshot (SQL Server SNAPSHOT,
-REPEATABLE READ, SERIALIZABLE) the winner cannot be read, so `ActualVersion` is `null`. Reload and retry:
+An `EnvelopeResult` carries the event and its `EventId`, `EventName`, `GlobalPosition` (the row's sequence),
+`OccurredOn`, `StreamId`, `StreamName`, `StreamVersion`, `CausationId` and `CorrelationId`.
+
+**Appending.** Only domain events can be appended (`ArgumentException` otherwise). The store stamps each event with the
+stream id and the next version. An empty batch appends nothing and checks nothing. A soft-deleted stream throws
+`EventStreamDeletedException` (`StreamId`).
+
+**Concurrency.** An append based on a stale version throws `EventStreamConcurrencyException` (`StreamId`,
+`ExpectedVersion`, `ActualVersion`; it derives from `InvalidOperationException`) — also when two writers race and the
+database's unique `(StreamId, StreamVersion)` index refuses the loser, under any isolation level. Under a snapshot (SQL
+Server SNAPSHOT, PostgreSQL REPEATABLE READ or SERIALIZABLE), or when the database rolled the transaction back, the
+winner cannot be read, so `ActualVersion` is `null`. Reload and retry:
 
 ```csharp
 try
@@ -135,53 +318,47 @@ catch (EventStreamConcurrencyException)
 }
 ```
 
-Subscriptions poll. Each poll runs in its own DI scope and unit of work (when the store was resolved from DI), so a
-subscription outlives the scope that created it. A failing poll or callback is logged (Warning) and retried after a
-backoff capped at 30 s; the position only advances past a delivered event, so a failing callback sees the same event
-again; only disposal ends a subscription. `SubscribeToAllStreams` delivers an event only `CommitLag` (default 5 s) after
-it was stored: global positions are assigned at insert time, so without the lag a transaction that commits after a later
-one's would be skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off.
+**Reads.** Soft-deleted events and snapshots are invisible to every read, version query and subscription: a
+soft-deleted stream reports version `-1` and `StreamExistsAsync` false. `ReadStreamRequest.MaxCount` and
+`ReadAllStreamsRequest.MaxCount` read everything when 0 or less. Truncating a soft-deleted or missing stream does
+nothing.
+
+**Subscriptions.** Subscriptions poll, 100 events at a time; a `PollingInterval` of zero or less polls every millisecond. Each poll runs in its own DI scope and unit of work (when
+the store was resolved from DI), so a subscription outlives the scope that created it. A failing poll or callback is
+logged (Warning) and retried after a backoff (the polling interval doubled per failure, capped at 30 s); the position
+only advances past a delivered event, so a failing callback sees the same event again. Only disposal, or the
+cancellation token given to `SubscribeToStream`, ends a subscription.
+
+`SubscribeToAllStreams(new SubscribeToAllStreamsRequest { FromPosition, OnEvent, PollingInterval, CommitLag })`
+delivers events of every stream in global order, each only `CommitLag` (default 5 s) after it was stored: global
+positions are assigned at insert time, so without the lag a transaction that commits after a later one's would be
+skipped. A transaction slower than the lag can still be skipped; `CommitLag = TimeSpan.Zero` turns it off.
 
 ### Snapshots
 
-An aggregate implementing `IOriginator` is snapshotted by `AggregateStore` every time an append crosses a multiple of
-`SnapshotOptions.SnapshotFrequency` events (default 50; `0` or less disables snapshots). The snapshot stores the
-memento **by its own type**, under its `[CacheType]` name (else its type name), with the stream version and the business
-version it was taken at;
-reading restores the memento, then the store sets the aggregate's identity and version and replays the events after it.
-The memento type must therefore be registered with the type resolver (mark it `[CacheType]`: the generated
-`AddXCacheTypesGenerated()` registers it) and be known to the JSON serializer context.
+An aggregate implementing `IOriginator` (`System.States`) is snapshotted by `AggregateStore` every time an append
+crosses a multiple of `SnapshotOptions.SnapshotFrequency` events (default 50); `SnapshotOptions.IsSnapshotEnabled =
+false`, or a frequency of `0` or less, disables snapshots. The snapshot is written in the append's transaction.
+
+```csharp
+services.Configure<SnapshotOptions>(options => options.SnapshotFrequency = 100);
+```
+
+The snapshot stores the memento **by its own type**, under its `[CacheType]` name (else its type name), with the stream
+version and the business version it was taken at. Reading restores the memento, then the store sets the aggregate's
+identity and versions (on an `Aggregate`; an `IAggregate` of your own sets them in `Restore`) and replays the events
+after it. A snapshot whose stream version (`-1`) or business version (`0`)
+is unknown is ignored and the stream is replayed in full. The memento type must therefore be registered with the type
+resolver (mark it `[CacheType]`: the generated `AddXCacheTypesGenerated()` registers it) and be known to the JSON
+serializer context; an unregistered memento throws `InvalidOperationException` when the snapshot is read.
 
 ```csharp
 [CacheType("Orders.OrderMemento")]
 public sealed record OrderMemento(string? OrderNumber, decimal TotalAmount) : IMemento;
-
-[JsonSerializable(typeof(OrderMemento))]
-internal sealed partial class OrdersJsonContext : JsonSerializerContext;
 ```
 
-### Supported databases (built-in SQL scripts)
-
-| Database | Script Provider | Tables |
-|----------|----------------|--------|
-| SQL Server | `SqlServerEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-| PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-| SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
-
-The scripts index the snapshot table on `(OwnerId, Sequence DESC)` (loading an aggregate seeks its newest snapshot). On
-SQL Server the GUID primary keys are non-clustered and every table is clustered on its `Sequence` identity, so inserts
-append instead of splitting pages. The scripts create only missing objects: MIGRATION has the statements for an existing
-database.
-
-On SQLite, which has no schemas, the dialect writes bare table names (`"EventDomain"`), so the SQLite script's tables live
-in the main database. `new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes
-`"Event"."EventDomain"` instead, for tables kept in a database attached as `Event`.
-
-Scripts can be exported to disk:
-
-```csharp
-EventTableScriptExporter.ExportScripts(@"C:\scripts", SqlDialect.PostgreSql);
-```
+`IEventStore.AppendSnapshotAsync` and `GetLatestSnapshotAsync` (the newest visible snapshot of a stream, or `null`) are
+available for custom stores.
 
 ---
 
@@ -190,12 +367,7 @@ EventTableScriptExporter.ExportScripts(@"C:\scripts", SqlDialect.PostgreSql);
 ```csharp
 using System.Events.Domain;
 using System.Events.DomainEvents;
-
-public sealed record OrderCreatedEvent : DomainEvent
-{
-    public required string OrderNumber { get; init; }
-    public decimal Amount { get; init; }
-}
+using System.States;
 
 public sealed record ItemAddedEvent : DomainEvent
 {
@@ -223,7 +395,7 @@ public sealed class OrderAggregate : Aggregate, IAggregateFactory<OrderAggregate
         return aggregate;
     }
 
-    public void AddItem(decimal price) => AppendEvent(new ItemAddedEvent { Price = price });
+    public void AddItem(decimal price) => AppendEvent(new ItemAddedEvent { StreamId = StreamId, Price = price });
 
     public IMemento Save() => new OrderMemento(OrderNumber, TotalAmount);
 
@@ -234,21 +406,62 @@ public sealed class OrderAggregate : Aggregate, IAggregateFactory<OrderAggregate
     }
 }
 
-// Save aggregate (atomically persists events, enqueues integration events, publishes domain events)
+// Save the aggregate: persists its events (and a snapshot when due), publishes them to the domain consumers and
+// enqueues the integration events, in one transaction.
 IAggregateStore<OrderAggregate> store = scope.ServiceProvider.GetRequiredService<IAggregateStore<OrderAggregate>>();
 var order = OrderAggregate.Open(Guid.CreateVersion7(), "ORD-001", 100m);
 order.AddItem(25m);
-await store.AppendAsync(order, integrationEvents: [new OrderSubmittedIntegrationEvent(order)]);
+await store.AppendAsync(order, integrationEvents: [new OrderSubmittedIntegrationEvent(order.StreamId, order.TotalAmount)]);
 
-// Read aggregate
-order = await store.ReadAsync(Guid.Parse("..."), ct);
+// Read the aggregate
+order = await store.ReadAsync(order.StreamId, ct);
 ```
 
-A failed append (a concurrency conflict, a consumer that throws, a cancellation) rolls back and leaves the aggregate's
-events uncommitted and the pending integration events queued: retrying `AppendAsync` resends everything. An event
-appended from inside a handler gets the next version, after the event being handled.
+### Aggregate rules
 
-### Aggregate State Machine
+- Handlers are registered with `On<TEvent>(Action<TEvent>)`, by the event's exact type; a second `On` for the same
+  type is ignored. Applying an event without a handler throws `UnauthorizedAccessException`.
+- The first event must carry a non-empty `StreamId` (`InvalidOperationException` otherwise); later events may leave it
+  empty, the aggregate's id is then used. An event of another stream throws `ArgumentException`. An event without a
+  `StreamName` gets the aggregate's (`StreamName`, the type name by default, virtual).
+- `AppendEvent` (or `AppendVersioningEvent`, or `AppendVersioningEvent<TEvent>(Func<long, TEvent>)` which receives the
+  next version) stamps the next version and runs the handler. An event appended from inside a handler gets the next
+  version, after the event being handled; while the history is replayed, such an append is ignored (the history
+  already holds it). A handler that throws takes back its event and every event it raised. An event whose `EventId`
+  is already uncommitted is ignored.
+- `StreamVersion` is the version of the last event, uncommitted included (`-1` for a new aggregate);
+  `ExpectedStreamVersion` is the persisted one, which the store appends against. `IsEmpty` is true until the aggregate
+  has an id.
+- `BusinessVersion` starts at 1 and grows by one for each event `IsSignificantBusinessEvent` returns true for (false by
+  default); override `UpdateBusinessVersionFromEvent` for another rule. It runs for appended and replayed events alike.
+- `GetUncommittedEvents()`, `DequeueUncommittedEvents()`, `MarkEventsAsCommitted()`, `LoadFromHistory(...)` and
+  `Replay(history)` (which sorts a history given out of order) are the `IEventSourcing` members the store uses.
+
+### Aggregate store
+
+`AddXAggregateStore<TAggregate>()` registers `IAggregateStore<TAggregate>` (scoped); `AddXAggregateStore()` registers
+the open generic `AggregateStore<>` for every aggregate, and `AddXAggregateStore(Type)` a custom open generic store. Each
+also registers the events unit of work and the scheduler trigger. `AggregateStore<TAggregate>` needs `IEventStore`,
+`IOutboxStore`, `IEventPublisher`, `IDomainEventEnricher` and `IPendingIntegrationEvents`.
+
+- `ReadAsync(streamId)` restores the newest snapshot when snapshots apply, else replays the whole stream. An empty id
+  throws `ArgumentOutOfRangeException`; a stream with no events throws `ValidationException`.
+- `AppendAsync(aggregate)` and `AppendAsync(aggregate, integrationEvents)` run in one transaction of the events unit of
+  work: the uncommitted events (enriched by `IDomainEventEnricher`) are appended against `ExpectedStreamVersion`, a
+  snapshot is written when due, the events are published through `IEventPublisher` (the consumers run in the store's
+  scope, so what they add to `IPendingIntegrationEvents` joins this transaction), then the given integration events,
+  those queued in `IPendingIntegrationEvents` before the append and those the consumers added are enqueued in the
+  outbox. An append with nothing to write returns `AppendResult.Empty`.
+- After the commit the aggregate's events are marked committed, and the scheduler is signalled once the outbox rows are
+  visible (after the caller's transaction when the append joined one; never when it rolls back). A failing signal is
+  logged; the next poll delivers the events anyway.
+- A failed append (a concurrency conflict, a consumer that throws, a cancellation) rolls back and leaves the
+  aggregate's events uncommitted and the pending integration events queued: retrying `AppendAsync` resends everything.
+  A failing rollback is logged and the append's own failure is rethrown.
+
+### Aggregate state machine
+
+`AggregateStateContext<TState>` is an aggregate whose state is a `State<TContext>` (`System.States`):
 
 ```csharp
 public abstract class OrderState : State<OrderStateContext>;
@@ -258,60 +471,134 @@ public sealed class SubmittedState : OrderState;
 public sealed class OrderStateContext() : AggregateStateContext<OrderState>(new DraftState())
 {
     public void Submit() => TransitionToState(new SubmittedState());
+
+    protected override bool CanTransitionTo(OrderState newState) => CurrentState is DraftState;
 }
 ```
+
+The initial state enters its context without a transition. `TransitionToState` throws `InvalidOperationException` when
+`CanTransitionTo` refuses, or when another thread changed the state meanwhile; `OnStateTransitioning` and the
+`StateTransitioning` event run before the change (one of them throwing vetoes it), `OnStateTransitioned` and
+`StateTransitioned` after it (raise the domain events of the change there). `CurrentState` is thread-safe; the hooks run
+outside the lock.
+
+---
+
+## 🔗 Correlation and Enrichment
+
+`AddXEventContextAccessor()` registers `ICorrelationContextAccessor` (an `AsyncLocal` accessor). Open a scope to
+correlate everything written in a logical call path:
+
+```csharp
+var accessor = app.Services.GetRequiredService<ICorrelationContextAccessor>();
+using IDisposable _ = accessor.BeginScope(new CorrelationContext
+{
+    CorrelationId = Guid.CreateVersion7().ToString("N"),
+    CausationId = Guid.CreateVersion7().ToString("N"),
+});
+```
+
+- `DefaultDomainEventEnricher` (`AddXDomainEventEnricher()`) sets a domain event's missing `CorrelationId` and
+  `CausationId` from the context; the aggregate store enriches every event it appends.
+- `IntegrationEventEnricher` (`AddXIntegrationEventEnricher()`) keeps the ids already on an integration event, then
+  takes those of the domain event an `IntegrationEvent<TDomainEvent>` carries, then those of the context; the outbox
+  store enriches every event it enqueues.
+- `AddXDomainEventEnricher<T>()` and `AddXIntegrationEventEnricher<T>()` register your own (scoped; the first
+  registration wins).
 
 ---
 
 ## 📨 Outbox/Inbox Pattern
 
+### Outbox
+
 ```csharp
-// Outbox — reliable delivery of integration events (IOutboxStore is registered by AddXOutboxStore()).
+public sealed record OrderSubmittedIntegrationEvent(Guid OrderId, decimal Total) : IntegrationEvent;
+
+// IOutboxStore is registered by AddXOutboxStore() (or AddXAllEventStores()).
 IOutboxStore outbox = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
-await outbox.EnqueueAsync([new OrderSubmittedIntegrationEvent(order)], ct);
+await outbox.EnqueueAsync([new OrderSubmittedIntegrationEvent(orderId, 125m)], ct);
 
 // A worker claims a batch for a lease; the claim counts as an attempt. Completing (or failing) with the claim id only
-// touches rows still held by this claim: a worker whose lease expired cannot overwrite the new owner's row.
+// touches rows still held by this claim: a worker whose lease expired cannot overwrite the row another worker now holds.
 OutboxClaim claim = await outbox.ClaimAsync(maxEvents: 10, lease: TimeSpan.FromMinutes(5), maxAttempts: 5, ct);
-await outbox.CompleteAsync(claim.Events.Select(e => new CompletedOutboxEvent(e.EventId) { ClaimId = claim.ClaimId }), ct);
+if (claim.Events.Count > 0)
+{
+    // ... publish them, then:
+    await outbox.CompleteAsync(claim.Events.Select(e => new CompletedOutboxEvent(e.EventId) { ClaimId = claim.ClaimId }), ct);
+}
 ```
 
-A claim takes pending events, failed events whose retry is due, and events whose previous claim's lease expired (the
-worker died or hung). It returns at most 1000 events. `FailAsync` schedules the retry after
-`SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to `EventRetryMaxDelay` (10 min); an event that
-failed `maxAttempts` times is no longer claimed (it is *parked*, see `CountParkedAsync`). `ReleaseAsync` returns claimed
-events that were never attempted, without counting the attempt.
+Integration events are usually enqueued by the aggregate store, in the append's transaction (enriched by
+`IIntegrationEventEnricher`), and delivered by the [scheduler](#-background-scheduler). `EnqueueAsync`,
+`CompleteAsync` and `FailAsync` throw `ArgumentOutOfRangeException` for an empty list.
+
+- `ClaimAsync` takes, in insertion order, pending events, failed events whose retry is due, and events whose last
+  claim's lease expired (the worker died or hung). It returns at most 1000 events, with their attempt counts
+  (`OutboxClaim.AttemptCounts`). An event that cannot be read back (an `InvalidOperationException` or
+  `ValidationException` from its converter) is failed at once, so it is retried and eventually parked.
+- `FailAsync` schedules the retry after `SchedulerOptions.EventRetryBaseDelay` (20 s), doubled per attempt up to
+  `EventRetryMaxDelay` (10 min), and returns the ids of the rows it updated. An event that failed `maxAttempts` times
+  is not claimed again: it is *parked* (`CountParkedAsync(maxAttempts)` counts them).
+- `ReleaseAsync(claimId, eventIds)` returns claimed events that were never attempted: they are pending again and the
+  attempt is not counted.
+
+### Inbox
 
 ```csharp
-// Inbox — idempotent event consumption (IInboxStore is registered by AddXInboxStore()).
+// IInboxStore is registered by AddXInboxStore() (or AddXAllEventStores()).
 IInboxStore inbox = scope.ServiceProvider.GetRequiredService<IInboxStore>();
+
 // Each consumer of an event has its own inbox row: two consumers of one event are both received.
 InboxReceiveResult result = await inbox.ReceiveAsync(integrationEvent, consumer: "OrderHandler",
     visibilityTimeout: TimeSpan.FromSeconds(30), cancellationToken: ct);
+
+if (result.Status == EventStatus.ACCEPTED)
+{
+    try
+    {
+        await HandleAsync(integrationEvent, ct);
+        await inbox.CompleteAsync(ct, new CompletedInboxEvent(integrationEvent.EventId, "OrderHandler") { ClaimId = result.ClaimId });
+    }
+    catch (Exception exception)
+    {
+        await inbox.FailAsync(CancellationToken.None,
+            new FailedInboxEvent(integrationEvent.EventId, "OrderHandler", exception.ToString()) { ClaimId = result.ClaimId });
+        throw;
+    }
+}
 ```
 
 | Status | Meaning |
 |---|---|
 | `ACCEPTED` | Process it, then `CompleteAsync` (or `FailAsync`). |
-| `DUPLICATE` | Already processed by this consumer. |
+| `DUPLICATE` | Already processed by this consumer (a row with an unknown status is reported the same way). |
 | `PROCESSING` | Another receiver holds it; `RetryAfter` is its lease expiry. An expired lease is reclaimed. |
 | `ONERROR` | It failed and waits for its retry at `RetryAfter`. |
 | `SUSPENDED` | It failed `InboxOptions.MaxAttempts` times (default 10); a warning is logged and it is not processed again. |
 
-Of two receivers retrying the same failed event, only one gets `ACCEPTED`. Inside a transaction, the first receive
+A blank consumer name throws `ArgumentException`; `CompleteAsync` and `FailAsync` with no event throw
+`ArgumentOutOfRangeException`. Of two receivers retrying the same failed event, only one gets `ACCEPTED`. Inside a
+transaction, the first receive
 inserts under a savepoint, so a concurrent first receive is reported `PROCESSING` and the transaction can still commit.
 An `ACCEPTED` result carries a `ClaimId`: pass it to `CompletedInboxEvent`/`FailedInboxEvent` so that a receiver whose
-lease expired (`InboxOptions.Lease`, default 5 minutes, when no visibility timeout is passed) cannot overwrite the row
-another receiver now owns. Set the lease above the longest time a consumer takes.
+lease expired cannot overwrite the row another receiver now owns. The lease is the visibility timeout, else
+`InboxOptions.Lease` (default 5 minutes): set it above the longest time a consumer takes. A failure retries after the
+scheduler's `EventRetryBaseDelay`, doubled per attempt up to `EventRetryMaxDelay`. Every receive that reclaims an
+event counts as an attempt, so an event whose receivers keep dying is suspended too.
 
-### Inbox Consumer Decorator
+```csharp
+services.Configure<InboxOptions>(options => { options.MaxAttempts = 5; options.Lease = TimeSpan.FromMinutes(2); });
+```
+
+### Inbox consumer decorator
 
 ```csharp
 public sealed class OrderSubmittedHandler :
     IEventConsumer<OrderSubmittedIntegrationEvent>, IInboxConsumer
 {
     public string Consumer => "OrderHandler";
-    public async Task ConsumeAsync(OrderSubmittedIntegrationEvent @event, CancellationToken ct) { }
+    public Task ConsumeAsync(OrderSubmittedIntegrationEvent @event, CancellationToken ct) => Task.CompletedTask;
 }
 
 // Register with inbox idempotency: the consumer is wrapped in InboxEventConsumerBehavior
@@ -319,10 +606,12 @@ services.AddXInboxEventConsumer<OrderSubmittedIntegrationEvent, OrderSubmittedHa
 ```
 
 The generated `AddX{Assembly}EventConsumers()` does this for every consumer of an integration event that implements
-`IInboxConsumer`.
+`IInboxConsumer`. A blank `Consumer` falls back to the consumer's full type name.
 
-The behavior returns for a `DUPLICATE` and throws `InboxEventDeferredException` for `PROCESSING`, `ONERROR` and
-`SUSPENDED`: the event was not processed, so the message must not be acknowledged.
+The behavior receives the event with the inbox's lease, runs the consumer on `ACCEPTED` and completes it, or records the
+failure (with `CancellationToken.None`, so a cancellation is recorded too) and rethrows. It returns for a `DUPLICATE`
+and throws `InboxEventDeferredException` (`EventId`, `Consumer`, `Status`, `RetryAfter`) for `PROCESSING`, `ONERROR`
+and `SUSPENDED`: the event was not processed, so the message must not be acknowledged.
 
 ```csharp
 try
@@ -341,13 +630,13 @@ catch (InboxEventDeferredException deferred)
 
 ## ⏰ Background Scheduler
 
-```csharp
-// The HostedScheduler runs as a background service: it claims outbox events and publishes them
-// in parallel, with a circuit breaker and a backoff shared with its host loop.
+`Scheduler` (`AddXScheduler()`, singleton `IScheduler`) claims outbox events and publishes them through
+`IEventPublisher`; `HostedScheduler` (`AddXHostedScheduler()`) runs it as a background service.
 
+```csharp
 builder.Services.Configure<SchedulerOptions>(options =>
 {
-    options.BatchSize = 20;                     // at most 1000
+    options.BatchSize = 20;                     // at most SchedulerOptions.MaxBatchSize (1000)
     options.MaxConcurrentProcessors = 4;        // read at each run
     options.SchedulerFrequency = 5_000;         // ms
     options.EventProcessingTimeout = 30_000;    // ms, per event
@@ -355,108 +644,226 @@ builder.Services.Configure<SchedulerOptions>(options =>
     options.CircuitBreakerFailureThreshold = 5;
     options.CircuitBreakerTimeoutMs = 30_000;
 });
-
-// Register through AddXHostedScheduler (and AddXSchedulerHealthCheck for health reporting)
 ```
+
+| `SchedulerOptions` | Default | Purpose |
+|---|---|---|
+| `IsEventSchedulerEnabled` | `true` | When false, runs do nothing |
+| `SchedulerFrequency` | `15000` ms | Polling period (1000–300000); a change restarts the timer |
+| `BatchSize` | `100` | Events claimed per run (1–1000) |
+| `MaxConcurrentProcessors` | processor count | Events published in parallel (1–50) |
+| `EventProcessingTimeout` | `30000` ms | Bound of one event's publication |
+| `ClaimLease` | `null` | Claim lease; `null` computes one (below); zero or negative throws |
+| `MaxSchedulerRetries` | `5` | Attempts after which an event is parked (1–100) |
+| `EventRetryBaseDelay` / `EventRetryMaxDelay` | `20 s` / `10 min` | Retry delay of a failed event, doubled per attempt (outbox and inbox) |
+| `CircuitBreakerFailureThreshold` | `10` | Failed runs that open the breaker |
+| `CircuitBreakerTimeoutMs` | `60000` ms | Time the breaker stays open before a half-open probe |
+| `BackoffBaseDelayMs` / `BackoffMaxDelayMs` | `1000` / `300000` ms | Host loop backoff after failed runs |
+| `UseBackoffJitter` | `true` | Full jitter on the backoff (uniform between the base delay and the ceiling) |
+| `EnableMetrics` | `true` | Collects run counts and durations (logged when the scheduler is disposed) |
+| `EnableHealthChecks` | `true` | When false, the health check always reports healthy |
+| `UnhealthyAfterConsecutiveFailures` | `3` | Failed runs after which the health check reports unhealthy |
+
+The ranges are `[Range]` annotations: they are checked only when you validate the options (for instance
+`services.AddOptions<SchedulerOptions>().ValidateDataAnnotations()`). The scheduler itself caps `BatchSize` at
+`MaxBatchSize` and uses at least one processor.
 
 - **Claim and lease.** Each run claims up to `BatchSize` events for `ClaimLease`; when it is not set, the lease is
   `max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)`, long enough to publish the batch.
-- **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope, and each bounded
-  by `EventProcessingTimeout` even when its consumer ignores the cancellation token; a timeout is a failure.
+  The claim runs in its own scope, released before publishing.
+- **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient
+  scope of its consumers), and each bounded by `EventProcessingTimeout` even when its consumer ignores the cancellation
+  token; a timeout is a failure. A published event is completed even if shutdown starts meanwhile.
 - **Retries and parking.** A failed event is retried after `EventRetryBaseDelay`, doubled per attempt up to
   `EventRetryMaxDelay`. After `MaxSchedulerRetries` attempts it is parked: a warning is logged, `Scheduler.ParkedEvents`
-  counts it, and the health check reports `Degraded` while the outbox holds parked events.
+  counts it, and the health check reports `Degraded` while the outbox holds parked events. The failures of a run are
+  recorded in one call, and an event is parked only when its failure matched its row (a worker whose lease expired does
+  not hold it any more).
 - **Health.** Runs are judged on the events claimed for their first attempt: a run fails when more than half of them
   failed; `ConsecutiveFailures` then grows (health goes `Degraded`, then `Unhealthy` after
-  `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published. A run in which every first attempt failed
-  also counts toward the circuit breaker. Retries of an event that already failed do not fail a run: a poison event is
-  reported through parking (`Degraded`), not as an outage. A poll that finds nothing does not reset the count while failed
-  events wait for their retry. The failures of a run are recorded in one call, and an event is parked only when its
-  failure matched its row (a worker whose lease expired no longer holds it).
-- **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event published
-  just before shutdown is still recorded as completed.
-- **Wake-up.** `IEventSchedulerTrigger.Signal()` (called once an append's outbox rows are committed — after the
-  caller's transaction when the append joined one) wakes the loop, also during a backoff.
-- **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker and the backoff.
+  `UnhealthyAfterConsecutiveFailures`), and it is reset by a run that published. A run that throws also counts. Retries
+  of an event that already failed do not fail a run: a poison event is reported through parking (`Degraded`), not as an
+  outage. A poll that finds nothing does not reset the count while failed events wait for their retry.
+- **Circuit breaker.** A run that throws, or in which every first attempt failed and nothing published, counts toward
+  the breaker; at `CircuitBreakerFailureThreshold` it opens and runs are skipped for `CircuitBreakerTimeoutMs`. Then one
+  run probes (half-open): it closes the breaker when anything published, and reopens it otherwise.
+- **Backoff.** After a failed run the hosted loop waits `SchedulerBackoff.GetDelay(ConsecutiveFailures, options)`:
+  `BackoffBaseDelayMs` doubled per consecutive failure, capped at `BackoffMaxDelayMs`, with full jitter.
+- **Shutdown.** Claimed events not yet attempted are released (pending again, attempt not counted); an event cancelled
+  in flight is recorded as a failed attempt.
+- **Wake-up.** `IEventSchedulerTrigger.Signal()` (called by the aggregate store once an append's outbox rows are
+  committed) wakes the loop at once, also during a backoff; signals raised before the loop observes them collapse into
+  one. The periodic poll still runs, so a missed signal only delays delivery.
+- **Options.** Both the scheduler and the host read the options monitor: a configuration change applies from the next
+  run.
+- **Clock.** A registered `TimeProvider` drives leases, retry times, timeouts, the breaker, the polling timer and the
+  backoff wait.
+
+### Health check
+
+```csharp
+builder.Services.AddXSchedulerHealthCheck(name: "scheduler", failureStatus: HealthStatus.Unhealthy, "ready");
+```
+
+`SchedulerHealthCheck` reports `Healthy` while runs succeed, `Degraded` after a failed run or while the outbox holds
+parked events (`parkedEvents` in its data; also when they cannot be counted), and `Unhealthy` after
+`UnhealthyAfterConsecutiveFailures` consecutive failed runs (`consecutiveFailures`, `unhealthyAfter` in its data). With
+`EnableHealthChecks` or `IsEventSchedulerEnabled` false it reports healthy, so it can stay registered. The check
+returns its own statuses; `failureStatus` is what the health-check system reports if the check throws.
+
+---
+
+## 🗄️ Storage
+
+### Stores and the events unit of work
+
+The ADO.NET stores (`EventStore<TDomain, TSnapshot>`, `OutboxStore<TOutbox>`, `InboxStore<TInbox>`) and
+`AggregateStore<TAggregate>` take one **events unit of work**, the keyed scoped `IDataUnitOfWork` named
+`EventStoreServiceKeys.UnitOfWork`, so that an aggregate's events, its snapshot and its outbox rows are written in one
+transaction. By default it is the scope's `IDataUnitOfWork`; to use another database, give it once:
+
+```csharp
+// UseSqlServer needs Microsoft.Data.SqlClient registered in DbProviderFactories.
+services.AddXData("events", data => data.UseSqlServer(eventsConnectionString));
+services.AddXEventUnitOfWork(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
+```
+
+A factory replaces an earlier one; without a factory an existing registration is kept. When the events unit of work is
+an instance the scope already tracks (the default one, or another registered one), the scope disposes it twice: a
+custom `IDataUnitOfWork` must tolerate repeated disposal.
+
+### Entities and converters
+
+The built-in entities are `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox` and `DataEventInbox`, mapped to the
+`Event` schema's `EventDomain`, `EventSnapshot`, `EventOutbox` and `EventInbox` tables. Domain, snapshot and outbox
+events are stored as JSON, written by their runtime type through the registered `IJsonSerializerContext` and read back
+by their stored name through the `ICacheTypeResolver`; the inbox stores only the event's id, name and correlation.
+`AddXEventConverters()` registers the four built-in converters (`EventConverterDomain`, `EventConverterSnapshot`,
+`EventConverterOutbox`, `EventConverterInbox`) and `AddXEventConverterProvider()` the `IEventConverterProvider` the
+stores obtain them from. A conversion failure throws `InvalidOperationException`; a missing converter throws
+`InvalidOperationException` when the store is built.
+
+A custom entity is registered through its store type, with a converter for it (derive from
+`JsonEventConverter<TDataEvent, TEvent>`, or implement `IEventConverter<TDataEvent, TEvent>`). The provider finds a converter by the entity's simple type name: the last
+converter registered for an entity type wins.
+
+```csharp
+services.AddXEventConverter<MyEventDomainRow, IDomainEvent, MyEventDomainRowConverter>();
+services.AddXEventConverter<MyEventOutboxRow, IIntegrationEvent, MyEventOutboxRowConverter>();
+services.AddXEventConverter<MyEventInboxRow, IIntegrationEvent, MyEventInboxRowConverter>();
+services.AddXEventStore<EventStore<MyEventDomainRow, DataEventSnapshot>>();
+services.AddXOutboxStore<OutboxStore<MyEventOutboxRow>>();
+services.AddXInboxStore<InboxStore<MyEventInboxRow>>();
+```
+
+A custom entity must be marked `[DataRecord]`, as the built-in ones are, or Xpandables.Data throws on first use. The
+built-in entities are mapped to the default schema and table names; tables created under other names need entities of
+your own mapped to them.
+
+### Supported databases (built-in SQL scripts)
+
+| Database | Script Provider | Tables |
+|----------|----------------|--------|
+| SQL Server | `SqlServerEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+| PostgreSQL | `PostgreSqlEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+| SQLite | `SqliteEventTableScripts` | EventDomain, EventInbox, EventOutbox, EventSnapshot |
+
+`IEventTableScriptProvider` gives `GetCreateAllTablesScript(schema, eventDomain, eventInbox, eventOutbox,
+eventSnapshot)` and `GetDropAllTablesScript(...)`; every argument defaults to the built-in names (`Event`,
+`EventDomain`, ...). `EventTableScriptProviders.SqlServer`, `.PostgreSql` and `.Sqlite` hold the built-in providers.
+The scripts create only missing objects.
+
+The scripts create the unique `(StreamId, StreamVersion)` index the concurrency check relies on, the inbox's
+`(KeyId, Consumer)` primary key, the claim and retry indexes of the outbox and inbox, and index the snapshot table on
+`(OwnerId, Sequence DESC)` (loading an aggregate seeks its newest snapshot). On SQL Server the GUID primary keys are
+non-clustered and every table is clustered on its `Sequence` identity, so inserts append instead of splitting pages.
+
+On SQLite, which has no schemas, the dialect writes bare table names (`"EventDomain"`), so the SQLite script ignores
+`schema` and its tables live in the main database. `new SqliteDialect { SchemaAsAttachedDatabase = true }` (with `DataBuilder.UseSqlDialect`) writes
+`"Event"."EventDomain"` instead, for tables kept in a database attached as `Event`.
+
+Scripts can be exported to disk (`CreateEventTables.sql` and `DropEventTables.sql`):
+
+```csharp
+EventTableScriptExporter.ExportScripts(EventTableScriptProviders.PostgreSql, @"C:\scripts");
+```
 
 ---
 
 ## 🔧 DI Registration
 
-```csharp
-using Microsoft.Extensions.DependencyInjection;
-using System.Data;
+All methods live in `Microsoft.Extensions.DependencyInjection` (`IEventExtensions`) and return the service collection.
 
-builder.Services
-    .AddXEventContextAccessor()
-    .AddXEventPublisher()
-    .AddXEventConsumer<OrderSubmittedEvent, OrderSubmittedHandler>(factory: null)
-    .AddXAggregateStore<OrderAggregate>()
-    .AddXPendingIntegrationEvents()
-    .AddXAllEventStores()
-    .AddXHostedScheduler()
-    .AddXIntegrationEventEnricher()
-    .AddXDomainEventEnricher();
-```
-
-`AddXAllEventStores()` registers the event store, inbox store, and outbox store. The three stores and `AggregateStore`
-take one **events unit of work**, the keyed scoped `IDataUnitOfWork` named `EventStoreServiceKeys.UnitOfWork`, so that an
-aggregate's events, its snapshot and its outbox rows are written in one transaction. By default it is the scope's
-`IDataUnitOfWork`; to use another database, give it once:
-
-```csharp
-services.AddXEventUnitOfWork(sp => sp.GetRequiredKeyedService<IDataUnitOfWork>("events"));
-```
-
-Without a factory the events unit of work is the default `IDataUnitOfWork` itself, which the scope then disposes twice: a
-custom `IDataUnitOfWork` must tolerate repeated disposal. Without an ambient request scope, the consumers of one publish
-are resolved in one scope, shared by the consumers of the event's type, base types and interfaces.
-
-A custom entity is registered through its store type: `AddXEventStore<EventStore<MyDomain, MySnapshot>>()`,
-`AddXOutboxStore<OutboxStore<MyOutbox>>()`, `AddXInboxStore<InboxStore<MyInbox>>()`. The stores require Xpandables.Data;
-configure it first when using the default registrations:
-
-```csharp
-services.AddXDataConnectionPostgreSql(connectionString);
-services.AddXDataConnectionScopeFactory();
-services.AddXDataConnectionScope();
-services.AddXDataSqlServiceAccessorFor(SqlDialect.PostgreSql);
-services.AddXDataUnitOfWork();
-```
-
-The generated `AddX{Assembly}EventConsumers()` registers every consumer of the assembly, wrapping the inbox consumers of integration events. By hand, use `AddXEventConsumer<TEvent, TConsumer>(factory: null)`, or `AddXInboxEventConsumer<TEvent, TConsumer>()` for inbox idempotency; registering the same consumer type twice registers it once. `services.AddXCacheTypesGenerated()` registers the event-name registry the stores read events back with.
-
-| Method | Purpose |
+| Method | Registers |
 |---|---|
-| `AddXEventContextAccessor` | Registers correlation/causation context access |
-| `AddXEventPublisher` | Registers the in-process publisher, subscriber, and consumer registry |
-| `AddXEventConsumer<TEvent, TConsumer>` | Registers one event consumer and its wrapper |
-| `AddX{Assembly}EventConsumers` (generated) | Registers every consumer of the assembly, closed |
-| `AddXInboxEventConsumer<TEvent, TConsumer>` | Registers one consumer wrapped in the inbox behavior |
-| `AddXEventConverters` | Registers the four built-in event converters |
-| `AddXAllEventStores` | Registers ADO.NET event, inbox, and outbox stores |
-| `AddXEventUnitOfWork` | Sets the unit of work the stores and the aggregate store share (default: the scope's) |
-| `AddXAggregateStore<TAggregate>` | Registers an aggregate store |
-| `AddXHostedScheduler` | Starts the hosted integration-event scheduler |
+| `AddXEventContextAccessor()` | `ICorrelationContextAccessor` (`AsyncLocalCorrelationContextAccessor`, singleton) |
+| `AddXDomainEventEnricher()` / `<T>()` | `IDomainEventEnricher` (`DefaultDomainEventEnricher`, scoped) |
+| `AddXIntegrationEventEnricher()` / `<T>()` | `IIntegrationEventEnricher` (`IntegrationEventEnricher`, scoped) |
+| `AddXEventPublisher(registryMode, lifetime)` | `EventPublisherSubscriber` as itself, `IEventSubscriber` and (when none is registered) `IEventPublisher`, and the consumer registry |
+| `AddXEventPublisher<T>(lifetime)` | A custom `IEventPublisher` (when none is registered) |
+| `AddXEventSubscriber()` / `<T>(lifetime)` | `IEventSubscriber` (the `EventPublisherSubscriber` singleton, or a custom one) |
+| `AddXEventConsumer<TEvent, TConsumer>(factory)` | One consumer (transient) and its wrapper |
+| `AddXInboxEventConsumer<TEvent, TConsumer>()` | One consumer wrapped in `InboxEventConsumerBehavior` |
+| `AddXEventConsumerWrapper<TEvent>()` | The `EventConsumerWrapper<TEvent>` the static registry dispatches through |
+| `AddX{Assembly}EventConsumers()` (generated) | Every consumer of the assembly, closed |
+| `AddXEventBus<TEventBus>()` | `IEventBus` (singleton) and `EventBusPublisher` as `IEventPublisher` (when none is registered) |
+| `AddXCompositeEventPublisher()` | Replaces `IEventPublisher` with the in-process + bus composite |
+| `AddXEventConverterProvider()` / `<T>()` | `IEventConverterProvider` (singleton) |
+| `AddXEventConverters()` | The four built-in converters |
+| `AddXEventConverter<TDataEvent, TEvent, TConverter>()` | One converter (singleton) |
+| `AddXEventStore()` / `<T>()` | `IEventStore` (scoped; `EventStore<DataEventDomain, DataEventSnapshot>` by default) |
+| `AddXOutboxStore()` / `<T>()` | `IOutboxStore` (scoped; `OutboxStore<DataEventOutbox>` by default) |
+| `AddXInboxStore()` / `<T>()` | `IInboxStore` (scoped; `InboxStore<DataEventInbox>` by default) |
+| `AddXAllEventStores()` | The three default stores |
+| `AddXEventUnitOfWork(factory)` | The events unit of work the stores share (default: the scope's `IDataUnitOfWork`) |
+| `AddXPendingIntegrationEvents()` | `IPendingIntegrationEvents` (scoped buffer drained by the aggregate store) |
+| `AddXAggregateStore<TAggregate>()` | `IAggregateStore<TAggregate>` (scoped), the events unit of work and the scheduler trigger |
+| `AddXAggregateStore()` / `(Type)` | The open generic `IAggregateStore<>` (scoped), the events unit of work and the scheduler trigger |
+| `AddXScheduler()` / `<T>()` | `IScheduler` (singleton; `Scheduler` by default) |
+| `AddXHostedScheduler()` / `<T>()` | `IHostedScheduler` as a hosted service, and the scheduler trigger |
+| `AddXSchedulerHealthCheck(name, failureStatus, tags)` | `SchedulerHealthCheck` |
+
+The stores also need Xpandables.Data (`AddXData`), an `IJsonSerializerContext` and an `ICacheTypeResolver`
+(Xpandables.Net; `AddXCacheTypesGenerated()` registers the generated event-name registry). `SnapshotOptions`,
+`SchedulerOptions` and `InboxOptions` are bound with `services.Configure<T>(...)`.
 
 ---
 
 ## 🚀 Native AOT
 
-Xpandables.Events has no reflection path: nothing is scanned, no generic type is closed at run time, and no member
-requires unreferenced or dynamic code.
+Xpandables.Events has no reflection-based discovery: nothing is scanned, the library closes no generic type at run
+time, and no member requires unreferenced or dynamic code.
 
 - Consumers are registered by the generated `AddX{Assembly}EventConsumers()` or by hand with the closed methods.
-- Events are read back through the generated `AddXCacheTypesGenerated()` (name = `[EventName]`, else the type name; two
-  events sharing a name fail the build, `XCT001`).
+- `AddXAggregateStore<TAggregate>()` registers a closed store. The open generic `AddXAggregateStore()` and
+  `AddXAggregateStore(Type)` leave the container to close `AggregateStore<>` for each aggregate when it is resolved.
+- Events are read back through the generated `AddXCacheTypesGenerated()` (name = `[EventName]`, else the type name).
 - The built-in entities (`DataEventDomain`, `DataEventSnapshot`, `DataEventInbox`, `DataEventOutbox`) are
-  `[DataRecord]`s. A custom entity given to `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>` or `InboxStore<T>` must be
-  marked `[DataRecord]` too, or Xpandables.Data throws on first use.
+  `[DataRecord]`s, mapped by generated code.
+- Events and mementos are serialized through the registered `JsonSerializerContext`.
 - Aggregates register their handlers with `On<TEvent>(Action<TEvent>)`.
 
-A consumer registered for a base type or an interface (`IEventConsumer<OrderEventBase>`, `IEventConsumer<IIntegrationEvent>`)
-receives the derived events too: consumers of the event's own type run first, then those of its base types, then those
-of its interfaces. Without an ambient request scope, consumers are resolved in a new scope per dispatch.
+### Generated consumer registration
+
+For an assembly that declares event consumers, Xpandables.Generators emits
+`System.Events.Generated.{Assembly}EventConsumerRegistrations.AddX{Assembly}EventConsumers(IServiceCollection)`, where
+`{Assembly}` is the assembly name without its dots and other characters invalid in an identifier, each segment
+capitalized (`My.App` and `my.app` give `AddXMyAppEventConsumers`). Each accessible,
+non-abstract class implementing `IEventConsumer<TEvent>` is registered once per implemented interface: through
+`AddXInboxEventConsumer` when `TEvent` is an integration event and the class implements `IInboxConsumer`, else through
+`AddXEventConsumer`. A generic consumer whose only type parameter is the event (`AuditConsumer<TEvent> :
+IEventConsumer<TEvent>`) is closed over every concrete, accessible event type of the assembly that satisfies its
+constraints.
+
+### Diagnostics
+
+| Id | Severity | Reported when |
+|---|---|---|
+| `XEC001` | Warning | A consumer cannot be referenced by generated code (not accessible, nested in a generic type, or itself or its event type `[Obsolete]` as an error) and is not registered |
+| `XEC002` | Warning | An open-generic consumer matches no event of the assembly, or its type parameters are not just the event |
+| `XCT001` | Error | Two event types (or cache types) share a persisted name |
+| `XCT002` | Error | An `[EventName]`/`[CacheType]` name is empty |
+| `XGN001` | Warning | The generated registration class collides with one generated by a referenced assembly whose name maps to the same identifier |
 
 ---
 
@@ -464,19 +871,20 @@ of its interfaces. Without an ambient request scope, consumers are resolved in a
 
 | Namespace | Types |
 |-----------|-------|
-| `System.Events` | `IEvent`, `EventBase`, `IEventPublisher`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventStatus`, `HostedScheduler` |
-| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IEventBus`, `IInboxStore`, `IOutboxStore`, `IPendingIntegrationEvents`, `IScheduler`, `SchedulerOptions`, `InboxEventConsumerBehavior` |
-| `System.Events.Data` | `IEventStore`, `EventStore<TDomain, TSnapshot>`, `InboxStore<T>`, `OutboxStore<T>`, `IEventConverter`, `EventConverterProvider`, `IDataEvent`, `DataEventDomain`, `DataEventInbox`, `DataEventOutbox`, `DataEventSnapshot` |
-| `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |
-| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest` |
-| `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateStore`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
+| `System.Events` | `IEvent`, `EventBase`, `EventNameAttribute`, `EventNameResolver`, `EventStatus`, `IEventPublisher`, `IEventPublisherExtensions`, `IEventSubscriber`, `IEventConsumer<T>`, `EventPublisherSubscriber`, `CompositeEventPublisher`, `EventBusPublisher`, `EventRegistryMode`, `IEventConsumerRegistry`, `StaticEventConsumerRegistry`, `DynamicEventConsumerRegistry`, `CompositeEventConsumerRegistry`, `IEventConsumerWrapper`, `EventConsumerWrapper<T>`, `HostedScheduler`, `EventStoreServiceKeys` |
+| `System.Events.DomainEvents` | `IDomainEvent`, `DomainEvent`, `ISnapshotEvent`, `SnapshotEvent`, `IEventStore`, `IEventSourcing`, `IEventSourcingExtensions`, `IDomainEventEnricher`, `DefaultDomainEventEnricher`, `AppendRequest`, `AppendResult`, `EnvelopeResult`, `ReadStreamRequest`, `ReadAllStreamsRequest`, `SubscribeToStreamRequest`, `SubscribeToAllStreamsRequest`, `DeleteStreamRequest`, `TruncateStreamRequest`, `EventStreamConcurrencyException`, `EventStreamDeletedException`, `DomainEventMetaDataJsonStringConverter` |
+| `System.Events.Domain` | `IAggregate`, `Aggregate`, `IAggregateFactory`, `IAggregateFactory<T>`, `CreateArgs`, `IAggregateStore`, `IAggregateStore<T>`, `AggregateStore<TAggregate>`, `AggregateStateContext<TState>`, `SnapshotOptions` |
+| `System.Events.IntegrationEvents` | `IIntegrationEvent`, `IIntegrationEvent<T>`, `IntegrationEvent`, `IntegrationEvent<T>`, `IIntegrationEventEnricher`, `IntegrationEventEnricher`, `IEventBus`, `IOutboxStore`, `OutboxClaim`, `CompletedOutboxEvent`, `FailedOutboxEvent`, `IInboxStore`, `IInboxConsumer`, `InboxReceiveResult`, `CompletedInboxEvent`, `FailedInboxEvent`, `InboxOptions`, `InboxEventConsumerBehavior<TEvent, TConsumer>`, `InboxEventDeferredException`, `IPendingIntegrationEvents`, `PendingIntegrationEvents`, `IScheduler`, `IHostedScheduler`, `IEventSchedulerTrigger`, `EventSchedulerTrigger`, `SchedulerOptions`, `SchedulerBackoff`, `SchedulerHealthCheck` |
+| `System.Events.Integration` | `Scheduler` |
+| `System.Events.Data` | `EventStore<TDomain, TSnapshot>`, `OutboxStore<T>`, `InboxStore<T>`, `IDataEvent`, `IDataEventDomain`, `IDataEventSnapshot`, `IDataEventOutbox`, `IDataEventInbox`, `DataEvent`, `DataEventDomain`, `DataEventSnapshot`, `DataEventOutbox`, `DataEventInbox`, `IEventConverter`, `IEventConverter<TDataEvent, TEvent>`, `JsonEventConverter<TDataEvent, TEvent>`, `EventConverterDomain`, `EventConverterSnapshot`, `EventConverterOutbox`, `EventConverterInbox`, `IEventConverterProvider`, `EventConverterProvider`, `EventConverterFactoryExtensions`, `IRequiresEventStorage` |
+| `System.Events.Data.Scripts` | `IEventTableScriptProvider`, `EventTableScriptProviders`, `SqlServerEventTableScripts`, `PostgreSqlEventTableScripts`, `SqliteEventTableScripts`, `EventTableScriptExporter` |
 | `Microsoft.Extensions.DependencyInjection` | `IEventExtensions` |
 
 ---
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 
@@ -484,6 +892,6 @@ Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
 
 **Built with ❤️ using .NET 10**
 
-[⬆ back to top](#-xpandablesnet)
+[⬆ back to top](#-systemevents)
 
 </div>

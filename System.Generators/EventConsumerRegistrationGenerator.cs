@@ -34,7 +34,7 @@ namespace System.Events;
 /// <para>Each accessible, non-abstract class implementing <c>IEventConsumer&lt;TEvent&gt;</c> is registered once per
 /// implemented interface: through <c>AddXInboxEventConsumer&lt;TEvent, TConsumer&gt;()</c> when <c>TEvent</c> is an
 /// integration event and the class implements <c>IInboxConsumer</c>, else through
-/// <c>AddXEventConsumer&lt;TEvent, TConsumer&gt;()</c>. A generic consumer whose only type parameter is the event is closed
+/// <c>AddXEventConsumer&lt;TEvent, TConsumer&gt;(services, null)</c>. A generic consumer whose only type parameter is the event is closed
 /// over every concrete, accessible event type of the assembly that satisfies its constraints.</para>
 /// <para>Nothing is generated without the <c>System.Events</c> contracts, nor in the assembly that declares them.</para>
 /// </remarks>

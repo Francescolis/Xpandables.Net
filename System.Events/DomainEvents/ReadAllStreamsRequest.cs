@@ -34,7 +34,7 @@ public readonly record struct ReadAllStreamsRequest
     public readonly required long FromPosition { get; init; } = 0;
 
     /// <summary>
-    /// Gets the maximum number of events to read. A value of 0 indicates no limit.
+    /// Gets the maximum number of events to read. A value of 0 or less indicates no limit.
     /// </summary>
     public readonly required int MaxCount { get; init; } = 0;
 }

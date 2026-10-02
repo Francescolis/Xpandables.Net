@@ -23,17 +23,13 @@ namespace System.Collections.Generic;
 /// Converts cursor tokens between their string form and <typeparamref name="TCursor"/> without reflection.
 /// </summary>
 /// <remarks>
-/// <para>Cursor parsing previously went through a general runtime conversion engine reached as
-/// <c>ChangeTypeNullable(value, cursorType, culture)</c>. That engine uses <see cref="Type.MakeGenericType"/>,
-/// <see cref="Activator.CreateInstance(Type)"/>, <c>TypeDescriptor.GetConverter</c> and reflection-based
-/// <c>JsonSerializer</c>, none of which survive trimming or ahead-of-time compilation. The public entry points
-/// hid that behind <c>UnconditionalSuppressMessage</c> attributes justified as "TCursor is annotated with
-/// DynamicallyAccessedMembers" — which does not hold for any of those four calls, so the suppression turned a
-/// build-time AOT break into a silent runtime one.</para>
-/// <para>Restricting cursors to scalars is not a narrowing in practice. A cursor key must be totally ordered so
-/// that <c>WHERE key &gt; @cursor</c> is meaningful; collections, dictionaries and dynamic objects were never
-/// usable as one. Anything outside the supported set now fails with an actionable message pointing at
-/// <c>WithFormatter</c>/<c>WithParser</c> rather than failing opaquely once published.</para>
+/// <para>Each supported key type is parsed by a direct call chosen once per <typeparamref name="TCursor"/>: no
+/// <see cref="Type.MakeGenericType"/>, <see cref="Activator.CreateInstance(Type)"/>, <c>TypeDescriptor</c> or
+/// reflection-based <c>JsonSerializer</c>, so the conversion survives trimming and ahead-of-time compilation.</para>
+/// <para>Cursors are restricted to scalars. A cursor key must be totally ordered so that
+/// <c>WHERE key &gt; @cursor</c> is meaningful; collections, dictionaries and dynamic objects cannot be one.
+/// Anything outside the supported set fails with an actionable message pointing at
+/// <c>WithFormatter</c>/<c>WithParser</c>.</para>
 /// <para>Parsing is always <see cref="CultureInfo.InvariantCulture"/>. A cursor token travels between machines —
 /// it is emitted by one server and presented back to another — so a culture-sensitive parse would make a token
 /// issued by an <c>en-US</c> node unreadable on a <c>de-DE</c> node.</para>

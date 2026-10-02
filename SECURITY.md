@@ -2,31 +2,38 @@
 
 ## Parameterized Query Safety
 
-The Xpandables.Net ADO.NET repository layer enforces a **parameterized query-first** design to prevent SQL injection attacks.
+The Xpandables.Data ADO.NET repository layer follows a **parameterized query-first** design to prevent SQL injection attacks.
 
 ### Core Principle: SQL Injection Prevention
 
-All dynamic SQL queries **must** use parameterized queries (`SqlParameter`) to prevent SQL injection. This is enforced throughout the codebase:
+Every value the library writes into SQL is a parameter. SQL that you write yourself (raw queries, raw sources) **must** pass its values as `SqlParameter` objects or interpolated values the library turns into parameters:
 
-- ✅ **Safe**: Queries using `SqlParameter` objects for all variable values
-- ❌ **Unsafe**: String concatenation or string interpolation in SQL queries
+- ✅ **Safe**: `DataQuery` predicates, inserts, updates and deletes (values are always parameters)
+- ✅ **Safe**: raw SQL with a `SqlParameter` for every variable value
+- ❌ **Unsafe**: string concatenation or string interpolation of values into SQL text
 
 ### Parameterized Query Pattern
+
+`SqlParameter` (namespace `System.Data`) is a `readonly record struct` with a required `Name` (without the dialect's
+prefix) and a `Value`, plus optional `Type`, `Direction`, `Size`, `Precision` and `Scale`, and the members of an array or
+table-valued parameter (`Kind`, `TypeName`, `ElementType`, `Values`).
 
 **Correct Usage:**
 
 ```csharp
-// Using QueryAsync with parameterized queries
-var parameters = new[]
-{
-	new SqlParameter("@productId", productId),
-	new SqlParameter("@minPrice", minPrice)
-};
+SqlParameter[] parameters =
+[
+	new SqlParameter { Name = "productId", Value = productId },
+	new SqlParameter { Name = "minPrice", Value = minPrice }
+];
 
-var products = await repository.QueryAsync(
-	sql: "SELECT * FROM Products WHERE Id = @productId AND Price > @minPrice",
+await foreach (Product product in repository.QueryRawAsync<Product>(
+	"SELECT * FROM Products WHERE Id = @productId AND Price > @minPrice",
 	parameters,
-	cancellationToken);
+	cancellationToken))
+{
+	// ...
+}
 ```
 
 **Incorrect Usage (DO NOT USE):**
@@ -34,74 +41,86 @@ var products = await repository.QueryAsync(
 ```csharp
 // ❌ DANGEROUS: String interpolation allows SQL injection
 var sql = $"SELECT * FROM Products WHERE Id = {productId} AND Price > {minPrice}";
-var products = await repository.QueryAsync(sql, parameters, cancellationToken);
+var products = repository.QueryRawAsync<Product>(sql, cancellationToken: cancellationToken);
 
 // ❌ DANGEROUS: String concatenation allows SQL injection
-var sql = "SELECT * FROM Products WHERE Id = " + productId + " AND Price > " + minPrice;
+sql = "SELECT * FROM Products WHERE Id = " + productId + " AND Price > " + minPrice;
 ```
 
-### Raw SQL Queries via QueryRawAsync
+### Raw SQL Queries via QueryRawAsync and ExecuteAsync
 
-The `DataRepository.QueryRawAsync<TResult>` methods accept raw SQL for specific use cases:
+`IDataRepository<TData>` accepts raw SQL for specific use cases. Every `QueryRawAsync` overload takes its values as
+`IEnumerable<SqlParameter>?` and streams its rows as an `IAsyncEnumerable<TResult>`; `ExecuteAsync` takes them the same
+way and returns the number of affected rows:
 
 ```csharp
-// Three overloads available:
+// repository is an IDataRepository<Product>
 
-// 1. With default mapping from SQL query
-var results = await repository.QueryRawAsync<TResult>(
-	sql: "SELECT ... FROM ...",
-	parameters: new[] { new SqlParameter("@id", id) },
+// 1. Rows mapped to TResult (a scalar or a data record)
+IAsyncEnumerable<Product> rows = repository.QueryRawAsync<Product>(
+	"SELECT * FROM Products WHERE Id = @id",
+	[new SqlParameter { Name = "id", Value = id }],
 	cancellationToken);
 
-// 2. With custom mapper function
-var results = await repository.QueryRawAsync<TResult>(
-	sql: "SELECT ... FROM ...",
-	mapper: reader => new TResult { ... },
-	parameters: new[] { new SqlParameter("@id", id) },
+// 2. With a custom mapper function, called with the reader on each row
+IAsyncEnumerable<ProductName> mapped = repository.QueryRawAsync(
+	"SELECT Id, Name FROM Products WHERE Id = @id",
+	(DbDataReader reader) => new ProductName(reader.GetInt32(0), reader.GetString(1)),
+	[new SqlParameter { Name = "id", Value = id }],
 	cancellationToken);
 
-// 3. With LINQ expression selector
-var results = await repository.QueryRawAsync<TResult>(
-	sql: "SELECT ... FROM ...",
-	selector: entity => new TResult { ... },
-	parameters: new[] { new SqlParameter("@id", id) },
+// 3. With a selector applied to the entity read from the row (the SQL selects every column of the entity)
+IAsyncEnumerable<ProductName> selected = repository.QueryRawAsync(
+	"SELECT * FROM Products WHERE Id = @id",
+	(Product product) => new ProductName(product.Id, product.Name),
+	[new SqlParameter { Name = "id", Value = id }],
+	cancellationToken);
+
+// Commands
+int affected = await repository.ExecuteAsync(
+	"UPDATE Products SET Archived = 1 WHERE Id = @id",
+	[new SqlParameter { Name = "id", Value = id }],
 	cancellationToken);
 ```
 
-**⚠️ Important**: When using QueryRawAsync, you MUST:
+**⚠️ Important**: When using raw SQL, you MUST:
 
 1. **Use SqlParameter objects for all dynamic values** - never use string interpolation
 2. **Validate the SQL query string** - ensure it comes from trusted sources only
 3. **Avoid building SQL in loops** - pre-build the query and parameter collection
+
+On Oracle, raw SQL binds by position: list the parameters in placeholder order, each placeholder once, or set
+`OracleConfiguration.BindByName = true` at start-up.
 
 ### SQL Injection Examples
 
 #### ✅ Safe - Using InsertAsync with entity mapping
 
 ```csharp
-var product = new Product { Name = "Widget", Price = 19.99 };
-var id = await repository.InsertAsync<int>(product, cancellationToken);
-// The SQL builder automatically creates parameterized INSERT statement
+var product = new Product { Name = "Widget", Price = 19.99m };
+int id = await repository.InsertAsync<int>(product, cancellationToken);
+// The SQL builder creates a parameterized INSERT statement
 ```
 
-#### ✅ Safe - Using QueryAsync with parameters
+#### ✅ Safe - Using QueryAsync with a DataQuery
 
 ```csharp
-var query = DataQuery
+DataQuery<Product, Product> query = DataQuery
 	.For<Product>()
-	.Where(p => p.Price > minPrice)
-	.OrderBy(p => p.Name);
+	.Where(p => p.Price > minPrice && p.Name.Contains(searchTerm))
+	.OrderBy(p => p.Name)
+	.Build();
 
-var products = await repository.QueryAsync(query, cancellationToken);
-// Expression-based queries use parameterized queries internally
+IAsyncEnumerable<Product> products = repository.QueryAsync(query, cancellationToken);
+// Every value in the expression becomes a parameter
 ```
 
 #### ✅ Safe - Using QueryRawAsync with SqlParameters
 
 ```csharp
-var parameter = new SqlParameter("@searchTerm", "%" + userInput + "%");
+var parameter = new SqlParameter { Name = "searchTerm", Value = "%" + userInput + "%" };
 var sql = "SELECT * FROM Products WHERE Name LIKE @searchTerm";
-var products = await repository.QueryRawAsync<Product>(sql, new[] { parameter }, cancellationToken);
+IAsyncEnumerable<Product> products = repository.QueryRawAsync<Product>(sql, [parameter], cancellationToken);
 // The LIKE pattern is built BEFORE parameterization, then parameter-safe
 ```
 
@@ -133,60 +152,73 @@ sql += ")";
 #### Pattern 1: Multiple Values in IN Clause
 
 ```csharp
-// ✅ SAFE: Use parameterized table-valued values or build parameter list
-var parameters = ids.Select((id, index) => 
-	new SqlParameter($"@id{index}", id)).ToArray();
+// ✅ SAFEST: let the query builder expand the set into parameters
+DataQuery<Product, Product> query = DataQuery
+	.For<Product>()
+	.Where(p => ids.Contains(p.Id))     // IN (@p0, @p1, ...)
+	.Build();
+
+// ✅ SAFE: raw SQL with one parameter per value
+SqlParameter[] parameters = ids
+	.Select((id, index) => new SqlParameter { Name = $"id{index}", Value = id })
+	.ToArray();
 
 var placeholders = string.Join(",", ids.Select((_, i) => $"@id{i}"));
 var sql = $"SELECT * FROM Products WHERE Id IN ({placeholders})";
 
-var products = await repository.QueryRawAsync<Product>(
-	sql,
-	mapper: reader => /* ... */,
-	parameters,
-	cancellationToken);
+IAsyncEnumerable<Product> products = repository.QueryRawAsync<Product>(sql, parameters, cancellationToken);
 ```
+
+The placeholders are generated by your code, never taken from input, so interpolating them is safe. In a `DataQuery`,
+a large set is split into batches at the dialect's limit, or bound as a single parameter: an array on PostgreSQL, a
+table-valued parameter on SQL Server when a table type is registered (see the
+[System.Data README](./System.Data/README.md)). Raw SQL is yours to batch.
 
 #### Pattern 2: Dynamic WHERE Clauses
 
 ```csharp
-// ✅ SAFE: Build parameter list based on conditions
+// ✅ SAFEST: express optional filters in the predicate; closure-only branches are removed before SQL is written
+DataQuery<Product, Product> query = DataQuery
+	.For<Product>()
+	.Where(p => (nameFilter == null || p.Name.Contains(nameFilter))
+		&& (minPrice == null || p.Price >= minPrice.Value))
+	.Build();
+
+// ✅ SAFE: raw SQL with a parameter list built from the conditions
 var parameters = new List<SqlParameter>();
 var conditions = new List<string>();
 
 if (!string.IsNullOrEmpty(nameFilter))
 {
 	conditions.Add("Name LIKE @name");
-	parameters.Add(new SqlParameter("@name", $"%{nameFilter}%"));
+	parameters.Add(new SqlParameter { Name = "name", Value = $"%{nameFilter}%" });
 }
 
 if (minPrice.HasValue)
 {
 	conditions.Add("Price >= @minPrice");
-	parameters.Add(new SqlParameter("@minPrice", minPrice.Value));
+	parameters.Add(new SqlParameter { Name = "minPrice", Value = minPrice.Value });
 }
 
 var where = conditions.Count > 0 ? "WHERE " + string.Join(" AND ", conditions) : "";
 var sql = $"SELECT * FROM Products {where}";
 
-var products = await repository.QueryRawAsync<Product>(
+IAsyncEnumerable<Product> products = repository.QueryRawAsync<Product>(
 	sql,
-	parameters: parameters.ToArray(),
-	cancellationToken: cancellationToken);
+	parameters,
+	cancellationToken);
 ```
 
 #### Pattern 3: Database Schema Names
 
 ```csharp
-// ✅ SAFE: Use connection string context or whitelisted schema names
-// Schema names come from configuration, not user input
-
+// ✅ SAFE: schema names come from configuration or [Table(Schema = ...)], not user input
 var schemaName = "dbo"; // From configuration
 var sql = $"SELECT * FROM [{schemaName}].Products WHERE Id = @id";
 
-var products = await repository.QueryRawAsync<Product>(
+IAsyncEnumerable<Product> products = repository.QueryRawAsync<Product>(
 	sql,
-	parameters: new[] { new SqlParameter("@id", id) },
+	[new SqlParameter { Name = "id", Value = id }],
 	cancellationToken);
 ```
 
@@ -213,20 +245,26 @@ DataQuery.For<Product>(DataQuerySource.Raw(FormattableStringFactory.Create(fn)))
 
 Only the literal text of the interpolated string reaches the statement. A `Raw` or `Subquery` whose *format* comes from user input is the same vulnerability as any dynamic SQL; a `Table` name from configuration is safe because it is quoted, never interpreted.
 
+### Telemetry
+
+The `Xpandables.Data` spans record the SQL text (`db.query.text`) only when
+`ConfigureTelemetry(options => options.RecordCommandText = true)` is set on the `AddXData` builder, and never record
+parameter values.
+
 ### Security Checklist
 
-Before submitting code that uses `QueryRawAsync` or builds dynamic SQL:
+Before submitting code that uses `QueryRawAsync`, `ExecuteAsync` or builds dynamic SQL:
 
 - [ ] All variable values are passed as `SqlParameter` objects
-- [ ] No string interpolation (`$"..."`) used in constructing SQL
-- [ ] No string concatenation (`+`) used in constructing SQL
+- [ ] No string interpolation (`$"..."`) of values used in constructing SQL
+- [ ] No string concatenation (`+`) of values used in constructing SQL
 - [ ] SQL injection test cases added to test suite
 - [ ] Code review confirms parameterization
 - [ ] Source names/schemas come from configuration, not user input
 
 ### Third-Party Libraries
 
-If using third-party query builders (LINQ-to-SQL, Dapper, etc.):
+If using third-party query builders (Dapper, etc.):
 
 - Ensure they support parameterized queries
 - Never override their parameterization
@@ -248,8 +286,10 @@ var allowedColumns = new[] { "Id", "Name", "Price", "CreatedDate" };
 if (!allowedColumns.Contains(columnName))
 	throw new InvalidOperationException($"Invalid column: {columnName}");
 
-var sql = $"SELECT [{columnName}] FROM Products";
+sql = $"SELECT [{columnName}] FROM Products";
 ```
+
+`DataQuery` takes its table and column names from the record metadata and quotes them; only raw SQL needs this check.
 
 #### 2. Operators Cannot Be Parameterized
 
@@ -266,8 +306,8 @@ var validOperators = new[] { ">", ">=", "<", "<=", "=", "!=" };
 if (!validOperators.Contains(op))
 	throw new InvalidOperationException($"Invalid operator: {op}");
 
-var sql = $"SELECT * FROM Products WHERE Price {op} @value";
-var parameters = new[] { new SqlParameter("@value", value) };
+sql = $"SELECT * FROM Products WHERE Price {op} @value";
+SqlParameter[] parameters = [new SqlParameter { Name = "value", Value = value }];
 ```
 
 ### Reporting Security Issues
@@ -284,12 +324,12 @@ If you discover a potential SQL injection vulnerability or other security issue:
 
 ## Additional Security Measures
 
-### Result Validation
+### Result Failures
 
-The `Result<T>` pattern provides validated error handling and eliminates unsafe exception-to-result implicit conversions:
+A `Result` is built explicitly, and an exception becomes a result only through `ToResult()`, which never copies the
+exception message into the title by itself:
 
 ```csharp
-// ✅ SAFE: Explicit failure construction
 Result<Product> CreateProduct(ProductInput input)
 {
 	try
@@ -300,25 +340,34 @@ Result<Product> CreateProduct(ProductInput input)
 	}
 	catch (ValidationException ex)
 	{
-		return Result.Failure<Product>(
-			statusCode: HttpStatusCode.BadRequest,
-			error: ex.Message);
+		// 400 with the validation errors; no exception message in the title
+		return ex.ToResult().ToResult<Product>();
 	}
 }
 ```
 
+Pass `reason: ex.Message` only when the audience may see the message (Xpandables.AspNetCore.Net does so in
+development only). The exception itself is never serialized (`[JsonIgnore]`).
+
 ### REST Response Validation
 
-The `RestResponse` conversion validates type compatibility:
+`ToRestResponseValidated` checks the value type before converting a response:
 
 ```csharp
-// ✅ SAFE: Throws InvalidOperationException if type mismatch
-var response = await GetRestResponse();
-var typedResponse = response.ToRestResponseValidated<Product>(throwOnMismatch: true);
+// ✅ SAFE: throws InvalidOperationException when the value is not a Product
+RestResponse response = await restClient.SendAsync(request, cancellationToken);
+RestResponse<Product> typedResponse = response.ToRestResponseValidated<Product>(throwOnMismatch: true);
 ```
+
+### REST Client Resilience
+
+Xpandables.Rests retries only when `AddXRestClientWithResilience` is used with `RestClientOptions.Retry` set, and then
+only the idempotent methods by default (`RestRetryOptions.RetryableMethods`: GET, HEAD, OPTIONS, TRACE, PUT, DELETE):
+a POST or PATCH retried after a timeout could be applied twice. Request and response bodies are logged only when
+`LogRequestBody` / `LogResponseBody` are set, truncated to `MaxLoggedBodyLength`.
 
 ## See Also
 
 - [OWASP SQL Injection Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html)
-- [Microsoft - Protecting Against SQL Injection](https://learn.microsoft.com/en-us/sql/relational-databases/tables/primary-and-foreign-key-constraints)
+- [Microsoft - SQL Injection](https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-injection)
 - [CWE-89: SQL Injection](https://cwe.mitre.org/data/definitions/89.html)

@@ -17,7 +17,7 @@
 namespace System;
 
 /// <summary>
-/// Provides extension methods for managing correaltion context scopes using a correaltion context accessor.
+/// Provides extension methods for managing correlation context scopes using a correlation context accessor.
 /// </summary>
 /// <remarks>This class contains static extension methods that facilitate the temporary association of a correlation
 /// context with the current execution scope. These methods are typically used to propagate correlation context information
@@ -40,8 +40,9 @@ public static class CorrelationContextScopeExtensions
 		/// require contextual information. The previous context is restored when the returned disposable is disposed.
 		/// This method is typically used in scenarios where correlation context propagation is required across asynchronous
 		/// operations.</remarks>
-		/// <param name="context">The correlation context to associate with the new scope. Cannot be null.</param>
+		/// <param name="context">The correlation context to associate with the new scope.</param>
 		/// <returns>An <see cref="IDisposable"/> that, when disposed, restores the previous correlation context.</returns>
+		/// <exception cref="ArgumentNullException">Thrown if the accessor is null.</exception>
 		/// <exception cref="InvalidOperationException">Thrown if the underlying accessor is not an <see cref="AsyncLocalCorrelationContextAccessor"/>.</exception>
 		public IDisposable BeginScope(CorrelationContext context)
 		{

@@ -421,7 +421,7 @@ public abstract record Specification
 }
 
 /// <summary>
-/// Base abstract class providing common functionality for specifications.
+/// A specification over an expression: its predicate is compiled once, on first evaluation, and cached.
 /// </summary>
 /// <typeparam name="TSource">The type of object to which the specification is applied.</typeparam>
 public record Specification<TSource> : Specification, ISpecification<TSource>
@@ -433,8 +433,8 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public Expression<Func<TSource, bool>> Expression => _expression;
 
 	/// <summary>The compiled predicate, compiled once per specification.</summary>
-	/// <remarks>Evaluating a specification used to compile its expression on every call — under Native AOT, a fresh
-	/// interpreted delegate each time. A race compiles it twice at worst; one result is kept.</remarks>
+	/// <remarks>Compiling on every evaluation would build a fresh delegate each call (an interpreted one under Native
+	/// AOT). A race compiles it twice at worst; one result is kept.</remarks>
 	internal Func<TSource, bool> Predicate =>
 		Volatile.Read(ref _predicate)
 			?? Interlocked.CompareExchange(ref _predicate, _expression.Compile(), null)
@@ -469,8 +469,9 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// </summary>
 	/// <param name="left">The left specification to be combined. Cannot be null.</param>
 	/// <param name="right">The right specification to be combined. Cannot be null.</param>
-	/// <param name="expressionType">The logical expression type used to combine the specifications. Typically ExpressionType.AndAlso or
-	/// ExpressionType.OrElse.</param>
+	/// <param name="expressionType">The logical expression type used to combine the specifications. Must be one of ExpressionType.AndAlso,
+	/// ExpressionType.OrElse, ExpressionType.And, or ExpressionType.Or.</param>
+	/// <exception cref="InvalidOperationException">Thrown if expressionType is not a supported logical operator (AndAlso, OrElse, And, or Or).</exception>
 	public Specification(ISpecification<TSource> left, ISpecification<TSource> right, ExpressionType expressionType)
 	{
 		ArgumentNullException.ThrowIfNull(left);
@@ -500,8 +501,9 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// </summary>
 	/// <param name="left">The existing specification to combine. Cannot be null.</param>
 	/// <param name="right">An expression representing the predicate to combine with the specification. Cannot be null.</param>
-	/// <param name="expressionType">The logical operator to use when combining the specification and the predicate. Must be a valid ExpressionType
-	/// representing a logical operation, such as AndAlso or OrElse.</param>
+	/// <param name="expressionType">The logical operator to use when combining the specification and the predicate. Must be one of
+	/// ExpressionType.AndAlso, ExpressionType.OrElse, ExpressionType.And, or ExpressionType.Or.</param>
+	/// <exception cref="InvalidOperationException">Thrown if expressionType is not a supported logical operator (AndAlso, OrElse, And, or Or).</exception>
 	public Specification(ISpecification<TSource> left, Expression<Func<TSource, bool>> right, ExpressionType expressionType)
 	{
 		ArgumentNullException.ThrowIfNull(left);
@@ -539,7 +541,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	public override int GetHashCode() => _expression.GetHashCode();
 
 	/// <summary>
-	/// Combines this specification with another using logical AND.
+	/// Combines this specification with another using logical AND, without short-circuit (<see cref="ExpressionType.And"/>).
 	/// </summary>
 	/// <param name="specification">The specification to combine with.</param>
 	/// <returns>A new specification representing the logical AND of both specifications.</returns>
@@ -550,7 +552,8 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	}
 
 	/// <summary>
-	/// Combines the current specification with an additional predicate using a logical AND operation.
+	/// Combines the current specification with an additional predicate using a logical AND with short-circuit
+	/// (<see cref="ExpressionType.AndAlso"/>).
 	/// </summary>
 	/// <remarks>The resulting specification is satisfied only if both the current specification and the
 	/// provided expression are satisfied for a given candidate.</remarks>
@@ -585,8 +588,8 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 		return new Specification<TSource>(this, expression, ExpressionType.AndAlso);
 	}
 
-	/// <summary> 
-	/// Combines this specification with another using logical OR.
+	/// <summary>
+	/// Combines this specification with another using logical OR, without short-circuit (<see cref="ExpressionType.Or"/>).
 	/// </summary>
 	/// <param name="specification">The specification to combine with.</param>
 	/// <returns>A new specification representing the logical OR of both specifications.</returns>
@@ -597,8 +600,8 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	}
 
 	/// <summary>
-	/// Creates a new specification that represents the logical OR of the current specification and the provided
-	/// expression.
+	/// Creates a new specification that represents the logical OR, with short-circuit (<see cref="ExpressionType.OrElse"/>),
+	/// of the current specification and the provided expression.
 	/// </summary>
 	/// <param name="expression">An expression that defines the additional condition to combine with the current specification using a logical
 	/// OR. Cannot be null.</param>
@@ -653,7 +656,7 @@ public record Specification<TSource> : Specification, ISpecification<TSource>
 	/// <summary>
 	/// Explicitly converts a specification to its compiled predicate (compiled once).
 	/// </summary>
-	/// <remarks>Explicit: an implicit conversion made every <c>IEnumerable</c> extension call with a specification
+	/// <remarks>Explicit: an implicit conversion would make every <c>IEnumerable</c> extension call with a specification
 	/// ambiguous (CS0121) between <c>Enumerable.Where(Func)</c> and <c>SpecificationExtensions.Where(ISpecification)</c>.</remarks>
 	/// <param name="specification">The specification to convert.</param>
 	public static explicit operator Func<TSource, bool>(Specification<TSource> specification)

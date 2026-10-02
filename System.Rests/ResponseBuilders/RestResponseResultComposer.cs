@@ -45,7 +45,7 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		HttpResponseMessage response = context.Message;
 
 		// Bytes only, once: a chunked body has no length until it is buffered, and an empty one has no value. The body
-		// used to be read as a string (twice its size) and transcoded back to UTF-8 to deserialize it.
+		// is deserialized from its UTF-8 bytes, never read as a string (twice its size) and transcoded back.
 		await response.Content.LoadIntoBufferAsync(cancellationToken).ConfigureAwait(false);
 		if (response.Content.Headers.ContentLength == 0)
 		{
@@ -66,7 +66,7 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		catch (JsonException exception)
 		{
 			// A 2xx whose body is not the declared result is not a success: the upstream answered with something the
-			// caller cannot use (502). It used to keep the 2xx, so IsSuccess was true with no value.
+			// caller cannot use (502), rather than a 2xx whose IsSuccess is true with no value.
 			return RestResponses.Create(response, Result.Failure(HttpStatusCode.BadGateway).WithException(exception));
 		}
 	}

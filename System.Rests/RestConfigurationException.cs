@@ -26,8 +26,8 @@ namespace System.Rests;
 /// implements, a path that is not a valid URI, or no stream deserializer for a result type.</para>
 /// <para><see cref="IRestClient.SendAsync{TRestRequest}(TRestRequest, CancellationToken)"/> lets it propagate
 /// instead of turning it into a failure result: it is a programming error to fix, not an HTTP status to
-/// handle, and reporting it as one (it used to surface as <c>405 Method Not Allowed</c> or
-/// <c>500</c>) sent callers looking for a server problem.</para>
+/// handle, and reporting it as one (a <c>405 Method Not Allowed</c> or a <c>500</c>) would send callers looking
+/// for a server problem.</para>
 /// </remarks>
 public class RestConfigurationException : InvalidOperationException
 {

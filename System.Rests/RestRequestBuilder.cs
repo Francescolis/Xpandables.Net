@@ -68,7 +68,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.GET; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to GET and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to GET and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -86,7 +86,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.POST; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to POST and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to POST and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -104,7 +104,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PUT; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to PUT and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to PUT and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -122,7 +122,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.DELETE; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to DELETE and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to DELETE and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -140,7 +140,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.PATCH; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to PATCH and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to PATCH and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -158,7 +158,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.HEAD; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to HEAD and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to HEAD and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -176,7 +176,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.OPTIONS; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to OPTIONS and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to OPTIONS and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -194,7 +194,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.TRACE; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to TRACE and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to TRACE and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -212,7 +212,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Method = Method.CONNECT; builder.State.Path = path; return builder; }
 
-	/// <summary>Sets the HTTP method to CONNECT and provides a factory for the request URL resolved at build time.</summary>
+	/// <summary>Sets the HTTP method to CONNECT and provides a factory for the request URL, run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="pathFactory">A factory delegate that produces the request path from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -230,7 +230,8 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.AuthenticationHeader = header; builder.State.IsSecured = true; return builder; }
 
-	/// <summary>Configures the request with an authentication header value resolved at build time.</summary>
+	/// <summary>Configures the request with an authentication header value computed once per send against the caller's
+	/// services, and marks the request as secured.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="headerFactory">A factory delegate that produces the authentication header from the service provider.</param>
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
@@ -239,7 +240,8 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.AuthenticationFactory = headerFactory; builder.State.IsSecured = true; return builder; }
 
-	/// <summary>Configures the request with a basic authentication header using the specified scheme and parameter.</summary>
+	/// <summary>Configures the request with an authentication header using the specified scheme and parameter, and marks
+	/// the request as secured.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="scheme">The authentication scheme.</param>
 	/// <param name="parameter">The authentication parameter.</param>
@@ -254,7 +256,8 @@ public static partial class RestRequestBuilder
 	/// <typeparam name="TBuilder">The builder type.</typeparam>
 	/// <returns>The builder instance for chaining.</returns>
 	/// <remarks>This method sets the <see cref="RestAttribute.IsSecured"/> flag without providing a specific authentication header.
-	/// The actual credentials should be supplied by the caller at send time.</remarks>
+	/// The request is sent with a bare <see cref="RestAttribute.Scheme"/> header, which a <see cref="RestAuthorizationHandler"/>
+	/// (or an interceptor) fills in at send time.</remarks>
 	public static TBuilder RequiresAuthorization<TBuilder>(this TBuilder builder)
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.IsSecured = true; return builder; }
@@ -269,7 +272,7 @@ public static partial class RestRequestBuilder
 		where TBuilder : RestRequestBuilderBase
 	{ ArgumentNullException.ThrowIfNull(builder); builder.State.Headers = headers; builder.State.HeaderModelName = modelName; return builder; }
 
-	/// <summary>Sets the headers for the request using a factory resolved at build time.</summary>
+	/// <summary>Sets the headers for the request using a factory run once per send against the caller's services.</summary>
 	/// <param name="builder">The builder instance.</param>
 	/// <param name="headersFactory">A factory delegate that produces the header collection from the service provider.</param>
 	/// <param name="modelName">An optional model name for header serialization.</param>

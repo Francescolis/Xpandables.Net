@@ -28,13 +28,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace System.Events.Data;
 
 /// <summary>
-/// ADO.NET implementation of <see cref="IInboxStore"/> enabling idempotent (exactly-once) consumption.
+/// ADO.NET implementation of <see cref="IInboxStore"/> enabling idempotent consumption.
 /// </summary>
 /// <typeparam name="TDataEventInbox">Inbox data type.</typeparam>
 /// <remarks>
 /// <para>
-/// This class implements the inbox pattern using raw ADO.NET (not Entity Framework Core),
-/// providing idempotent event processing with exactly-once semantics.
+/// This class implements the inbox pattern using raw ADO.NET (not Entity Framework Core): an event is processed once
+/// per consumer once it is completed. An event whose receiver fails, or does not complete it before its lease expires,
+/// is received again, so a consumer can run more than once for one event.
 /// </para>
 /// </remarks>
 public sealed partial class InboxStore<
@@ -274,7 +275,7 @@ public sealed partial class InboxStore<
 
 	private int MaxAttempts => Math.Max(1, _inboxOptions?.CurrentValue.MaxAttempts ?? new InboxOptions().MaxAttempts);
 
-	// Due for a new attempt: failed with its retry time reached (or unknown, as rows written by 10.0), or processing
+	// Due for a new attempt: failed with its retry time reached (or unknown: a null NextAttemptOn), or processing
 	// with an expired lease.
 	private static Expression<Func<TDataEventInbox, bool>> Due(DateTime now) =>
 		e => (e.Status == nameof(EventStatus.ONERROR) && (e.NextAttemptOn == null || e.NextAttemptOn <= now))

@@ -20,8 +20,8 @@ namespace System;
 /// Provides access to the current correlation context for the executing operation.
 /// </summary>
 /// <remarks>Use this interface to retrieve contextual information about the operation being processed, such as
-/// metadata or correlation identifiers. The value of <see cref="Current"/> may be <c>null</c> if no event context is
-/// available.</remarks>
+/// metadata or correlation identifiers. <see cref="Current"/> is the default <see cref="CorrelationContext"/> (both
+/// identifiers <see langword="null"/>) when no context is available.</remarks>
 public interface ICorrelationContextAccessor
 {
 	/// <summary>
@@ -29,6 +29,6 @@ public interface ICorrelationContextAccessor
 	/// </summary>
 	/// <remarks>Use this property to access contextual information about the ongoing operation, such as
 	/// correlation identifiers or metadata relevant to event processing. The returned context may vary depending on the
-	/// execution environment and may be null if no event context is available.</remarks>
+	/// execution environment; it is the default <see cref="CorrelationContext"/> when no context is available.</remarks>
 	CorrelationContext Current { get; }
 }

@@ -24,10 +24,10 @@ namespace System.Data;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <see cref="CreateScopeAsync"/> opens the connection eagerly for backward compatibility.
-/// <see cref="CreateScope"/> creates a scope with a <strong>closed</strong> connection that
-/// opens lazily on first use via <see cref="IDataConnectionScope.EnsureOpenAsync"/>,
+/// <see cref="CreateScope"/> and <see cref="CreateScopeAsync"/> create a scope with a <strong>closed</strong>
+/// connection that opens lazily on first use via <see cref="IDataConnectionScope.EnsureOpenAsync"/>,
 /// avoiding synchronous thread-pool blocking during connection establishment.
+/// <see cref="CreateOpenScope"/> and <see cref="CreateOpenScopeAsync"/> open the connection eagerly.
 /// </para>
 /// </remarks>
 /// <param name="connectionFactory">The factory used to create database connections.</param>

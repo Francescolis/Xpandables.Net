@@ -20,15 +20,12 @@ using System.Results;
 namespace System.Rests;
 
 /// <summary>
-/// Provides an abstract base class for HTTP response representations, encapsulating status code, headers, result data,
-/// exception information, and versioning details for RESTful operations.
+/// Provides the abstract base class of <see cref="RestResponse"/> and <see cref="RestResponse{TValue}"/>: the HTTP
+/// version and reason phrase, and the resources the response owns.
 /// </summary>
-/// <remarks>This class is intended to be inherited by concrete response types that represent the outcome of HTTP
-/// requests in a RESTful context. It exposes properties for accessing the HTTP status code, headers, result payload,
-/// and any exception that may have occurred during the operation. The class also includes properties to determine
-/// whether the response indicates success or failure, and supports proper resource cleanup through the IDisposable
-/// pattern. Instances of this class are typically created and initialized by HTTP client implementations or REST
-/// frameworks.</remarks>
+/// <remarks>The outcome (status code, headers, value, exception) is the <c>Result</c> of the derived types. A
+/// response can own the HTTP response behind it (a streaming or binary response) and releases it when disposed,
+/// unless it handed it to a converted response.</remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class Response : Disposable
 {
@@ -41,9 +38,9 @@ public abstract class Response : Disposable
 	/// <remarks>
 	/// A streaming response hands the caller a lazy sequence that reads from the live content stream, so the
 	/// underlying <see cref="Net.Http.HttpResponseMessage"/> and its timeout source cannot be released when the
-	/// send method returns. Ownership previously was documented as transferring "to the caller through the lazy
-	/// enumerable", but nothing implemented that — <see cref="Collections.Generic.IAsyncEnumerable{T}"/> is not
-	/// disposable — so every streaming call leaked a connection.
+	/// send method returns. They cannot travel with the lazy sequence either, since
+	/// <see cref="Collections.Generic.IAsyncEnumerable{T}"/> is not disposable: the response owns them and releases
+	/// them when it is disposed.
 	/// </remarks>
 	/// <param name="resource">The resource to dispose when this response is disposed.</param>
 	internal void TakeOwnershipOf(IDisposable resource)
@@ -68,9 +65,8 @@ public abstract class Response : Disposable
 	/// result value — to <paramref name="target"/>, the converted response that now represents the exchange.
 	/// </summary>
 	/// <remarks>
-	/// A conversion used to copy the result into a new response and leave the resources behind: disposing
-	/// the converted response released nothing (a streaming conversion leaked its connection), and disposing
-	/// both disposed the result value twice. Ownership now moves to the converted response.
+	/// Ownership moves to the converted response: disposing it releases the resources (a streaming conversion
+	/// closes its connection), and disposing both responses never disposes the result value twice.
 	/// </remarks>
 	/// <returns><paramref name="target"/>.</returns>
 	private protected TResponse TransferOwnershipTo<TResponse>(TResponse target)
@@ -111,8 +107,8 @@ public abstract class Response : Disposable
 	}
 
 	/// <summary>
-	/// Represents the version of an assembly or application. It is a required property that can only be set during
-	/// initialization.
+	/// Represents the HTTP version of the response (the client's default request version for a failure raised by the
+	/// client). It is a required property that can only be set during initialization.
 	/// </summary>
 	public required Version Version { get; init; }
 
@@ -164,8 +160,8 @@ public sealed class RestResponse : Response
 	/// Creates a new <see cref="RestResponse{TResult}"/> instance that represents the current response state.
 	/// </summary>
 	/// <remarks>The converted response takes over what this one owns — the result value and, for a streaming
-	/// response, the HTTP response behind it. Dispose the converted response; this one no longer releases
-	/// anything.</remarks>
+	/// response, the HTTP response behind it. Dispose the converted response; this one then releases
+	/// nothing.</remarks>
 	/// <returns>A <see cref="RestResponse{TResult}"/> containing the status code, headers, result, exception, version, and reason
 	/// phrase from the current response.</returns>
 	public RestResponse<TResult> ToRestResponse<TResult>() =>
@@ -180,8 +176,8 @@ public sealed class RestResponse : Response
 	/// Creates a new <see cref="RestResponse{Object}"/> instance that represents the current response state.
 	/// </summary>
 	/// <remarks>The converted response takes over what this one owns — the result value and, for a streaming
-	/// response, the HTTP response behind it. Dispose the converted response; this one no longer releases
-	/// anything.</remarks>
+	/// response, the HTTP response behind it. Dispose the converted response; this one then releases
+	/// nothing.</remarks>
 	/// <returns>A <see cref="RestResponse{Object}"/> containing the status code, headers, result, exception, version, and reason
 	/// phrase from the current response.</returns>
 	public RestResponse<object> ToRestResponse() =>
@@ -224,8 +220,8 @@ public sealed class RestResponse<TValue> : Response
 	public sealed override bool IsGeneric => true;
 
 	/// <summary>
-	/// Gets the result of type TValue or returns the default value if not available. Allows setting the result during
-	/// initialization.
+	/// Gets the outcome of the REST operation — the status code, headers, error detail and the typed value.
+	/// Allows setting the result during initialization.
 	/// </summary>
 	public required Result<TValue> Result { get; init; }
 
@@ -250,12 +246,11 @@ public sealed class RestResponse<TValue> : Response
 	}
 
 	/// <summary>
-	/// Converts a generic <see cref="RestResponse{TResult}"/> to a <see cref="RestResponse"/> with the specified result
-	/// type.
+	/// Converts this generic response to a non-generic <see cref="RestResponse"/>.
 	/// </summary>
 	/// <remarks>The converted response takes over what this one owns — the result value and, for a streaming
-	/// response, the HTTP response behind it. Dispose the converted response; this one no longer releases
-	/// anything.</remarks>
+	/// response, the HTTP response behind it. Dispose the converted response; this one then releases
+	/// nothing.</remarks>
 	/// <returns>A <see cref="RestResponse"/> containing the status code, headers, exception, version, and reason phrase
 	/// from the original response.</returns>
 	public RestResponse ToRestResponse() =>

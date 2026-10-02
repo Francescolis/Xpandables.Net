@@ -21,7 +21,7 @@ namespace System.Handlers;
 
 /// <summary>
 /// Dispatches a paged stream request through its pre-behaviors, behavior chain and post-behaviors to
-/// <see cref="IStreamRequestHandler{TRequest, TResponse}"/>.
+/// <see cref="IStreamPagedRequestHandler{TRequest, TResponse}"/>.
 /// </summary>
 /// <typeparam name="TRequest">The concrete paged stream request type.</typeparam>
 /// <typeparam name="TResponse">The streamed item type.</typeparam>

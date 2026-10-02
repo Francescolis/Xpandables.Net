@@ -57,8 +57,8 @@ public interface IRestCookie : IRestRequest
 	/// Returns the cookie header value.
 	/// </summary>
 	/// <returns>The cookie header value.</returns>
-	/// <remarks>If a key is already present, its value will be replaced with 
-	/// the new one.</remarks>
+	/// <remarks>The entries are sent as one <c>Cookie</c> header, <c>name=value; …</c>: each value is converted with the
+	/// invariant culture and percent-encoded, and an entry with a blank name is skipped.</remarks>
 	IDictionary<string, object?> GetCookieHeaderValue();
 }
 

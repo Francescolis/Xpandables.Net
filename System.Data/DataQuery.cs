@@ -34,7 +34,10 @@ namespace System.Data;
 ///     .OrderBy(p =&gt; p.Name)
 ///     .Select(p =&gt; new ProductDto(p.Id, p.Name));
 ///     
-/// var products = await repository.QueryAsync(query, cancellationToken);
+/// await foreach (ProductDto product in repository.QueryAsync(query, cancellationToken))
+/// {
+///     // ...
+/// }
 /// </code>
 /// </example>
 /// </summary>

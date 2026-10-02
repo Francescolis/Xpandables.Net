@@ -19,15 +19,15 @@ using System.Data.Common;
 
 namespace System.Events.Data;
 
-/// <summary>
-/// Inserts rows whose unique key another writer may have taken, so that the caller can read the winner.
-/// </summary>
 /// <summary>An insert the database refused.</summary>
 /// <param name="Exception">The provider's exception.</param>
 /// <param name="TransactionAborted">Whether the database rolled the whole transaction back with it: nothing can be read
 /// in that transaction any more.</param>
 internal sealed record InsertFailure(DbException Exception, bool TransactionAborted);
 
+/// <summary>
+/// Inserts rows whose unique key another writer may have taken, so that the caller can read the winner.
+/// </summary>
 internal static class SavepointInsert
 {
 	/// <summary>

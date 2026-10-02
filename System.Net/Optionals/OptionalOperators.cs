@@ -22,7 +22,8 @@ namespace System.Optionals;
 public readonly partial record struct Optional<T>
 {
 	/// <summary>
-	/// Determines whether the left <see cref="Optional{T}"/> instance is less than the right <see cref="Optional{T}"/> instance.
+	/// Determines whether the left <see cref="Optional{T}"/> instance is less than the right <see cref="Optional{T}"/> instance
+	/// (an empty optional sorts before any value).
 	/// </summary>
 	/// <param name="left">The left operand to compare.</param>
 	/// <param name="right">The right operand to compare.</param>
@@ -31,29 +32,32 @@ public readonly partial record struct Optional<T>
 		=> left.CompareTo(right) < 0;
 
 	/// <summary>
-	/// Determines whether the left <see cref="Optional{T}"/> instance is less than the right <see cref="Optional{T}"/> instance.
+	/// Determines whether the left <see cref="Optional{T}"/> instance is less than or equal to the right <see cref="Optional{T}"/> instance
+	/// (an empty optional sorts before any value).
 	/// </summary>
 	/// <param name="left">The left operand to compare.</param>
 	/// <param name="right">The right operand to compare.</param>
-	/// <returns><see langword="true"/> if the left instance is less than the right instance; otherwise, <see langword="false"/>.</returns>
+	/// <returns><see langword="true"/> if the left instance is less than or equal to the right instance; otherwise, <see langword="false"/>.</returns>
 	public static bool operator <=(Optional<T> left, Optional<T> right)
 		=> left.CompareTo(right) <= 0;
 
 	/// <summary>
-	/// Determines whether the left <see cref="Optional{T}"/> instance is less than the right <see cref="Optional{T}"/> instance.
+	/// Determines whether the left <see cref="Optional{T}"/> instance is greater than the right <see cref="Optional{T}"/> instance
+	/// (an empty optional sorts before any value).
 	/// </summary>
 	/// <param name="left">The left operand to compare.</param>
 	/// <param name="right">The right operand to compare.</param>
-	/// <returns><see langword="true"/> if the left instance is less than the right instance; otherwise, <see langword="false"/>.</returns>
+	/// <returns><see langword="true"/> if the left instance is greater than the right instance; otherwise, <see langword="false"/>.</returns>
 	public static bool operator >(Optional<T> left, Optional<T> right)
 		=> left.CompareTo(right) > 0;
 
 	/// <summary>
-	/// Determines whether the left <see cref="Optional{T}"/> instance is less than the right <see cref="Optional{T}"/> instance.
+	/// Determines whether the left <see cref="Optional{T}"/> instance is greater than or equal to the right <see cref="Optional{T}"/> instance
+	/// (an empty optional sorts before any value).
 	/// </summary>
 	/// <param name="left">The left operand to compare.</param>
 	/// <param name="right">The right operand to compare.</param>
-	/// <returns><see langword="true"/> if the left instance is less than the right instance; otherwise, <see langword="false"/>.</returns>
+	/// <returns><see langword="true"/> if the left instance is greater than or equal to the right instance; otherwise, <see langword="false"/>.</returns>
 	public static bool operator >=(Optional<T> left, Optional<T> right)
 		=> left.CompareTo(right) >= 0;
 

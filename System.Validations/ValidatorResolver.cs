@@ -24,9 +24,9 @@ namespace System.ComponentModel.DataAnnotations;
 /// Provides a type-safe resolver for retrieving validators for a specific argument type that requires validation.
 /// This is used to avoid reflection and improve performance when the argument type is known at compile time.
 /// </summary>
-/// <remarks>Use this class to obtain an <see cref="IValidator{TArgument}"/> instance from a service provider for
-/// the specified argument type. This enables generic validation scenarios where the argument type is known at compile
-/// time.</remarks>
+/// <remarks><see cref="Resolve(IServiceProvider)"/> reads every <see cref="IValidator{TArgument}"/> registered in the
+/// service provider: it returns <see langword="null"/> when there is none, the validator when there is one, and a
+/// sequential <see cref="CompositeValidator{TArgument}"/> over them when there are several.</remarks>
 /// <typeparam name="TArgument">The type of argument to be validated. Must be a reference type that implements <see cref="IRequiresValidation"/>.</typeparam>
 public sealed class ValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument> : IValidatorResolver<TArgument>
 	where TArgument : class, IRequiresValidation
@@ -39,7 +39,7 @@ public sealed class ValidatorResolver<[DynamicallyAccessedMembers(DynamicallyAcc
 	{
 		ArgumentNullException.ThrowIfNull(serviceProvider);
 
-		// Every registered validator runs — the generated attribute validator and the custom ones alike (archive 808dba44).
+		// Every registered validator runs — the generated attribute validator and the custom ones alike.
 		IValidator<TArgument>[] validators = [.. serviceProvider.GetServices<IValidator<TArgument>>()];
 		return validators.Length switch
 		{

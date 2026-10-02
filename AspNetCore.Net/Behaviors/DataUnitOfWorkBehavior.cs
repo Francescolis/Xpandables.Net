@@ -26,7 +26,7 @@ namespace System.Handlers;
 /// <remarks>
 /// <para>When a unit of work is provided, the request is executed within a transaction that is committed on
 /// success. A failed <see cref="System.Results.Result"/> or an exception leaves it uncommitted, and its disposal rolls
-/// it back: a handler that wrote, then reported a failure, used to have its writes committed. A commit that throws is
+/// it back, so a handler that writes, then reports a failure, has none of its writes committed. A commit that throws is
 /// not followed by a rollback that could replace its exception.</para>
 /// <para>Inside a transaction that is already active, System.Data joins it: this rollback then vetoes the outer
 /// commit.</para>

@@ -24,7 +24,7 @@ namespace Microsoft.AspNetCore.Builder;
 /// ASP.NET Core applications. The interface allows specifying the order in which services are applied, which can be
 /// important when multiple service modules are used together. Implementations are run by the generated
 /// <c>UseXServicesGenerated()</c> / <c>UseXServicesGeneratedAsync()</c> (Xpandables.Generators), in ascending
-/// <see cref="Order"/>; an implementation needs a public parameterless constructor and resolves what it needs from
+/// <see cref="Order"/>; an implementation needs an accessible parameterless constructor and resolves what it needs from
 /// <c>application.Services</c>.</remarks>
 public interface IUseService
 {

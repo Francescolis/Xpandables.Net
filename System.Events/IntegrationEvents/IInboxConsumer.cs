@@ -20,8 +20,9 @@ namespace System.Events.IntegrationEvents;
 /// Provides a consumer identifier for inbox idempotency when handling integration events.
 /// </summary>
 /// <remarks>
-/// Implement on <see cref="IEventConsumer{TEvent}"/> instances to override the default consumer name
-/// (handler type name) used as part of the inbox idempotency key.
+/// Implement on an <see cref="IEventConsumer{TEvent}"/> of an integration event to consume it through the inbox
+/// (<see cref="InboxEventConsumerBehavior{TEvent, TEventConsumer}"/>): <see cref="Consumer"/> is part of the inbox
+/// idempotency key, and a blank value falls back to the consumer's full type name.
 /// </remarks>
 public interface IInboxConsumer
 {

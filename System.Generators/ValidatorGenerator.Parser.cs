@@ -192,7 +192,7 @@ public sealed partial class ValidatorGenerator
 			HashSet<string> seen = new(StringComparer.Ordinal);
 
 			// The most derived type first, declaration order within a type, each name once (the most derived
-			// declaration): the properties Validator.TryValidateObject sees through TypeDescriptor (P5, parity test).
+			// declaration): the properties Validator.TryValidateObject sees through TypeDescriptor (a parity test checks it).
 			for (INamedTypeSymbol? current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
 			{
 				foreach (ISymbol member in current.GetMembers())

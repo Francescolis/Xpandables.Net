@@ -29,14 +29,14 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static partial class IDataExtensions
 {
 	/// <summary>
-	/// Registers the default <see cref="DataLoggingCommandInterceptor"/> as a singleton
+	/// Adds the <see cref="DataLoggingCommandInterceptor"/> to the default database's interceptor chain, as a singleton,
 	/// with optional configuration of <see cref="DataCommandInterceptorOptions"/>.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <remarks>
 	/// <para>
-	/// Uses <c>TryAdd</c>, so a previously registered custom interceptor will not be overwritten.
-	/// This method is called automatically by <see cref="AddXDataUnitOfWork"/>.
+	/// The interceptor is added once, after the interceptors registered before it; none of them is replaced.
+	/// No interceptor is registered unless one is asked for.
 	/// </para>
 	/// <para>
 	/// The <paramref name="configure"/> action is applied via the standard
@@ -55,8 +55,8 @@ public static partial class IDataExtensions
 	}
 
 	/// <summary>
-	/// Registers a custom <see cref="IDataCommandInterceptor"/> implementation, replacing any
-	/// previously registered interceptor (including the default).
+	/// Adds a custom <see cref="IDataCommandInterceptor"/> implementation to the default database's interceptor chain
+	/// (once per type); it runs after the interceptors registered before it, which it does not replace.
 	/// </summary>
 	/// <param name="services">The service collection to register services into.</param>
 	/// <typeparam name="TInterceptor">The interceptor type. Must implement <see cref="IDataCommandInterceptor"/>.</typeparam>

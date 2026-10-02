@@ -57,9 +57,8 @@ public partial class RestClient(
 	private readonly RestClientOptions _options = options?.Value ?? new RestClientOptions();
 	private readonly IServiceProvider _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
 
-	// RestClientOptions.EnableLogging was never read, so the client logged regardless of it. Resolving
-	// to the null logger when disabled makes the setting real without threading a check through every
-	// call site.
+	// RestClientOptions.EnableLogging: resolving to the null logger when disabled applies the setting
+	// without threading a check through every call site.
 	private readonly ILogger<RestClient> _logger =
 		(options?.Value ?? new RestClientOptions()).EnableLogging
 			? logger ?? NullLogger<RestClient>.Instance
@@ -84,7 +83,7 @@ public partial class RestClient(
 		// Create a linked cancellation token with timeout.
 		// Not a 'using': a streaming response transfers this source to the caller, because its token
 		// is handed to a lazy enumerable that is consumed long after this method returns. Disposing it
-		// here made every registration on that token throw ObjectDisposedException.
+		// here would make every registration on that token throw ObjectDisposedException.
 		CancellationTokenSource? timeoutCts = null;
 
 		try
@@ -110,8 +109,8 @@ public partial class RestClient(
 			if (requestContext.IsAborted)
 			{
 				// A deliberate client-side cancellation, not a timeout: 499 (client closed request), as System.Net maps an
-				// OperationCanceledException. It used to be a 408 logged as an error, which a retry policy keyed on 408
-				// would have treated as a transient timeout.
+				// OperationCanceledException. Not a 408, which a retry policy keyed on 408 would treat as a transient
+				// timeout, and not logged as an error.
 				OperationCanceledException aborted = new("The request was aborted by a request interceptor.");
 				LogRequestAborted(_logger, request.Name);
 				return new RestResponse
@@ -128,8 +127,8 @@ public partial class RestClient(
 
 			bool isStreaming = sendRequest is IRestRequestStream or IRestRequestStreamPaged;
 
-			// Bodies are read for a log only when it will be written: with logging disabled (a null logger) or the level
-			// off, the body used to be read anyway.
+			// Bodies are read for a log only when it will be written: never with logging disabled (a null logger) or
+			// the level off.
 			bool logRequestBody = _options.LogRequestBody && _logger.IsEnabled(logLevel);
 			bool logResponseBody = _options.LogResponseBody && !isStreaming && _logger.IsEnabled(logLevel);
 
@@ -148,7 +147,7 @@ public partial class RestClient(
 			// would close the stream before the caller can consume the data.
 			//
 			// ResponseHeadersRead for every send: the default (ResponseContentRead) buffers the entire body before
-			// SendAsync returns, so a stream or a binary download was fully held in memory at the transport layer
+			// SendAsync returns, which would hold a stream or a binary download fully in memory at the transport layer
 			// before the caller read a byte. The composers read the body under the send's token.
 			HttpResponseMessage response = await httpClient
 				.SendAsync(
@@ -161,7 +160,7 @@ public partial class RestClient(
 			try
 			{
 				// A body its composer reads whole (text, JSON result, failure) is buffered here, once, within
-				// HttpClient.MaxResponseContentBufferSize, as ResponseContentRead did; a transport failure while reading
+				// HttpClient.MaxResponseContentBufferSize, as ResponseContentRead does; a transport failure while reading
 				// it is an HttpRequestException of the send (502/503). A stream or a binary success body is not buffered:
 				// the caller reads it from the network.
 				bool buffered = !isStreaming && (!response.IsSuccessStatusCode || !RestResponses.HasBinaryContent(response));
@@ -250,7 +249,7 @@ public partial class RestClient(
 		catch (Exception exception) when (exception is not ArgumentNullException and not RestConfigurationException)
 		{
 			// Not caught: a configuration error, which is a programming error to fix and not an HTTP status
-			// to handle (it used to come back as a 405 or a 500), and the caller's cancellation (above).
+			// to handle, and the caller's cancellation (above).
 			LogRequestFailed(_logger, exception, request.Name);
 
 			return new RestResponse
@@ -274,8 +273,8 @@ public partial class RestClient(
 	/// the server. The exception itself is attached to the failure result, so a caller can tell the two apart.
 	/// </summary>
 	/// <remarks>
-	/// A transport failure used to be reported as <c>500 Internal Server Error</c>, as if the server had
-	/// answered. It is now mapped from <see cref="HttpRequestException.HttpRequestError"/>: the server could not
+	/// A transport failure is not reported as <c>500 Internal Server Error</c>, as if the server had
+	/// answered. It is mapped from <see cref="HttpRequestException.HttpRequestError"/>: the server could not
 	/// be reached (name resolution, connection, TLS, proxy tunnel) → <c>503 Service Unavailable</c>; it was
 	/// reached but the exchange failed → <c>502 Bad Gateway</c>. An exception that carries a status code
 	/// (<c>EnsureSuccessStatusCode</c>) keeps it. A per-attempt timeout of the resilience pipeline → <c>504</c>; an

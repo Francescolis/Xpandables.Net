@@ -26,11 +26,13 @@ namespace System.Rests.RequestBuilders;
 /// Composes the JSON Patch (RFC 6902) body of a PATCH request from <see cref="IRestPatch.PatchOperations"/>.
 /// </summary>
 /// <remarks>The operations are written with <see cref="Utf8JsonWriter"/>: <c>op</c>, <c>from</c> and <c>path</c> as
-/// strings, <c>value</c> as JSON - primitives (numbers, <see cref="bool"/>, <see cref="string"/>, <see cref="char"/>,
-/// <see cref="Guid"/>, dates and times) directly, any other type through the metadata the application registers
-/// (<see cref="IJsonSerializerContext"/>), as for bodies. Values used to go through a context that only knew
-/// <see cref="string"/>, so an <see cref="int"/>, a <see cref="bool"/> or an array failed the request.
-/// <see cref="IPatchOperation"/> exposes no serializable members; <c>GetOperation()</c> reaches the
+/// strings (<c>from</c> only when set), <c>value</c> (only when not null) as JSON - primitives (<see cref="byte"/>,
+/// <see cref="sbyte"/>, <see cref="short"/>, <see cref="ushort"/>, <see cref="int"/>, <see cref="uint"/>,
+/// <see cref="long"/>, <see cref="ulong"/>, <see cref="float"/>, <see cref="double"/>, <see cref="decimal"/>,
+/// <see cref="bool"/>, <see cref="string"/>, <see cref="char"/>, <see cref="Guid"/>, <see cref="DateTime"/>,
+/// <see cref="DateTimeOffset"/>, <see cref="DateOnly"/>, <see cref="TimeOnly"/>) directly, any other type through the metadata the application registers
+/// (<see cref="IJsonSerializerContext"/>), as for bodies; a value whose type has no metadata throws
+/// <see cref="RestConfigurationException"/>. <see cref="IPatchOperation"/> exposes no serializable members; <c>GetOperation()</c> reaches the
 /// <see cref="PatchOperation"/> that carries them.</remarks>
 /// <param name="jsonSerializerContext">The metadata for operation values that are not primitives.</param>
 public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer

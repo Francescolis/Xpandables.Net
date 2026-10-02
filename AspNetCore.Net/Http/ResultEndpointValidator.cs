@@ -25,10 +25,10 @@ namespace Microsoft.AspNetCore.Http;
 /// <summary>
 /// Provides endpoint argument validation for minimal API endpoints using the specified validator provider.
 /// </summary>
-/// <remarks>This class is intended for use with minimal API endpoints that require automatic validation of
-/// arguments implementing the validation interface. Validation failures are returned as execution results, allowing
-/// endpoints to handle errors consistently. The validator provider determines which validators are applied to each
-/// argument type.</remarks>
+/// <remarks>Every <see cref="IRequiresValidation"/> argument is validated before the endpoint runs, with the validator
+/// the provider returns for its type; an argument without one throws <see cref="InvalidOperationException"/>. The
+/// failures of every argument are merged, and a failure stops the endpoint: it is returned as a complete response that
+/// writes the problem details, whatever the order of the endpoint filters.</remarks>
 /// <param name="validatorProvider">The provider used to retrieve validators for endpoint arguments requiring validation.</param>
 public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider) : IResultEndpointValidator
 {
@@ -49,15 +49,15 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		List<ValidatorDescriptor> validators = GetAppropriateValidators(arguments, validatorProvider);
 
-		// RequestAborted was available all along but never reached the validators, so a validator that
-		// queried a database kept running after the client had gone away.
+		// The validators receive RequestAborted, so a validator that queries a database stops once the client has
+		// gone away.
 		Result? failure = await ApplyValidationAsync(validators, context.HttpContext.RequestAborted)
 			.ConfigureAwait(false);
 
 		if (failure is not null)
 		{
 			// A complete response rather than a Result: the validation filter may be outside the result
-			// filter, which then never sees it, and a bare Result was serialized as is with status 200.
+			// filter, which then never sees it, and a bare Result would be serialized as is with status 200.
 			return new ResultFailureHttpResult(failure);
 		}
 
@@ -105,7 +105,7 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 			}
 			catch (OperationCanceledException)
 			{
-				// Cancellation is not a validation failure. The general handler below wrapped it in
+				// Cancellation is not a validation failure. The general handler below would wrap it in
 				// InvalidOperationException, turning an aborted request into a 500.
 				throw;
 			}
@@ -119,8 +119,8 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 		}
 
 		// A failure can carry a title, detail or status without any per-member errors — a ResultException,
-		// or an IValidatableObject result that names no member. It used to be judged by its Errors count,
-		// so such a failure let the endpoint run as though validation had passed.
+		// or an IValidatableObject result that names no member. Any failure stops the endpoint, whatever its
+		// Errors count.
 		return failureResult;
 	}
 
@@ -187,9 +187,9 @@ public sealed class ResultEndpointValidator(IValidatorProvider validatorProvider
 
 		foreach (ArgumentDescriptor argument in arguments)
 		{
-			// An argument that requires validation and has no validator is a configuration error. It used to be
-			// skipped, so the endpoint ran unvalidated — the usual outcome in a trimmed or AOT application, where
-			// the DataAnnotations validator cannot be registered by scanning.
+			// An argument that requires validation and has no validator is a configuration error, not an argument
+			// to skip: in a trimmed or AOT application no validator is registered by scanning, and skipping would run
+			// the endpoint unvalidated.
 			IValidator validator = provider.GetRequiredValidator(argument.ParameterType);
 
 			validators.Add(new ValidatorDescriptor

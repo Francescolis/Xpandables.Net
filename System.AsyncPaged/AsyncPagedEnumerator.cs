@@ -22,10 +22,10 @@ namespace System.Collections.Generic;
 /// <summary>
 /// Provides asynchronous, paged enumeration over a sequence of elements, supporting various pagination strategies.
 /// </summary>
-/// <remarks>Use this enumerator to iterate asynchronously over data sources that support pagination, such as APIs
-/// or databases. The pagination strategy determines how the enumerator advances through the data and updates pagination
-/// context. This type is typically used internally to implement paged data retrieval and is not intended for direct
-/// instantiation by application code.</remarks>
+/// <remarks>Wraps a source enumerator: the items are the source's, and the pagination starts from the value given at
+/// creation and is updated after each item according to the strategy. Create one with
+/// <see cref="AsyncPagedEnumerator.Create{T}"/> or <see cref="AsyncPagedEnumerator.Empty{T}"/>. Disposing it disposes the source enumerator; a
+/// <see cref="MoveNextAsync"/> after disposal throws <see cref="ObjectDisposedException"/>.</remarks>
 /// <typeparam name="T">The type of elements to enumerate.</typeparam>
 public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 {

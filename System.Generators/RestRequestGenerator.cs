@@ -142,8 +142,8 @@ public sealed class RestRequestGenerator : IIncrementalGenerator
 			.Append(indent).Append("{\r\n");
 		if (shape.Attribute is { } attribute)
 		{
-			// One immutable instance per request type: Build used to allocate the attribute (and its array arguments) on
-			// every send.
+			// One immutable instance per request type: Build allocates neither the attribute nor its array arguments on
+			// a send.
 			_ = text
 				.Append(indent).Append("    ").Append(GeneratedCode).Append("\r\n")
 				.Append(indent).Append("    private static readonly global::System.Rests.RestAttribute __XpandablesRestAttribute =\r\n")

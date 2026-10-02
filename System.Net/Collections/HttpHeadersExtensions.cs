@@ -22,8 +22,8 @@ namespace System.Collections;
 /// Provides extension methods for working with HTTP headers collections.
 /// </summary>
 /// <remarks>This class contains static methods that extend the functionality of <see cref="HttpHeaders"/>
-/// instances, enabling convenient manipulation and conversion of HTTP header data. All methods are thread-safe and do
-/// not modify the original headers collection.</remarks>
+/// instances, enabling convenient manipulation and conversion of HTTP header data. The methods do not modify the
+/// original headers collection.</remarks>
 public static class HttpHeadersExtensions
 {
 	///<summary>

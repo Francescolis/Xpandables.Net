@@ -99,8 +99,8 @@ public sealed partial class DataQueryArgsGenerator
 				containers.Insert(0, (TypeKeyword(container), container.Name));
 			}
 
-			// Slots: public instance readable properties, in declaration order — the same list the
-			// run-time side derives from reflection, so the indices agree.
+			// Slots: public instance readable properties, in declaration order — the one list ReadSlots writes and
+			// the registration names, so the indices agree.
 			ImmutableArray<IPropertySymbol> slots = [.. type.GetMembers()
 				.OfType<IPropertySymbol>()
 				.Where(static p => p.DeclaredAccessibility == Accessibility.Public

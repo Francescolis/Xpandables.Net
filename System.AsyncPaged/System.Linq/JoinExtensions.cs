@@ -45,7 +45,7 @@ public static partial class JoinExtensions
 	/// <exception cref="ArgumentNullException">Thrown when any of the parameters is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>Join(outer, inner, outerKeySelector, innerKeySelector, resultSelector, comparer: null)</c>, the overload that
 	/// mirrors <see cref="AsyncEnumerable"/>; <see langword="null"/> keys never match.</para>
 	/// </remarks>
@@ -81,7 +81,7 @@ public static partial class JoinExtensions
 	/// <exception cref="ArgumentNullException">Thrown when any of the parameters is null.</exception>
 	/// <remarks>
 	/// <para>The returned sequence exposes the source's pagination unchanged. It describes the source query, not the items this operator yields.</para>
-	/// <para>Kept for binary compatibility and hidden from IntelliSense: it forwards to
+	/// <para>Hidden from IntelliSense: it forwards to
 	/// <c>GroupJoin(outer, inner, outerKeySelector, innerKeySelector, resultSelector, comparer: null)</c>, the overload
 	/// that mirrors <see cref="AsyncEnumerable"/>; a <see langword="null"/> key never matches, so its element gets an empty group.</para>
 	/// </remarks>

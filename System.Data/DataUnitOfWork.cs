@@ -33,9 +33,9 @@ namespace System.Data;
 /// and transaction context, ensuring consistency across operations.
 /// </para>
 /// <para>
-/// The unit of work creates and owns the <see cref="IDataConnectionScope"/> internally,
-/// ensuring single-owner disposal semantics — mirroring how EF Core's <c>DbContext</c>
-/// manages its connection. The connection scope is disposed when the unit of work is disposed.
+/// Built from an <see cref="IDataConnectionScopeFactory"/>, the unit of work creates and owns its
+/// <see cref="IDataConnectionScope"/> and disposes it with itself. Built over an <see cref="IDataConnectionScope"/>
+/// (the DI registrations), it borrows the scope and leaves its disposal to the owner.
 /// </para>
 /// </remarks>
 #pragma warning disable CA1063 // Implement IDisposable correctly - simplified for sealed-like behavior
@@ -76,7 +76,8 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// </summary>
 	/// <param name="connectionScope">The connection scope, owned by the caller (usually the DI container).</param>
 	/// <param name="sqlServiceAccessor">The SQL builder and mapper.</param>
-	/// <param name="interceptor">The command interceptor, or <see langword="null"/> for none.</param>
+	/// <param name="interceptor">The command interceptor, or <see langword="null"/> for
+	/// <see cref="DataCommandInterceptor.Default"/>, which does nothing.</param>
 	/// <exception cref="ArgumentNullException"><paramref name="connectionScope"/> or
 	/// <paramref name="sqlServiceAccessor"/> is null.</exception>
 	public DataUnitOfWork(
@@ -145,10 +146,9 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		// Slow path: replace the stale entry and dispose whatever it displaced.
 		//
-		// The previous check-then-assign let two callers each construct a repository; one was handed
-		// back untracked and never disposed, and the entry it overwrote was dropped just as silently.
-		// A repository owns no connection of its own — the scope does — but it is still IDisposable,
-		// and leaking one per race is the kind of thing that only shows up under load.
+		// The check and the assignment happen under the lock, so two racing callers end up with the same
+		// repository: the loser disposes the one it built, and a displaced stale entry is disposed too.
+		// A repository owns no connection of its own — the scope does — but it is still IDisposable.
 		IDataRepository<TEntity> fresh = CreateRepository<TEntity>();
 
 		lock (_repositoryLock)
@@ -218,9 +218,8 @@ public class DataUnitOfWork : IDataUnitOfWork
 	/// <inheritdoc />
 	/// <remarks>
 	/// Every repository is disposed even if one of them throws, and the connection scope — the thing
-	/// that actually holds the database connection — is released in a <see langword="finally"/>. The
-	/// previous straight-line loop abandoned disposal at the first failure, leaking the connection.
-	/// Failures are aggregated so none is silently swallowed.
+	/// that actually holds the database connection — is released in a <see langword="finally"/>, so a
+	/// failing repository never leaks the connection. Failures are aggregated so none is silently swallowed.
 	/// </remarks>
 	public void Dispose()
 	{

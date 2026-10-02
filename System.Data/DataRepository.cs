@@ -93,10 +93,9 @@ public class DataRepository<TData>(
 	/// and disposes it in <see cref="Dispose"/> / <see cref="DisposeAsync"/>.
 	/// </para>
 	/// <para>
-	/// This is what closes the connection leak: without an owner, a per-resolution scope was created,
-	/// its connection rented from the pool, and then never disposed — one leaked connection per
-	/// resolution. Using the three-argument constructor instead keeps the previous shared-scope
-	/// semantics, where the caller (the unit of work or the container) owns disposal.
+	/// Owning the scope is what returns its connection to the pool: a per-resolution scope has no other
+	/// owner to dispose it. The three-argument constructor shares a scope instead, and the caller (the unit
+	/// of work or the container) owns its disposal.
 	/// </para>
 	/// </remarks>
 	/// <param name="connectionScopeFactory">A factory producing the connection scope this repository owns. Invoked once. Must not be null.</param>

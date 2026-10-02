@@ -20,11 +20,8 @@ namespace System.Events;
 /// Represents the status of an event, providing a set of predefined values that indicate the current state of an
 /// entity.
 /// </summary>
-/// <remarks>The EventStatus type offers a strongly-typed approach to working with event statuses, supporting
-/// implicit conversions to and from strings for seamless integration with string-based APIs. It includes utility
-/// methods for validating status names and determining whether a status is active, terminal, or transitional.
-/// Predefined statuses include ACTIVE, PENDING, PROCESSING, DELETED, ACCEPTED, SUSPENDED, ONERROR, PUBLISHED, and
-/// DUPLICATE.</remarks>
+/// <remarks>The stores persist a status as its name (<c>nameof(EventStatus.PENDING)</c>, ...). The statuses are ACTIVE,
+/// ACCEPTED, DUPLICATE, PENDING, PROCESSING, DELETED, SUSPENDED, ONERROR and PROCESSED.</remarks>
 public enum EventStatus
 {
 	/// <summary>

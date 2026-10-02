@@ -74,9 +74,10 @@ public class RestAttribute : Attribute
     /// <summary>
     /// Gets the value indicating whether the request needs authorization.
     /// The default value is <see langword="false" />. If <see langword="true" />,
-    /// an <see cref="AuthenticationHeaderValue" />
-    /// with the <see cref="Scheme" /> value will be initialized and filled
-    /// with a derived implementation of <see cref="RestAuthorizationHandler" />.
+    /// the message is flagged as secured and, when no <c>Authorization</c> header has been set
+    /// (by the request or an interceptor), an <see cref="AuthenticationHeaderValue" />
+    /// with the <see cref="Scheme" /> value and no parameter is added; a derived implementation of
+    /// <see cref="RestAuthorizationHandler" /> is called for every secured request to fill it in.
     /// You need to configure the <see cref="IRestClient" />
     /// registration with one of the extension methods like
     /// <see langword="ConfigurePrimaryHttpMessageHandler{THandler}(IHttpClientBuilder)" />
@@ -93,12 +94,11 @@ public class RestAttribute : Attribute
 }
 
 /// <summary>
-/// Specifies that a method should be mapped to an HTTP POST request at the specified URI path.
+/// Specifies that a REST request is sent as an HTTP POST request to the specified URI path.
 /// </summary>
-/// <remarks>Use this attribute to indicate that a controller or handler method responds to HTTP POST requests for
-/// the given path. The attribute sets the HTTP method to POST and marks the endpoint as secured by default. This
-/// attribute is typically used in RESTful APIs to handle resource creation or actions that modify server
-/// state.</remarks>
+/// <remarks>Apply this attribute to a request class or struct. The attribute sets the HTTP method to POST and marks the
+/// request as secured by default (<see cref="RestAttribute.IsSecured"/>). This method is typically used for resource
+/// creation or actions that modify server state.</remarks>
 public sealed class RestPostAttribute : RestAttribute
 {
     /// <summary>
@@ -114,11 +114,11 @@ public sealed class RestPostAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method should be mapped to an HTTP GET request in a RESTful API.
+/// Specifies that a REST request is sent as an HTTP GET request to the specified URI path.
 /// </summary>
-/// <remarks>Apply this attribute to a method to indicate that it handles HTTP GET requests for the specified URI
-/// path. This attribute is typically used in REST API client libraries to associate interface methods with GET
-/// operations. The request parameters are sent as query string values by default.</remarks>
+/// <remarks>Apply this attribute to a request class or struct. Its <see cref="RestAttribute.Location"/> is
+/// <see cref="RestSettings.Location.Query"/> by default: the request parameters are sent as query string values
+/// (<see cref="IRestQueryString"/>).</remarks>
 public sealed class RestGetAttribute : RestAttribute
 {
     /// <summary>
@@ -134,10 +134,10 @@ public sealed class RestGetAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method responds to HTTP PUT requests in a RESTful API and defines the associated URI path.
+/// Specifies that a REST request is sent as an HTTP PUT request to the specified URI path.
 /// </summary>
-/// <remarks>Apply this attribute to a controller method to indicate that it should handle HTTP PUT requests for
-/// the specified path. This attribute also marks the method as secured by default.</remarks>
+/// <remarks>Apply this attribute to a request class or struct. This attribute also marks the request as secured by
+/// default (<see cref="RestAttribute.IsSecured"/>).</remarks>
 public sealed class RestPutAttribute : RestAttribute
 {
     /// <summary>
@@ -153,11 +153,10 @@ public sealed class RestPutAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method responds to HTTP DELETE requests at the specified URI path.
+/// Specifies that a REST request is sent as an HTTP DELETE request to the specified URI path.
 /// </summary>
-/// <remarks>Apply this attribute to a controller method to indicate that it should handle HTTP DELETE requests
-/// for the given path. This attribute is typically used in RESTful APIs to map DELETE operations to specific endpoints.
-/// The request will be secured by default.</remarks>
+/// <remarks>Apply this attribute to a request class or struct. The request will be secured by default
+/// (<see cref="RestAttribute.IsSecured"/>).</remarks>
 public sealed class RestDeleteAttribute : RestAttribute
 {
     /// <summary>
@@ -173,11 +172,11 @@ public sealed class RestDeleteAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method handles HTTP PATCH requests in a RESTful API.
+/// Specifies that a REST request is sent as an HTTP PATCH request to the specified URI path.
 /// </summary>
-/// <remarks>Apply this attribute to a controller method to indicate that it should respond to HTTP PATCH requests
-/// at the specified URI path. This attribute is typically used in web frameworks that support attribute-based routing
-/// for REST APIs. Its content type is <c>application/json-patch+json</c> (RFC 6902).</remarks>
+/// <remarks>Apply this attribute to a request class or struct, typically an <see cref="IRestPatch"/>. The request is
+/// secured by default (<see cref="RestAttribute.IsSecured"/>), and its content type is
+/// <c>application/json-patch+json</c> (RFC 6902).</remarks>
 public sealed class RestPatchAttribute : RestAttribute
 {
     /// <summary>
@@ -194,12 +193,10 @@ public sealed class RestPatchAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method should be mapped to an HTTP HEAD request in a RESTful API.
+/// Specifies that a REST request is sent as an HTTP HEAD request to the specified URI path.
 /// </summary>
-/// <remarks>Apply this attribute to a method to indicate that it handles HTTP HEAD requests for the specified URI
-/// path. The HEAD method is used to retrieve metadata about a resource without returning the resource body. This
-/// attribute is typically used in REST API client libraries to declaratively map interface methods to HTTP HEAD
-/// operations.</remarks>
+/// <remarks>Apply this attribute to a request class or struct. The HEAD method is used to retrieve metadata about a
+/// resource without returning the resource body.</remarks>
 public sealed class RestHeadAttribute : RestAttribute
 {
     /// <summary>
@@ -214,7 +211,7 @@ public sealed class RestHeadAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a controller action supports the HTTP OPTIONS method for the specified route path.
+/// Specifies that a REST request is sent as an HTTP OPTIONS request to the specified URI path.
 /// </summary>
 public sealed class RestOptionsAttribute : RestAttribute
 {
@@ -230,7 +227,7 @@ public sealed class RestOptionsAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method responds to HTTP TRACE requests at the specified URI path.
+/// Specifies that a REST request is sent as an HTTP TRACE request to the specified URI path.
 /// </summary>
 public sealed class RestTraceAttribute : RestAttribute
 {
@@ -246,7 +243,7 @@ public sealed class RestTraceAttribute : RestAttribute
 }
 
 /// <summary>
-/// Specifies that a method handles HTTP CONNECT requests for the specified URI path.
+/// Specifies that a REST request is sent as an HTTP CONNECT request to the specified URI path.
 /// </summary>
 public sealed class RestConnectAttribute : RestAttribute
 {

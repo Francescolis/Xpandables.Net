@@ -33,10 +33,10 @@ public sealed class EventConverterProvider : IEventConverterProvider
 	{
 		ArgumentNullException.ThrowIfNull(converters);
 
-		// Last registration wins. ToDictionary throws on a duplicate key, and both AddXEventConverter
-		// and AddXEventConverters register unconditionally, so covering the same data event type twice
-		// threw ArgumentException from the constructor — surfacing at first resolution rather than at
-		// the registration that caused it.
+		// Last registration wins. Both AddXEventConverter and AddXEventConverters register
+		// unconditionally, so the same data event type can be covered twice: a dictionary built with
+		// ToDictionary would throw on that duplicate key at first resolution, far from the registration
+		// that caused it.
 		Dictionary<string, IEventConverter> map = [];
 
 		foreach (IEventConverter converter in converters)

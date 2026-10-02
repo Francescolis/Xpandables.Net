@@ -46,13 +46,13 @@ public interface IRestRequestComposer
     bool CanCompose(RestRequestContext context);
 
     /// <summary>
-    /// Composes the <see cref="RestResponseContext"/> using the request context asynchronously.
+    /// Writes this composer's part of the request into <see cref="RestRequestContext.Message"/> asynchronously.
     /// </summary>
     /// <param name="context">This parameter provides the necessary context for building the http request.</param>
     /// <param name="cancellationToken">A cancellation token to observe while waiting for the task to complete.</param>
     /// <returns>A <see cref="ValueTask"/> representing the asynchronous operation.</returns>
     /// <exception cref="ArgumentNullException">Thrown when the <paramref name="context"/> is null.</exception>
     /// <exception cref="OperationCanceledException">Thrown when the operation is canceled via the cancellation token.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the context cannot be composed into a valid response.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the composer cannot compose the given request context.</exception>
     ValueTask ComposeAsync(RestRequestContext context, CancellationToken cancellationToken = default);
 }

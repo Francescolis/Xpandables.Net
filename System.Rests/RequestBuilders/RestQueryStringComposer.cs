@@ -46,10 +46,9 @@ public sealed class RestQueryStringComposer : IRestRequestComposer
 
         IDictionary<string, string?>? queryString = ((IRestQueryString)context.Request).GetQueryString();
 
-        // The running URI, not the attribute template. Attribute.Path defaults to "/" and is never
-        // null, so reading it first made the fallbacks dead code and discarded the substitution
-        // performed by RestPathStringComposer, which runs earlier: a request implementing both
-        // IRestPathString and IRestQueryString sent its placeholders literally.
+        // The running URI, not the attribute template: it keeps the substitution performed by
+        // RestPathStringComposer, which runs earlier, so a request implementing both
+        // IRestPathString and IRestQueryString sends its placeholders filled in.
         string basePath = RestComposition.RunningPath(context);
 
         string queryStringPath = basePath.AddQueryString(queryString);

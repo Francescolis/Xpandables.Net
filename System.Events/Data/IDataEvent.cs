@@ -19,10 +19,8 @@ namespace System.Events.Data;
 /// <summary>
 /// Represents an event associated with an entity, providing access to event metadata and data payload.
 /// </summary>
-/// <remarks>Implementations of this interface expose information about an entity event, including its name, fully
-/// qualified name, sequence number, and associated data. The interface inherits from <see cref="IDisposable"/>,
-/// indicating that resources associated with the event may need to be released when the event is no longer
-/// needed.</remarks>
+/// <remarks>Implementations of this interface expose information about a stored event row, including its key, name,
+/// status, causation and correlation identifiers, dates and sequence number.</remarks>
 public interface IDataEvent
 {
 	/// <summary>

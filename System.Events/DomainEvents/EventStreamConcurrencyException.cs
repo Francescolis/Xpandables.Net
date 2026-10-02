@@ -22,8 +22,8 @@ namespace System.Events.DomainEvents;
 /// Thrown when an append to an event stream was based on a stale version: the stream is not at the expected version, or
 /// another writer appended to it concurrently. Reload the aggregate and retry.
 /// </summary>
-/// <remarks>Derives from <see cref="InvalidOperationException"/>, which appends threw before; converter failures still
-/// throw <see cref="InvalidOperationException"/> itself.</remarks>
+/// <remarks>Derives from <see cref="InvalidOperationException"/>; converter failures throw
+/// <see cref="InvalidOperationException"/> itself.</remarks>
 public sealed class EventStreamConcurrencyException : InvalidOperationException
 {
 	/// <summary>

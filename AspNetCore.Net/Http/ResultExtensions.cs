@@ -24,8 +24,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Provides extension methods for the <see cref="Result"/> type to facilitate integration with ASP.NET Core model validation
-/// and related workflows.
+/// Provides extension methods that turn a <see cref="BadHttpRequestException"/> into a <see cref="Result"/>, and a
+/// <see cref="Result"/> into problem details.
 /// </summary>
 public static class ResultExtensions
 {
@@ -33,10 +33,11 @@ public static class ResultExtensions
 	/// Converts a BadHttpRequestException to a <see cref="Result"/> representing a standardized HTTP bad request error
 	/// response.
 	/// </summary>
-	/// <remarks>In development environments, the error detail will include the full exception message. In
-	/// other environments, a generic error detail is provided. The resulting result includes the parameter
-	/// name extracted from the exception, if available, with the exception message as its error in development only:
-	/// outside development neither the detail nor the per-parameter error carries the framework's message.
+	/// <remarks>The result has the exception's status and the exception. When the message names the parameter
+	/// (<c>"int id"</c>), the result carries one error keyed by its name (<c>id</c>), whose message is the exception
+	/// message in development and the status detail elsewhere; the title and detail are the status texts. When it names
+	/// none, the result carries no error, and its detail is the exception message in development and the status detail
+	/// elsewhere: outside development neither the detail nor the per-parameter error carries the framework's message.
 	/// The method resolves <see cref="IHttpStatusCodeExtension"/> from the request services to obtain
 	/// localized or custom title and detail values. If the service is not registered, the default implementation is used.</remarks>
 	/// <param name="exception">The BadHttpRequestException instance to convert. Cannot be null.</param>
@@ -104,10 +105,8 @@ public static class ResultExtensions
 			bool isDevelopment,
 			IHttpStatusCodeExtension statusCodeExtension)
 		{
-			// The isDevelopment argument was accepted and then ignored, so the documented
-			// "development shows the underlying message" behaviour did not exist in either
-			// environment. Outside development the generic status-code detail is used, so an
-			// unparsed framework message is never surfaced to a client.
+			// Development shows the underlying message. Outside development the generic status-code
+			// detail is used, so an unparsed framework message is never surfaced to a client.
 			string detail = isDevelopment && !string.IsNullOrWhiteSpace(exception.Message)
 				? exception.Message
 				: statusCodeExtension.GetDetail(statusCode);
@@ -150,18 +149,20 @@ public static class ResultExtensions
 	/// Creates a ProblemDetails instance that represents the current operation result, using information from the
 	/// specified HTTP context.
 	/// </summary>
-	/// <remarks>In development environments, the returned ProblemDetails includes the type name for
-	/// additional context. The instance property is set to the HTTP method and request path. Additional data from
-	/// the operation result is included in the Extensions property.</remarks>
-	/// <param name="result"></param>
+	/// <remarks>The title and detail are the result's, or the registered status texts (<see cref="IHttpStatusCodeExtension"/>);
+	/// <c>instance</c> is the request path (no verb, no query string) and <c>type</c> is
+	/// <c>https://httpstatuses.io/{status}</c>. The result's extensions become the problem's extensions. A validation
+	/// status carries the result's errors, keyed as the result keys them, and in development the exception under
+	/// <c>exception</c>. A validation status is any 4xx.
+	/// The validation type is the framework's <see cref="HttpValidationProblemDetails"/>, not MVC's
+	/// <see cref="ValidationProblemDetails"/> (which derives from it and serializes the same way): ASP.NET Core's
+	/// source-generated problem details metadata covers the former only, so a trimmed or native AOT application cannot
+	/// write the latter.</remarks>
+	/// <param name="result">The result to describe. Cannot be null.</param>
 	/// <param name="context">The current HTTP context from which request information is obtained. Cannot be null.</param>
 	/// <returns>A ProblemDetails object containing details about the operation result, including status, title, detail, and
 	/// request instance information. Returns an <see cref="HttpValidationProblemDetails"/> carrying the errors if the
 	/// status code indicates a validation problem.</returns>
-	/// <remarks>The validation type is the framework's <see cref="HttpValidationProblemDetails"/>, not MVC's
-	/// <see cref="ValidationProblemDetails"/> (which derives from it and serializes the same way): ASP.NET Core's
-	/// source-generated problem details metadata covers the former only, so a trimmed or native AOT application could
-	/// not write the latter.</remarks>
 	public static ProblemDetails ToProblemDetails(this Result result, HttpContext context)
 	{
 		ArgumentNullException.ThrowIfNull(result);
@@ -179,9 +180,8 @@ public static class ResultExtensions
 		// should not be echoed into an error body.
 		string instance = context.Request.Path;
 
-		// RFC 9457 section 3.1.1: 'type' is a URI reference, not a CLR type name. Emitting the
-		// exception's type name also leaked internal implementation detail to clients on this path,
-		// which — unlike the equivalent in ResultProblemDetailsService — had no development-only guard.
+		// RFC 9457 section 3.1.1: 'type' is a URI reference, not a CLR type name, which would also expose
+		// internal implementation detail to clients.
 		string type = $"https://httpstatuses.io/{status}";
 
 		IDictionary<string, object?> extensions = result.Extensions.ToDictionaryObject();

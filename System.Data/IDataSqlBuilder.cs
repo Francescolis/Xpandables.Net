@@ -236,8 +236,8 @@ public interface ISqlParameterTypeMapper
 /// Maps CLR types to <see cref="DbType"/> values through a per-dialect table.
 /// </summary>
 /// <remarks>
-/// Each dialect used to be its own class carrying a byte-identical <see cref="MapClrTypeToDbType"/>
-/// over a different table. Only the table differs, so only the table varies here.
+/// The mapping logic is the same for every dialect; only the table differs, so one class serves them all
+/// over a table per dialect.
 /// </remarks>
 /// <param name="typeMap">The dialect's CLR type to <see cref="DbType"/> table.</param>
 internal sealed class SqlParameterTypeMapper(FrozenDictionary<Type, DbType> typeMap) : ISqlParameterTypeMapper
@@ -517,6 +517,7 @@ public interface IDataSqlBuilder
 	/// <param name="query">The query defining which entities to update.</param>
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
+	/// <remarks>Only the query's predicate is written; its joins, ordering, grouping and paging are not.</remarks>
 	SqlQueryResult BuildUpdate<TEntity>(
 		IDataQuery<TEntity, TEntity> query,
 		DataUpdater<TEntity> updater)
@@ -528,6 +529,7 @@ public interface IDataSqlBuilder
 	/// <typeparam name="TEntity">The entity type.</typeparam>
 	/// <param name="query">The query defining which entities to delete.</param>
 	/// <returns>The SQL query result with parameterized query.</returns>
+	/// <remarks>Only the query's predicate is written; its joins, ordering, grouping and paging are not.</remarks>
 	SqlQueryResult BuildDelete<TEntity>(
 		IDataQuery<TEntity, TEntity> query)
 		where TEntity : class;

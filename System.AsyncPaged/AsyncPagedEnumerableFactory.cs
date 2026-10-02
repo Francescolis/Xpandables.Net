@@ -20,20 +20,19 @@ namespace System.Collections.Generic;
 /// Provides static methods for creating asynchronous paged enumerables from various data sources, enabling efficient
 /// asynchronous iteration and paging over large sequences.
 /// </summary>
-/// <remarks>Use the methods in this class to construct paged asynchronous enumerables from either an asynchronous
-/// sequence or a queryable source. Custom pagination strategies can be supplied via a factory delegate to control how
-/// pages are retrieved, which is useful for scenarios such as server-driven or dynamic paging. The class is intended
-/// for scenarios where data needs to be processed in chunks, such as streaming results from a database or
-/// service.</remarks>
+/// <remarks>Use the methods in this class to construct paged asynchronous enumerables from an asynchronous sequence,
+/// a queryable source or a deferred factory. A pagination factory delegate supplies the pagination, computed on the
+/// first pagination request; the <see cref="PaginationStrategy"/> sets how an enumerator updates it while items are
+/// read.</remarks>
 public static class AsyncPagedEnumerable
 {
     /// <summary>
-    /// Creates an asynchronous paged enumerable that yields items from the specified source, optionally using a custom
-    /// pagination strategy.
+    /// Creates an asynchronous paged enumerable that yields the items of the specified source with the pagination of
+    /// an optional factory.
     /// </summary>
-    /// <remarks>Use this method to enable paging over an asynchronous sequence, such as when retrieving data
-    /// from a service or database in chunks. The pagination factory allows customization of how pages are determined,
-    /// which can be useful for scenarios with dynamic or server-driven pagination.</remarks>
+    /// <remarks>The source is enumerated as is; the pagination factory only supplies the pagination the sequence
+    /// reports.</remarks>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
     /// <typeparam name="T">The type of elements in the source sequence.</typeparam>
     /// <param name="source">The asynchronous sequence of items to be paged.</param>
     /// <param name="paginationFactory">An optional delegate that provides the pagination, called on the first pagination
@@ -116,9 +115,11 @@ public static class AsyncPagedEnumerable
     /// <typeparam name="T">The type of the elements in the paged enumerable.</typeparam>
     /// <param name="factory">A factory function that, given a cancellation token, returns a task that produces an asynchronous paged
     /// enumerable of type T. Cannot be null.</param>
-    /// <param name="strategy">The pagination strategy to use when enumerating pages. The default is
-    /// <see cref="PaginationStrategy.Manual"/>.</param>
-    /// <returns>An asynchronous paged enumerable of type T created by the specified factory and pagination strategy.</returns>
+    /// <param name="strategy">The strategy an enumerator of the returned enumerable reports until its first
+    /// <c>MoveNextAsync</c>. It is not applied to the items: the returned enumerable enumerates the produced sequence
+    /// with that sequence's own strategy, and a view <c>WithStrategy</c> returns with the strategy it was given.</param>
+    /// <returns>An asynchronous paged enumerable of type T created by the specified factory.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="factory"/> is null.</exception>
     public static IAsyncPagedEnumerable<T> Create<T>(
         Func<CancellationToken, ValueTask<IAsyncPagedEnumerable<T>>> factory,
         PaginationStrategy strategy = PaginationStrategy.Manual) =>

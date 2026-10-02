@@ -29,6 +29,9 @@ public interface IRestRequest
 	/// Returns the name of the type of the current instance as a string.
 	/// This is typically the class name.
 	/// </summary>
+	/// <remarks>It names the request in the log entries of <see cref="RestClient"/>. A public <c>string Name</c>
+	/// property declared by the request (a record parameter <c>Name</c>, for example) implements this member, and its
+	/// value is then what the logs show.</remarks>
 	string Name => GetType().Name;
 
 	/// <summary>
@@ -72,10 +75,11 @@ public interface IRestRequestResult<TResult> : IRestRequestResult
 }
 
 /// <summary>
-/// Represents a REST request that provides access to the request body as a stream.
+/// Represents a REST request whose response is a JSON array read element by element as the body arrives
+/// (an <see cref="IAsyncEnumerable{T}"/>).
 /// </summary>
-/// <remarks>This interface is intended for advanced scenarios where direct manipulation of the request body
-/// stream is required, such as uploading large files or streaming data.</remarks>
+/// <remarks>The response body is not buffered: the response owns the HTTP response and its connection until it is
+/// disposed. For a request body sent as a stream, see <see cref="IRestStream"/>.</remarks>
 [SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "A request whose response is streamed; the name describes the request, not a Stream subtype.")]
 public interface IRestRequestStream : IRestRequest
 {

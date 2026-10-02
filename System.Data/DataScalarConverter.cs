@@ -23,14 +23,8 @@ namespace System.Data;
 /// Converts a value read from a <see cref="Common.DbDataReader"/> to a scalar CLR type without reflection.
 /// </summary>
 /// <remarks>
-/// <para>Scalar mapping used to call <c>ChangeTypeNullable(value, resultType, culture)</c>, a general-purpose
-/// conversion engine that reaches <c>MakeGenericType</c>, <c>Activator.CreateInstance</c>,
-/// <c>TypeDescriptor.GetConverter</c> and reflection-based <c>JsonSerializer</c> in order to handle collections,
-/// dictionaries and dynamic objects. None of that is reachable for a scalar, and none of it survives trimming or
-/// AOT compilation — yet the call sites suppressed IL2026/IL3050/IL2072 unconditionally with
-/// <c>Justification = "&lt;Pending&gt;"</c>, so a published application failed at run time rather than at build
-/// time.</para>
-/// <para>Everything below is AOT-safe. <see cref="Convert.ChangeType(object, Type, IFormatProvider)"/> carries no
+/// <para>Everything below is AOT-safe: no <c>MakeGenericType</c>, <c>Activator.CreateInstance</c>,
+/// <c>TypeDescriptor</c> or reflection-based serializer is reached, and nothing is suppressed. <see cref="Convert.ChangeType(object, Type, IFormatProvider)"/> carries no
 /// trimming or dynamic-code requirement of its own: it dispatches through <see cref="IConvertible"/>, which every
 /// primitive already implements. The remaining arms cover the types ADO.NET providers return in shapes
 /// <see cref="IConvertible"/> does not bridge — most commonly a <see cref="Guid"/> surfacing as a string or a

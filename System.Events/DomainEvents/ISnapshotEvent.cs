@@ -44,7 +44,7 @@ public interface ISnapshotEvent : IEvent
 
 	/// <summary>
 	/// Gets the owner's business version (<c>IAggregate.BusinessVersion</c>) when the snapshot was taken; <c>0</c> when
-	/// unknown (a snapshot written before the column existed: the stream is then replayed in full).
+	/// unknown (the stream is then replayed in full).
 	/// </summary>
 	int BusinessVersion { get; }
 

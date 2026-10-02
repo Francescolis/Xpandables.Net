@@ -40,8 +40,9 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// <summary>
 	/// Gets a value indicating whether the object has been disposed.
 	/// </summary>
-	/// <remarks>Use this property to determine if the object is no longer usable due to disposal. Accessing
-	/// members after disposal may result in exceptions or undefined behavior.</remarks>
+	/// <remarks>Use this property to determine if the object is no longer usable due to disposal. Once it is
+	/// <see langword="true"/>, <see cref="GetRepository{TRepository}"/>, the transaction methods and the saves throw
+	/// <see cref="ObjectDisposedException"/>.</remarks>
 	protected bool IsDisposed { get; set; }
 
 	/// <inheritdoc />
@@ -49,7 +50,9 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// built with its dependencies from the container, given the unit of work's context when a constructor takes it.
 	/// Either way, a repository that implements <see cref="IDataContextReceiver{TDataContext}"/> receives the unit of
 	/// work's context.</remarks>
-	/// <exception cref="InvalidOperationException">An interface or abstract repository type is not registered.</exception>
+	/// <exception cref="InvalidOperationException">An interface or abstract repository type is not registered, or an
+	/// unregistered class has no constructor the unit of work can call.</exception>
+	/// <exception cref="ObjectDisposedException">The unit of work is disposed.</exception>
 	public virtual TRepository GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TRepository>()
 		where TRepository : class, IEntityRepository
 	{
@@ -131,8 +134,8 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 		ThrowIfDisposed();
 
 		// EF Core runs the save through the context's execution strategy and in its own transaction, unless the caller's
-		// is current: the save then joins it. The unit of work's own transaction used to accept the changes before its
-		// commit, so a retried commit saved nothing.
+		// is current: the save then joins it. The unit of work opens no transaction of its own: one that accepted the
+		// changes before its commit would leave nothing to save when the strategy retries.
 		return _context.SaveChangesAsync(cancellationToken);
 	}
 
@@ -160,6 +163,8 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// <see langword="false"/> to release only unmanaged resources.
 	/// </param>
 	/// <remarks>
+	/// The base implementation marks the unit of work disposed (<see cref="IsDisposed"/>); it does not dispose the
+	/// context, which belongs to the container that created it.
 	/// <list type="bulleted">
 	/// <see cref="Dispose(bool)"/> executes in two distinct scenarios.
 	/// <item>If <paramref name="disposing"/> equals <c>true</c>, 
@@ -187,10 +192,9 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 	/// Asynchronously releases the unmanaged resources used by the object and, optionally, releases the managed
 	/// resources.
 	/// </summary>
-	/// <remarks>This method is intended to be called by derived classes to implement asynchronous resource
-	/// cleanup. If disposing is true, both managed and unmanaged resources are released; otherwise, only unmanaged
-	/// resources are released. Multiple calls to this method have no effect after the object has been
-	/// disposed.</remarks>
+	/// <remarks>Derived classes override this method to implement asynchronous resource cleanup. The base
+	/// implementation marks the unit of work disposed (<see cref="IsDisposed"/>); it does not dispose the context, which
+	/// belongs to the container that created it.</remarks>
 	/// <param name="disposing">true to release both managed and unmanaged resources; false to release only unmanaged resources.</param>
 	/// <returns>A ValueTask that represents the asynchronous dispose operation.</returns>
 	protected virtual ValueTask DisposeAsync(bool disposing)
@@ -233,7 +237,7 @@ public class EntityUnitOfWork<TContext>(TContext context, IServiceProvider servi
 			}
 			catch (InvalidOperationException exception)
 			{
-				// Thrown on each call, not from the type initializer, where it surfaced as a TypeInitializationException.
+				// Thrown on each call, not from the type initializer, which would wrap it in a TypeInitializationException.
 				string message =
 					$"Unable to build the repository {typeof(TRepository).FullName}: register it, or give it one public " +
 					$"constructor that takes {typeof(TContext).Name} or one whose parameters all come from the container.";

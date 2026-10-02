@@ -20,7 +20,7 @@ namespace System.Rests;
 internal static class RestOrdering
 {
 	/// <summary>A stable insertion sort into a new array (never the container's): the lists hold a handful of items,
-	/// and LINQ's OrderBy allocated an ordered enumerable, keys and a map on every send.</summary>
+	/// and LINQ's OrderBy would allocate an ordered enumerable, keys and a map on every send.</summary>
 	internal static T[] Sort<T>(IEnumerable<T> items, Func<T, int> order)
 	{
 		T[] array = [.. items];

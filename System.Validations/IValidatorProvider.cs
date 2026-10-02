@@ -32,6 +32,8 @@ public interface IValidatorProvider
 	/// <param name="type">The type for which to retrieve a validator. Cannot be null.</param>
 	/// <returns>An instance of <see cref="IValidator"/> for the specified type if one is available; otherwise, <see
 	/// langword="null"/>.</returns>
+	/// <remarks>The default provider throws <see cref="ArgumentException"/> when <paramref name="type"/> does not
+	/// implement <see cref="IRequiresValidation"/>.</remarks>
 	IValidator? TryGetValidator(Type type);
 
 	/// <summary>
@@ -39,7 +41,8 @@ public interface IValidatorProvider
 	/// </summary>
 	/// <typeparam name="TArgument">The type of argument for which to retrieve a validator. Must be a reference type that implements
 	/// IRequiresValidation.</typeparam>
-	/// <returns>An instance of IRuleValidator for the specified argument type if one is available; otherwise, null.</returns>
+	/// <returns>An instance of <see cref="IValidator"/> for the specified argument type if one is available; otherwise,
+	/// <see langword="null"/>.</returns>
 	IValidator? TryGetValidator<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.AllProperties)] TArgument>()
 		where TArgument : class, IRequiresValidation;
 }

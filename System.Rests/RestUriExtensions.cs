@@ -24,7 +24,7 @@ public static class RestUriExtensions
 {
 	/// <summary>Replaces each <c>{key}</c> placeholder of <paramref name="path"/> (ordinal, case-insensitive) with its
 	/// percent-encoded value.</summary>
-	/// <remarks>Values are percent-encoded: substituting them raw let a value containing '/', '?', '#' or ".." rewrite
+	/// <remarks>Values are percent-encoded: substituted raw, a value containing '/', '?', '#' or ".." would rewrite
 	/// the route rather than fill a segment of it.</remarks>
 	/// <param name="path">The path holding the placeholders.</param>
 	/// <param name="pathString">The values, by placeholder name.</param>

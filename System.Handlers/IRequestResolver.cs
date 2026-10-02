@@ -39,6 +39,12 @@ public interface IRequestResolver
 	/// <summary>
 	/// Resolves a handler delegate using the specified service provider.
 	/// </summary>
+	/// <remarks>
+	/// The default <see cref="IRequestProvider"/> calls it with the root provider, at each untyped dispatch. The mediator
+	/// uses the delegate only when it is a <c>Func&lt;IServiceProvider, IRequest&lt;TResponse&gt;, CancellationToken,
+	/// ValueTask&lt;TResponse&gt;&gt;</c> (or the stream or paged stream form) for the call's <c>TResponse</c>; any other
+	/// delegate, or <see langword="null"/>, is treated as no handler.
+	/// </remarks>
 	/// <param name="serviceProvider">The service provider used to obtain the handler delegate. Cannot be null.</param>
 	/// <returns>A handler delegate that processes the request for this resolver's target type.</returns>
 	Delegate? Resolve(IServiceProvider serviceProvider);
@@ -51,7 +57,7 @@ public interface IRequestResolver
 /// This interface allows for the resolution of request handlers based on a specific request and response type,
 /// enabling type-specific handler dispatch logic.
 /// </remarks>
-/// <typeparam name="TRequest">The type of the request. Must be a class implementing the IRequest interface.</typeparam>
+/// <typeparam name="TRequest">The type of the request. Must be a class implementing <see cref="IRequest{TResponse}"/>.</typeparam>
 /// <typeparam name="TResponse">The type of the response produced by the request handler.</typeparam>
 public interface IRequestResolver<TRequest, TResponse> : IRequestResolver
 	where TRequest : class, IRequest<TResponse>
@@ -67,7 +73,7 @@ public interface IRequestResolver<TRequest, TResponse> : IRequestResolver
 /// This interface allows for the resolution of stream request handlers based on a specific request and response type,
 /// enabling type-specific stream handler dispatch logic.
 /// </remarks>
-/// <typeparam name="TRequest">The type of the stream request. Must be a class implementing the IStreamRequest interface.</typeparam>
+/// <typeparam name="TRequest">The type of the stream request. Must be a class implementing <see cref="IStreamRequest{TResponse}"/>.</typeparam>
 /// <typeparam name="TResponse">The type of the items produced by the stream request handler.</typeparam>
 public interface IStreamRequestResolver<TRequest, TResponse> : IRequestResolver
 	where TRequest : class, IStreamRequest<TResponse>
@@ -83,7 +89,7 @@ public interface IStreamRequestResolver<TRequest, TResponse> : IRequestResolver
 /// This interface allows for the resolution of paged stream request handlers based on a specific request and response type,
 /// enabling type-specific paged stream handler dispatch logic.
 /// </remarks>
-/// <typeparam name="TRequest">The type of the paged stream request. Must be a class implementing the IStreamPagedRequest interface.</typeparam>
+/// <typeparam name="TRequest">The type of the paged stream request. Must be a class implementing <see cref="IStreamPagedRequest{TResponse}"/>.</typeparam>
 /// <typeparam name="TResponse">The type of the items produced by the paged stream request handler.</typeparam>
 public interface IStreamPagedRequestResolver<TRequest, TResponse> : IRequestResolver
 	where TRequest : class, IStreamPagedRequest<TResponse>

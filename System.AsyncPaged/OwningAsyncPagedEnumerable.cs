@@ -25,8 +25,8 @@ namespace System.Collections.Generic;
 /// </summary>
 /// <remarks>
 /// A <see cref="PipeReader"/> built over an HTTP content stream has no other owner: the deserializer treats it as
-/// borrowed, and the sequence handed back to the caller used to hold no reference to it at all. Every read of a
-/// paged JSON response therefore left the response body open until the finalizer ran.
+/// borrowed. This wrapper is what completes it, so disposing the sequence releases the response body instead of
+/// leaving it open until the finalizer runs.
 /// </remarks>
 /// <typeparam name="T">The element type of the sequence.</typeparam>
 internal sealed class OwningAsyncPagedEnumerable<T>(
@@ -55,9 +55,8 @@ internal sealed class OwningAsyncPagedEnumerable<T>(
 	/// Requests that the reader be completed, releasing the stream it owns.
 	/// </summary>
 	/// <remarks>
-	/// A caller that only knows its inner sequence as <see cref="IDisposable"/> - <c>AsyncPagedFactoryEnumerable
-	/// &lt;T&gt;.Dispose</c> in System.AsyncPaged/AsyncPagedEnumerable.cs, through
-	/// <c>(_inner as IDisposable)?.Dispose()</c>, is one - has no path to <see cref="DisposeAsync"/>. Idempotent
+	/// For a caller that only knows the sequence as <see cref="IDisposable"/> and so has no path to
+	/// <see cref="DisposeAsync"/>. Idempotent
 	/// with <see cref="DisposeAsync"/>: whichever call comes first wins, the other is then a no-op.
 	/// <para>This method itself returns immediately; it does not wait for the reader to actually complete. The
 	/// reader is completed once any pagination computation that was in flight at the time of this call ends -

@@ -2,15 +2,15 @@
 
 The ahead-of-time acceptance gate for the nine AOT-compatible shipped libraries.
 
-Every library sets `IsAotCompatible=true`, now from the repository-root `Directory.Build.props` rather
-than one line per project. That property only enables the analyzers for the library's own source — it
+Every AOT-compatible library sets `IsAotCompatible=true`, from the repository-root `Directory.Build.props`. That property only enables the analyzers for the library's own source — it
 says nothing about whether a consumer can publish an application that calls into it. This project is
-that consumer: it references all nine packages, exercises each public entry point, and is published
+that consumer: it references all nine packages, exercises their public entry points, and is published
 with `PublishAot` so ILCompiler analyses the whole program.
 
-`System.EntityFramework` is deliberately outside the gate and does not claim AOT compatibility: EF Core
-compiles queries at run time. `System.Generators` is a `netstandard2.0` Roslyn generator that
-runs inside the compiler, never in a published application.
+`System.EntityFramework` and `AspNetCore.Mvc` are deliberately outside the gate and do not claim AOT
+compatibility: EF Core compiles queries at run time, and ASP.NET Core MVC is not supported with Native AOT.
+`System.Generators` is a `netstandard2.0` Roslyn generator that runs inside the compiler, never in a published
+application; the probes reference it as an analyzer, so its generated code is part of what they publish.
 
 It is deliberately **not** part of `Xpandables.Net.slnx`. It is a verification tool rather than a
 shipped artifact, and it has to be published for a specific runtime identifier rather than built
@@ -26,8 +26,8 @@ toolchain collapses them into one warning per assembly, and a single unsafe call
 summary.
 
 This runs in CI as the `aot` job in `.github/workflows/CI.yml`, which fails the build on any trim, AOT or
-generator warning and then executes the published binary. Before that job existed the gate was
-manual, so nothing prevented a regression between runs.
+generator warning and then executes the published binary, so a regression fails the build that
+introduces it.
 
 ## Running it
 
@@ -75,7 +75,7 @@ This catches `IL2026`/`IL2055`/`IL2067`/`IL2075` but **not** `IL3050`, so it is 
 
 ## What the stages cover
 
-Two stages added for 10.1.0 run whole flows, as `mediator`, `events`, `rests` and `aspnetcore` do:
+Two stages run whole flows, as `mediator`, `events`, `rests` and `aspnetcore` do:
 
 - `handler-behaviors` sends a request, a stream and a paged stream with `int` responses through the built-in
   exception, authorization and caching behaviors, registered first with the closed overloads, then with the generated
@@ -94,7 +94,8 @@ Two stages added for 10.1.0 run whole flows, as `mediator`, `events`, `rests` an
 `AotProbe.Web` is the same gate for a web application: a minimal API app built on Xpandables.AspNetCore.Net, which
 this console probe cannot be (the Request Delegate Generator only runs in a Web SDK project). It maps its routes
 through the generated `AddXMinimalEndpointRoutesGenerated()` (constructor injection), answers through
-`WithXResultSupport()` / `WithXValidationSupport()` (text, JSON, 201, 400 and 404 problem details), and sends
+`WithXResultSupport()` / `WithXValidationSupport()` (text, JSON, 201, 400 and 404 problem details) and streams a paged
+sequence through `WithXAsyncPagedSupport<T>()`, and sends
 requests through the mediator with the `Validation` and `DataUnitOfWork` behaviors closed by the generated
 `AddXAotProbeWebHandlers(...)`. CI publishes it next to this probe, gates both logs on the same warnings and runs
 both binaries; it exits with 0 only when every answer is the expected one.
@@ -106,9 +107,9 @@ dotnet publish AotProbe.Web/AotProbe.Web.csproj -r win-x64 -c Release -p:Trimmer
 ## Two limits worth knowing
 
 **Coverage of this probe is the coverage of the gate.** The trimmer removes code the probe never
-calls, and removed code emits no warnings. Whenever a reflection hazard is dismantled, add an
-exercise here — otherwise the fix is unverified and the silence is meaningless.
+calls, and removed code emits no warnings. Whenever a library gains a public entry point, add an
+exercise here — otherwise that path is unverified and the silence is meaningless.
 
-**`UnconditionalSuppressMessage` is invisible to the compiler by construction.** That is precisely
-what made the original `Justification = "<Pending>"` suppressions dangerous: they converted a
-build-time break into a runtime one. No gate can find those. Only reading the code can.
+**`UnconditionalSuppressMessage` is invisible to the compiler by construction.** A suppression whose
+justification does not hold (`Justification = "<Pending>"`, for instance) converts a build-time break
+into a runtime one. No gate can find those. Only reading the code can.

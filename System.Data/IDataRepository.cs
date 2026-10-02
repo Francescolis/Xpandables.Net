@@ -35,7 +35,7 @@ public interface IDataRepository : IDisposable, IAsyncDisposable;
 /// for type-safe query building and <see cref="DataUpdater{TSource}"/> for bulk updates.
 /// </para>
 /// <para>
-/// Unlike EF Core's <c>IdataRepository</c>, this interface works directly with SQL and does not
+/// Unlike an EF Core <c>DbContext</c>, this interface works directly with SQL and does not
 /// track data changes. All operations are executed immediately against the database.
 /// </para>
 /// </remarks>
@@ -227,6 +227,11 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="updater">The updater defining the SET clauses.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
+	/// <remarks>Only the query's predicate is written (<c>UPDATE … SET … WHERE …</c>): its joins, ordering, grouping,
+	/// <c>DISTINCT</c> and paging (<c>Skip</c>, <c>Take</c>, <c>Top</c>) are not applied, so a query without a predicate
+	/// updates every row. A predicate over a joined entity is not supported.</remarks>
+	/// <exception cref="InvalidOperationException">The updater has no property update, or the query reads from a custom
+	/// <see cref="DataQuerySource"/>.</exception>
 	Task<int> UpdateAsync(IDataQuery<TData, TData> query, DataUpdater<TData> updater, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -235,6 +240,10 @@ public interface IDataRepository<TData> : IDataRepository
 	/// <param name="query">The query defining which data to delete.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The number of rows affected.</returns>
+	/// <remarks>Only the query's predicate is written (<c>DELETE FROM … WHERE …</c>): its joins, ordering, grouping,
+	/// <c>DISTINCT</c> and paging (<c>Skip</c>, <c>Take</c>, <c>Top</c>) are not applied, so a query without a predicate
+	/// deletes every row. A predicate over a joined entity is not supported.</remarks>
+	/// <exception cref="InvalidOperationException">The query reads from a custom <see cref="DataQuerySource"/>.</exception>
 	Task<int> DeleteAsync(IDataQuery<TData, TData> query, CancellationToken cancellationToken = default);
 
 	/// <summary>

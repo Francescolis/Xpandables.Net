@@ -38,8 +38,8 @@ namespace System.Events.Domain;
 /// that uncommitted domain events are properly tracked, and that snapshots and integration events are persisted
 /// atomically. Domain events are published before commit — any exception during publishing rolls back the entire
 /// operation.</remarks>
-/// <typeparam name="TAggregate">The type of aggregate managed by the store. Must implement <see cref="IAggregate"/> and have a parameterless
-/// constructor.</typeparam>
+/// <typeparam name="TAggregate">The type of aggregate managed by the store. Must implement <see cref="IAggregate"/> and
+/// <see cref="IAggregateFactory{TAggregate}"/>, whose <c>Create</c> builds the empty aggregate a read starts from.</typeparam>
 public sealed partial class AggregateStore<TAggregate>(
 	IEventStore eventStore,
 	IDomainEventEnricher eventEnricher,
@@ -339,9 +339,8 @@ public sealed partial class AggregateStore<TAggregate>(
 				$"Latest snapshot for aggregate '{streamId}' is not an ISnapshotEvent.");
 		}
 
-		// A snapshot whose stream version is unknown (written by a converter that predates it) cannot say where the tail
-		// starts, and one whose business version is unknown (written before the column existed) cannot restore it: the
-		// stream is replayed in full.
+		// A snapshot whose stream version is unknown (-1) cannot say where the tail starts, and one whose business
+		// version is unknown (0) cannot restore it: the stream is replayed in full.
 		if (snapshot.StreamVersion < 0 || snapshot.BusinessVersion < 1)
 		{
 			return await ReadFullStreamAsync(streamId, cancellationToken)

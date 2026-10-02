@@ -13,7 +13,13 @@
 
 ## 📋 Overview
 
-**Xpandables.AspNetCore.Net** bridges the Xpandables ecosystem (Result pattern, event sourcing, handlers) into ASP.NET Core minimal APIs: `ResultMiddleware` and `ResultEndpointFilter` turn results and exceptions into responses and problem details, `ResultEndpointValidationFilter` validates `IRequiresValidation` arguments, `EventContextMiddleware` propagates correlation, `IMinimalEndpointRoute` groups routes in modules, `IUseService` runs startup hooks, and the validation, unit-of-work and authorization pieces plug into the Xpandables.Handlers pipeline.
+**Xpandables.AspNetCore.Net** bridges the Xpandables ecosystem (Result pattern, event sourcing, handlers) into ASP.NET Core minimal APIs:
+
+- `ResultMiddleware` turns unhandled exceptions into problem details, and `ResultEndpointFilter` writes a returned `Result` as its value or as problem details;
+- `ResultEndpointValidationFilter` validates the `IRequiresValidation` arguments of an endpoint before it runs;
+- `EventContextMiddleware` propagates the correlation and causation identifiers of a request;
+- `IMinimalEndpointRoute` groups routes in modules, and `IUseService` runs startup hooks;
+- the validation, unit-of-work and authorization pieces plug into the Xpandables.Handlers pipeline.
 
 The package is Native AOT compatible: its registrations are generated (Xpandables.Generators flows with it) and nothing in it uses reflection. MVC support lives in [Xpandables.AspNetCore.Mvc](../AspNetCore.Mvc/README.md), which is not Native AOT compatible (ASP.NET Core MVC is not).
 
@@ -56,9 +62,10 @@ await app.RunAsync();
   `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddX{Assembly}Handlers(behaviors)` are emitted in
   your application by Xpandables.Generators; nothing is discovered by scanning assemblies.
 - **JSON metadata.** `AddXJsonSerializerOptions` adds the library's own source-generated metadata
-  (`ResultJsonContext`, `ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options and registers them
-  as `JsonSerializerOptions` and `IJsonSerializerContext`. Add your own context for your payloads, including every
-  `Result<T>` an endpoint returns: the Request Delegate Generator asks for that metadata when it builds the endpoint.
+  (`ResultJsonContext`, `ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options, then applies your
+  configuration, and registers those options as `JsonSerializerOptions` and as an `IJsonSerializerContext` (TryAdd).
+  Add your own context for your payloads, including every `Result<T>` an endpoint returns: the Request Delegate
+  Generator asks for that metadata when it builds the endpoint.
 
   ```csharp
   [JsonSerializable(typeof(CreateOrder))]
@@ -68,7 +75,12 @@ await app.RunAsync();
   ```
 
   System.Text.Json reads `DateOnly` and `TimeOnly` natively: no converter to add.
-- **Validators are registered explicitly** with `AddXValidator<TArgument, TValidator>()` (Xpandables.Validations).
+- **Validators are registered explicitly** with `AddXValidator<TArgument, TValidator>()` (Xpandables.Validations), or
+  by the generated `AddX{Assembly}Validators()`.
+- **Handlers are statically resolvable.** The Request Delegate Generator analyses each `Map*` call where it is written,
+  including inside an `IMinimalEndpointRoute`. Pass a lambda or a method group directly to `Map*`: a delegate held in a
+  variable or returned from a factory produces `RDG002` and falls back to the reflection-based `RequestDelegateFactory`,
+  which does not survive ahead-of-time compilation.
 - **One open-generic registration remains**: `AddXLazyResolved()` registers `Lazy<>`, closed by the container at run
   time; under Native AOT it works for reference types only (`Lazy<int>` fails). Every other registration is closed.
 
@@ -77,63 +89,142 @@ await app.RunAsync();
 ## ✅ Result Middleware
 
 ```csharp
-builder.Services.AddXResultMiddleware();
-builder.Services.AddXResultProblemDetails();
+builder.Services.AddXResultMiddleware();      // ResultMiddleware, singleton
+builder.Services.AddXResultProblemDetails();  // optional: the result-aware IProblemDetailsService
 
-app.UseXResultMiddleware();
+app.UseXResultMiddleware();                   // throws InvalidOperationException when AddXResultMiddleware() was not called
 
 app.MapPost("/api/orders", (CreateOrder request) =>
-    Result.Created(order).WithLocation($"/api/orders/{order.Id}"))
-   .WithXResultSupport();
+{
+    Order order = new(Guid.CreateVersion7(), request.Name);
+    Result<Order> created = Result.Created(order);
+    created.WithLocation(new Uri($"/api/orders/{order.Id}", UriKind.Relative)); // sets the Location of the same instance
+    return created;
+})
+.WithXResultSupport();
 ```
 
-A failure is written the same way from the middleware, the endpoint filter and the validator:
+### How a failure is written
 
-1. the registered `IResultHeaderWriter` (or the default `ResultHeaderWriter`) writes the status and the result's headers;
-2. `IProblemDetailsService.TryWriteAsync` writes the problem details (`AddXResultProblemDetails()` registers one that
-   fills them from the result: `HttpValidationProblemDetails` with the member errors for a 4xx);
-3. when no writer accepts the request, `TypedResults.Problem` writes them as `application/problem+json`.
+A failure is written the same way from the middleware, the endpoint filter and the endpoint validator:
 
-An exception caught by `ResultMiddleware` becomes a result with the mapped status (403 for
-`UnauthorizedAccessException`, 404 for `KeyNotFoundException`…) and the registered status texts
-(`IHttpStatusCodeExtension`). A request the client aborted is not answered (the exception goes back to the host);
-any other cancellation is 504 when it wraps a `TimeoutException`, 500 otherwise. The exception message reaches the
-problem title — and a `BadHttpRequestException`'s message its error, keyed by the parameter name — only when the host's
-`IWebHostEnvironment.IsDevelopment()`; a host without one is production.
+1. the registered `IResultHeaderWriter` (or, when none is registered, the default `ResultHeaderWriter`) writes the
+   status and the result's headers; once the response has started, nothing more is written;
+2. `IProblemDetailsService.TryWriteAsync` writes the problem details built by `result.ToProblemDetails(httpContext)`
+   (see [Result to Problem Details](#result-to-problem-details));
+3. when no problem details service is registered, or none of its writers accepts the request (a client that accepts
+   only `text/html`), `TypedResults.Problem` writes them as `application/problem+json`.
+
+### Exceptions
+
+`ResultMiddleware` catches the exceptions of the rest of the pipeline and answers with problem details, as long as the
+response has not started (an exception thrown after that goes back to the host). The exception is logged first.
+
+| Exception | Answer |
+|-----------|--------|
+| `OperationCanceledException` or `IOException` while `HttpContext.RequestAborted` is signalled | none: the client is gone, the exception goes back to the host |
+| `TargetInvocationException` | its inner exception is answered |
+| `ResultException` | the result it carries |
+| `BadHttpRequestException` | its status; the error keyed by the parameter name (`"int id"` → `id`) |
+| `ValidationException` / `MultipleValidationException` | 400 with the member errors |
+| `ArgumentException`, `FormatException` | 400 |
+| `AuthenticationException` | 401 |
+| `UnauthorizedAccessException`, `SecurityException` | 403 |
+| `KeyNotFoundException`, `FileNotFoundException`, `DirectoryNotFoundException` | 404 |
+| `NotSupportedException` | 405 |
+| `TimeoutException` | 408 |
+| `InvalidDataException` | 422 |
+| `NotImplementedException` | 501 |
+| `HttpRequestException` with a status code | that status |
+| `OperationCanceledException` wrapping a `TimeoutException` | 504 |
+| any other `OperationCanceledException` (an application token) | 500 |
+| anything else | 500 |
+
+The title and detail come from the registered status texts (`IHttpStatusCodeExtension`, or the default ones); a
+`ValidationException` is titled "one or more validation errors occurred.", and a `ResultException` keeps its result as
+it is. The exception message reaches the problem title — and a `BadHttpRequestException`'s message its parameter error,
+or its detail when it names no parameter — only when the host's `IWebHostEnvironment.IsDevelopment()`; a host without
+an `IWebHostEnvironment` is production.
 
 `ResultMiddleware` and `ResultEndpointFilter` work without `AddXResultProblemDetails()`: the problem details are then
-written as JSON. With it, `UseExceptionHandler` is answered with the exception's mapped status too (ASP.NET Core
-supplies a bare 500, which the service replaces), while a status the application chose
-(`ExceptionHandlerOptions.StatusCodeSelector`, an `IExceptionHandler`) and problem details it filled itself are kept.
+written as JSON.
+
+### Result Problem Details Service
+
+`AddXResultProblemDetails()` calls `AddProblemDetails()` and replaces `IProblemDetailsService` with
+`ResultProblemDetailsService` (singleton):
+
+- problem details supplied by the caller are kept as they are (the filter and the middleware supply them from the
+  result); missing members are filled: status (400 when none), title and detail from the status texts, `instance` (the
+  request path, without verb or query string) and `type` (`https://httpstatuses.io/{status}`);
+- problem details that carry nothing but the exception — ASP.NET Core's `UseExceptionHandler` supplies a bare 500 — are
+  rebuilt from the exception with the mapping above, so `UseExceptionHandler` answers with the exception's mapped
+  status too. A status the application chose (`ExceptionHandlerOptions.StatusCodeSelector`, an `IExceptionHandler`)
+  and problem details it filled itself are kept;
+- the response gets the status, `application/problem+json` unless a content type is already set,
+  `Cache-Control: no-cache, no-store, must-revalidate` and `Pragma: no-cache`;
+- the registered `IProblemDetailsWriter`s are tried in order; `TryWriteAsync` returns `false` when none accepts the
+  request, `WriteAsync` throws `InvalidOperationException`.
 
 ### Result Endpoint Filter
 
-`WithXResultSupport()` adds `ResultEndpointFilter`: a successful `Result` is written with its status, headers and value;
-a failure as above. A content type is set only for a success with a value: the one the endpoint declares for that
-status (`Produces…`), else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`,
-unless a non-JSON type is declared), as minimal APIs write strings.
+`WithXResultSupport()` adds `ResultEndpointFilter` to an endpoint (or a route group):
+
+- a successful `Result` is written with its status, `Location` and headers, then its value; a `Result` without a value
+  is answered with its status and no body;
+- a failure is written as above, and the filter returns `Results.Empty`;
+- any other return value passes through unchanged.
+
+A content type is set only for a success with a value: the one the endpoint declares for that status (`Produces…`),
+else the framework default. A `string` value is written as text (`text/plain; charset=utf-8`, unless a non-JSON type is
+declared; a declared `text/*` type without charset gets `charset=utf-8`), as minimal APIs write strings.
 
 It also rewrites the response metadata (OpenAPI): a `Result<T>` endpoint is described as returning `T` (`text/plain`
-for a string), a `Result` endpoint as returning no body. The failure statuses depend on the endpoint: declare them
+for a string, unless a non-JSON type is declared), a `Result` endpoint as returning no body. The failure statuses depend on the endpoint: declare them
 with `Produces400BadRequest()`, `Produces404NotFound()`…
 
 ### Result Header Writer
 
 ```csharp
-builder.Services.AddXResultHeaderWriter();                     // TryAdd: keeps one registered earlier
-builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // replaces it
+builder.Services.AddXResultHeaderWriter();                     // TryAdd (scoped): keeps one registered earlier
+builder.Services.AddXResultHeaderWriter<CustomHeaderWriter>(); // Replace (scoped)
 ```
 
-`ResultHeaderWriter` writes the status, the `Location` of a success (escaped: non-ASCII characters percent-encoded, the
-host in IDN form) and the result's headers; a header whose name is not an RFC 9110 token, or whose value holds
-anything but visible ASCII, space and tab, is dropped (Kestrel rejects it). It writes no `WWW-Authenticate` challenge: a 401 from a result carries none, the authentication handler
-owns the challenge (`Results.Challenge()`).
+`ResultHeaderWriter` (stateless) writes:
+
+- the status;
+- for a success with a value, the content type described above;
+- for a success, the `Location`: escaped, non-ASCII characters percent-encoded as UTF-8, an absolute URI's host in IDN
+  form; a failure's location is not written;
+- the result's headers. A header whose name is not an RFC 9110 token, or whose value holds anything but visible ASCII,
+  space and tab, is dropped: Kestrel rejects it, and a CR/LF would split the response.
+
+It writes no `WWW-Authenticate` challenge: a 401 from a result carries none, the authentication handler owns the
+challenge (`Results.Challenge()`). Nothing is written once the response has started.
 
 ### Result to Problem Details
 
 ```csharp
 ProblemDetails problem = result.ToProblemDetails(httpContext);
+Result failure = badHttpRequestException.ToResult(httpContext);
 ```
+
+`ToProblemDetails` uses the result's title and detail, or the registered status texts; `instance` is the request path
+and `type` is `https://httpstatuses.io/{status}`; the result's extensions become the problem's extensions. A 4xx status
+gives an `HttpValidationProblemDetails` whose `errors` are the result's non-blank messages, keyed as the result keys
+them (`$` for the object level), plus the exception under `exception` in development. It is the framework's
+`HttpValidationProblemDetails`, whose metadata ASP.NET Core source-generates, so a trimmed or Native AOT application can
+write it.
+
+### Logging
+
+`ResultMiddleware` and `ResultEndpointFilter` log under the `ResultMiddleware` category:
+
+| Event id | Level | Message |
+|----------|-------|---------|
+| 1 | Warning | a request produced a failure result (the filter), with the exception or the errors |
+| 2 | Error | an unhandled exception (the middleware) |
+| 3 | Debug | a request completed with a successful result (the filter) |
 
 ---
 
@@ -148,7 +239,7 @@ public sealed class CreateOrderValidator : Validator<CreateOrder>
         string.IsNullOrEmpty(instance.Name) ? [new ValidationResult("Name is required.", ["Name"])] : [];
 }
 
-builder.Services.AddXResultEndpointValidator();   // TryAdd: keeps a validator or provider registered earlier
+builder.Services.AddXResultEndpointValidator();   // TryAdd: keeps a validator, provider or header writer registered earlier
 builder.Services.AddXValidator<CreateOrder, CreateOrderValidator>();
 
 app.MapPost("/api/orders", (CreateOrder request) => Result.Created(request))
@@ -156,11 +247,24 @@ app.MapPost("/api/orders", (CreateOrder request) => Result.Created(request))
    .WithXResultSupport();
 ```
 
-`ResultEndpointValidator` validates each `IRequiresValidation` argument before the endpoint runs. A failure — with or
-without member errors, or a `ResultException` with its own status — stops the endpoint and is written as problem
-details (400 with the member errors by default), whatever the order of the filters. An `IRequiresValidation` argument
-without a registered validator throws `InvalidOperationException` naming the `AddXValidator<…>` call to add.
+`WithXValidationSupport()` adds `ResultEndpointValidationFilter`, which resolves `IResultEndpointValidator` from the
+request (`AddXResultEndpointValidator()` registers `ResultEndpointValidator`, scoped, with the validator provider and
+the default header writer; `AddXResultEndpointValidator<T>()` replaces it).
 
+`ResultEndpointValidator` validates each `IRequiresValidation` argument before the endpoint runs:
+
+- A failure — with or without member errors, a `ValidationException`, or a `ResultException` with its own status —
+  stops the endpoint and is written as problem details (400 with the member errors by default), whatever the order of
+  the filters: the validator returns a complete response, not a `Result`.
+- The failures of every argument are merged: errors, headers and extensions accumulate; the status is the first one
+  other than 400 (a validator's 403, 404 or 409 wins over the generic 400), with the title and detail of the failure
+  that set it.
+- An `IRequiresValidation` argument without a registered validator throws `InvalidOperationException` naming the
+  `AddXValidator<…>` call to add.
+- Any other exception thrown by a validator is wrapped in an `InvalidOperationException` naming the argument type and
+  index. A cancellation is not a validation failure: it propagates.
+- The validators receive `HttpContext.RequestAborted`, so a validator that queries a database stops when the client
+  goes away.
 - Every validator registered for a type runs (they are composed); validators are resolved from the request scope, so
   they can depend on scoped services (a `DbContext` for a uniqueness check).
 - A type validated by its DataAnnotations attributes gets a generated validator (Xpandables.Validations), registered by
@@ -195,15 +299,19 @@ var app = builder.Build();
 app.UseXMinimalEndpointRoutes();                       // maps every registered route
 ```
 
-- A route is built once, when the routes are mapped, from a scope disposed right after: its constructor takes
-  singletons only. A scoped service captured there would be shared by every request, and already disposed.
+- The generated `AddXMinimalEndpointRoutesGenerated()` registers each route once (`TryAddEnumerable`) as a transient
+  `IMinimalEndpointRoute`, built by the container, so constructor injection works.
+- `UseXMinimalEndpointRoutes()` resolves the routes in a scope disposed once they are mapped, and calls `AddRoutes` on
+  each. A route is built once: its constructor takes singletons only. A scoped service captured there would be shared
+  by every request, and already disposed.
 - Every concrete, non-generic route class of the application is registered (it need not be sealed), and so are the
-  public routes of the referenced libraries that reference an Xpandables assembly. A concrete base route and its
-  subclass are both mapped: make a base route abstract. A route that cannot be registered (private, a struct,
+  public routes of the referenced libraries that reference an Xpandables assembly. An abstract or generic route is a
+  base and is skipped; a concrete base route and its subclass are both mapped, so make a base route abstract. A route
+  of the application that cannot be registered (private or file-local, nested in a generic type, a struct,
   `[Obsolete]`, no public constructor) is reported by warning `XSR002`.
 - A route that needs services or startup work also implements `IAddService` / `IUseService`.
 
-### Produces Annotations
+### Produces and Accepts Annotations
 
 ```csharp
 app.MapGet("/api/users/{id}", handler)
@@ -212,38 +320,62 @@ app.MapGet("/api/users/{id}", handler)
    .Produces400BadRequest()
    .Produces401Unauthorized()
    .Produces500InternalServerError();
+
+app.MapPost("/api/users", createHandler)
+   .Accepts<CreateUser>()
+   .Produces201Created<User>()
+   .Produces409Conflict();
 ```
+
+| Method | Metadata |
+|--------|----------|
+| `Accepts<TRequest>()` | request body `TRequest`, `application/json` |
+| `Produces200OK()` | 200, no body, no content type |
+| `Produces200OK<T>()` / `Produces201Created<T>()` | 200 / 201 with `T`, `application/json` |
+| `Produces400BadRequest()` | 400 validation problem, `application/problem+json` |
+| `Produces401Unauthorized()`, `Produces404NotFound()`, `Produces405MethodNotAllowed()`, `Produces409Conflict()`, `Produces500InternalServerError()` | problem, `application/problem+json` |
+
+The parameterless methods apply to any `IEndpointConventionBuilder` (a route group too); the generic ones to a
+`RouteHandlerBuilder`.
 
 ---
 
 ## 🌐 Event Context Middleware
 
 ```csharp
-// Register with W3C trace context support (traceparent header)
-builder.Services.AddXEventContextMiddleware();
+builder.Services.AddXEventContextAccessor();     // ICorrelationContextAccessor (Xpandables.Events)
+builder.Services.AddXEventContextMiddleware();   // EventContextMiddleware, transient
 // or: builder.Services.AddXEventContextMiddleware<CustomEventContextMiddleware>();
 
-// Configure header names (read on each request)
+// Header names, read on each request (IOptionsMonitor: a change applies to the next request)
 builder.Services.Configure<EventContextOptions>(options =>
 {
-    options.CorrelationIdHeaderName = "traceparent"; // default
+    options.CorrelationIdHeaderName = "traceparent";  // default
     options.CausationIdHeaderName = "X-Causation-Id"; // default
 });
 
 var app = builder.Build();
-app.UseXEventContextMiddleware();
+app.UseXEventContextMiddleware();   // or UseXEventContextMiddleware<CustomEventContextMiddleware>()
 
-// Access in endpoints
 app.MapPost("/api/orders", (ICorrelationContextAccessor context) =>
 {
     string? correlationId = context.Current.CorrelationId;
-    // Populated from the traceparent header, else Activity.Current.Id
+    // From the correlation header, else Activity.Current.Id (the W3C traceparent when the id format is W3C)
 });
 ```
 
-The identifiers are written to the event tables, whose columns hold 100 characters: a header longer than that, or with
-characters outside visible ASCII, is ignored (the correlation falls back to `Activity.Current.Id`, the causation is
-`null`) and not echoed back.
+For each request, `EventContextMiddleware` opens an `ICorrelationContextAccessor` scope holding:
+
+- the **correlation** identifier: the first value of the correlation header, else `Activity.Current?.Id`; it is echoed
+  in the response under the same header name;
+- the **causation** identifier: the first value of the causation header, else `null`; it is not echoed.
+
+The identifiers are written to the event tables, whose columns hold 100 characters: a value longer than that, or with
+characters outside visible ASCII (spaces included), is ignored — the correlation falls back to `Activity.Current.Id`,
+the causation is `null` — and is not echoed back.
+
+`UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` throw `InvalidOperationException` when the
+middleware is not registered. Register the middleware early in the pipeline, so downstream components see the context.
 
 ---
 
@@ -263,21 +395,39 @@ builder.Services
 `Validation` and `DataUnitOfWork` are closed by the generated registration of an assembly that references
 Xpandables.AspNetCore.Net: for its own requests, and for the public requests of the referenced libraries that do not
 reference it — the usual application layer. Call the web host's `AddX{Host}Handlers` with these flags (it is generated
-as soon as the host has a handler or a referenced library has a marked request). The closed registrations can also be called directly:
-`AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()`, `AddXStreamValidationBehavior<TRequest, TResponse>()`,
-`AddXStreamPagedValidationBehavior<TRequest, TResponse>()`, `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()`.
+as soon as the host has a handler or a referenced library has a marked request). The closed registrations
+(`TryAddEnumerable`, scoped) can also be called directly:
 
-- **Validation** (every request shape, reference-type requests): runs every validator registered for the request with
-  `AddXValidator<TRequest, TValidator>()`; a failure throws `MultipleValidationException` before the handler runs, which
-  `ResultMiddleware` answers with 400 problem details. A request without a validator throws `InvalidOperationException`
-  naming the registration to add. A stream or paged request is validated when it is first enumerated.
-- **Data unit of work** (void and response requests): runs the handler in a transaction; a failed `Result` is not
-  committed (the transaction is disposed, which rolls it back), a handler exception is not committed, a commit failure
-  surfaces as is. Nested units join the active transaction. A stream request gets none — a transaction cannot span a
-  lazily enumerated stream — and warning `XHG004` says so.
-- **Authorization** (Xpandables.Handlers): `AddXHttpContextPrincipalAccessor()` gives it the request's
-  `HttpContext.User`, and `AddXAuthorizationPolicyEvaluator()` evaluates a request's `PolicyName` with
-  `IAuthorizationService`.
+| Method | Request shape |
+|--------|---------------|
+| `AddXValidationBehavior<TRequest, TResponse>()` | `IRequest<TResponse>` |
+| `AddXValidationBehavior<TRequest>()` | `IRequest` (no response) |
+| `AddXStreamValidationBehavior<TRequest, TResponse>()` | `IStreamRequest<TResponse>` |
+| `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | `IStreamPagedRequest<TResponse>` |
+| `AddXDataUnitOfWorkBehavior<TRequest, TResponse>()` | `IRequest<TResponse>` |
+| `AddXDataUnitOfWorkBehavior<TRequest>()` | `IRequest` (no response) |
+
+- **Validation** (every request shape, reference-type requests): the validation registrations also add the request's
+  composite validator, which runs every validator registered with `AddXValidator<TRequest, TValidator>()`. A failure
+  throws `MultipleValidationException` before the handler runs, which `ResultMiddleware` answers with 400 problem
+  details. A request without a validator throws `InvalidOperationException` naming the registration to add. A stream
+  request is validated when it is first enumerated; a paged request when it is first used — cancelling either the
+  request or that first use cancels the validation, and a failed validation is not kept: the next use validates again.
+- **Data unit of work** (void and response requests): runs the handler in a transaction from the registered
+  `IDataUnitOfWork` (Xpandables.Data). The transaction is committed when the handler completes; a failed `Result` or a
+  handler exception leaves it uncommitted, and its disposal rolls it back. A commit failure surfaces as is, never
+  replaced by a rollback exception. Nested units join the active transaction, and an inner rollback vetoes the outer
+  commit. Without a registered `IDataUnitOfWork`, the handler runs without a transaction. A stream request gets none —
+  a transaction cannot span a lazily enumerated stream — and warning `XHG004` says so.
+- **Authorization** (Xpandables.Handlers):
+  - `AddXHttpContextPrincipalAccessor()` registers `HttpContextPrincipalAccessor` (singleton, TryAdd, with
+    `AddHttpContextAccessor()`): the request's `HttpContext.User`. Outside an HTTP request — a background service
+    dispatching through the mediator — there is no user, and a request that requires authorization is refused as
+    unauthenticated.
+  - `AddXAuthorizationPolicyEvaluator()` registers `AuthorizationServicePolicyEvaluator` (scoped, TryAdd, with
+    `AddAuthorizationCore()`): it evaluates a request's `PolicyName` with `IAuthorizationService`, passing the request as
+    the resource, so resource-based authorization handlers receive it. Configure the policies with `AddAuthorization` /
+    `AddAuthorizationBuilder` as usual.
 
 ---
 
@@ -300,33 +450,69 @@ public sealed class SeedDataService : UseService
 await app.UseXServicesGeneratedAsync();
 ```
 
+- `UseXServicesGenerated()` calls `UseServices(application)` and `UseXServicesGeneratedAsync(cancellationToken)` awaits
+  `UseServicesAsync(application, cancellationToken)` on a new instance of every implementation, in ascending `Order`.
+- An implementation needs an accessible parameterless constructor and resolves what it needs from
+  `application.Services`; one that the generated code cannot instantiate is reported by warning `XSR001`.
+- `UseService` is the base class: `Order` is 0, `UseServices` does nothing, and `UseServicesAsync` calls `UseServices`.
+
+---
+
+## 🧰 Other Helpers
+
+```csharp
+JsonSerializerOptions json = httpContext.GetJsonSerializerOptions(); // the HTTP JSON options
+string? contentType = httpContext.GetContentType();                  // declared for the current status, or null
+string orJson = httpContext.GetContentType("application/json");      // with a default
+Encoding encoding = httpContext.GetEncoding();                       // charset of the content type, else UTF-8
+
+builder.Services.AddXLazyResolved();                                 // Lazy<T> injected from the container
+```
+
+`GetContentType()` returns, with an endpoint, the first content type the endpoint declares for the current response
+status (so `.Produces<T>().ProducesProblem(500)` gives a success the type of `Produces<T>`), or `null` when it declares
+none for that status; without an endpoint, the response's content type.
+
+`AddXLazyResolved()` registers `Lazy<>` as `LazyResolved<>` (transient): the value is taken from the container when the
+`Lazy<T>` is resolved.
+
+---
+
+## 🩺 Generator Diagnostics
+
+| Id | Severity | Reported for |
+|----|----------|--------------|
+| `XSR001` | Warning | an `IAddService` / `IUseService` the generated code cannot instantiate (nested in a generic type, `[Obsolete]`, no accessible parameterless constructor, required members without `[SetsRequiredMembers]`) |
+| `XSR002` | Warning | an `IMinimalEndpointRoute` that cannot be registered (private or file-local, nested in a generic type, a struct, `[Obsolete]`, no public constructor) |
+| `XHG004` | Warning | a request marker no built-in behavior applies to that request shape (`IRequiresDataUnitOfWork` on a stream request) |
+
 ---
 
 ## 🔧 All DI Methods
 
-| Method | Description |
-|--------|-------------|
-| `AddXJsonSerializerOptions(configure)` | Library JSON metadata, then yours; registers `JsonSerializerOptions` and `IJsonSerializerContext` |
-| `AddXMinimalEndpointRoutesGenerated()` | (generated) Registers the application's `IMinimalEndpointRoute` implementations |
-| `AddXServicesGenerated()` | (generated) Runs the application's `IAddService` implementations |
-| `AddXResultMiddleware()` | Registers `ResultMiddleware` |
-| `AddXResultProblemDetails()` | Registers the result-aware `IProblemDetailsService` |
-| `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | Header writer (TryAdd / replace) |
-| `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | Endpoint argument validator, with the validator provider (TryAdd / replace) |
-| `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | Closed validation behavior (void / response request) |
-| `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | Closed validation behavior (stream / paged request) |
-| `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | Closed unit-of-work behavior (void / response request) |
-| `AddXHttpContextPrincipalAccessor()` | `IPipelinePrincipalAccessor` over `HttpContext.User` |
-| `AddXAuthorizationPolicyEvaluator()` | `IPipelinePolicyEvaluator` over `IAuthorizationService` (adds the authorization services) |
-| `AddXEventContextMiddleware()` | Registers the event context middleware |
-| `AddXLazyResolved()` | Registers `Lazy<T>` resolution |
-| `WithXResultSupport()` | Adds `ResultEndpointFilter` to an endpoint |
-| `WithXValidationSupport()` | Adds `ResultEndpointValidationFilter` to an endpoint |
-| `UseXResultMiddleware()` | Adds `ResultMiddleware` to the pipeline |
-| `UseXEventContextMiddleware()` | Adds the event context middleware |
-| `UseXMinimalEndpointRoutes()` | Maps the registered routes |
-| `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` | (generated) Runs the application's `IUseService` implementations |
-| `Produces200OK<T>()`, `Produces400BadRequest()`, etc. | OpenAPI metadata annotations |
+| Method | Lifetime | Description |
+|--------|----------|-------------|
+| `AddXJsonSerializerOptions(configure)` | singleton | Library JSON metadata, then yours; registers `JsonSerializerOptions` and `IJsonSerializerContext` (TryAdd) |
+| `AddXMinimalEndpointRoutesGenerated()` | transient | (generated) Registers the application's `IMinimalEndpointRoute` implementations |
+| `AddXServicesGenerated()` / `AddXServicesGenerated(configuration)` | — | (generated) Runs the application's `IAddService` implementations |
+| `AddXResultMiddleware()` | singleton | Registers `ResultMiddleware` |
+| `AddXResultProblemDetails()` | singleton | `AddProblemDetails()`, then the result-aware `IProblemDetailsService` (replace) |
+| `AddXResultHeaderWriter()` / `AddXResultHeaderWriter<T>()` | scoped | Header writer (TryAdd / replace) |
+| `AddXResultEndpointValidator()` / `AddXResultEndpointValidator<T>()` | scoped | Endpoint argument validator (TryAdd / replace); the parameterless one adds the validator provider and the header writer |
+| `AddXValidationBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed validation behavior (void / response request) |
+| `AddXStreamValidationBehavior<TRequest, TResponse>()` / `AddXStreamPagedValidationBehavior<TRequest, TResponse>()` | scoped | Closed validation behavior (stream / paged request) |
+| `AddXDataUnitOfWorkBehavior<TRequest>()` / `<TRequest, TResponse>()` | scoped | Closed unit-of-work behavior (void / response request) |
+| `AddXHttpContextPrincipalAccessor()` | singleton | `IPipelinePrincipalAccessor` over `HttpContext.User` (TryAdd) |
+| `AddXAuthorizationPolicyEvaluator()` | scoped | `IPipelinePolicyEvaluator` over `IAuthorizationService` (TryAdd; adds the authorization services) |
+| `AddXEventContextMiddleware()` / `AddXEventContextMiddleware<T>()` | transient | Registers the event context middleware |
+| `AddXLazyResolved()` | transient | Registers `Lazy<T>` resolution |
+| `WithXResultSupport()` | — | Adds `ResultEndpointFilter` and the result response metadata to an endpoint |
+| `WithXValidationSupport()` | — | Adds `ResultEndpointValidationFilter` to an endpoint |
+| `UseXResultMiddleware()` | — | Adds `ResultMiddleware` to the pipeline |
+| `UseXEventContextMiddleware()` / `UseXEventContextMiddleware<T>()` | — | Adds the event context middleware |
+| `UseXMinimalEndpointRoutes()` | — | Maps the registered routes |
+| `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` | — | (generated) Runs the application's `IUseService` implementations |
+| `Accepts<T>()`, `Produces200OK<T>()`, `Produces400BadRequest()`, etc. | — | OpenAPI metadata annotations |
 
 ---
 

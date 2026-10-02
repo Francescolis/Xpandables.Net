@@ -29,7 +29,7 @@ public static class ValidationResultExtensions
 	/// current validation result error.
 	/// </summary>
 	/// <remarks>An error that names no member (an <see cref="IValidatableObject"/> rule across several
-	/// properties, for instance) is kept under <see cref="ObjectLevelKey"/>; it used to be dropped.</remarks>
+	/// properties, for instance) is kept under <see cref="ObjectLevelKey"/>, so no error message is lost.</remarks>
 	/// <returns>An <see cref="ElementCollection"/> containing one entry for each member name with the associated
 	/// error message, or one entry under <see cref="ObjectLevelKey"/> when no member is named. Returns an empty
 	/// collection if the error message is null.</returns>

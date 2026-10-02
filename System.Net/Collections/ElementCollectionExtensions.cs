@@ -34,10 +34,11 @@ public static class ElementCollectionExtensions
 		/// <summary>
 		/// Serializes the element collection to a JSON-formatted string.
 		/// </summary>
+		/// <remarks>The source is serialized with the <see cref="ElementCollection"/> metadata of
+		/// <see cref="ElementCollectionContext"/>: the JSON is an indented array of <c>{"key":…,"values":[…]}</c> objects.
+		/// The source must be an <see cref="ElementCollection"/> instance; any other <see cref="IEnumerable{T}"/> of
+		/// <see cref="ElementEntry"/> (an array, a list) fails at runtime because it cannot be cast to that type.</remarks>
 		/// <returns>A string containing the JSON representation of the element collection.</returns>
-		/// <exception cref="JsonException">Thrown when serialization fails.</exception>
-		/// <exception cref="NotSupportedException">Thrown when the type of the element collection is not supported for serialization.</exception>
-		/// <exception cref="InvalidOperationException">Thrown when the element collection contains invalid data that cannot be serialized.</exception>
 		public string ToJsonString() => JsonSerializer.Serialize(source, ElementCollectionContext.Default.ElementCollection);
 
 		/// <summary>
@@ -50,8 +51,8 @@ public static class ElementCollectionExtensions
 		/// <returns>An <see cref="IDictionary{TKey, TValue}"/> containing all keys from the source collection. If the source is
 		/// empty, returns an empty dictionary.</returns>
 		/// <exception cref="ArgumentNullException">Thrown when the source collection is null.</exception>
-		/// <exception cref="InvalidOperationException">Thrown when there are duplicate keys in the source collection.</exception>
-		/// <exception cref="ArgumentException">Thrown when the source collection contains invalid data that cannot be converted to a dictionary.</exception>
+		/// <exception cref="ArgumentException">Thrown when the source contains two entries with the same key (compared
+		/// ordinally); an <see cref="ElementCollection"/> never does.</exception>
 		public IDictionary<string, object?> ToDictionaryObject() =>
 			source.ToDictionary(
 				static entry => entry.Key,

@@ -23,10 +23,10 @@ namespace System.Rests;
 /// with the interfaces it implements, before anything is composed.
 /// </summary>
 /// <remarks>
-/// A disagreement used to be silently ignored: a composer applies only when both the interface and the
-/// location flag are present, so an <see cref="IRestPathString"/> request without <see cref="Location.Path"/>
-/// went out with its <c>{placeholders}</c> in the URL, and an <see cref="IRestByteArray"/> request declared
-/// with the <see cref="BodyFormat.String"/> format went out without a body.
+/// A composer applies only when both the interface and the location flag are present, so a disagreement left
+/// unchecked would be silent: an <see cref="IRestPathString"/> request without <see cref="Location.Path"/>
+/// would go out with its <c>{placeholders}</c> in the URL, and an <see cref="IRestByteArray"/> request declared
+/// with the <see cref="BodyFormat.String"/> format would go out without a body.
 /// </remarks>
 internal static class RestLocationValidation
 {

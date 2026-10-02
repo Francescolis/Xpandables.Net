@@ -86,8 +86,8 @@ public static class ValidatorServiceCollectionExtensions
 		return services;
 	}
 
-	/// <summary>Registers <paramref name="provider"/> as the <see cref="IValidatorProvider"/>, replacing a provider
-	/// registered earlier.</summary>
+	/// <summary>Registers <paramref name="provider"/> as the <see cref="IValidatorProvider"/> (singleton), replacing a
+	/// provider registered earlier.</summary>
 	/// <param name="services">The <see cref="IServiceCollection"/> to add the services to.</param>
 	/// <param name="provider">The validator provider instance.</param>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance.</returns>

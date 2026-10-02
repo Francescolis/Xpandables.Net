@@ -19,11 +19,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Microsoft.AspNetCore.Http;
 
 /// <summary>
-/// Provides an endpoint filter that validates minimal API results using the registered validator service.
+/// Provides an endpoint filter that validates minimal API arguments using the registered validator service.
 /// </summary>
-/// <remarks>This filter delegates validation to an implementation of <see
-/// cref="IResultEndpointValidator"/> obtained from the request's service provider. It is typically used in
-/// minimal API pipelines to ensure endpoint results meet validation requirements before further processing.</remarks>
+/// <remarks>This filter delegates validation to the <see cref="IResultEndpointValidator"/> resolved from the request's
+/// service provider (registered by <c>AddXResultEndpointValidator()</c>; resolving it throws when none is registered).
+/// Add it with <c>WithXValidationSupport()</c>.</remarks>
 public sealed class ResultEndpointValidationFilter : IEndpointFilter
 {
     /// <summary>

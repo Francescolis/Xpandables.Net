@@ -7,16 +7,31 @@ Xpandables.Net is a modular .NET 10 library collection for data access, event-dr
 | Project | Package | Description |
 |---|---|---|
 | [System.Net](./System.Net/README.md) | `Xpandables.Net` | Result types, optionals, collections, JSON helpers, caching, states, and shared utilities |
-| [System.Data](./System.Data/README.md) | `Xpandables.Data` | Provider-aware ADO.NET repositories, SQL builders, specifications, transactions, and mapping |
-| [System.EntityFramework](./System.EntityFramework/README.md) | `Xpandables.EntityFramework` | Entity Framework Core context, repositories, and units of work |
-| [System.Events](./System.Events/README.md) | `Xpandables.Events` | In-process events, domain events, event stores, aggregates, outbox/inbox, and scheduling |
-| [System.Handlers](./System.Handlers/README.md) | `Xpandables.Handlers` | Mediator, request handlers, stream handlers, and pipeline behaviors |
-| [System.Generators](./System.Generators/README.md) | `Xpandables.Generators` | AOT-friendly source generators: handler registration and mediator dispatch, compiled-query argument types |
-| [System.Rests](./System.Rests/README.md) | `Xpandables.Rests` | Attribute-based REST requests, response composition, streaming, patching, and resilience |
-| [System.Validations](./System.Validations/README.md) | `Xpandables.Validations` | DataAnnotations validators and expression-based specifications |
-| [System.AsyncPaged](./System.AsyncPaged/README.md) | `Xpandables.AsyncPaged` | Async enumerable pagination, cursor pagination, LINQ, and JSON support |
-| [AspNetCore.Net](./AspNetCore.Net/README.md) | `Xpandables.AspNetCore.Net` | ASP.NET Core result, routing, event-context, validation, MVC, and startup integration |
+| [System.Generators](./System.Generators/README.md) | `Xpandables.Generators` | Roslyn source generators and analyzers that give every library its registrations, metadata and plumbing at compile time |
+| [System.Handlers](./System.Handlers/README.md) | `Xpandables.Handlers` | Mediator, request, stream and paged-stream handlers, and pipeline behaviors (exception, authorization, caching) |
+| [System.Validations](./System.Validations/README.md) | `Xpandables.Validations` | DataAnnotations validators generated at compile time, validator resolution, and expression-based specifications |
+| [System.AsyncPaged](./System.AsyncPaged/README.md) | `Xpandables.AsyncPaged` | Async enumerable pagination, cursor pagination, paged LINQ operators, and JSON streaming |
+| [System.Data](./System.Data/README.md) | `Xpandables.Data` | Provider-aware ADO.NET repositories, SQL builders, compiled queries, units of work, transactions, and telemetry |
+| [System.Events](./System.Events/README.md) | `Xpandables.Events` | In-process events, event sourcing, aggregates, outbox/inbox, and a background scheduler |
+| [System.EntityFramework](./System.EntityFramework/README.md) | `Xpandables.EntityFramework` | Entity Framework Core context with timestamps and soft delete, repositories, and units of work |
+| [System.Rests](./System.Rests/README.md) | `Xpandables.Rests` | Attribute-based REST requests, response composition, JSON Patch, streaming, and resilience |
+| [AspNetCore.Net](./AspNetCore.Net/README.md) | `Xpandables.AspNetCore.Net` | ASP.NET Core minimal API integration: results, problem details, validation, routing, event context, and startup services |
 | [AspNetCore.AsyncPaged](./AspNetCore.AsyncPaged/README.md) | `Xpandables.AspNetCore.AsyncPaged` | ASP.NET Core streaming results and endpoint filters for async paged data |
+| [AspNetCore.Mvc](./AspNetCore.Mvc/README.md) | `Xpandables.AspNetCore.Mvc` | ASP.NET Core MVC integration: controller result filters, model-state conversion, and options |
+
+Every library except `Xpandables.EntityFramework` and `Xpandables.AspNetCore.Mvc` is trimming and Native AOT
+compatible (`Xpandables.Generators` runs in the compiler, never in the application).
+[AotProbe](./AotProbe/README.md) is the Native AOT acceptance gate that publishes a console and a web application using
+them.
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [CHANGELOG.md](./CHANGELOG.md) | What each package provides, per release |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | Design principles and the structure of the core libraries |
+| [RESULT_PATTERN.md](./RESULT_PATTERN.md) | The `Result` / `Result<TValue>` API reference |
+| [SECURITY.md](./SECURITY.md) | Parameterized SQL, safe query sources, and reporting security issues |
 
 ## Requirements
 
@@ -32,8 +47,10 @@ dotnet build Xpandables.Net.slnx
 dotnet test Xpandables.Net.slnx
 ```
 
-Each package README documents its public API and setup requirements. Package projects target .NET 10 and publish Apache-2.0 licensed NuGet packages.
+Each package README documents its public API and setup requirements. Package projects target .NET 10
+(`Xpandables.Generators` targets `netstandard2.0`, as Roslyn analyzers do) and publish Apache-2.0 licensed NuGet
+packages, packed on Release builds.
 
 ## License
 
-Apache License 2.0. See [LICENSE](./LICENSE).
+Apache License 2.0. See [LICENSE.txt](./LICENSE.txt).

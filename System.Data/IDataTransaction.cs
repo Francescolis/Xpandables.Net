@@ -33,7 +33,7 @@ namespace System.Data;
 /// </remarks>
 /// <example>
 /// <code>
-/// await using var transaction = await scope.BeginTransactionAsync(cancellationToken);
+/// await using var transaction = await scope.BeginTransactionAsync(cancellationToken: cancellationToken);
 /// try
 /// {
 ///     // Perform database operations...

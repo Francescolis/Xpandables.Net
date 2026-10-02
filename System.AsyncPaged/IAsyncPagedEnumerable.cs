@@ -23,9 +23,8 @@ namespace System.Collections.Generic;
 /// Represents a sequence of elements that can be asynchronously enumerated in discrete pages.
 /// </summary>
 /// <remarks>
-/// Use this interface to retrieve large result sets in manageable chunks, reducing memory usage and
-/// improving performance for asynchronous operations. Each page is typically fetched on demand as the sequence is
-/// iterated. This interface is commonly used for APIs that support server-side paging.
+/// The sequence yields the items of one page (or of a whole source) and carries the <see cref="Pagination"/> that
+/// describes them; it owns what it reads from, which <see cref="IAsyncDisposable.DisposeAsync"/> releases.
 /// <para>
 /// Use <see cref="GetPaginationAsync"/> to retrieve the current pagination metadata.
 /// </para>
@@ -35,11 +34,11 @@ public interface IAsyncPagedEnumerable<out T> : IAsyncEnumerable<T>, IAsyncDispo
 {
     // Inherits IAsyncDisposable. A paged sequence frequently owns something that must be released:
     // a semaphore pair, an HTTP response message, or a PipeReader over a network stream. Because
-    // IAsyncEnumerable<T> is not disposable, a wrapper had no way to release what it wrapped, so
-    // every such resource leaked once the sequence was abandoned. Implementations that wrap another
-    // sequence must forward disposal to it; those holding nothing can return a completed task.
+    // IAsyncEnumerable<T> is not disposable, a wrapper needs this to release what it wraps once the
+    // sequence is abandoned. Implementations that wrap another sequence must forward disposal to it;
+    // those holding nothing can return a completed task.
     //
-    // Migration note: implementing both IAsyncEnumerable<T> and IAsyncDisposable makes a bare
+    // Note: implementing both IAsyncEnumerable<T> and IAsyncDisposable makes a bare
     // `pagedSource.ConfigureAwait(false)` ambiguous between the two TaskAsyncEnumerableExtensions
     // overloads. Use `pagedSource.WithCancellation(token).ConfigureAwait(false)`, which is
     // unambiguous, or cast to the interface you mean.

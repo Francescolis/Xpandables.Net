@@ -40,7 +40,7 @@ namespace System.Data;
 /// <example>
 /// <code>
 /// await using var unitOfWork = await unitOfWorkFactory.CreateAsync(cancellationToken);
-/// await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+/// await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken: cancellationToken);
 /// 
 /// var orderRepo = unitOfWork.GetRepository&lt;Order&gt;();
 /// var itemRepo = unitOfWork.GetRepository&lt;OrderItem&gt;();
@@ -77,21 +77,27 @@ public interface IDataUnitOfWork : IDisposable, IAsyncDisposable
 		where TEntity : class;
 
 	/// <summary>
-	/// Begins a new database transaction asynchronously.
+	/// Begins a new database transaction asynchronously, or joins the active one
+	/// (see <see cref="IDataConnectionScope.BeginTransactionAsync"/>).
 	/// </summary>
-	/// <param name="isolationLevel">The isolation level for the transaction.</param>
+	/// <param name="isolationLevel">The isolation level for the transaction; <see cref="IsolationLevel.Unspecified"/>
+	/// leaves it to the provider.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>The transaction instance.</returns>
-	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active.</exception>
+	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active at another isolation level
+	/// than the one asked for.</exception>
 	Task<IDataTransaction> BeginTransactionAsync(
 		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Begins a new database transaction synchronously.
+	/// Begins a new database transaction synchronously, or joins the active one
+	/// (see <see cref="IDataConnectionScope.BeginTransactionAsync"/>).
 	/// </summary>
-	/// <param name="isolationLevel">The isolation level for the transaction.</param>
+	/// <param name="isolationLevel">The isolation level for the transaction; <see cref="IsolationLevel.Unspecified"/>
+	/// leaves it to the provider.</param>
 	/// <returns>The transaction instance.</returns>
-	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active.</exception>
+	/// <exception cref="InvalidOperationException">Thrown when a transaction is already active at another isolation level
+	/// than the one asked for.</exception>
 	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified);
 }

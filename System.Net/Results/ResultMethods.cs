@@ -188,13 +188,13 @@ public partial class Result
 	}
 
 	/// <summary>
-	/// Creates an  result representing an internal server error with the specified error key, message, and
-	/// associated exception.
+	/// Creates a result representing an internal server error and associates it with the specified exception.
 	/// </summary>
 	/// <remarks>You can further customize the result using the builder methods.</remarks>
+	/// <typeparam name="TValue">The type of the result value associated with the failure.</typeparam>
 	/// <param name="exception">The exception that caused the internal server error. Cannot be null.</param>
-	/// <returns>An OperationResult instance containing details about the internal server error, including the error key,
-	/// message, and exception.</returns>
+	/// <returns>A <see cref="Result{TValue}"/> with the HTTP 500 status code and the specified exception
+	/// attached.</returns>
 	public static Result<TValue> InternalServerError<TValue>(Exception exception)
 	{
 		ArgumentNullException.ThrowIfNull(exception);

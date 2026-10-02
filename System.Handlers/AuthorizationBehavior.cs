@@ -28,13 +28,14 @@ public interface IAuthorizedRequest
 {
 	/// <summary>
 	/// Gets the authorization policy name to evaluate.
-	/// Return <see langword="null"/> for default (authenticated-user-only) checks.
+	/// Return <see langword="null"/> or an empty string to evaluate no policy: only authentication and
+	/// <see cref="RequiredRoles"/> are checked.
 	/// </summary>
 	string? PolicyName => null;
 
 	/// <summary>
-	/// Gets the roles required to execute this request.
-	/// Return an empty array when no specific roles are needed.
+	/// Gets the roles of which the user must hold at least one to execute this request.
+	/// Return an empty collection when no specific roles are needed.
 	/// </summary>
 	IReadOnlyCollection<string> RequiredRoles => [];
 }
@@ -63,7 +64,8 @@ public interface IPipelinePolicyEvaluator
 	/// <summary>
 	/// Evaluates <paramref name="policyName"/> for <paramref name="principal"/> and <paramref name="request"/>.
 	/// </summary>
-	/// <param name="principal">The authenticated principal that holds the required roles.</param>
+	/// <param name="principal">The authenticated principal, which holds one of the required roles when the request
+	/// requires any.</param>
 	/// <param name="policyName">The policy the request names; never null or empty.</param>
 	/// <param name="request">The request being authorized, as resource.</param>
 	/// <param name="cancellationToken">The request's cancellation token.</param>
@@ -280,7 +282,8 @@ public sealed class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavi
 /// </summary>
 /// <remarks>
 /// Authentication and roles are checked at the call. A policy is evaluated asynchronously on the first
-/// <c>MoveNextAsync</c> of the returned sequence, and the handler's stream is only requested once it passed.
+/// <c>MoveNextAsync</c> of each enumeration of the returned sequence, and the handler's stream is only requested once it
+/// passed.
 /// </remarks>
 /// <typeparam name="TRequest">The type of the request. Must implement <see cref="IAuthorizedRequest"/>.</typeparam>
 /// <typeparam name="TResponse">The type of items produced by the stream.</typeparam>

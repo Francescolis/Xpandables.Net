@@ -42,7 +42,8 @@ public sealed class ControllerResultMvcOptions : IConfigureOptions<MvcOptions>, 
 	/// <inheritdoc/>
 	/// <remarks><c>[ApiController]</c>'s invalid-model filter runs before the other action filters and answers with this
 	/// factory: the model state as a <see cref="System.Results.Result"/>, so the same problem details as every other
-	/// failure. <c>ControllerBase.ValidationProblem()</c> (without arguments) answers with it too. Set the factory after
+	/// failure. <c>ControllerBase.ValidationProblem()</c> and its overloads do not use this factory: they build MVC's own
+	/// <see cref="ValidationProblemDetails"/> with the registered <c>ProblemDetailsFactory</c>. Set the factory after
 	/// <c>AddXControllerResultMvcOptions()</c> to keep MVC's own response.</remarks>
 	public void Configure(ApiBehaviorOptions options)
 	{

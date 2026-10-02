@@ -29,6 +29,8 @@ public sealed class RestClientOptions
     /// Gets or sets the total budget for an HTTP request, covering every retry attempt.
     /// Default is 30 seconds.
     /// </summary>
+    /// <remarks>Enforced by <see cref="RestClient"/>, which returns a <c>408</c> failure when it elapses. The
+    /// <see cref="HttpClient.Timeout"/> of the underlying client (100 seconds by default) still applies.</remarks>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
@@ -42,8 +44,8 @@ public sealed class RestClientOptions
     public TimeSpan? PerAttemptTimeout { get; set; }
 
     /// <summary>
-    /// Gets the effective per-attempt timeout: <see cref="PerAttemptTimeout"/> when set, otherwise
-    /// <see cref="Timeout"/> divided across the attempts the retry policy allows.
+    /// Gets the effective per-attempt timeout: <see cref="PerAttemptTimeout"/> when set to a positive value, otherwise
+    /// <see cref="Timeout"/> divided across the attempts the retry policy allows, never below one second.
     /// </summary>
     public TimeSpan AttemptTimeout
     {
@@ -80,8 +82,8 @@ public sealed class RestClientOptions
     /// Gets or sets whether the client emits per-request log entries.
     /// Default is <c>true</c>.
     /// </summary>
-    /// <remarks>Defaults to <c>true</c> because the client logged unconditionally before this setting was
-    /// wired up; <c>false</c> would otherwise have silently turned existing logging off.</remarks>
+    /// <remarks>When <c>false</c>, <see cref="RestClient"/> writes no entries at all, failures and timeouts
+    /// included.</remarks>
     public bool EnableLogging { get; set; } = true;
 
     /// <summary>
@@ -96,8 +98,8 @@ public sealed class RestClientOptions
     /// Gets or sets whether request bodies are logged.
     /// Default is <c>false</c> for security and performance reasons.
     /// </summary>
-    /// <remarks>Bodies frequently carry credentials or personal data, and logging them buffers content
-    /// that would otherwise stream. Enable only for diagnostics. Content longer than
+    /// <remarks>Bodies frequently carry credentials or personal data. Enable only for diagnostics. A body of unknown
+    /// length, or one that cannot be rewound, is never read for a log. Content longer than
     /// <see cref="MaxLoggedBodyLength"/> is truncated.</remarks>
     public bool LogRequestBody { get; set; }
 
@@ -105,12 +107,13 @@ public sealed class RestClientOptions
     /// Gets or sets whether response bodies are logged.
     /// Default is <c>false</c> for security and performance reasons.
     /// </summary>
-    /// <remarks>Never applies to streaming requests: reading the body to log it would consume the stream
-    /// the caller is about to enumerate.</remarks>
+    /// <remarks>Never applies to streaming requests nor to a binary success body: reading the body to log it would
+    /// consume the stream the caller is about to read.</remarks>
     public bool LogResponseBody { get; set; }
 
     /// <summary>
-    /// Gets or sets the maximum number of characters logged from a body.
+    /// Gets or sets the maximum number of characters logged from a body, and copied from an error body into the
+    /// message of the failure's <see cref="HttpRequestException"/>.
     /// Default is 4096.
     /// </summary>
     public int MaxLoggedBodyLength { get; set; } = 4096;
@@ -134,7 +137,7 @@ public sealed class RestRetryOptions
     public TimeSpan Delay { get; set; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Gets or sets the maximum delay between retry attempts when using exponential backoff.
+    /// Gets or sets the upper bound of every retry delay, a server's <c>Retry-After</c> included.
     /// Default is 30 seconds.
     /// </summary>
     public TimeSpan MaxDelay { get; set; } = TimeSpan.FromSeconds(30);
@@ -151,8 +154,8 @@ public sealed class RestRetryOptions
     /// </summary>
     /// <remarks>
     /// The resilience pipeline's own <c>UseJitter</c> flag is only on/off, so this magnitude is applied
-    /// through a delay generator instead. It was previously collapsed to <c>JitterFactor &gt; 0</c>,
-    /// which meant every non-zero value behaved identically.
+    /// through a delay generator: every value between 0.0 and 1.0 sets its own spread. Jitter applies to
+    /// the computed back-off only, never to a delay the server asked for with <c>Retry-After</c>.
     /// </remarks>
     public double JitterFactor { get; set; } = 0.2;
 

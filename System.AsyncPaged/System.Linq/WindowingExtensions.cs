@@ -470,7 +470,7 @@ public static class WindowingExtensions
 		// windowSize), oldest first; their values strictly increase (minimum) or decrease (maximum), so the
 		// front holds the extremum of the current window. Every live slot belongs to the current window, so
 		// there are at most windowSize of them: both arrays are allocated once and never grow.
-		// The index is a long: an int overflowed (and threw, checked arithmetic) after int.MaxValue items.
+		// The index is a long: an int would overflow (and throw, checked arithmetic) after int.MaxValue items.
 		long[] indices = new long[windowSize];
 		TValue[] values = new TValue[windowSize];
 		int head = 0;

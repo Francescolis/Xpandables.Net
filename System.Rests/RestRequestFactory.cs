@@ -125,8 +125,8 @@ public sealed partial class RestRequestFactory(ILogger<RestRequestFactory>? logg
 
 		// No Accept-Language by default: the culture of the calling thread is rarely what a request should
 		// negotiate. AddXRestAcceptLanguage() opts in, with the UI culture.
-		// A list with qualities ("application/json, text/plain;q=0.5") is parsed; a single-value constructor threw on it,
-		// and the FormatException came back as a 400 although nothing was sent.
+		// A list with qualities ("application/json, text/plain;q=0.5") is parsed as a list; an invalid value is a
+		// configuration error, not a 400, since nothing was sent.
 		if (!message.Headers.Accept.TryParseAdd(attribute.Accept))
 		{
 			throw new RestConfigurationException($"The Accept value '{attribute.Accept}' is not a valid list of media types.");

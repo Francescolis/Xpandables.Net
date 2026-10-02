@@ -5,50 +5,92 @@
 [![NuGet Version](https://img.shields.io/nuget/v/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/Xpandables.Generators.svg)](https://www.nuget.org/packages/Xpandables.Generators)
 
-**Roslyn incremental source generators for the Xpandables libraries — AOT-safe handler registration for Xpandables.Handlers, compiled-query argument types for Xpandables.Data — eliminating runtime reflection and enabling Native AOT**
+**Roslyn incremental source generators, analyzers and a code fix for the Xpandables libraries — handler, event consumer, validator, service and repository registrations, data record metadata, JSON converters and REST request completion, all written at compile time so that nothing is discovered by reflection and every library runs under trimming and Native AOT.**
 
-[Features](#-key-features) • [Getting Started](#-getting-started)
+[Overview](#-overview) • [Getting Started](#-getting-started) • [Diagnostics](#-diagnostics-reference)
 
 ---
 
 ## 📋 Overview
 
-**Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package. A generator only reacts to the types its library defines, so referencing the package in a project that uses one library costs nothing for the others.
+**Xpandables.Generators** ships every Roslyn incremental source generator of the Xpandables libraries in one package.
+Each generator reacts only to the contracts of its own library, matched by metadata name: in a project that does not
+reference that library it generates nothing and reports nothing, so referencing the package costs nothing for the
+libraries a project does not use. No generator references the libraries it serves.
 
-- **HandlerSourceGenerator** writes, for each assembly that declares request handlers or pipeline behaviors, `{Assembly}HandlerRegistrations.AddX{Assembly}Handlers(HandlerBehaviors)`: every handler and behavior registered with closed types, the built-in behaviors per request — Native AOT safe; nothing is discovered at run time.
-- **EventConsumerRegistrationGenerator** writes, for each assembly that declares event consumers, `{Assembly}EventConsumerRegistrations.AddX{Assembly}EventConsumers()` (namespace `System.Events.Generated`): every `IEventConsumer<TEvent>` registered with closed types, the inbox consumers of integration events wrapped in the inbox behavior, and an open consumer `C<TEvent>` closed over the assembly's events that satisfy its constraints. Diagnostics: `XEC001` (consumer not accessible from generated code, warning), `XEC002` (open consumer matching no event, warning). Xpandables.Events depends on this package.
-- **DataRecordGenerator** generates, for each type marked `[DataRecord]` (or listed with `[assembly: DataRecord(typeof(T))]`), the `DataRecordMetadata<T>` Xpandables.Data reads and writes it with — table, columns, keys, constructors, a row reader — and a module initializer registering them.
-- **CompiledQueryOverloadGenerator** writes the compiled-query execution overloads of Xpandables.Data into the class carrying its internal marker; only Xpandables.Data has it.
-- **DataRepositoryRegistrationGenerator** writes `AddXDataRepositoriesGenerated(lifetime)` for an assembly that declares sealed repository classes, replacing assembly scanning.
-- **DataQueryArgsGenerator** implements `IDataQueryArgs` for `[DataQueryArgs]` partial types — `ReadSlots()`, and a registration of the slot order with a constructor-based placeholder factory — which is the only way Xpandables.Data learns the shape of an argument type: it never reflects on one.
-- **ServiceRegistrationGenerator** replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net: from the `IAddService`, `IUseService`, `[CacheType]` and `IEvent` types it finds, it emits `AddXServicesGenerated()`, `UseXServicesGenerated()` / `UseXServicesGeneratedAsync()` and `AddXCacheTypesGenerated()`.
-- **RestRequestGenerator** completes each Xpandables.Rests request in a generated `partial` declaration: `IRestAttributeBuilder` from its `[Rest…]` attribute, and the stream deserializer interface of a streamed response. The **RestRequestPartialAnalyzer** reports a request that is not `partial` (`XRR005`) as you type, and the "Make partial" code fix (Xpandables.Generators.CodeFixes, in this package) adds the modifier.
-- **PagedOperatorGenerator** writes the paged LINQ overloads of Xpandables.AsyncPaged while that library builds, and nothing in any other project. See [Paged operators](#-paged-operators-systemasyncpaged).
+| Component | Library served | Triggered by | Emits |
+|-----------|----------------|--------------|-------|
+| `HandlerSourceGenerator` | Xpandables.Handlers | classes and records implementing a handler, behavior or exception-handler interface | `AddX{Assembly}Handlers(HandlerBehaviors)` |
+| `EventConsumerRegistrationGenerator` | Xpandables.Events | classes and records implementing `IEventConsumer<TEvent>` | `AddX{Assembly}EventConsumers()` |
+| `ValidatorGenerator` | Xpandables.Validations | `IRequiresValidation` types with DataAnnotations rules, `IValidator<T>` classes | one validator per validated type, `AddX{Assembly}Validators()` |
+| `ServiceRegistrationGenerator` | Xpandables.Net, Xpandables.AspNetCore.Net | `IAddService`, `IUseService`, `IMinimalEndpointRoute`, `[CacheType]`, `IEvent` types | `AddXServicesGenerated`, `UseXServicesGenerated(Async)`, `AddXMinimalEndpointRoutesGenerated`, `AddXCacheTypesGenerated` |
+| `OptionalJsonConverterGenerator` | Xpandables.Net | every closed `Optional<T>` named in source | a module initializer registering the JSON converters |
+| `RestRequestGenerator` | Xpandables.Rests | classes, structs and records implementing `IRestRequest` | a `partial` declaration implementing `IRestAttributeBuilder` and the stream deserializers |
+| `RestRequestPartialAnalyzer` + "Make partial" code fix | Xpandables.Rests | a request that must be completed but is not `partial` | `XRR005`, fixed by adding `partial` |
+| `DataRecordGenerator` | Xpandables.Data | `[DataRecord]` on a type or `[assembly: DataRecord(typeof(T))]` | `DataRecordMetadata<T>` per record and a module initializer |
+| `DataValueGenerator` | Xpandables.Data | `[DataValue]` on a type or `[assembly: DataValue(typeof(T))]` | a module initializer registering the value objects |
+| `DataQueryArgsGenerator` | Xpandables.Data | `[DataQueryArgs]` on a `partial` type | `IDataQueryArgs.ReadSlots()` and the slot registration |
+| `DataRepositoryRegistrationGenerator` | Xpandables.Data | sealed classes implementing a repository interface | `AddXDataRepositoriesGenerated(lifetime)` |
+| `CompiledQueryOverloadGenerator` | Xpandables.Data (internal) | the internal `[GenerateCompiledQueryOverloads]` marker | the compiled-query execution overloads |
+| `DataQueryBuilderResultAnalyzer` | Xpandables.Data | a `DataQueryBuilder<T>` call whose result is dropped | `XDQ004` |
+| `PagedOperatorGenerator` | Xpandables.AsyncPaged (internal) | the internal `[OwnsPagedOperators]` attribute | the paged LINQ overloads |
 
 ---
 
 ## 🚀 Getting Started
 
-**Xpandables.Net** depends on this package: every closed `Optional<T>` a project names gets its JSON converter registered
-at compile time (warning `XOJ001` for a `T` generated code cannot reach), and the service and cache-type registrations
-are generated as described in the Xpandables.Net README.
-
-**Xpandables.Rests** depends on this package: declare requests `partial` and they are completed at compile time. The
-diagnostics are the errors `XRR001` (an attribute generated code cannot rebuild), `XRR002` (a `file`-local request),
-`XRR003` (a stream element type generated code cannot name), `XRR004` (several `[Rest…]` attributes) and `XRR005` (a
-request that is not `partial`, reported by an analyzer: `RunAnalyzers=false` skips it while the generator still runs).
-See the Xpandables.Rests README.
-
-**Xpandables.Handlers** depends on this package: every assembly that declares handlers or behaviors gets
-`AddX{Assembly}Handlers(HandlerBehaviors)` without referencing it (below).
-
-**Xpandables.Data** depends on this package, so its consumers get the data generators without referencing it: mark entities `[DataRecord]` and compiled-query argument types `[DataQueryArgs]`. See the Xpandables.Data README, sections *Data Records* and *Compiled Queries*. Value objects are marked `[DataValue]`. The Xpandables.Data diagnostics are `XDR001`–`XDR004` and `XDR006` (data records: `XDR006` when two properties map to one column), the warning `XDR005` (a database-generated column without a setter is not refreshed after writes), `XDV001`–`XDV003` (data values: no single scalar value, a primitive that is not a column type, an unsupported type) and `XDQ001`–`XDQ003` (argument types), plus the warning `XDQ004` for a `DataQueryBuilder<T>` call whose result is dropped (the builder is immutable, so the call changes nothing).
+Xpandables.Net, Xpandables.AspNetCore.Net, Xpandables.Handlers, Xpandables.Events, Xpandables.Validations,
+Xpandables.Data and Xpandables.Rests depend on this package, so their consumers get the generators without referencing
+it. A project that references none of them adds it explicitly:
 
 ```bash
 dotnet add package Xpandables.Generators
 ```
 
-The generator runs automatically at compile time — no configuration needed.
+```xml
+<ItemGroup>
+  <PackageReference Include="Xpandables.Generators" Version="10.1.0" PrivateAssets="all" />
+</ItemGroup>
+```
+
+The generators run at compile time; there is nothing to configure. The generated files are visible in the IDE under
+*Dependencies › Analyzers › Xpandables.Generators* and, with `<EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>`,
+under `obj/`.
+
+### Rules shared by the generators
+
+- **No reflection, no scanning.** Every registration names closed types in generated code. A type the generated code
+  cannot reference is reported (each generator has its own id) and is not registered; nothing falls back to a run-time
+  discovery.
+- **Assembly-named registrations.** The handler, event consumer and validator registrations are `public` and carry the
+  assembly name, so several assemblies using the generators coexist in one application. `{Assembly}` is the assembly
+  name as an identifier: dots dropped with each segment capitalized, other non-identifier characters removed, `_` before
+  a leading digit (`Shop.Orders` → `ShopOrders`, `My.App-2` → `MyApp2`).
+- **Name collisions (`XGN001`).** Two assembly names that map to one identifier (`My.App`, `MyApp`) generate the same
+  class. When a referenced assembly already declares it, the generator reports `XGN001` (no source location): calls are
+  ambiguous (CS0121) where both are visible; rename one of the assemblies. It is not reported through an extern alias,
+  nor in a project that references two such assemblies without generating the class itself.
+- **`[Obsolete]` and `[Experimental]`.** A handler, behavior, request, event consumer, event, validator, validated
+  type or cache type marked `[Obsolete]` (warning form) or `[Experimental]` — on itself,
+  a containing type, a type argument, its module or its assembly — is registered, and the generated file disables
+  exactly the ids it raises. The error form of `[Obsolete]` (CS0619) cannot be suppressed: such a type is reported and
+  not registered (`XHG001`, `XEC001`, `XVA001`; a cache type is skipped). An `IAddService`, `IUseService` or
+  `IMinimalEndpointRoute` marked `[Obsolete]` in either form is not registered (`XSR001`, `XSR002`); an
+  `[Experimental]` one is. The data value, repository and `Optional<T>` registrations disable no ids, and the data
+  record metadata only `CS0612` and `CS0618`: an `[Experimental]` type they name, an `[Obsolete]` one with a
+  `DiagnosticId` (and, except in the data record metadata, a plain `[Obsolete]` one) raises its diagnostic in the
+  generated file.
+- **Required members.** A `new()` constraint or a `new T()` is satisfied only when the type has no required members, or
+  its parameterless constructor is `[SetsRequiredMembers]`.
+- **Generated text.** Every generated file starts with `// <auto-generated/>`, so analyzers and code-style rules skip
+  it.
+
+---
+
+## 🔗 Handler Registration (Xpandables.Handlers)
+
+`HandlerSourceGenerator` writes, for each assembly that declares request handlers or pipeline behaviors, one file
+`{Assembly}HandlerRegistrations.g.cs`:
 
 ```csharp
 using System.Handlers;
@@ -56,16 +98,12 @@ using System.Handlers.Generated;
 
 using Microsoft.Extensions.DependencyInjection;
 
-// The method generated for the assembly (here "Shop.Orders"):
+// The method generated for the assembly "Shop.Orders":
 builder.Services.AddXMediator();
 builder.Services.AddXShopOrdersHandlers(HandlerBehaviors.Exception | HandlerBehaviors.Authorization);
 ```
 
-### What gets generated
-
-One file, `{Assembly}HandlerRegistrations.g.cs`, per assembly that declares handlers or behaviors. `{Assembly}` is the
-assembly name as an identifier: dots dropped with each segment capitalized, other characters removed, `_` before a
-leading digit (`Shop.Orders` → `ShopOrders`, `My.App-2` → `MyApp2`). Given:
+Given (members elided):
 
 ```csharp
 public sealed class GetOrderHandler : IRequestHandler<GetOrderQuery, Order> { }
@@ -83,6 +121,8 @@ namespace System.Handlers.Generated
         public static IServiceCollection AddXShopOrdersHandlers(
             this IServiceCollection services, HandlerBehaviors behaviors = HandlerBehaviors.None)
         {
+            ArgumentNullException.ThrowIfNull(services);
+
             HandlerServiceCollectionExtensions.AddXRequestHandler<GetOrderQuery, Order, GetOrderHandler>(services);
             HandlerServiceCollectionExtensions.AddXPipelineBehavior<GetOrderQuery, Order, LoggingBehavior<GetOrderQuery, Order>>(services);
 
@@ -97,53 +137,106 @@ namespace System.Handlers.Generated
 }
 ```
 
-- Handlers, behaviors, pre- and post-behaviors and exception handlers of every shape (void, response, stream, paged
-  stream) are registered with closed types; classes and records are both discovered.
-- A generic behavior whose type parameters are those of its pipeline interface is registered for every request of the
-  assembly whose shape and type arguments satisfy its constraints.
-- `HandlerBehaviors` selects the built-in behaviors, registered closed per request: `Exception` for every request,
-  `Authorization` for `IAuthorizedRequest`, `Caching` for void and response `ICacheableRequest`, and — in an
-  assembly that references Xpandables.AspNetCore.Net — `Validation` for `IRequiresValidation` (every shape) and
-  `DataUnitOfWork` for void and response `IRequiresDataUnitOfWork`. Such an assembly (the web host) also closes these
-  two for the public marked requests of the referenced libraries that reference Xpandables.Handlers but not
-  Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`.
-- Behaviors and exception handlers are registered even when the request's handler lives in another assembly.
-- The class and method carry the assembly name, so several assemblies using the generator coexist in one application.
-  Two assembly names that map to one identifier (`My.App`, `MyApp`) generate the same class: the generator reports
-  `XGN001` when a referenced assembly already declares it (the event consumer and validator registrations too).
-  The 10.0 names `AddXHandlersGenerated()` and `AddMediator()` are no longer emitted.
-- A generic behavior's `new()` constraint skips a request with required members unless its parameterless constructor
-  is `[SetsRequiredMembers]`; `struct`, `notnull` and non-nullable `class` constraints skip nullable type arguments.
+- Handlers, behaviors, pre- and post-behaviors and exception handlers of every request shape (void, response, stream,
+  paged stream) are registered with closed types through the `HandlerServiceCollectionExtensions` methods of their
+  shape (`AddXPipelineBehavior`, `AddXStreamPipelineBehavior`, `AddXStreamPagedPipelineBehavior`, …). Classes and
+  records are both discovered; a pre-behavior is registered once per request.
+- A generic behavior whose type parameters are those of its pipeline interface is closed over every request of the
+  assembly whose shape and type arguments satisfy its constraints. `struct`, `notnull` and non-nullable `class`
+  constraints skip nullable type arguments; a `new()` constraint follows the required-members rule above.
+- `HandlerBehaviors` selects the built-in behaviors, registered closed per request:
+  - `Exception` for every request;
+  - `Authorization` for `IAuthorizedRequest`;
+  - `Caching` for void and response `ICacheableRequest`;
+  - in an assembly that references Xpandables.AspNetCore.Net: `Validation` for `IRequiresValidation` (every shape) and
+    `DataUnitOfWork` for void and response `IRequiresDataUnitOfWork`. Such an assembly (the web host) also closes these
+    two for the public marked requests of the referenced libraries that reference Xpandables.Handlers but not
+    Xpandables.AspNetCore.Net: call the host's `AddX{Host}Handlers(HandlerBehaviors.Validation | HandlerBehaviors.DataUnitOfWork)`.
+- Behaviors and exception handlers are registered even when the request's handler lives in another assembly (`XHG003`).
+- The registrations go through `TryAdd`/`TryAddEnumerable`: calling the method again registers nothing more, and a
+  handler already registered for a request keeps its registration.
+- Nothing is generated for an assembly with nothing to register, nor without the `System.Handlers` contracts, nor in
+  Xpandables.Handlers itself.
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|
-| `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type) and is not registered; the message says which. |
-| `XHG002` | Warning | A generic behavior matches no request of the assembly and is not registered. |
-| `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered. |
+| `XHG001` | Warning | A handler or behavior cannot be referenced by the generated code (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its request or response type cannot be referenced) and is not registered; the message says which. |
+| `XHG002` | Warning | A generic behavior matches no request of the assembly (shape and constraints) and is not registered. |
+| `XHG003` | Info | A request has behaviors but no handler in the assembly; the behaviors are registered here, the handler must be registered by the assembly that declares it. |
 | `XHG004` | Warning | A request carries a marker no built-in behavior serves (`IRequiresDataUnitOfWork` on a stream or paged request, a marker on a value-type request); it is not applied. |
-| `XGN001` | Warning | A referenced assembly whose name maps to the same identifier already declares the generated registration class; calls to its methods are ambiguous where both are visible. Rename one of the assemblies. Reported with no source location; not reported through an extern alias, nor in a project that references two such assemblies without generating the class itself (CS0121 at the call). |
 
-A handler, behavior or request marked `[Obsolete]` (warning form) or `[Experimental]` is registered, the generated file
-disabling the ids it raises; the error form of `[Obsolete]` cannot be suppressed: the type is reported (`XHG001`) and
-not registered. The same rule holds for event consumers and events (`XEC001`) and for validators and validated types
-(`XVA001`).
+---
+
+## 📨 Event Consumer Registration (Xpandables.Events)
+
+`EventConsumerRegistrationGenerator` writes, for each assembly that declares event consumers,
+`{Assembly}EventConsumerRegistrations.AddX{Assembly}EventConsumers(this IServiceCollection)` in the namespace
+`System.Events.Generated`:
+
+```csharp
+using System.Events.Generated;
+
+builder.Services.AddXShopOrdersEventConsumers();
+```
+
+- Every non-abstract class or record class implementing `IEventConsumer<TEvent>` is registered once per implemented
+  interface: through `AddXInboxEventConsumer<TEvent, TConsumer>()` when `TEvent` is an `IIntegrationEvent` and the
+  consumer implements `IInboxConsumer` (the consumer is wrapped in the inbox behavior), otherwise through
+  `AddXEventConsumer<TEvent, TConsumer>(factory: null)`.
+- An open consumer `C<TEvent> : IEventConsumer<TEvent>` is closed over every concrete, accessible, non-generic event
+  class of the assembly that satisfies its constraints (base types, interfaces, `new()`; a `struct` constraint matches
+  nothing). Any other generic shape is reported (`XEC002`).
+- Consumers need not be sealed. Nothing is generated without the `System.Events` contracts, nor in the assembly that
+  declares them, nor for an assembly with no consumer.
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XEC001` | Warning | A consumer cannot be referenced by the generated registration (private or protected nested, file-local, nested in a generic type, `[Obsolete]` as an error, or its event type is) and is not registered; the message says which. |
+| `XEC002` | Warning | An open-generic consumer is not registered: no event of the assembly satisfies its constraints, or its type parameters are not just the event. |
+
+---
+
+## ✔️ Validators (Xpandables.Validations)
+
+`ValidatorGenerator` runs in every project that references Xpandables.Validations:
+
+- For every non-abstract class or record class that implements `IRequiresValidation` and declares DataAnnotations
+  rules (validation attributes on its public properties or on the type, or `IValidatableObject`), it writes an
+  `internal sealed` validator in `System.ComponentModel.DataAnnotations.Generated` with the semantics of
+  `Validator.TryValidateObject(…, validateAllProperties: true)`: the properties `TypeDescriptor` sees (most derived type
+  first, declaration order, each name once); `[Required]` first for each property, then its other attributes; the
+  type's attributes only when no property failed; `IValidatableObject.Validate` only when nothing failed. Display names
+  come from `[Display]`. The attributes are rebuilt as code from the compilation (constructor and named arguments) and
+  checked through `GeneratedValidation`; nothing is read by reflection. A generated validator's `Order` is
+  `int.MinValue`, so the attribute rules run before the type's other validators.
+- `AddX{Assembly}Validators()` (class `{Assembly}ValidatorRegistrations`, namespace
+  `Microsoft.Extensions.DependencyInjection`) registers every validator class of the assembly (closed `IValidator<T>`
+  implementations, composite validators excepted) and every generated validator through
+  `AddXValidator<T, TValidator>()`. It is idempotent (`TryAddEnumerable`), emitted when there is something to register,
+  and always in an executable.
+
+```csharp
+builder.Services.AddXShopOrdersValidators();
+```
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local, `[Obsolete]` as an error), or a validator's validated type cannot be referenced, or a validator has no public constructor; it is not registered. |
+| `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
+| `XVA003` | Error | An attribute cannot be rebuilt by the generated validator (inaccessible constructor or type, or an argument that cannot be written as C#); the type is not validated by attributes. |
 
 ---
 
 ## 🧩 Service Registration (Xpandables.Net)
 
-`ServiceRegistrationGenerator` replaces the reflection-based discovery of Xpandables.Net and Xpandables.AspNetCore.Net with code generated at compile time, so service modules, endpoint routes and cache types register under trimming and Native AOT. Xpandables.Net and Xpandables.AspNetCore.Net bring the generator with them; a project that references neither adds it explicitly:
-
-```xml
-<ItemGroup>
-  <PackageReference Include="Xpandables.Generators" Version="10.1.0" PrivateAssets="all" />
-</ItemGroup>
-```
+`ServiceRegistrationGenerator` discovers service modules, endpoint routes and cache types at compile time and writes
+their registration, so they register under trimming and Native AOT:
 
 ```csharp
 var builder = WebApplication.CreateBuilder(args);
 builder.Services
     .AddXServicesGenerated(builder.Configuration)
+    .AddXMinimalEndpointRoutesGenerated()
     .AddXCacheTypesGenerated();
 
 var app = builder.Build();
@@ -152,26 +245,38 @@ await app.UseXServicesGeneratedAsync();
 
 ### Generated methods
 
-A file is emitted only when its contract type is referenced by the project. The generated classes are `internal`: every assembly running the generator gets its own copy, and the copies of referenced assemblies are invisible to it. The exception is `InternalsVisibleTo`: when an assembly that runs the generator grants its internals to another that also runs it, the second sees both copies — the same type names in the same namespaces — and gets type-conflict warnings (CS0436) and ambiguous-call errors (CS0121) on the generated extension methods. Run the generator in only one of two such assemblies, or do not link them with `InternalsVisibleTo`.
+A file is emitted when its contract type is referenced by the project and there is something to register — and always
+in an executable, so that the documented call compiles before the first service exists.
 
-| Method | Class (namespace) | Emitted when | Behaviour |
-|--------|-------------------|--------------|-----------|
-| `AddXServicesGenerated(this IServiceCollection, IConfiguration)` and `AddXServicesGenerated(this IServiceCollection)` | `GeneratedServiceRegistrationExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.Composition.IAddService` is referenced | Calls `AddServices(services, configuration)` / `AddServices(services)` on a new instance of every discovered `IAddService` |
-| `UseXServicesGenerated(this WebApplication)` and `UseXServicesGeneratedAsync(this WebApplication, CancellationToken)` | `GeneratedApplicationServiceExtensions` (`Microsoft.AspNetCore.Builder`) | `Microsoft.AspNetCore.Builder.IUseService` (Xpandables.AspNetCore.Net) is referenced | Calls `UseServices` / awaits `UseServicesAsync` on a new instance of every discovered `IUseService`, in ascending `Order`; equal orders keep the full-name order |
-| `AddXMinimalEndpointRoutesGenerated(this IServiceCollection)` | `GeneratedEndpointRouteExtensions` (`Microsoft.Extensions.DependencyInjection`) | `Microsoft.AspNetCore.Routing.IMinimalEndpointRoute` (Xpandables.AspNetCore.Net) is referenced, in an executable or an assembly declaring routes | Registers every discovered route once (`TryAddEnumerable`) as a transient `IMinimalEndpointRoute`, built by the container (constructor injection); `UseXMinimalEndpointRoutes` maps them |
-| `AddXCacheTypesGenerated(this IServiceCollection)` | `GeneratedCacheTypeExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.CacheTypeAttribute` is referenced | Registers a singleton `ICacheTypeResolver` built with `new CacheTypeResolver(map)`, mapping every cache name to its type |
+| Method | Class (namespace) | Contract | Behaviour |
+|--------|-------------------|----------|-----------|
+| `AddXServicesGenerated(this IServiceCollection, IConfiguration)` and `AddXServicesGenerated(this IServiceCollection)` | `GeneratedServiceRegistrationExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.Composition.IAddService` | Calls `AddServices(services, configuration)` / `AddServices(services)` on a new instance of every discovered `IAddService` |
+| `UseXServicesGenerated(this WebApplication)` and `UseXServicesGeneratedAsync(this WebApplication, CancellationToken)` | `GeneratedApplicationServiceExtensions` (`Microsoft.AspNetCore.Builder`) | `Microsoft.AspNetCore.Builder.IUseService` (Xpandables.AspNetCore.Net) | Calls `UseServices` / awaits `UseServicesAsync` on a new instance of every discovered `IUseService`, in ascending `Order`; equal orders keep the full-name order |
+| `AddXMinimalEndpointRoutesGenerated(this IServiceCollection)` | `GeneratedEndpointRouteExtensions` (`Microsoft.Extensions.DependencyInjection`) | `Microsoft.AspNetCore.Routing.IMinimalEndpointRoute` (Xpandables.AspNetCore.Net) | Registers every discovered route once (`TryAddEnumerable`) as a transient `IMinimalEndpointRoute`, built by the container (constructor injection); `UseXMinimalEndpointRoutes` maps them |
+| `AddXCacheTypesGenerated(this IServiceCollection)` | `GeneratedCacheTypeExtensions` (`Microsoft.Extensions.DependencyInjection`) | `System.CacheTypeAttribute` | Registers a singleton `ICacheTypeResolver` built with `new CacheTypeResolver(map)`, mapping every cache name to its type |
+
+The generated classes are `internal`: every assembly running the generator gets its own copy, and the copies of
+referenced assemblies are invisible to it. With `InternalsVisibleTo` between two assemblies that both run the
+generator, the second sees both copies and gets type-conflict warnings (CS0436) and ambiguous calls (CS0121): run the
+generator in only one of them, or do not link them with `InternalsVisibleTo`.
 
 ### What is discovered
 
-- Types declared in the project, and the public types of referenced assemblies that are named `Xpandables.*` or reference an `Xpandables.*` assembly (plugins). Only *direct* references are inspected: an assembly whose types implement a contract only through a base class declared in an intermediate assembly, without itself referencing an `Xpandables.*` assembly, is not scanned.
-- Only concrete, non-generic types the project can access: abstract, static and open generic types, private nested types, and types not accessible from the consuming project (internal ones unless `InternalsVisibleTo`) are ignored.
-- `IAddService` and `IUseService` implementations need an accessible parameterless constructor.
+- Types declared in the project, and the public types of referenced assemblies that are named `Xpandables.*` or
+  reference an `Xpandables.*` assembly (plugins). Only *direct* references are inspected: an assembly whose types
+  implement a contract only through a base class declared in an intermediate assembly, without itself referencing an
+  `Xpandables.*` assembly, is not scanned. An assembly bound only through an extern alias is skipped.
+- Only concrete, non-generic types the project can access: abstract, static and open generic types, private nested
+  types, file-local types, ref structs and types not accessible from the consuming project (internal ones unless
+  `InternalsVisibleTo`) are ignored.
+- `IAddService` and `IUseService` implementations need an accessible, non-`[Obsolete]` parameterless constructor
+  (marked `[SetsRequiredMembers]` when the type has required members).
 - `IMinimalEndpointRoute` implementations are classes with a public constructor, built by the container; they need not
-  be sealed. A concrete base route and its subclass are both mapped (twice the same routes): make a base route
+  be sealed. A concrete base route and its subclass are both mapped (the same routes twice): make a base route
   abstract. The public routes of referenced libraries are mapped too.
 - Cache types are the `[CacheType]` types and the concrete `System.Events.IEvent` implementations, each named by its own rule:
-  - Non-event cache types: the `[CacheType("name")]` argument, else the simple type name.
-  - Events (`IEvent` implementers): the `[EventName("name")]` argument, else the simple type name; `[CacheType]`'s argument is ignored.
+  - non-event cache types: the `[CacheType("name")]` argument, else the simple type name;
+  - events: the `[EventName("name")]` argument, else the simple type name; `[CacheType]`'s argument is ignored.
 
 ```csharp
 [CacheType("orders.summary")]
@@ -184,57 +289,240 @@ public sealed record CustomerView(string Id);                          // "Custo
 public sealed record OrderPlaced : EventBase;                          // "Ordering.OrderPlaced.v1"
 ```
 
-### Diagnostics
-
-| ID | Severity | Meaning |
-|----|----------|---------|
-| `XSR001` | Warning | An `IAddService` or `IUseService` implementation cannot be instantiated by the generated code and is not registered: no accessible, non-`[Obsolete]` parameterless constructor (marked `[SetsRequiredMembers]` when the type has required members), the type or a containing type is `[Obsolete]`, or it is nested in a generic type (reported where it is declared). The message says which. An `[Experimental]` one is registered, its id disabled in the generated file. For a type of a referenced assembly the warning has no source location. |
-| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, nested in a generic type, a struct, `[Obsolete]`, or no public constructor); the message says which. An `[Experimental]` route is registered, its id disabled in the generated file. |
-| `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, always with no source location. |
-| `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty or whitespace `[CacheType]` argument on an event is ignored, not reported: `[CacheType]` does not name events. For a type of a referenced assembly the diagnostic has no source location. |
-
-## ✔️ Validators (Xpandables.Validations)
-
-`ValidatorGenerator` runs in every project that references Xpandables.Validations (which brings the generator):
-
-- for every type that implements `IRequiresValidation` and declares DataAnnotations rules (validation attributes on its
-  public properties or on the type, or `IValidatableObject`), an `internal sealed` validator in
-  `System.ComponentModel.DataAnnotations.Generated` with the semantics of
-  `Validator.TryValidateObject(…, validateAllProperties: true)`: `[Required]` first for each property, then its other
-  attributes; the type's attributes only when no property failed; `IValidatableObject` only when nothing failed. The
-  attributes are rebuilt from the compilation and checked through `GeneratedValidation`; no reflection;
-- `AddX{Assembly}Validators()` (`Microsoft.Extensions.DependencyInjection.{Assembly}ValidatorRegistrations`), which
-  registers every validator class of the assembly (`IValidator<T>`) and every generated validator through
-  `AddXValidator<T, TValidator>()` — idempotent; emitted when there is something to register, and always in an
-  executable.
+When two cache types share a name, the first in ordinal full-name order is kept and `XCT001` fails the build.
 
 | Diagnostic | Severity | Meaning |
 |------------|----------|---------|
-| `XVA001` | Warning | A validator class or a validated type with rules is not accessible from the generated code (private nested, file-local), or a validator has no public constructor; it is not registered. |
-| `XVA002` | Warning | A validator class or a validated type with rules is generic; register its closed forms with `AddXValidator<T, TValidator>()`. |
-| `XVA003` | Error | An attribute cannot be rebuilt by the generated code (inaccessible constructor or type, or an argument that cannot be written as C#). |
+| `XSR001` | Warning | An `IAddService` or `IUseService` implementation cannot be instantiated by the generated code and is not registered: no accessible, non-`[Obsolete]` parameterless constructor (marked `[SetsRequiredMembers]` when the type has required members), the type or a containing type is `[Obsolete]`, or it is nested in a generic type (reported where it is declared). The message says which. For a type of a referenced assembly the warning has no source location. |
+| `XSR002` | Warning | An `IMinimalEndpointRoute` the project declares cannot be registered (not accessible, nested in a generic type, a struct, `[Obsolete]`, or no public constructor that is not `[Obsolete]`); the message says which. |
+| `XCT001` | Error | Two cache types share a name. The message names both types and the name; it is reported once per pair, with no source location. |
+| `XCT002` | Error | A `[CacheType("...")]` name (non-event types) or an `[EventName("...")]` name (events) is empty or whitespace. An empty `[CacheType]` argument on an event is ignored, not reported. For a type of a referenced assembly the diagnostic has no source location. |
 
 ---
 
-## 🧭 Paged operators (System.AsyncPaged)
+## 🎁 Optional JSON Converters (Xpandables.Net)
 
-`PagedOperatorGenerator` writes the paged LINQ overloads of **Xpandables.AsyncPaged**: for every deferred operator
-of `System.Linq.AsyncEnumerable` it emits the same signature with an `IAsyncPagedEnumerable<T>` receiver and return
-type, whose body calls the BCL operator and wraps the result. A hand-written overload with the same CLR shape always
-wins: the generator skips it. Which class receives an operator is set by `[OwnsPagedOperators("Name", …)]` on the
-owning `partial` class (an internal `[Conditional]` attribute, absent from the compiled assembly).
+`OptionalJsonConverterGenerator` finds every closed `System.Optionals.Optional<T>` the project's source names (in a
+type, a declaration, `typeof(Optional<X>)`, …) and writes a module initializer, in `System.Optionals.Generated`, that
+calls
+`OptionalJsonConverters.Register<T>()` for each distinct `T`. `System.Text.Json` then serializes those types without
+reflection.
 
-It is a registered generator, referenced by System.AsyncPaged at build time only, and gated on that attribute in the
-compilation's own source: it runs when System.AsyncPaged builds and generates nothing — and reports nothing — in any
-other project, including those that reference Xpandables.AsyncPaged. The public-API snapshot of System.AsyncPaged pins
-the generated surface.
+- The value types `OptionalJsonConverterFactory` handles itself are skipped: `int`, `long`, `short`, `float`,
+  `double`, `decimal`, `ushort`, `byte`, `bool`, `DateTime`, `DateTimeOffset`, `Guid`.
+- An `Optional<T>` whose `T` contains a type parameter (`Optional<TValue>` in generic code) is not registered: close it
+  where it is used.
+- The registration file is produced at build time only (it is not shown in the IDE); `XOJ001` is reported as you type.
+- Nothing is generated without `OptionalJsonConverters` in the compilation.
 
-| ID | Meaning (all Usage, Error; reported only while System.AsyncPaged builds) |
-|----|---------|
-| `XPG001` | A BCL operator has no paged overload and cannot be generated: declare it by hand in System.AsyncPaged/System.Linq |
-| `XPG002` | A class owning paged operators is not `partial` |
-| `XPG003` | A required type (`AsyncEnumerable`, the paged interfaces, the owner attribute) was not found |
-| `XPG004` | An operator name is claimed by two owning classes |
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XOJ001` | Warning | `Optional<T>` gets no generated converter: generated code cannot name `T` or one of its type arguments (an internal type of another assembly, a private nested or file-local type). |
+
+---
+
+## 🌐 REST Requests (Xpandables.Rests)
+
+`RestRequestGenerator` completes each request (a class, struct or record implementing `IRestRequest`) in a generated
+`partial` declaration, so the Xpandables.Rests runtime reads nothing by reflection:
+
+- **`IRestAttributeBuilder`.** `Build` returns the request's `[Rest…]` attribute rebuilt as code, held in one
+  immutable static instance per request type (no allocation per send). The builder is implemented where the attribute
+  is declared; requests deriving from it inherit it. A request declaring its own attribute re-implements it (the most
+  derived attribute wins). A request whose attribute comes from a base compiled without the generator is completed with
+  that attribute when the attribute is `Inherited`.
+- **Stream deserializers.** A request implementing `IRestRequestStream<T>` gets `IRestStreamDeserializer<T>`, one
+  implementing `IRestRequestStreamPaged<T>` gets `IRestStreamPagedDeserializer<T>`; their default interface members do
+  the work. The interface is added where the stream contract is introduced, unless the request already implements it.
+- A hand-written `Build` (or an override of a base's virtual `Build`) or deserializer is never replaced.
+- The request and every type containing it must be `partial`. A request that is not is left alone, and
+  `RestRequestPartialAnalyzer` reports `XRR005` as you type; the **"Make partial"** code fix
+  (Xpandables.Generators.CodeFixes, in this package) adds `partial` to the request and to every containing type that
+  lacks it, Fix All included. `RunAnalyzers=false` skips the analyzer while the generator still runs.
+- Obsolete and experimental members used by the attribute are suppressed in the generated file: the attribute was
+  applied knowingly.
+- Nothing is generated without the `System.Rests` contracts, nor in Xpandables.Rests itself.
+
+```csharp
+// Completed with IRestAttributeBuilder: Build() returns this [RestGet] attribute, rebuilt as code.
+[RestGet("/api/users/{userId}", Location = RestSettings.Location.Path)]
+public sealed partial record GetUserRequest(Guid UserId)
+    : IRestRequestResult<User>, IRestPathString
+{
+    public IDictionary<string, string> GetPathString() =>
+        new Dictionary<string, string> { ["userId"] = UserId.ToString() };
+}
+```
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XRR001` | Error | The `[Rest…]` attribute cannot be rebuilt by generated code (inaccessible type, constructor or argument); make it accessible, or implement `IRestAttributeBuilder`. |
+| `XRR002` | Error | The request is file-local: a generated partial declaration cannot complete it; declare it `internal` or `public`. |
+| `XRR003` | Error | The element type of a stream request is not accessible from generated code; implement the deserializer interface on the request, or make the type accessible. |
+| `XRR004` | Error | The request has several `[Rest…]` attributes; keep one, or implement `IRestAttributeBuilder`. |
+| `XRR005` | Error | The request, or a type containing it, is not `partial` (reported by the analyzer; code fix "Make partial"). |
+
+---
+
+## 🗄️ Data (Xpandables.Data)
+
+Xpandables.Data reads the shape of its types only from the code these generators write. See the Xpandables.Data
+README, sections *Data Records*, *Data Values* and *Compiled Queries*, for how the library uses it.
+
+### Data records — `DataRecordGenerator`
+
+For each type marked `[DataRecord]`, or listed with `[assembly: DataRecord(typeof(T))]`, an `internal sealed` class
+deriving from `DataRecordMetadata<T>` in `System.Data.Generated`, and one module initializer per assembly registering them in
+`DataRecords`. A type declared twice is emitted once.
+
+- **Table:** `[Table("name", Schema = "...")]`, else the type name.
+- **Columns:** the public instance properties with a public getter, inherited ones included (most derived first, an
+  overriding or hiding property taken once), except `[NotMapped]`. The column name comes from `[Column("name")]`
+  (`TypeName` is kept as the SQL type), else the property name.
+- **Column types:** `bool`, `char`, the integer and floating-point types, `decimal`, `string`, `DateTime`,
+  `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Guid`, `Int128`, `UInt128`, `Half`, `nint`, `nuint`,
+  `object`, `byte[]`, enums, their `Nullable<T>`, and data values (stored as their primitive).
+- **Keys:** the `[Key]` properties; without any, the property named `Id` (case-insensitive).
+- **Generated columns:** `[DatabaseGenerated(Identity)]` and `[DatabaseGenerated(Computed)]` are refreshed after
+  writes; `[Timestamp]` is a row-version concurrency token; `[ConcurrencyCheck]` on a settable `int` or `long` is a
+  version number the repository compares and increments (`[Timestamp]` wins when a property carries both).
+- **Nullability:** `[Required]` is never null; a value type is nullable when it is `Nullable<T>`; a reference type
+  unless annotated non-null (oblivious and `[MaybeNull]` count as nullable).
+- **Construction:** the public constructors (parameters matched to columns by name, case-insensitive) and the
+  parameterless one. `init` and inaccessible setters, and constructors that leave required members unset, are reached
+  through `[UnsafeAccessor]`, never reflection.
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XDR001` | Error | The record has no public constructor the row reader can call. |
+| `XDR002` | Error | A property's type is not a column type; mark it `[NotMapped]` or use a scalar type. |
+| `XDR003` | Error | The type cannot be a data record: not a class or struct, generic, abstract or static, inaccessible to generated code, or a struct with required members and no `[SetsRequiredMembers]` constructor. |
+| `XDR004` | Error | A `[ConcurrencyCheck]` version number is not `int`/`long`, has no `set` accessor (`init` does not count), or is on a struct record. |
+| `XDR005` | Warning | A database-generated column has no setter: it is not refreshed after writes. |
+| `XDR006` | Error | Two properties map to the same column (case-insensitive). |
+
+### Data values — `DataValueGenerator`
+
+For each value object marked `[DataValue]`, or listed with `[assembly: DataValue(typeof(T))]`, a registration in
+`DataValues` (one module initializer per assembly) of how it unwraps to its primitive and wraps back.
+The primitive is the parameter of the single public one-parameter constructor, else of the single public static
+`From`/`Create` method returning the type; the value is the public property of that type, preferring the one named
+like the parameter. A data value declared by a referenced assembly's `[assembly: DataValue]` is registered again by the
+assembly whose records use it.
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XDV001` | Error | No single scalar value: the type needs a public constructor (or static `From`/`Create`) with one parameter and a public property of that type. |
+| `XDV002` | Error | The primitive is not a column type with one meaning in every database (`object`, `nint` and `nuint` are excluded), or is itself a data value. |
+| `XDV003` | Error | The type cannot be a data value: not a class or struct, generic, abstract or static, or inaccessible to generated code. |
+
+### Compiled-query arguments — `DataQueryArgsGenerator`
+
+For each `partial` type marked `[DataQueryArgs]`, the generator implements `IDataQueryArgs` (unless the type already
+does): `ReadSlots()` returns the public readable instance properties the type itself declares (inherited ones are not
+slots), in declaration order (unless the type declares `ReadSlots()`), and a module initializer calls `DataQueryArgs.Register<T>` with the slot names, their nullability and a
+placeholder factory. The placeholder is built through the accessible constructor with the most parameters, each `int`
+slot receiving its paging marker through the matching parameter (by name, case-insensitive) or its setter, every other
+parameter `default`. This is how
+Xpandables.Data learns the shape of an argument type: it never reflects on one.
+
+```csharp
+[DataQueryArgs]
+public sealed partial record ProductFilter(decimal MinPrice, int CategoryId, int PageIndex, int PageSize);
+```
+
+| Diagnostic | Severity | Meaning |
+|------------|----------|---------|
+| `XDQ001` | Error | The `[DataQueryArgs]` type is not `partial`. |
+| `XDQ002` | Error | Unsupported shape: generic, abstract or static, a containing type that is not `partial`, or no accessible constructor. |
+| `XDQ003` | Error | An `int` property is neither a constructor parameter nor settable: passed to `Skip`/`Take`/`Top`/`Page` it would read 0. |
+| `XDQ004` | Warning | A `DataQueryBuilder<T>` call's result is discarded (`DataQueryBuilderResultAnalyzer`): the builder is immutable, so `query.Where(...);` changes nothing. Assign it (`query = query.Where(...)`); an explicit discard `_ = …` is not reported, nor are extension methods or generated code. |
+
+### Repositories — `DataRepositoryRegistrationGenerator`
+
+For an assembly that declares repositories, `AddXDataRepositoriesGenerated(this IServiceCollection, ServiceLifetime lifetime = ServiceLifetime.Scoped)`
+(`internal`, class `GeneratedDataRepositoryRegistrationExtensions`, namespace `Microsoft.Extensions.DependencyInjection`).
+Each sealed, concrete, non-generic, accessible class implementing `IDataRepository` is registered under each of its
+interfaces that extends `IDataRepository`, with `TryAdd`: an interface already registered keeps its registration.
+
+```csharp
+builder.Services.AddXDataRepositoriesGenerated(ServiceLifetime.Scoped);
+```
+
+### Compiled-query overloads — `CompiledQueryOverloadGenerator`
+
+Writes, into the class carrying the internal `[GenerateCompiledQueryOverloads]` marker, the `QueryAsync`,
+`QueryFirstOrDefaultAsync`, `QuerySingleOrDefaultAsync` and `CountAsync` extension methods on `IDataRepository<TData>`
+for every `CompiledDataQuery` arity from 0 to 8. Only Xpandables.Data carries the marker, so its consumers never get
+the overloads twice.
+
+---
+
+## 🧭 Paged Operators (Xpandables.AsyncPaged)
+
+`PagedOperatorGenerator` writes the paged LINQ overloads of **Xpandables.AsyncPaged**: for every deferred operator of
+`System.Linq.AsyncEnumerable` it emits the same signature with an `IAsyncPagedEnumerable<T>` receiver and return type,
+whose body calls the BCL operator and wraps the result, keeping the source's pagination. A hand-written overload with
+the same CLR shape always wins: the generator skips it. Which class receives an operator is set by
+`[OwnsPagedOperators("Name", …)]` on the owning `partial` class (an internal `[Conditional]` attribute, absent from the
+compiled assembly); an operator no attribute names goes to `PagedOperatorExtensions`.
+
+It is gated on that attribute in the compilation's own source: it runs when System.AsyncPaged builds and generates
+nothing — and reports nothing — in any other project, including those that reference Xpandables.AsyncPaged. The
+public-API snapshot of System.AsyncPaged pins the generated surface.
+
+| Diagnostic | Severity | Meaning (reported only while System.AsyncPaged builds) |
+|------------|----------|---------|
+| `XPG001` | Error | A BCL operator returning a sequence has no paged overload and cannot be generated: declare it by hand in System.AsyncPaged/System.Linq. |
+| `XPG002` | Error | A class owning paged operators is not `partial`. |
+| `XPG003` | Error | A required type (`AsyncEnumerable`, `IAsyncEnumerable<T>`, `IOrderedAsyncEnumerable<T>`, the paged interfaces, `OwnsPagedOperatorsAttribute`) was not found. |
+| `XPG004` | Error | An operator name is claimed by two owning classes. |
+
+---
+
+## 🩺 Diagnostics Reference
+
+All diagnostics are in the `Usage` category and enabled by default.
+
+| ID | Severity | Title | Reported by |
+|----|----------|-------|-------------|
+| `XGN001` | Warning | Generated type collides with a referenced assembly's | Handler, event consumer and validator generators |
+| `XHG001` | Warning | Handler type cannot be referenced by generated code | `HandlerSourceGenerator` |
+| `XHG002` | Warning | Open-generic behavior matches no request | `HandlerSourceGenerator` |
+| `XHG003` | Info | Request has no handler in this assembly | `HandlerSourceGenerator` |
+| `XHG004` | Warning | Request marker that no behavior serves | `HandlerSourceGenerator` |
+| `XEC001` | Warning | Event consumer cannot be referenced by generated code | `EventConsumerRegistrationGenerator` |
+| `XEC002` | Warning | Open-generic event consumer matches no event | `EventConsumerRegistrationGenerator` |
+| `XVA001` | Warning | Validator or validated type not accessible from generated code | `ValidatorGenerator` |
+| `XVA002` | Warning | Generic validator or validated type | `ValidatorGenerator` |
+| `XVA003` | Error | Validation attribute cannot be rebuilt by generated code | `ValidatorGenerator` |
+| `XSR001` | Warning | Service type cannot be registered | `ServiceRegistrationGenerator` |
+| `XSR002` | Warning | Endpoint route cannot be registered | `ServiceRegistrationGenerator` |
+| `XCT001` | Error | Duplicate cache type name | `ServiceRegistrationGenerator` |
+| `XCT002` | Error | Cache type name is empty | `ServiceRegistrationGenerator` |
+| `XOJ001` | Warning | `Optional<T>` converter cannot be generated | `OptionalJsonConverterGenerator` |
+| `XRR001` | Error | REST attribute cannot be rebuilt | `RestRequestGenerator` |
+| `XRR002` | Error | REST request is file-local | `RestRequestGenerator` |
+| `XRR003` | Error | Stream element type not accessible | `RestRequestGenerator` |
+| `XRR004` | Error | Several REST attributes | `RestRequestGenerator` |
+| `XRR005` | Error | REST request must be partial | `RestRequestPartialAnalyzer` (code fix: "Make partial") |
+| `XDR001` | Error | Data record has no usable constructor | `DataRecordGenerator` |
+| `XDR002` | Error | Data record column type not supported | `DataRecordGenerator` |
+| `XDR003` | Error | Data record type not supported | `DataRecordGenerator` |
+| `XDR004` | Error | Concurrency check column not supported | `DataRecordGenerator` |
+| `XDR005` | Warning | Generated column cannot be refreshed | `DataRecordGenerator` |
+| `XDR006` | Error | Two properties map to one column | `DataRecordGenerator` |
+| `XDV001` | Error | Data value has no single scalar value | `DataValueGenerator` |
+| `XDV002` | Error | Data value primitive is not a column type | `DataValueGenerator` |
+| `XDV003` | Error | Data value type not supported | `DataValueGenerator` |
+| `XDQ001` | Error | Argument type must be partial | `DataQueryArgsGenerator` |
+| `XDQ002` | Error | Argument type shape not supported | `DataQueryArgsGenerator` |
+| `XDQ003` | Error | Int property cannot carry a paging marker | `DataQueryArgsGenerator` |
+| `XDQ004` | Warning | DataQueryBuilder result is discarded | `DataQueryBuilderResultAnalyzer` |
+| `XPG001` | Error | Paged counterpart missing | `PagedOperatorGenerator` |
+| `XPG002` | Error | Owning class must be partial | `PagedOperatorGenerator` |
+| `XPG003` | Error | Required type not found | `PagedOperatorGenerator` |
+| `XPG004` | Error | Operator claimed twice | `PagedOperatorGenerator` |
 
 ---
 
@@ -242,18 +530,23 @@ the generated surface.
 
 | Namespace | Type |
 |-----------|------|
-| `System.Handlers` | `HandlerSourceGenerator` (IIncrementalGenerator) |
-| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `CompiledQueryOverloadGenerator`, `DataRepositoryRegistrationGenerator` (IIncrementalGenerator) |
-| `System.Composition` | `ServiceRegistrationGenerator` (IIncrementalGenerator) |
-| `System.Linq` | `PagedOperatorGenerator` (IIncrementalGenerator, gated: runs only when System.AsyncPaged builds) |
-| `System.Optionals` | `OptionalJsonConverterGenerator` (IIncrementalGenerator) |
-| `System.ComponentModel.DataAnnotations` | `ValidatorGenerator` (IIncrementalGenerator) |
+| `System.Handlers` | `HandlerSourceGenerator` |
+| `System.Events` | `EventConsumerRegistrationGenerator` |
+| `System.ComponentModel.DataAnnotations` | `ValidatorGenerator` |
+| `System.Composition` | `ServiceRegistrationGenerator` |
+| `System.Optionals` | `OptionalJsonConverterGenerator` |
+| `System.Rests` | `RestRequestGenerator`, `RestRequestPartialAnalyzer` (analyzer), `RestRequestPartialCodeFix` (code fix, Xpandables.Generators.CodeFixes) |
+| `System.Data` | `DataRecordGenerator`, `DataValueGenerator`, `DataQueryArgsGenerator`, `DataRepositoryRegistrationGenerator`, `CompiledQueryOverloadGenerator`, `DataQueryBuilderResultAnalyzer` (analyzer) |
+| `System.Linq` | `PagedOperatorGenerator` (gated: runs only when System.AsyncPaged builds) |
+
+The generators target `netstandard2.0` and ship under `analyzers/dotnet/cs`; they are never part of an application's
+output.
 
 ---
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 
@@ -261,6 +554,6 @@ Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
 
 **Built with ❤️ using .NET 10**
 
-[⬆ back to top](#-xpandablesnet)
+[⬆ back to top](#-systemgenerators-xpandablesgenerators)
 
 </div>

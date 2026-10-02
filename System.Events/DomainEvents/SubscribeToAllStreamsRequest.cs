@@ -36,15 +36,15 @@ public readonly record struct SubscribeToAllStreamsRequest
     /// <summary>
     /// Gets the starting position to subscribe from (inclusive).
     /// </summary>
-    /// <remarks>If the specified position is less than the current global position, historical events
-    /// will be replayed from that position onward. If it is equal to the current position,
-    /// events will be received in real-time as they are appended to any stream.</remarks>
+    /// <remarks>The stored events from this global position on are delivered first, then each new one (once
+    /// <see cref="CommitLag"/> has passed). A position after the current one delivers only the events stored from then
+    /// on.</remarks>
     public readonly required long FromPosition { get; init; } = 0;
 
     /// <summary>
     /// Gets the interval at which polling operations are performed.
     /// </summary>
-    /// <remarks>The default value is set to 1 second.</remarks> 
+    /// <remarks>The default value is set to 1 second; a value of zero or less polls every millisecond.</remarks>
     public readonly TimeSpan PollingInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>

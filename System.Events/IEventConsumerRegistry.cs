@@ -60,8 +60,8 @@ public interface IEventConsumerRegistry
 /// <param name="serviceProvider">The service provider used to resolve registered <see cref="IEventConsumerWrapper"/> instances.</param>
 public sealed class StaticEventConsumerRegistry(IServiceProvider serviceProvider) : IEventConsumerRegistry
 {
-	// Last registration wins. ToImmutableDictionary throws on a duplicate key, so registering two
-	// wrappers for one event type failed at construction rather than being resolvable.
+	// Last registration wins: two wrappers registered for one event type resolve to the last one instead of
+	// failing the construction on a duplicate key.
 	private readonly FrozenDictionary<Type, IEventConsumerWrapper> _mapper =
 		BuildMap(serviceProvider);
 

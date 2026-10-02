@@ -24,8 +24,9 @@ using static System.Rests.RestSettings;
 namespace System.Rests.RequestBuilders;
 
 /// <summary>
-/// Composes the request content for a REST API call based on the provided context. It serializes string content and adds
-/// it to the request message.
+/// Composes the JSON body of an <see cref="IRestString"/> request: the object <see cref="IRestString.GetStringContent"/>
+/// returns, serialized as UTF-8 JSON with the metadata of its runtime type, with the attribute's content type
+/// (<c>charset=utf-8</c> added when absent).
 /// </summary>
 public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
@@ -71,8 +72,8 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 	/// </summary>
 	/// <remarks>
 	/// An anonymous type is the usual cause. Anonymous types cannot be source-generated, so they can never be
-	/// serialized in a trimmed or AOT application — previously they silently took the reflection fallback and
-	/// only failed once published.
+	/// serialized in a trimmed or AOT application; there is no reflection fallback, so the error is raised on the
+	/// first send rather than only once published.
 	/// </remarks>
 	private JsonTypeInfo ResolveBodyTypeInfo(Type contentType) =>
 		RestJsonMetadata.Resolve(

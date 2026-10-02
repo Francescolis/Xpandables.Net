@@ -44,8 +44,10 @@ public abstract class EntityRepository : IEntityRepository, IDataContextReceiver
 	/// <summary>
 	/// Gets the data context used for database operations.
 	/// </summary>
-	/// <remarks>The context must be provided and cannot be null. It is used to manage the database connection
-	/// and track changes to entities.</remarks>
+	/// <remarks>The context comes from the constructor or from <see cref="Receive(DataContext)"/>. It is used to manage
+	/// the database connection and track changes to entities.</remarks>
+	/// <exception cref="InvalidOperationException">Neither the constructor nor <see cref="Receive(DataContext)"/> has
+	/// provided the context.</exception>
 	protected DataContext Context => _context ?? throw new InvalidOperationException("Data context has not been initialized.");
 
 	/// <inheritdoc />

@@ -52,7 +52,7 @@ public partial class DataSqlBuilder
 	/// <summary>Gets the column name of each mapped property of <typeparamref name="TEntity"/>, by property name.</summary>
 	/// <typeparam name="TEntity">A data record.</typeparam>
 	/// <returns>The column names, by property name.</returns>
-	[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public instance API of the builder, kept from DataSqlBuilderBase; the mapping does not depend on the dialect.")]
+	[SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Instance API of the builder, like its other members; the mapping does not depend on the dialect.")]
 	public IReadOnlyDictionary<string, string> GetColumnMappings<TEntity>()
 		where TEntity : class =>
 		_columnMappingsCache.GetOrAdd(typeof(TEntity), _ => BuildColumnMappings<TEntity>());

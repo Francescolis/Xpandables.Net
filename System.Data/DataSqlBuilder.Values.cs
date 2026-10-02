@@ -213,7 +213,7 @@ public partial class DataSqlBuilder
 	}
 
 	// Expression trees are immutable: whether a node contains a parameter is computed once per node, bottom-up, and
-	// remembered. Asking the question at every node of a translation was a walk per node — quadratic in the tree size.
+	// remembered. Asking the question afresh at every node would be a walk per node — quadratic in the tree size.
 	private static bool ContainsParameter(Expression expression)
 	{
 		if (!ParameterMarker.Known.TryGetValue(expression, out StrongBox<bool>? known))

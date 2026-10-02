@@ -19,7 +19,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace System.ComponentModel.DataAnnotations;
 
-/// <summary>The registered resolvers by validated type, built once (it was a linear scan per lookup).</summary>
+/// <summary>The registered resolvers by validated type, built once: a lookup is a dictionary read, not a scan of the registrations.</summary>
 internal sealed class ValidatorResolverMap
 {
 	private readonly FrozenDictionary<Type, IValidatorResolver> _resolvers;

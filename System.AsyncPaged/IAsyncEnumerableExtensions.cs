@@ -27,8 +27,10 @@ namespace System.Collections.Generic;
 public static class IAsyncEnumerableExtensions
 {
 	/// <summary>
-	/// Creates an asynchronous paged enumerable that enables iteration over the source collection in pages.
+	/// Creates an asynchronous paged enumerable over the source whose pagination is the count of its items.
 	/// </summary>
+	/// <remarks>The pagination is computed on the first request by materializing the source:
+	/// <see cref="Pagination.FromTotalCount(int)"/> of the item count.</remarks>
 	/// <typeparam name="TSource">Source element type.</typeparam>
 	/// <param name="source">The source asynchronous sequence.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
@@ -97,14 +99,16 @@ public static class IAsyncEnumerableExtensions
 	/// Converts an <see cref="IQueryable{T}"/> to an <see cref="IAsyncPagedEnumerable{T}"/>.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous sequence.</param>
+	/// <param name="source">The source query.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
 	/// <param name="cursorOptions">Optional cursor configuration used when generating continuation tokens.</param>
 	/// <returns>An async paged enumerable.</returns>
 	/// <remarks>
-	/// This method automatically extracts Skip/Take operations from the query expression 
-	/// and computes the total count by executing the base query without pagination.
-	/// For complex queries or non-database sources, consider using the overload with a total factory.
+	/// This method extracts the Skip/Take operations from the query expression and computes the total count with the
+	/// synchronous <c>LongCount()</c> of the query without them, which blocks the calling thread on a database
+	/// provider. To count asynchronously, use
+	/// <see cref="AsyncPagedEnumerable.Create{T}(IQueryable{T}, Func{IQueryable{T}, CancellationToken, ValueTask{long}}, CursorOptions{T}?, PaginationStrategy)"/>;
+	/// to supply the pagination yourself, use the overload that takes a pagination factory.
 	/// </remarks>
 	[MethodImpl(MethodImplOptions.AggressiveInlining)]
 	public static IAsyncPagedEnumerable<TSource> ToAsyncPagedEnumerable<TSource>(this IQueryable<TSource> source,
@@ -120,10 +124,11 @@ public static class IAsyncEnumerableExtensions
 	/// Converts an <see cref="IQueryable{T}"/> to an <see cref="IAsyncPagedEnumerable{T}"/> with a custom pagination factory.
 	/// </summary>
 	/// <typeparam name="TSource">Source element type.</typeparam>
-	/// <param name="source">The source asynchronous sequence.</param>
+	/// <param name="source">The source query.</param>
 	/// <param name="paginationFactory">Factory to compute the pagination metadata asynchronously.</param>
 	/// <param name="strategy">The pagination strategy to apply.</param>
-	/// <param name="cursorOptions">Optional cursor configuration applied alongside the factory.</param>
+	/// <param name="cursorOptions">Not used: the factory's pagination replaces the derivation from the query,
+	/// continuation token included.</param>
 	/// <returns>An async paged enumerable.</returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="paginationFactory"/> is null.</exception>
 	/// <remarks>

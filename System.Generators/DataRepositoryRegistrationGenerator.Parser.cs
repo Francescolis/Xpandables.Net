@@ -39,7 +39,7 @@ public sealed partial class DataRepositoryRegistrationGenerator
 				return null;
 			}
 
-			// The scanning rule it replaces: a sealed, concrete class; plus what generated code can reference.
+			// A repository is a sealed, concrete class that generated code can reference.
 			if (!type.IsSealed
 				|| type.IsAbstract
 				|| type.IsStatic

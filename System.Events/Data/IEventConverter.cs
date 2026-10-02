@@ -33,11 +33,7 @@ public interface IEventConverter
 	string EventDataType { get; }
 
 	/// <summary>
-	/// Converts the specified event to its corresponding data representation.
-	/// This method takes an event and a conversion context as parameters and returns a data event that represents the event in a format suitable for storage or transmission.
-	/// Implementations of this method should handle the serialization and mapping of event properties to the data event structure, ensuring that all relevant information from the event is accurately captured in the resulting data event.
-	/// The conversion context provides additional information and services that may be necessary during the conversion process, such as type resolution, serialization settings, or other contextual data that can influence how the event is converted.
-	/// The method should also include error handling to manage any issues that may arise during the conversion process, such as serialization errors or missing required information in the event. In such cases, it should throw appropriate exceptions to indicate the nature of the failure, allowing calling code to handle these scenarios gracefully.
+	/// Converts the specified event to its corresponding data representation, the row the stores write.
 	/// </summary>
 	/// <param name="event">The event to convert. This parameter cannot be null and should contain all necessary information for the conversion process.</param>
 	/// <returns>A data representation of the specified event. The returned data event should accurately reflect the properties and information contained in the original event, formatted according to the requirements of the data event structure.</returns>
@@ -47,11 +43,7 @@ public interface IEventConverter
 	IDataEvent ConvertEventToData(IEvent @event);
 
 	/// <summary>
-	/// Converts the specified data event to an event.
-	/// This method takes a data event and a conversion context as parameters and returns an event that represents the data event in a format suitable for processing within the system.
-	/// Implementations of this method should handle the deserialization and mapping of data event properties to the event structure, ensuring that all relevant information from the data event is accurately captured in the resulting event.
-	/// The conversion context provides additional information and services that may be necessary during the conversion process, such as type resolution, deserialization settings, or other contextual data that can influence how the data event is converted back into an event.
-	/// The method should also include error handling to manage any issues that may arise during the conversion process, such as deserialization errors or missing required information in the data event. In such cases, it should throw appropriate exceptions to indicate the nature of the failure, allowing calling code to handle these scenarios gracefully.
+	/// Converts the specified data event (a stored row) back to its event.
 	/// </summary>
 	/// <param name="event">The data event to convert. This parameter cannot be null and should contain all necessary information for the conversion process.</param>
 	/// <returns>An event representation of the specified data event. The returned event should accurately reflect the properties and information contained in the original data event, formatted according to the requirements of the event structure.</returns>

@@ -23,11 +23,14 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Microsoft.EntityFramework;
 
 /// <summary>
-/// Represents a unit of work that encapsulates a set of operations to 
-/// be performed as a single transaction.
+/// Represents a unit of work over one context: its repositories share that context, and its saves write their changes
+/// together. It opens no transaction of its own: a save runs in EF Core's transaction, or in the one begun or used
+/// through this unit of work.
 /// <para> For best practices, consider using directly the target data access technology (e.g., Entity Framework Core,
 /// Hibernate, Dapper) to leverage its full capabilities and optimizations).</para>
 /// </summary>
+/// <remarks>Disposing <see cref="EntityUnitOfWork{TContext}"/> does not dispose the context, which belongs to the
+/// container that created it; once disposed, its members throw <see cref="ObjectDisposedException"/>.</remarks>
 public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 {
 	/// <summary>
@@ -39,7 +42,8 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// built with its dependencies from the container, given the unit of work's context when a constructor takes it.
 	/// Either way, a repository that implements <see cref="IDataContextReceiver{TDataContext}"/> receives the unit of
 	/// work's context.</remarks>
-	/// <exception cref="InvalidOperationException">An interface or abstract repository type is not registered.</exception>
+	/// <exception cref="InvalidOperationException">An interface or abstract repository type is not registered, or an
+	/// unregistered class has no constructor the unit of work can call.</exception>
 	TRepository GetRepository<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] TRepository>()
 	   where TRepository : class, IEntityRepository;
 
@@ -47,34 +51,37 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// Begins a new transaction asynchronously.
 	/// </summary>
 	/// <param name="cancellationToken"> A token to cancel the operation.</param>
-	/// <remarks>The transaction must be disposed of using the returned <see cref="IAsyncDisposable"/> object
-	/// to ensure that resources are released properly. This method is typically used to group a series of operations
+	/// <remarks>The transaction is begun on the context's connection (<c>Database.BeginTransactionAsync</c>); the saves
+	/// of this unit of work join it until it ends. This method is typically used to group a series of operations
 	/// that should be executed as a single unit of work.</remarks>
-	/// <returns>An <see cref="IDbContextTransaction"/> that represents the transaction. 
-	/// Dispose of this object to commit or roll back the transaction.</returns>
+	/// <returns>An <see cref="IDbContextTransaction"/> that represents the transaction. Commit it to keep the changes;
+	/// disposing it never commits: it rolls back a transaction that was not committed.</returns>
 	Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Begins a new transaction within the current unit of work.
 	/// </summary>
-	/// <remarks>The returned transaction must be disposed to either commit or roll back the changes.  Ensure
-	/// that only one transaction is active at a time within the same unit of work.</remarks>
+	/// <remarks>The transaction is begun on the context's connection (<c>Database.BeginTransaction</c>); the saves of
+	/// this unit of work join it until it ends. Ensure that only one transaction is active at a time within the same
+	/// unit of work.</remarks>
 	/// <returns>An <see cref="IDbContextTransaction"/> instance representing the transaction.
-	/// Use this object to manage the transaction's lifecycle.
-	/// Dispose of this object to commit or roll back the transaction.</returns>
+	/// Use this object to manage the transaction's lifecycle: commit it to keep the changes; disposing it never
+	/// commits: it rolls back a transaction that was not committed.</returns>
 	IDbContextTransaction BeginTransaction();
 
 	/// <summary>
 	/// Associates the specified transaction with the current database context for asynchronous operations.
 	/// </summary>
 	/// <remarks>This method allows you to execute database operations within the context of the provided
-	/// transaction. Ensure that the transaction is properly managed and disposed of after use to avoid resource
-	/// leaks.</remarks>
-	/// <param name="transaction">The <see cref="DbTransaction"/> to be used for database operations.</param>
+	/// transaction. The transaction stays under the control of its owner, who commits, rolls back and disposes
+	/// it.</remarks>
+	/// <param name="transaction">The <see cref="DbTransaction"/> to be used for database operations. Cannot be <see langword="null"/>.</param>
 	/// <param name="cancellationToken">A token to monitor for cancellation requests. 
 	/// The default value is <see cref="CancellationToken.None"/>.</param>
-	/// <returns>An <see cref="IDbContextTransaction"/> that represents the transaction. 
-	/// Dispose of this object to commit or roll back the transaction.</returns>
+	/// <returns>An <see cref="IDbContextTransaction"/> that represents the transaction. Disposing it never commits;
+	/// it releases the context from the transaction without disposing <paramref name="transaction"/>.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="transaction"/> is <see langword="null"/>.</exception>
+	/// <exception cref="InvalidOperationException">EF Core returned no transaction.</exception>
 	Task<IDbContextTransaction> UseTransactionAsync(
 		DbTransaction transaction,
 		CancellationToken cancellationToken = default);
@@ -86,8 +93,11 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 	/// transaction. The caller is responsible for managing the lifecycle of the provided transaction, including
 	/// committing or rolling it back.</remarks>
 	/// <param name="transaction">The <see cref="DbTransaction"/> to be used by the unit of work. Cannot be <see langword="null"/>.</param>
-	/// <returns>An <see cref="IDbContextTransaction"/> instance that represents the scope of the transaction.
-	/// Dispose of this object to commit or roll back the transaction.</returns>
+	/// <returns>An <see cref="IDbContextTransaction"/> instance that represents the scope of the transaction. Disposing
+	/// it never commits; it releases the context from the transaction without disposing
+	/// <paramref name="transaction"/>.</returns>
+	/// <exception cref="ArgumentNullException"><paramref name="transaction"/> is <see langword="null"/>.</exception>
+	/// <exception cref="InvalidOperationException">EF Core returned no transaction.</exception>
 	IDbContextTransaction UseTransaction(DbTransaction transaction);
 
 	/// <summary>
@@ -115,8 +125,7 @@ public interface IEntityUnitOfWork : IDisposable, IAsyncDisposable
 }
 
 /// <summary>
-/// Represents a unit of work that encapsulates a set of operations to 
-/// be performed as a single transaction with a specific context.
+/// Represents a unit of work over a context of type <typeparamref name="TContext"/>.
 /// </summary>
 /// <typeparam name="TContext">The type of the context.</typeparam>
 public interface IEntityUnitOfWork<TContext> : IEntityUnitOfWork

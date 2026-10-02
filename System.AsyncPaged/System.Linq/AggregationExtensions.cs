@@ -28,7 +28,7 @@ namespace System.Linq;
 /// counterpart is needed for pagination metadata to survive them.
 /// <para>
 /// <b>Pagination Note:</b> <c>CountBy</c> and <c>AggregateBy</c> produce one element per distinct key,
-/// so the retained metadata describes the source sequence and no longer matches the produced count.
+/// so the retained metadata describes the source sequence, not the produced count.
 /// </para>
 /// </remarks>
 [OwnsPagedOperators("AggregateBy", "CountBy", "Index", "Shuffle")]

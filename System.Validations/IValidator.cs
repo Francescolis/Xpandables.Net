@@ -51,9 +51,10 @@ public interface IValidator
 	/// <summary>
 	/// Asynchronously validates the specified object instance and returns a collection of validation results.
 	/// </summary>
-	/// <remarks>This method executes validation synchronously and returns a completed <see
-	/// cref="ValueTask{TResult}"/>. Use this method when an asynchronous signature is required, but the validation
-	/// itself does not involve asynchronous operations.</remarks>
+	/// <remarks>The default implementation throws <see cref="OperationCanceledException"/> when the token is already
+	/// cancelled, then calls <see cref="Validate(object)"/> and returns a completed <see cref="ValueTask{TResult}"/>.
+	/// <see cref="IValidator{TArgument}"/> implements it by casting the instance and calling its own typed
+	/// <c>ValidateAsync</c>.</remarks>
 	/// <param name="instance">The object to validate. Cannot be null.</param>
 	/// <param name="cancellationToken">A token to observe while validating. Validators that reach a database or a
 	/// remote service should honour it; purely in-memory ones may ignore it.</param>

@@ -22,11 +22,9 @@ namespace System.Events.IntegrationEvents;
 /// Computes the delay applied after a run of consecutive scheduler failures.
 /// </summary>
 /// <remarks>
-/// <para>The single backoff policy for the scheduler. There were previously two: one inside the scheduler
-/// that read <see cref="SchedulerOptions.BackoffBaseDelayMs"/> and
-/// <see cref="SchedulerOptions.BackoffMaxDelayMs"/> but only logged its result, and one in the hosted
-/// service that actually paced the loop using hardcoded constants. The settings were therefore
-/// unreachable and the real behaviour untunable.</para>
+/// <para>The single backoff policy for the scheduler: the hosted service paces its loop with it, from
+/// <see cref="SchedulerOptions.BackoffBaseDelayMs"/> and <see cref="SchedulerOptions.BackoffMaxDelayMs"/>, and
+/// the outbox and inbox stores compute their retry times with <see cref="GetRetryDelay"/>.</para>
 /// <para>The policy is exponential with full jitter, capped at
 /// <see cref="SchedulerOptions.BackoffMaxDelayMs"/>. Full jitter — a uniform draw over the whole interval
 /// rather than a fixed fraction added to it — is what prevents a fleet of workers that failed together
@@ -93,8 +91,8 @@ public static class SchedulerBackoff
 			return TimeSpan.FromMilliseconds(ceilingMs);
 		}
 
-		// RandomNumberGenerator.GetInt32 is unbiased; the previous '% maxValue' skewed the
-		// distribution toward the low end and allocated a generator per call.
+		// RandomNumberGenerator.GetInt32 is unbiased: a '% maxValue' reduction would skew the
+		// distribution toward the low end.
 		double jitterMs = RandomNumberGenerator.GetInt32((int)Math.Min(spreadMs, int.MaxValue));
 
 		return TimeSpan.FromMilliseconds(floorMs + jitterMs);

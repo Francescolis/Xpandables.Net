@@ -341,7 +341,7 @@ public sealed class EventPublisherSubscriber(
 
 		public IEnumerable<Func<IEvent, CancellationToken, Task>> Invokers => _items.Select(static item => item.Invoker);
 
-		// Subscribing the same handler twice keeps one subscription, as before.
+		// Subscribing the same handler twice keeps one subscription.
 		public bool Add(object instance, Func<IEvent, CancellationToken, Task> invoker)
 		{
 			if (!_instances.Add(instance))

@@ -63,7 +63,7 @@ public interface IEventStore
 	/// <param name="streamId">The unique identifier of the stream whose version is to be retrieved. Cannot be null or empty.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
 	/// <returns>A task that represents the asynchronous operation. The task result contains the current version number of the
-	/// stream, or -1 if the stream does not exist.</returns>
+	/// stream, or -1 if the stream does not exist or is soft-deleted.</returns>
 	Task<long> GetStreamVersionAsync(Guid streamId, CancellationToken cancellationToken = default);
 
 	/// <summary>
@@ -72,14 +72,15 @@ public interface IEventStore
 	/// <param name="streamId">The unique identifier of the stream to check for existence.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
 	/// <returns>A task that represents the asynchronous operation. The task result contains <see langword="true"/> if the stream
-	/// exists; otherwise, <see langword="false"/>.</returns>
+	/// exists and is not soft-deleted; otherwise, <see langword="false"/>.</returns>
 	Task<bool> StreamExistsAsync(Guid streamId, CancellationToken cancellationToken = default);
 
 	/// <summary>
 	/// Asynchronously deletes a stream as specified by the request parameters.
 	/// </summary>
-	/// <remarks>A soft delete hides the stream and its snapshots from reads (a later append continues its numbering); a
-	/// hard delete removes its events and its snapshots.</remarks>
+	/// <remarks>A soft delete hides the stream and its snapshots from reads and keeps the stream's id taken, like a
+	/// tombstone: a later append throws <see cref="EventStreamDeletedException"/>. A hard delete removes its events and its
+	/// snapshots, and frees the id.</remarks>
 	/// <param name="request">The request containing the details of the stream to delete. Cannot be null.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the delete operation.</param>
 	/// <returns>A task that represents the asynchronous delete operation.</returns>
@@ -124,8 +125,8 @@ public interface IEventStore
 	/// </summary>
 	/// <param name="ownerId">The unique identifier of the owner whose snapshot event is to be retrieved. Cannot be null or empty.</param>
 	/// <param name="cancellationToken">A cancellation token that can be used to cancel the asynchronous operation.</param>
-	/// <returns>A task that represents the asynchronous operation. The task result contains an optional <see cref="EnvelopeResult"/> representing 
-	/// the latest snapshot event if found; otherwise, an empty optional.</returns>
+	/// <returns>A task that represents the asynchronous operation. The task result contains the <see cref="EnvelopeResult"/> of
+	/// the latest snapshot event that is not soft-deleted, or <see langword="null"/> when there is none.</returns>
 	Task<EnvelopeResult?> GetLatestSnapshotAsync(Guid ownerId, CancellationToken cancellationToken = default);
 
 	/// <summary>

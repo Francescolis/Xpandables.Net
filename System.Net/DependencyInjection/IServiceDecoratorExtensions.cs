@@ -27,10 +27,17 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// controlled order.
 /// </summary>
 /// <remarks>Decorators registered using these extensions are applied in the order of registration: the first
-/// registered decorator wraps the original service, the second wraps the first decorator, and so on. By default,
-/// decorators are registered with a transient lifetime, regardless of the lifetime of the underlying service. These
-/// methods support both type-based and delegate-based decorators. All methods throw <see cref="ArgumentNullException"/>
-/// if required arguments are null.</remarks>
+/// registered decorator wraps the original service, the second wraps the first decorator, and so on. Every existing
+/// registration of the service type is replaced by a factory registration with the same lifetime as the registration
+/// it wraps; when the service type is not registered, nothing happens. The wrapped service is built from the original
+/// registration on each resolution of the decorator: its instance, its factory, or its implementation type (through
+/// <see cref="ActivatorUtilities.GetServiceOrCreateInstance(IServiceProvider, Type)"/>, which is not tracked by the
+/// container for disposal). An open generic service type (for example <c>typeof(IHandler&lt;&gt;)</c>) matches every
+/// closed registration of it, and also an open generic registration, which is replaced by a factory registration the
+/// container rejects when the provider is built. Keyed registrations of the service type are matched too and are
+/// replaced by non-keyed registrations whose resolution throws <see cref="InvalidOperationException"/>. These methods
+/// support both type-based and delegate-based decorators. All methods throw <see cref="ArgumentNullException"/> if
+/// required arguments are null.</remarks>
 public static class IServiceDecoratorExtensions
 {
 	/// <summary>
@@ -39,10 +46,9 @@ public static class IServiceDecoratorExtensions
 	/// <typeparamref name="TService"/>, by injecting that service type into the
 	/// constructor of the supplied <typeparamref name="TDecorator"/>. Multiple 
 	/// decorators may be applied to the same <typeparamref name="TService"/>. 
-	/// By default, a new <typeparamref name="TDecorator"/> instance will be 
-	/// returned on each request (according the <see langword="Transient">
-	/// Transient</see> lifestyle), independently of the lifestyle of the
-	/// wrapped service.
+	/// The decorated registration keeps the lifetime of the registration it
+	/// wraps. When <typeparamref name="TService"/> is not registered, nothing
+	/// happens.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. 
 	/// The order in which they are registered is the order they get applied in.
@@ -76,10 +82,9 @@ public static class IServiceDecoratorExtensions
 	/// <typeparamref name="TService"/>, by injecting that service type into the
 	/// constructor of the supplied <paramref name="decorator"/> function. 
 	/// Multiple decorators may be applied to the same 
-	/// <typeparamref name="TService"/>. By default, a new 
-	/// <paramref name="decorator"/> function instance will be returned on each 
-	/// request (according the <see langword="Transient">Transient</see> 
-	/// lifestyle), independently of the lifestyle of the wrapped service.
+	/// <typeparamref name="TService"/>. The decorated
+	/// registration keeps the lifetime of the registration it wraps. When the
+	/// service type is not registered, nothing happens.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. The order 
 	/// in which they are registered is the order they get applied in. This 
@@ -118,10 +123,9 @@ public static class IServiceDecoratorExtensions
 	/// <paramref name="serviceType"/>, by injecting that service type into the
 	/// constructor of the supplied <paramref name="decorator"/> function. 
 	/// Multiple decorators may be applied to the same 
-	/// <paramref name="serviceType"/>. By default, a new 
-	/// <paramref name="decorator"/> function instance will be returned on each 
-	/// request (according the <see langword="Transient">Transient</see> 
-	/// lifestyle), independently of the lifestyle of the wrapped service.
+	/// <paramref name="serviceType"/>. The decorated
+	/// registration keeps the lifetime of the registration it wraps. When the
+	/// service type is not registered, nothing happens.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. The order 
 	/// in which they are registered the order they get applied in. This means 
@@ -163,10 +167,9 @@ public static class IServiceDecoratorExtensions
 	/// <typeparamref name="TService"/>, by injecting that service type into the
 	/// constructor of the supplied <paramref name="decorator"/> function. 
 	/// Multiple decorators may be applied to the same 
-	/// <typeparamref name="TService"/>. By default, a new 
-	/// <paramref name="decorator"/> function instance will be returned on each 
-	/// request (according the <see langword="Transient">Transient</see> 
-	/// lifestyle), independently of the lifestyle of the wrapped service.
+	/// <typeparamref name="TService"/>. The decorated
+	/// registration keeps the lifetime of the registration it wraps. When the
+	/// service type is not registered, nothing happens.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. The order 
 	/// in which they are registered the order they get applied in. This means 
@@ -205,10 +208,9 @@ public static class IServiceDecoratorExtensions
 	/// <paramref name="serviceType"/>, by injecting that service type into the
 	/// constructor of the supplied <paramref name="decorator"/> function. 
 	/// Multiple decorators may be applied to the same 
-	/// <paramref name="serviceType"/>. By default, a new 
-	/// <paramref name="decorator"/> function instance will be returned on each 
-	/// request (according the <see langword="Transient">Transient</see> 
-	/// lifestyle), independently of the lifestyle of the wrapped service.
+	/// <paramref name="serviceType"/>. The decorated
+	/// registration keeps the lifetime of the registration it wraps. When the
+	/// service type is not registered, nothing happens.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. The order 
 	/// in which they are registered is the order they get applied in. This 
@@ -250,10 +252,11 @@ public static class IServiceDecoratorExtensions
 	/// <paramref name="serviceType"/>, by injecting that service type into the 
 	/// constructor of the supplied <paramref name="decoratorType"/>. 
 	/// Multiple decorators may be applied to the same 
-	/// <paramref name="serviceType"/>. By default, a new 
-	/// <paramref name="decoratorType"/> instance will be returned on each 
-	/// request (according the <see langword="Transient">Transient</see> 
-	/// lifestyle), independently of the lifestyle of the wrapped service.
+	/// <paramref name="serviceType"/>. The decorated
+	/// registration keeps the lifetime of the registration it wraps. When the
+	/// service type is not registered, nothing happens. The decorator is built
+	/// with <see cref="ActivatorUtilities.CreateInstance(IServiceProvider, Type, object[])"/>,
+	/// the wrapped service being passed as an explicit argument.
 	/// <para>
 	/// Multiple decorators can be applied to the same service type. The order 
 	/// in which they are registered is the order they get applied in. This 

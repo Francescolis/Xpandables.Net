@@ -29,8 +29,8 @@ namespace System.Data;
 /// <para>
 /// The scope ensures that:
 /// <list type="bullet">
-/// <item>The connection is opened when first accessed</item>
-/// <item>Transactions are properly committed or rolled back</item>
+/// <item>A closed connection is opened on first use (<see cref="EnsureOpenAsync"/>, which every command of a repository calls)</item>
+/// <item>A transaction still open when the scope is disposed is rolled back</item>
 /// <item>Resources are released when the scope is disposed</item>
 /// </list>
 /// </para>
@@ -38,7 +38,7 @@ namespace System.Data;
 /// <example>
 /// <code>
 /// await using var scope = await scopeFactory.CreateScopeAsync(cancellationToken);
-/// await using var transaction = await scope.BeginTransactionAsync(cancellationToken);
+/// await using var transaction = await scope.BeginTransactionAsync(cancellationToken: cancellationToken);
 /// 
 /// // Perform database operations...
 /// 
@@ -51,8 +51,9 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	/// Gets the database connection managed by this scope.
 	/// </summary>
 	/// <remarks>
-	/// The connection is opened when the scope is created. Do not dispose this connection 
-	/// directly; it will be disposed when the scope is disposed.
+	/// The connection may still be closed: a scope from <see cref="IDataConnectionScopeFactory.CreateScope"/> opens it on
+	/// first use (<see cref="EnsureOpenAsync"/>). Do not dispose this connection directly; it will be disposed when the
+	/// scope is disposed.
 	/// </remarks>
 	DbConnection Connection { get; }
 
@@ -76,27 +77,32 @@ public interface IDataConnectionScope : IDisposable, IAsyncDisposable
 	bool HasActiveTransaction { get; }
 
 	/// <summary>
-	/// Begins a new database transaction asynchronously.
+	/// Begins a new database transaction asynchronously, or joins the active one.
 	/// </summary>
-	/// <param name="isolationLevel">The isolation level for the transaction. 
-	/// Defaults to <see cref="IsolationLevel.ReadCommitted"/>.</param>
+	/// <remarks>
+	/// While a transaction is active, the returned handle is a participant of it: its commit does nothing, and its
+	/// rollback — or its disposal without a commit — marks the active transaction rollback-only. Inside an ambient
+	/// <see cref="Transactions.Transaction"/> the connection enlists in it and the returned handle's commit does nothing.
+	/// </remarks>
+	/// <param name="isolationLevel">The isolation level for the transaction.
+	/// Defaults to <see cref="IsolationLevel.Unspecified"/>, the provider's default.</param>
 	/// <param name="cancellationToken">A token to cancel the operation.</param>
 	/// <returns>A task representing the asynchronous operation, containing the transaction.</returns>
 	/// <exception cref="InvalidOperationException">
-	/// Thrown when a transaction is already active in this scope.
+	/// Thrown when a transaction is already active in this scope at another isolation level than the one asked for.
 	/// </exception>
 	Task<IDataTransaction> BeginTransactionAsync(
 		IsolationLevel isolationLevel = IsolationLevel.Unspecified,
 		CancellationToken cancellationToken = default);
 
 	/// <summary>
-	/// Begins a new database transaction synchronously.
+	/// Begins a new database transaction synchronously, or joins the active one (see <see cref="BeginTransactionAsync"/>).
 	/// </summary>
-	/// <param name="isolationLevel">The isolation level for the transaction. 
-	/// Defaults to <see cref="IsolationLevel.ReadCommitted"/>.</param>
+	/// <param name="isolationLevel">The isolation level for the transaction.
+	/// Defaults to <see cref="IsolationLevel.Unspecified"/>, the provider's default.</param>
 	/// <returns>The database transaction.</returns>
 	/// <exception cref="InvalidOperationException">
-	/// Thrown when a transaction is already active in this scope.
+	/// Thrown when a transaction is already active in this scope at another isolation level than the one asked for.
 	/// </exception>
 	IDataTransaction BeginTransaction(IsolationLevel isolationLevel = IsolationLevel.Unspecified);
 

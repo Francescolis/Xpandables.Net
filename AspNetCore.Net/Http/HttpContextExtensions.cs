@@ -56,10 +56,10 @@ public static class HttpContextExtensions
 	/// </summary>
 	/// <param name="context">The current HTTP context.</param>
 	/// <remarks>With an endpoint, the content type is the one the endpoint declares for the current response
-	/// status (<see cref="HttpResponse.StatusCode"/>), or null when it declares none for that status. It used to
-	/// be the first content type of the last declaration, whatever its status: with the usual
-	/// <c>.Produces&lt;T&gt;().ProducesProblem(500)</c>, successful responses went out as
-	/// <c>application/problem+json</c>. Without an endpoint, it is the content type of the response headers.</remarks>
+	/// status (<see cref="HttpResponse.StatusCode"/>), or null when it declares none for that status: with the usual
+	/// <c>.Produces&lt;T&gt;().ProducesProblem(500)</c>, a successful response takes the content type of
+	/// <c>Produces&lt;T&gt;</c>, never <c>application/problem+json</c>. Without an endpoint, it is the content type of
+	/// the response headers.</remarks>
 	/// <returns>A string representing the content type if available; otherwise, null.</returns>
 	public static string? GetContentType(this HttpContext context)
 	{
@@ -109,7 +109,7 @@ public static class HttpContextExtensions
 	public static Encoding GetEncoding(this HttpContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
-		// No declared content type (the endpoint declares none for this status) is UTF-8: Parse threw on null.
+		// No declared content type (the endpoint declares none for this status) is UTF-8: TryParse accepts null.
 		return Net.Http.Headers.MediaTypeHeaderValue.TryParse(context.GetContentType(), out Net.Http.Headers.MediaTypeHeaderValue? mediaType)
 			&& mediaType.Encoding is { } encoding
 				? encoding

@@ -17,7 +17,8 @@
 namespace System.Events.Data.Scripts;
 
 /// <summary>
-/// SQL Server event table scripts based on AddEventContext migration.
+/// SQL Server event table scripts: the schema and the EventDomain, EventInbox, EventOutbox and EventSnapshot tables
+/// with their indexes, created only when missing.
 /// </summary>
 public sealed class SqlServerEventTableScripts : IEventTableScriptProvider
 {

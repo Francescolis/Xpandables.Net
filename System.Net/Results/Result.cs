@@ -34,7 +34,8 @@ public enum MergeStrategy
 {
 	/// <summary>
 	/// Concatenates values for duplicate keys (default behavior).
-	/// Both the existing and new values are preserved, combined into a single entry.
+	/// Both the existing and new values are preserved, combined into a single entry, unless the new values are
+	/// identical to the existing ones (the same values in the same order), which are then kept once.
 	/// </summary>
 	Concat = 0,
 

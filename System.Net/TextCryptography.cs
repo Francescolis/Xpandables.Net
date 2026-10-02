@@ -77,6 +77,10 @@ public static class TextCryptography
 	/// </summary>
 	/// <param name="encrypted">The encrypted value to decrypt.</param>
 	/// <returns>The decrypted string.</returns>
+	/// <exception cref="InvalidOperationException">The key, value or salt is missing, or the value or the salt is
+	/// not base64.</exception>
+	/// <exception cref="CryptographicException">The key or the salt does not match the cipher text (the padding
+	/// check fails); this exception is not wrapped.</exception>
 	public static string Decrypt(EncryptedValue encrypted)
 		=> DecryptInternal(encrypted.Value, encrypted.Key, encrypted.Salt);
 

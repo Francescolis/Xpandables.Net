@@ -101,8 +101,9 @@ public static class MaterializationExtensions
 	/// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
 	/// <returns>A new paged enumerable with all items materialized.</returns>
 	/// <remarks>
-	/// PERFORMANCE: Use this to materialize a subset of results with specific pagination metadata.
-	/// Useful when implementing server-side pagination where you want to materialize just the current page.
+	/// PERFORMANCE: This loads every item of the source into memory; the page size and current page only describe
+	/// them in the pagination (<c>Pagination.Create(pageSize, currentPage, totalCount: itemCount)</c>). Apply
+	/// <c>Skip</c>/<c>Take</c> first to materialize a single page.
 	/// </remarks>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="pageSize"/> or <paramref name="currentPage"/> is less than or equal to zero.</exception>

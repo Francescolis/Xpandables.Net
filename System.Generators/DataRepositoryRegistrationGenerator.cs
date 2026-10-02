@@ -24,7 +24,7 @@ namespace System.Data;
 /// <summary>
 /// Generates <c>AddXDataRepositoriesGenerated(IServiceCollection, ServiceLifetime)</c> for an assembly that declares
 /// data repositories: each sealed, non-generic class implementing <c>System.Data.IDataRepository</c> is registered under
-/// each of its repository interfaces, as the assembly scanning it replaces did — without reflection.
+/// each of its repository interfaces — without reflection or assembly scanning.
 /// </summary>
 [Generator]
 public sealed partial class DataRepositoryRegistrationGenerator : IIncrementalGenerator
