@@ -252,8 +252,8 @@ if (result.TryGetValue(out Product? product)) { /* ... */ }
 Result<string> asString = result.ToResult<string>();
 ```
 
-`ToResult<TValue>()` (and `Map`, `Bind` and `Try` on a failure, which use it) shares the `Errors`, `Headers` and
-`Extensions` collections with the source result: a `With*` call on one is seen by the other. Its value is the
+`ToResult<TValue>()` (and `Map`, `Bind` and `Try` on a failure, which use it) copies the `Errors`, `Headers` and
+`Extensions` of the source result: a later `With*` call on one is not seen by the other. Its value is the
 `value` argument when it is a `TValue`, else the source value when it is one, else `default`.
 
 ### Monadic Operations
@@ -885,9 +885,9 @@ at construction when there is none, so JSON never falls back to reflection.
 | `ElementEntryContext` | `ElementEntry`, `StringValues`, array and list variants |
 
 `ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write indented JSON. `ResultJsonContext`
-uses camel case and omits `null` values. It is meant for writing results: reading a `Result` back restores `Errors`
-and, on `Result<TValue>`, `Value`, since the other properties have non-public setters that System.Text.Json does not
-use. Declare other `Result<TValue>` variants on your own
+uses camel case and omits `null` values. Reading a result back restores the status code, title, detail, location,
+errors, headers, extensions and, on `Result<TValue>`, the value; the exception is never serialized. Declare other
+`Result<TValue>` variants on your own
 context and put it in the resolver chain next to the library's (a partial class cannot span assemblies):
 
 ```csharp

@@ -35,7 +35,7 @@ public readonly record struct EnvelopeResult
     public readonly required string EventName { get; init; }
 
     /// <summary>
-    /// Gets the date and time when the event occurred.
+    /// Gets the date and time when the event was stored (the row's <c>CreatedOn</c>, in UTC).
     /// </summary>
     public readonly required DateTimeOffset OccurredOn { get; init; }
     /// <summary>

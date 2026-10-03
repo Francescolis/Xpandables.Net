@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.AsyncPaged</Title>
-    <Description>AsyncPaged implementation.</Description>
+    <Description>IAsyncPagedEnumerable&lt;T&gt;: async enumeration that carries its pagination (offset or cursor), LINQ operators aligned with System.Linq.AsyncEnumerable, IQueryable paging and JSON streaming; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.AsyncPaged</AssemblyName>
     <RootNamespace>System.Collections.Generic</RootNamespace>
     <PackageId>Xpandables.AsyncPaged</PackageId>
-    <PackageTags>IAsyncPagedEnumerable, IAsyncPagedEnumerator, Pagination</PackageTags>
+    <PackageTags>async, pagination, paging, cursor, IAsyncEnumerable, IAsyncPagedEnumerable, linq, json, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

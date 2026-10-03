@@ -98,8 +98,8 @@ public enum MergeStrategy
 
 An exception that carries a failure `Result`. Its constructors that take a `Result` require a failure status code
 (`EnsureFailure()` throws `InvalidOperationException` for a 1xx or 2xx code); the constructors without a `Result` throw
-`NotSupportedException`. `Try`/`TryAsync` and `exception.ToResult()` turn a `ResultException`
-back into its result.
+`NotSupportedException`. `Try`/`TryAsync` return a `ResultException`'s own result; `exception.ToResult()` returns a
+new failure with its status code, errors, headers and extensions (see Failure from Exception).
 
 ---
 
@@ -596,7 +596,8 @@ RestResponse<Product> lenient = response.ToRestResponseValidated<Product>(throwO
 // A value that is not a Product becomes default(Product); status and metadata are kept
 ```
 
-The converted response takes over the original's resources: dispose the converted one.
+The converted response takes over the original's resources, except a value that is not a `Product` (the lenient
+case), which stays with the original: dispose both in that case.
 
 ---
 

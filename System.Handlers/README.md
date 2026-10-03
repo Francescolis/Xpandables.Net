@@ -511,7 +511,8 @@ Pagination pagination = await page.GetPaginationAsync();
 ## ⚡ Source Generator
 
 `HandlerSourceGenerator` (package **Xpandables.Generators**, a dependency of Xpandables.Handlers) runs in every project
-that references Xpandables.Handlers. In an assembly that declares handlers or behaviors, it writes one file,
+that references Xpandables.Handlers. In an assembly that declares handlers or behaviors, or that references
+Xpandables.AspNetCore.Net and receives the marked requests of the libraries it references, it writes one file,
 `{Assembly}HandlerRegistrations.g.cs` (abridged here: the file uses `global::` names throughout):
 
 ```csharp
@@ -572,7 +573,7 @@ What it collects:
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 

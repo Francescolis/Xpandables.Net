@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Rests</Title>
-    <Description>Rests implementation.</Description>
+    <Description>Declarative REST client: requests described by attributes and completed by source generation, composable request and response pipelines, resilience through Microsoft.Extensions.Http.Resilience; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Rests</AssemblyName>
     <RootNamespace>System.Rests</RootNamespace>
     <PackageId>Xpandables.Rests</PackageId>
-    <PackageTags>IRestRequest, IRestClient, IPatchOperation</PackageTags>
+    <PackageTags>rest, http, http-client, IRestRequest, IRestClient, json-patch, resilience, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

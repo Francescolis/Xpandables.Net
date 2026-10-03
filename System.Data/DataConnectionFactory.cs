@@ -65,7 +65,7 @@ public sealed class DataConnectionFactory : IDataConnectionFactory, IDisposable,
 	/// </exception>
 	public DataConnectionFactory(string providerInvariantName, string connectionString, SqlDialect dialect)
 	{
-		// ArgumentException for null too, as before: ThrowIfNullOrWhiteSpace would throw ArgumentNullException.
+		// ArgumentException for null too: ThrowIfNullOrWhiteSpace would throw ArgumentNullException.
 		if (string.IsNullOrWhiteSpace(providerInvariantName))
 		{
 			throw new ArgumentException("Provider invariant name cannot be null or empty.", nameof(providerInvariantName));

@@ -546,7 +546,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			}
 		}
 
-		// Skip is reserved before the fetch, as before, so compiled-query placeholders keep their names. A limit already
+		// Skip is reserved before the fetch so compiled-query placeholders keep their names. A limit already
 		// written before the columns is not passed again: a second placeholder for the same slot would be unreferenced.
 		SqlFragment? skip = query.Skip is int s ? w.Literal(PagingText(w, s)) : null;
 		SqlFragment? fetch = !limitBeforeColumns && (take ?? top) is int f ? w.Literal(PagingText(w, f)) : null;

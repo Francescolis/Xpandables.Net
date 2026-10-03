@@ -18,7 +18,7 @@
     <AssemblyName>Xpandables.EntityFramework</AssemblyName>
     <RootNamespace>Microsoft.EntityFramework</RootNamespace>
     <PackageId>Xpandables.EntityFramework</PackageId>
-    <PackageTags>Disposable, Cache, Serialization</PackageTags>
+    <PackageTags>entity-framework, efcore, repository, unit-of-work, DataContext, IEntityRepository</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -76,7 +76,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

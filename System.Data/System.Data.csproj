@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Data</Title>
-    <Description>Data implementation.</Description>
+    <Description>Provider-aware ADO.NET data access: repositories, unit of work and transactions, a typed SQL builder for SQL Server, PostgreSQL, MySQL, Oracle and SQLite, and data records mapped by source generation; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Data</AssemblyName>
     <RootNamespace>System.Data</RootNamespace>
     <PackageId>Xpandables.Data</PackageId>
-    <PackageTags>IDataRepository, IDataUnitOfWork, IDataTransaction</PackageTags>
+    <PackageTags>ado.net, data-access, repository, unit-of-work, sql, IDataRepository, IDataUnitOfWork, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

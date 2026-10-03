@@ -67,7 +67,7 @@ await paged.DisposeAsync(); // releases what the sequence reads from
 | --- | --- |
 | `GetAsyncEnumerator(ct)` | Returns an `IAsyncPagedEnumerator<T>` (also usable through `await foreach`). |
 | `GetPaginationAsync(ct)` | Returns the sequence's `Pagination`, computing it on first request. |
-| `WithStrategy(strategy)` | Returns a view of the same sequence enumerated with another `PaginationStrategy` (`AsyncPagedEnumerable<T>` and ordered sequences return the same instance when the strategy is unchanged; deferred and JSON-read sequences always return a new view). |
+| `WithStrategy(strategy)` | Returns a view of the same sequence enumerated with another `PaginationStrategy` (`AsyncPagedEnumerable<T>` — also operator results and the `PipeReader` JSON overloads —, ordered sequences and a view of a deferred sequence return the same instance when the strategy is unchanged; the sequence `Create(factory)` or `ReadFromJsonAsAsyncPagedEnumerable` returns, and the `Stream` JSON overloads, always return a new view). |
 | `DisposeAsync()` | Releases what the sequence owns (an HTTP response, a `PipeReader`, a database reader, a wrapped source). |
 
 The interface derives from both `IAsyncEnumerable<T>` and `IAsyncDisposable`, so a bare `paged.ConfigureAwait(false)`
@@ -101,8 +101,8 @@ A `readonly record struct`. Page numbers are 1-based; `0` means no page is selec
 | `Pagination.Empty` | `0`, `0`, no token, unknown total. |
 | `Pagination.Create(pageSize, currentPage, continuationToken, totalCount)` | Validated factory. |
 | `Pagination.FromTotalCount(totalCount)` | A total only: `PageSize` and `CurrentPage` are `0`. |
-| `Pagination.FromSkipTake(skip, take, totalCount)` | Page `skip / take + 1` of size `take`; without `take` (or with `take` 0) a single page holds every row. A negative or `null` total is unknown; a total above `int.MaxValue` is clamped. A negative `skip` or `take` throws `ArgumentOutOfRangeException`. |
-| `NextPage(continuationToken)` | `CurrentPage + 1` with the new token. |
+| `Pagination.FromSkipTake(skip, take, totalCount)` | Page `skip / take + 1` (at most `int.MaxValue`) of size `take`; without `take` (or with `take` 0) a single page holds every row. A negative or `null` total is unknown; a total above `int.MaxValue` is clamped. A negative `skip` or `take` throws `ArgumentOutOfRangeException`. |
+| `NextPage(continuationToken)` | `CurrentPage + 1` (at most `int.MaxValue`) with the new token. |
 | `PreviousPage()` | `CurrentPage - 1` and no token, or the same value on the first page. |
 | `WithTotalCount(totalCount)` | Same pagination with another total. |
 | `Skip`, `Take` | `(CurrentPage - 1) * PageSize` (0 when no page or no size), and `PageSize`. |
@@ -220,8 +220,8 @@ The library provides LINQ operators in the `System.Linq` namespace for `IAsyncPa
 Every deferred operator of `System.Linq.AsyncEnumerable` (.NET 10) has a paged overload with **the same signature**
 — names, parameter names, defaults, nullability — with the receiver and the return type made paged, and **the same
 behaviour**: argument validation, `ParamName`, exceptions, enumeration order, laziness, `null` keys. 89 of them are
-generated from the BCL surface by Xpandables.Generators while this library builds (see System.Generators' README,
-"Paged operators"); `ThenBy`/`ThenByDescending` are written by hand.
+generated from the BCL surface by Xpandables.Generators while this library builds (see [Paged Operators](../System.Generators/README.md#-paged-operators-xpandablesasyncpaged)
+in System.Generators' README); `ThenBy`/`ThenByDescending` are written by hand.
 
 The paged operators are exactly the BCL ones: a comparer is passed (or left `null`) on the aligned overload, and an
 asynchronous predicate takes the cancellation token, `(item, cancellationToken) => …`.
@@ -486,15 +486,11 @@ CursorOptions<Order> byDate = CursorOptions.Create<Order, DateTimeOffset>(
 strings, `bool`, `char`, `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`,
 `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, enums (parsed
 case-insensitively), and their nullable forms. `DateTime`, `DateTimeOffset` and `TimeOnly` use the round-trip format
-`"O"` (every fraction of a second, a `DateTime`'s kind, an offset); other values use
+`"O"` (every fraction of a second, a `DateTime`'s kind, an offset; a `DateTimeOffset` token without an offset is read
+as UTC); other values use
 `IFormattable.ToString(null, InvariantCulture)`, or `ToString()`. Parsing another type (`nint`, `Int128`, `Half`, …) throws `NotSupportedException` pointing at
 `WithFormatter`/`WithParser`; a token the type's `Parse` rejects throws that method's exception (`FormatException`,
 `OverflowException`, `ArgumentException` for an enum). A `null` token parses to `null`.
-
-The default format is the type's general one, which does not round-trip every key: `DateTime` and `DateTimeOffset`
-keep whole seconds (and `DateTime` loses its `Kind`), `TimeOnly` keeps hours and minutes. For such keys, supply a
-round-trip format, for example `.WithFormatter(d => d.ToString("O", CultureInfo.InvariantCulture))` with a matching
-`WithParser`.
 
 **What the library does with it.** The options do not rewrite your query: apply the keyset filter yourself, then
 pass the options to an `IQueryable<T>` entry point, which uses them for the continuation token:
@@ -522,9 +518,9 @@ derives the pagination from its `Skip`/`Take`:
 | Pagination | Value |
 | --- | --- |
 | `PageSize` | The `Take` count, or 0. |
-| `CurrentPage` | `skip / take + 1` with a `Take`; 0 without one. |
+| `CurrentPage` | `skip / take + 1` (at most `int.MaxValue`) with a `Take`; 0 without one. |
 | `TotalCount` | The count of the query with `Skip`/`Take` removed (clamped to `int.MaxValue`; a negative count is unknown). |
-| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `offset:{skip + take}` (a missing `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
+| `ContinuationToken` | `cursor:{FormatAppliedToken()}` when cursor options with an applied token are given; otherwise `offset:{skip + take}` (a missing or negative `Skip` counts as 0) when `Take` is positive and a next page exists (the total is unknown or larger than that offset); otherwise `null`. |
 
 A pagination factory, when given, replaces this derivation entirely (cursor options are then not used).
 
@@ -613,7 +609,7 @@ or required from, your project). An `IQueryable<T>` source runs through the call
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 

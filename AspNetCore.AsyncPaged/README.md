@@ -43,8 +43,8 @@ builder.Services.AddXJsonSerializerOptions(options =>
 
 var app = builder.Build();
 
-app.MapGet("/api/events", (IEventStore store, CancellationToken ct) => store.ReadAllAsync(ct))
-   .WithXAsyncPagedSupport<Event>();
+app.MapGet("/api/orders", (IOrderQueries orders, CancellationToken ct) => orders.GetPagedAsync(ct))
+   .WithXAsyncPagedSupport<Order>();
 ```
 
 ---
@@ -57,12 +57,12 @@ app.MapGet("/api/events", (IEventStore store, CancellationToken ct) => store.Rea
 using Microsoft.AspNetCore.Http;
 using System.Collections.Generic;
 
-app.MapGet("/api/events", (IEventStore store, IJsonSerializerContext json, CancellationToken ct) =>
+app.MapGet("/api/orders", (IOrderQueries orders, IJsonSerializerContext json, CancellationToken ct) =>
 {
-    IAsyncPagedEnumerable<Event> events = store.ReadAllAsync(ct);
+    IAsyncPagedEnumerable<Order> page = orders.GetPagedAsync(ct);
 
     // Wrap in a streaming IResult; the context resolves the item type's metadata
-    return events.ToResult(json);
+    return page.ToResult(json);
 });
 // Response: { "pagination": { … }, "items": [ … ] } streamed asynchronously with Transfer-Encoding: chunked
 ```
@@ -73,8 +73,8 @@ context.
 ### `AsyncPagedResult<TResult>`
 
 ```csharp
-IAsyncPagedEnumerable<Event> events = store.ReadAllAsync(ct);
-var result = new AsyncPagedResult<Event>(events, httpContext.RequestServices.GetRequiredService<IJsonSerializerContext>());
+IAsyncPagedEnumerable<Order> page = orders.GetPagedAsync(ct);
+var result = new AsyncPagedResult<Order>(page, httpContext.RequestServices.GetRequiredService<IJsonSerializerContext>());
 await result.ExecuteAsync(httpContext);
 ```
 
@@ -104,12 +104,12 @@ The item type's own JSON metadata applies to the items; the `pagination` object 
 ```csharp
 using Microsoft.AspNetCore.Http;
 
-app.MapGet("/api/events", (IEventStore store, CancellationToken ct) =>
+app.MapGet("/api/orders", (IOrderQueries orders, CancellationToken ct) =>
 {
     // Return IAsyncPagedEnumerable<T> directly
-    return store.ReadAllAsync(ct);
+    return orders.GetPagedAsync(ct);
 })
-.WithXAsyncPagedSupport<Event>(); // adds AsyncPagedEndpointFilter<Event>
+.WithXAsyncPagedSupport<Order>(); // adds AsyncPagedEndpointFilter<Order>
 ```
 
 After the endpoint runs, `AsyncPagedEndpointFilter<TResult>` replaces its result when it is:
@@ -125,12 +125,12 @@ another item type, passes through unchanged.
 
 ```csharp
 // A route handler
-app.MapGet("/api/events", handler)
-   .WithXAsyncPagedSupport<Event>();
+app.MapGet("/api/orders", handler)
+   .WithXAsyncPagedSupport<Order>();
 
 // Any endpoint convention builder (a route group, for instance)
-app.MapGroup("/api/events")
-   .WithXAsyncPagedSupport<RouteGroupBuilder, Event>();
+app.MapGroup("/api/orders")
+   .WithXAsyncPagedSupport<RouteGroupBuilder, Order>();
 ```
 
 Both return the builder for chaining. They live in `Microsoft.Extensions.DependencyInjection.ServiceCollectionExtensions`.
@@ -153,8 +153,8 @@ type too: the Request Delegate Generator resolves the metadata of every declared
 endpoints, and a missing one fails every endpoint of the application.
 
 ```csharp
-[JsonSerializable(typeof(Event))]
-[JsonSerializable(typeof(IAsyncPagedEnumerable<Event>))]
+[JsonSerializable(typeof(Order))]
+[JsonSerializable(typeof(IAsyncPagedEnumerable<Order>))]
 internal sealed partial class AppJsonContext : JsonSerializerContext;
 ```
 
@@ -191,7 +191,7 @@ In every case the sequence is disposed before the exception leaves `ExecuteAsync
 
 ## 📄 License
 
-Apache License 2.0 — see the [LICENSE](../LICENSE) file for details.
+Apache License 2.0 — see the [LICENSE](../LICENSE.txt) file for details.
 
 ---
 

@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Validations</Title>
-    <Description>Validations implementation.</Description>
+    <Description>Validation and specifications over DataAnnotations: validators generated at compile time, composite validators, one validator lookup, and ISpecification&lt;T&gt; combinators translated by IQueryable providers; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Validations</AssemblyName>
     <RootNamespace>System.ComponentModel.DataAnnotations</RootNamespace>
     <PackageId>Xpandables.Validations</PackageId>
-    <PackageTags>Validation, DataAnnotations, FluentValidation</PackageTags>
+    <PackageTags>validation, DataAnnotations, IValidator, specification, ISpecification, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

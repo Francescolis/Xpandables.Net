@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.AspNetCore.AsyncPaged</Title>
-    <Description>AspNetCore AsyncPaged implementation.</Description>
+    <Description>ASP.NET Core integration of Xpandables.AsyncPaged: an IResult and an endpoint filter that stream IAsyncPagedEnumerable&lt;T&gt; as JSON with its pagination; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.AspNetCore.AsyncPaged</AssemblyName>
     <RootNamespace>Microsoft.AspNetCore</RootNamespace>
     <PackageId>Xpandables.AspNetCore.AsyncPaged</PackageId>
-    <PackageTags>IAsyncPagedEnumerable, AsyncPagedEnpointFilter, AsyncPagedResult</PackageTags>
+    <PackageTags>aspnetcore, minimal-api, pagination, streaming, json, IAsyncPagedEnumerable, AsyncPagedResult, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
 

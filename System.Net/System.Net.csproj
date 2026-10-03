@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Net</Title>
-    <Description>Base implementation.</Description>
+    <Description>Foundation of the Xpandables libraries: the Result pattern, Optional&lt;T&gt;, ElementCollection, source-generated JSON contexts, decorators, caching, correlation context, text encryption and password hashing; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Net</AssemblyName>
     <RootNamespace>System</RootNamespace>
     <PackageId>Xpandables.Net</PackageId>
-    <PackageTags>Disposable, Cache, Serialization</PackageTags>
+    <PackageTags>result, result-pattern, optional, decorator, json, aot, cryptography</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>

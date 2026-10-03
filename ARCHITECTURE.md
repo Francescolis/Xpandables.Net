@@ -295,8 +295,9 @@ public static RestResponse<TResult> ToRestResponseValidated<TResult>(
 
 A response owns what it was built from: the result value and, for a streamed response, the `HttpResponseMessage` and
 its timeout source. A conversion (`ToRestResponse`, `ToRestResponseValidated` or the implicit operators between
-`RestResponse` and `RestResponse<TValue>`) moves that ownership to the converted response: dispose the converted
-response, and the original then releases nothing.
+`RestResponse` and `RestResponse<TValue>`) moves that ownership to the converted response, except a result value that
+is not of the target type: that value stays with the original, which disposes it when disposed. Dispose the converted
+response, and the original too when its value was not carried over.
 
 #### Conversion Algorithm
 
@@ -308,7 +309,7 @@ Process:
   Otherwise:
 	  Create RestResponse<T> with the same status, metadata and headers;
 	  its value is the response's value when it is a T, otherwise default(T)
-Output: RestResponse<T> (owns the original's resources)
+Output: RestResponse<T> (owns the original's HTTP resources, and its value when that value is a T)
 ```
 
 **Why an extension method?**

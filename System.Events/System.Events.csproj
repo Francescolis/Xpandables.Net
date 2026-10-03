@@ -14,11 +14,11 @@
     <NeutralLanguage>en-US</NeutralLanguage>
 
     <Title>Xpandables.Events</Title>
-    <Description>Events implementation.</Description>
+    <Description>Event-driven architecture: in-process publish/subscribe, event-sourced aggregates and an event store, outbox and inbox with a hosted scheduler, over Xpandables.Data; Native AOT compatible.</Description>
     <AssemblyName>Xpandables.Events</AssemblyName>
     <RootNamespace>System.Events</RootNamespace>
     <PackageId>Xpandables.Events</PackageId>
-    <PackageTags>IEvent, IEventHandler, IEventPublisher</PackageTags>
+    <PackageTags>events, event-sourcing, outbox, inbox, aggregate, domain-events, integration-events, IEventPublisher, aot</PackageTags>
 
     <PackageProjectUrl>https://github.com/Francescolis/Xpandables.Net</PackageProjectUrl>
     <RepositoryUrl>https://github.com/Francescolis/Xpandables.Net</RepositoryUrl>
@@ -62,7 +62,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Xpandables.Net.ico" />
+    <Content Include="Xpandables.Net.ico" Pack="false" />
   </ItemGroup>
 
   <ItemGroup>
