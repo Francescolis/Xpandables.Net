@@ -30,77 +30,66 @@ namespace System.Handlers;
 internal static class StreamPipelineCache<TRequest, TResponse>
 	where TRequest : class, IStreamRequest<TResponse>
 {
+	private static readonly int Kind = PipelineShapes.Kind<IStreamRequestHandler<TRequest, TResponse>>.Index;
+
+	/// <summary>The pipeline for a caller that holds no shapes (a resolver of a container without <c>AddXMediator</c>): the
+	/// container's are looked up.</summary>
+	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> HandlerAsync =
+		static (provider, request, ct) => Create(provider, provider.GetService<PipelineShapes>(), request, ct);
+
 	/// <summary>
 	/// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
 	/// and composes them into the returned sequence. Nothing is enumerated until the caller does.
 	/// </summary>
-	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> HandlerAsync = Build();
-
-	private static Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> Build()
+	public static IAsyncEnumerable<TResponse> Create(IServiceProvider provider, PipelineShapes? shapes, TRequest request, CancellationToken ct)
 	{
-		return static (provider, request, ct) =>
+		IStreamRequestHandler<TRequest, TResponse> handler =
+			provider.GetRequiredService<IStreamRequestHandler<TRequest, TResponse>>();
+		PipelineShape? shape = shapes?.Find(Kind);
+		if (shape is { IsEmpty: true })
 		{
-			IStreamRequestHandler<TRequest, TResponse> handler =
-				provider.GetRequiredService<IStreamRequestHandler<TRequest, TResponse>>();
+			return handler.HandleAsync(request, ct);
+		}
 
-			IPipelinePreBehavior<TRequest>[] pre =
-				PipelineServices.Resolve<IPipelinePreBehavior<TRequest>>(provider);
+		PipelineStages<IStreamPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPipelinePostBehavior<TRequest, TResponse>> stages =
+			PipelineServices.Stages<IStreamPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPipelinePostBehavior<TRequest, TResponse>>(
+				provider, shapes, Kind, shape);
 
-			IStreamPipelineBehavior<TRequest, TResponse>[] behaviors =
-				PipelineServices.Resolve<IStreamPipelineBehavior<TRequest, TResponse>>(provider);
-
-			IStreamPipelinePostBehavior<TRequest, TResponse>[] post =
-				PipelineServices.Resolve<IStreamPipelinePostBehavior<TRequest, TResponse>>(provider);
-
-			// Nothing can be reordered unless some kind has two or more behaviors, so the
-			// options lookup is skipped entirely for the common pipeline.
-			if (pre.Length > 1 || behaviors.Length > 1 || post.Length > 1)
-			{
-				HandlerOptions options = PipelineServices.Options(provider);
-
-				PipelineOrdering.Sort(pre, options.PreBehaviorOrders);
-				PipelineOrdering.Sort(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders);
-				PipelineOrdering.Sort(post, options.PostBehaviorOrders);
-			}
-
-			// Pre-behaviors are asynchronous and the sequence is returned synchronously, so with pre-behaviors
-			// the pipeline is composed on the first enumeration step, after they have run.
-			return pre.Length == 0
-				? Compose(handler, behaviors, post, request, ct)
-				: ComposeAfterPreBehaviorsAsync(pre, () => Compose(handler, behaviors, post, request, ct), request, ct);
-		};
+		// Pre-behaviors are asynchronous and the sequence is returned synchronously, so with pre-behaviors
+		// the pipeline is composed on the first enumeration step, after they have run.
+		return stages.PreCount == 0
+			? Compose(handler, stages, request, ct)
+			: ComposeAfterPreBehaviorsAsync(stages, () => Compose(handler, stages, request, ct), request, ct);
 	}
 
 	private static IAsyncEnumerable<TResponse> Compose(
 		IStreamRequestHandler<TRequest, TResponse> handler,
-		IStreamPipelineBehavior<TRequest, TResponse>[] behaviors,
-		IStreamPipelinePostBehavior<TRequest, TResponse>[] post,
+		PipelineStages<IStreamPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPipelinePostBehavior<TRequest, TResponse>> stages,
 		TRequest request,
 		CancellationToken ct)
 	{
-		// Building the chain captures the handler, request and token in a closure per link.
-		// With no behaviors there is no chain, and the call goes straight to the handler —
-		// the closure lives in InvokeChain so that this path allocates none of it.
-		IAsyncEnumerable<TResponse> result = behaviors.Length == 0
+		// Building the chain captures the handler, request and token in a closure per link, once per stream.
+		// With no behaviors there is no chain, and the call goes straight to the handler.
+		IAsyncEnumerable<TResponse> result = stages.Behaviors.Length == 0
 			? handler.HandleAsync(request, ct)
-			: InvokeChain(handler, behaviors, request, ct);
+			: InvokeChain(handler, stages, request, ct);
 
 		// Wrap post-behaviors (outermost first)
-		for (int i = post.Length - 1; i >= 0; i--)
+		for (int i = stages.PostCount - 1; i >= 0; i--)
 		{
-			result = post[i].HandleAsync(request, result, ct);
+			result = stages.PostAt(i).HandleAsync(request, result, ct);
 		}
 
 		return result;
 	}
 
 	private static async IAsyncEnumerable<TResponse> ComposeAfterPreBehaviorsAsync(
-		IPipelinePreBehavior<TRequest>[] pre,
+		PipelineStages<IStreamPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPipelinePostBehavior<TRequest, TResponse>> stages,
 		Func<IAsyncEnumerable<TResponse>> compose,
 		TRequest request,
 		[EnumeratorCancellation] CancellationToken ct)
 	{
-		await PipelineServices.RunPreBehaviorsAsync(pre, request, ct).ConfigureAwait(false);
+		await PipelineServices.RunPreBehaviorsAsync(stages, request, ct).ConfigureAwait(false);
 
 		await foreach (TResponse item in compose().WithCancellation(ct).ConfigureAwait(false))
 		{
@@ -111,15 +100,15 @@ internal static class StreamPipelineCache<TRequest, TResponse>
 	/// <summary>Builds the behavior chain wrapping the handler, outermost first.</summary>
 	private static IAsyncEnumerable<TResponse> InvokeChain(
 		IStreamRequestHandler<TRequest, TResponse> handler,
-		IStreamPipelineBehavior<TRequest, TResponse>[] behaviors,
+		PipelineStages<IStreamPipelineBehavior<TRequest, TResponse>, IPipelinePreBehavior<TRequest>, IStreamPipelinePostBehavior<TRequest, TResponse>> stages,
 		TRequest request,
 		CancellationToken ct)
 	{
 		StreamRequestHandler<TResponse> pipeline = () => handler.HandleAsync(request, ct);
 
-		for (int i = behaviors.Length - 1; i >= 0; i--)
+		for (int i = stages.Behaviors.Length - 1; i >= 0; i--)
 		{
-			IStreamPipelineBehavior<TRequest, TResponse> behavior = behaviors[i];
+			IStreamPipelineBehavior<TRequest, TResponse> behavior = stages.BehaviorAt(i);
 			StreamRequestHandler<TResponse> next = pipeline;
 			pipeline = () => behavior.HandleAsync(request, next, ct);
 		}

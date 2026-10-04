@@ -58,13 +58,19 @@ public sealed class CachingBehavior<TRequest>(IMemoryCache cache) :
 	where TRequest : class, IRequest, ICacheableRequest
 {
 	/// <inheritdoc/>
-	public async ValueTask HandleAsync(
+	public ValueTask HandleAsync(
 		TRequest request,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
+
+		return HandleCoreAsync(request, nextHandler);
+	}
+
+	private async ValueTask HandleCoreAsync(TRequest request, RequestHandler nextHandler)
+	{
 
 		string cacheKey = CacheEntries.Key(request);
 
@@ -96,13 +102,19 @@ public sealed class CachingBehavior<TRequest, TResponse>(IMemoryCache cache) :
 	where TRequest : class, IRequest<TResponse>, ICacheableRequest
 {
 	/// <inheritdoc/>
-	public async ValueTask<TResponse> HandleAsync(
+	public ValueTask<TResponse> HandleAsync(
 		TRequest request,
 		RequestHandler<TResponse> nextHandler,
 		CancellationToken cancellationToken = default)
 	{
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
+
+		return HandleCoreAsync(request, nextHandler);
+	}
+
+	private async ValueTask<TResponse> HandleCoreAsync(TRequest request, RequestHandler<TResponse> nextHandler)
+	{
 
 		string cacheKey = CacheEntries.Key(request);
 

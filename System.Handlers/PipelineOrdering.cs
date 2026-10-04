@@ -24,28 +24,20 @@ namespace System.Handlers;
 internal static class PipelineOrdering
 {
 	/// <summary>
-	/// The number of order keys held on the stack before falling back to the heap.
-	/// A pipeline with more than this many behaviors of a single kind is not expected.
+	/// Returns the positions of <paramref name="types"/> in pipeline order: by configured order, ascending; types
+	/// without a configured order last; types sharing an order in registration order.
 	/// </summary>
-	private const int StackKeyCapacity = 16;
-
-	/// <summary>
-	/// Sorts <paramref name="behaviors"/> in place by configured order, ascending.
-	/// Behaviors without a configured order sort last, and behaviors sharing an order
-	/// keep their registration order.
-	/// </summary>
-	/// <typeparam name="TBehavior">The behavior type.</typeparam>
-	/// <param name="behaviors">The behaviors to sort, in registration order.</param>
+	/// <param name="types">The run-time types of the behaviors, in registration order.</param>
 	/// <param name="orders">The configured orders to match behavior types, then type names, against.</param>
 	/// <param name="defaults">
 	/// The orders a behavior falls back to when <paramref name="orders"/> does not match it: the built-in behaviors keep
 	/// their relative order (authorization before caching) under options that do not list them.
 	/// </param>
-	internal static void Sort<TBehavior>(
-		TBehavior[] behaviors,
+	/// <returns>The positions in pipeline order, or <see langword="null"/> when it is the registration order.</returns>
+	internal static int[]? Order(
+		Type[] types,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder> orders,
 		IReadOnlyCollection<HandlerOptions.PipelineOrder>? defaults = null)
-		where TBehavior : class
 	{
 		if (ReferenceEquals(defaults, orders))
 		{
@@ -53,9 +45,9 @@ internal static class PipelineOrdering
 		}
 
 		// Nothing to reorder, or nothing configured to reorder it by.
-		if (behaviors.Length < 2 || (orders.Count == 0 && (defaults is null || defaults.Count == 0)))
+		if (types.Length < 2 || (orders.Count == 0 && (defaults is null || defaults.Count == 0)))
 		{
-			return;
+			return null;
 		}
 
 		IReadOnlyList<HandlerOptions.PipelineOrder> ordered =
@@ -63,38 +55,37 @@ internal static class PipelineOrdering
 		IReadOnlyList<HandlerOptions.PipelineOrder> fallback =
 			defaults as IReadOnlyList<HandlerOptions.PipelineOrder> ?? [.. defaults ?? []];
 
-		Span<int> keys = behaviors.Length <= StackKeyCapacity
-			? stackalloc int[StackKeyCapacity]
-			: new int[behaviors.Length];
-
-		keys = keys[..behaviors.Length];
-
-		// The order of a behavior is resolved once per behavior, not once per comparison.
-		for (int i = 0; i < behaviors.Length; i++)
+		int[] keys = new int[types.Length];
+		int[] positions = new int[types.Length];
+		for (int i = 0; i < types.Length; i++)
 		{
-			Type behaviorType = behaviors[i].GetType();
-			int order = GetOrder(ordered, behaviorType);
-			keys[i] = order == int.MaxValue ? GetOrder(fallback, behaviorType) : order;
+			int order = GetOrder(ordered, types[i]);
+			keys[i] = order == int.MaxValue ? GetOrder(fallback, types[i]) : order;
+			positions[i] = i;
 		}
 
-		// Insertion sort: allocation-free, stable (so registration order breaks ties),
-		// and faster than introsort at the handful of behaviors a pipeline actually has.
-		for (int i = 1; i < behaviors.Length; i++)
+		// Insertion sort: stable (so registration order breaks ties), and faster than introsort at the handful of
+		// behaviors a pipeline actually has.
+		bool moved = false;
+		for (int i = 1; i < positions.Length; i++)
 		{
 			int key = keys[i];
-			TBehavior behavior = behaviors[i];
+			int position = positions[i];
 			int j = i - 1;
 
 			while (j >= 0 && keys[j] > key)
 			{
 				keys[j + 1] = keys[j];
-				behaviors[j + 1] = behaviors[j];
+				positions[j + 1] = positions[j];
+				moved = true;
 				j--;
 			}
 
 			keys[j + 1] = key;
-			behaviors[j + 1] = behavior;
+			positions[j + 1] = position;
 		}
+
+		return moved ? positions : null;
 	}
 
 	/// <summary>

@@ -24,12 +24,12 @@ namespace System.Handlers;
 internal static class PipelineServices
 {
 	/// <summary>
-	/// Resolves every registered <typeparamref name="T"/> once, as an array the caller may sort.
+	/// Resolves every registered <typeparamref name="T"/> once, in registration order.
 	/// </summary>
 	/// <remarks>
-	/// A container may hand out an array it caches for the scope (Microsoft.Extensions.DependencyInjection does), so an
-	/// array that could be reordered is copied rather than sorted in place. Any other sequence is materialized once:
-	/// resolving it a second time would build its transient services twice.
+	/// The array is read, never reordered: a container may hand out an array it caches for the scope
+	/// (Microsoft.Extensions.DependencyInjection does). Any other sequence is materialized once: resolving it a second
+	/// time would build its transient services twice.
 	/// </remarks>
 	/// <typeparam name="T">The service type.</typeparam>
 	/// <param name="provider">The provider to resolve from.</param>
@@ -38,9 +38,59 @@ internal static class PipelineServices
 	{
 		IEnumerable<T> services = provider.GetServices<T>();
 
-		return services is T[] array
-			? array.Length > 1 ? [.. array] : array
-			: [.. services];
+		return services as T[] ?? [.. services];
+	}
+
+	/// <summary>
+	/// Resolves the behaviors, pre-behaviors and post-behaviors of one request, in the order each kind runs.
+	/// </summary>
+	/// <remarks>
+	/// With the container's <paramref name="shapes"/>, a kind known to have no behavior is not resolved, and the order is
+	/// the one computed at the first request of the pipeline kind, which keeps the shape. Without them (a provider
+	/// built without <c>AddXMediator</c>), everything is resolved and ordered for this request.
+	/// </remarks>
+	internal static PipelineStages<TBehavior, TPre, TPost> Stages<TBehavior, TPre, TPost>(
+		IServiceProvider provider,
+		PipelineShapes? shapes,
+		int kind,
+		PipelineShape? shape)
+		where TBehavior : class
+		where TPre : class
+		where TPost : class
+	{
+		TBehavior[] behaviors = shape is { Behaviors.IsEmpty: true } ? [] : Resolve<TBehavior>(provider);
+		TPre[] pre = shape is { Pre.IsEmpty: true } ? [] : Resolve<TPre>(provider);
+		TPost[] post = shape is { Post.IsEmpty: true } ? [] : Resolve<TPost>(provider);
+
+		if (shape is null && shapes is null)
+		{
+			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered.
+			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2)
+			{
+				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, pre, null, post, null);
+			}
+
+			HandlerOptions current = Options(provider);
+			return new PipelineStages<TBehavior, TPre, TPost>(
+				behaviors, PipelineStage.For(behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders).OrderOf(behaviors),
+				pre, PipelineStage.For(pre, current.PreBehaviorOrders).OrderOf(pre),
+				post, PipelineStage.For(post, current.PostBehaviorOrders).OrderOf(post));
+		}
+
+		if (shape is null)
+		{
+			HandlerOptions options = shapes!.Options;
+			shape = new PipelineShape(
+				PipelineStage.For(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders),
+				PipelineStage.For(pre, options.PreBehaviorOrders),
+				PipelineStage.For(post, options.PostBehaviorOrders));
+			shapes.Keep(kind, shape);
+		}
+
+		return new PipelineStages<TBehavior, TPre, TPost>(
+			behaviors, shape.Behaviors.OrderOf(behaviors),
+			pre, shape.Pre.OrderOf(pre),
+			post, shape.Post.OrderOf(post));
 	}
 
 	/// <summary>
@@ -62,20 +112,21 @@ internal static class PipelineServices
 		provider.GetService<HandlerOptions>() ?? HandlerOptions.Default;
 
 	/// <summary>Runs the pre-behaviors in order.</summary>
-	/// <typeparam name="TRequest">The request type.</typeparam>
-	/// <param name="preBehaviors">The sorted pre-behaviors.</param>
+	/// <param name="stages">The request's behaviors.</param>
 	/// <param name="request">The request.</param>
 	/// <param name="cancellationToken">The request's cancellation token.</param>
 	/// <returns>A task that completes when every pre-behavior has run.</returns>
-	internal static async ValueTask RunPreBehaviorsAsync<TRequest>(
-		IPipelinePreBehavior<TRequest>[] preBehaviors,
+	internal static async ValueTask RunPreBehaviorsAsync<TRequest, TBehavior, TPost>(
+		PipelineStages<TBehavior, IPipelinePreBehavior<TRequest>, TPost> stages,
 		TRequest request,
 		CancellationToken cancellationToken)
 		where TRequest : class, IRequestBase
+		where TBehavior : class
+		where TPost : class
 	{
-		for (int i = 0; i < preBehaviors.Length; i++)
+		for (int i = 0; i < stages.PreCount; i++)
 		{
-			await preBehaviors[i].HandleAsync(request, cancellationToken).ConfigureAwait(false);
+			await stages.PreAt(i).HandleAsync(request, cancellationToken).ConfigureAwait(false);
 		}
 	}
 }

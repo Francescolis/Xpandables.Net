@@ -28,12 +28,16 @@ internal static class RequestPipelineCacheAdapter
 	/// </summary>
 	/// <typeparam name="TRequest">The concrete request type implementing IRequest{TResponse}.</typeparam>
 	/// <typeparam name="TResponse">The response type.</typeparam>
-	/// <returns>A delegate that invokes RequestPipelineCache{TRequest, TResponse}.HandlerAsync.</returns>
-	public static Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>> CreateRequestHandler<TRequest, TResponse>()
+	/// <param name="shapes">The container's pipeline shapes, held by the delegate; <see langword="null"/> to look them up at
+	/// each call.</param>
+	/// <returns>A delegate that runs the pipeline of <typeparamref name="TRequest"/>.</returns>
+	public static Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>> CreateRequestHandler<TRequest, TResponse>(
+		PipelineShapes? shapes = null)
 		where TRequest : class, IRequest<TResponse>
 	{
-		return static (provider, request, ct) =>
-			RequestPipelineCache<TRequest, TResponse>.HandlerAsync(provider, (TRequest)request, ct);
+		return shapes is null
+			? static (provider, request, ct) => RequestPipelineCache<TRequest, TResponse>.HandlerAsync(provider, (TRequest)request, ct)
+			: (provider, request, ct) => RequestPipelineCache<TRequest, TResponse>.SendAsync(provider, shapes, (TRequest)request, ct);
 	}
 
 	/// <summary>
@@ -41,12 +45,16 @@ internal static class RequestPipelineCacheAdapter
 	/// </summary>
 	/// <typeparam name="TRequest">The concrete stream request type implementing IStreamRequest{TResponse}.</typeparam>
 	/// <typeparam name="TResponse">The response item type.</typeparam>
-	/// <returns>A delegate that invokes StreamPipelineCache{TRequest, TResponse}.HandlerAsync.</returns>
-	public static Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>> CreateStreamHandler<TRequest, TResponse>()
+	/// <param name="shapes">The container's pipeline shapes, held by the delegate; <see langword="null"/> to look them up at
+	/// each call.</param>
+	/// <returns>A delegate that composes the pipeline of <typeparamref name="TRequest"/>.</returns>
+	public static Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>> CreateStreamHandler<TRequest, TResponse>(
+		PipelineShapes? shapes = null)
 		where TRequest : class, IStreamRequest<TResponse>
 	{
-		return static (provider, request, ct) =>
-			StreamPipelineCache<TRequest, TResponse>.HandlerAsync(provider, (TRequest)request, ct);
+		return shapes is null
+			? static (provider, request, ct) => StreamPipelineCache<TRequest, TResponse>.HandlerAsync(provider, (TRequest)request, ct)
+			: (provider, request, ct) => StreamPipelineCache<TRequest, TResponse>.Create(provider, shapes, (TRequest)request, ct);
 	}
 
 	/// <summary>
@@ -54,11 +62,15 @@ internal static class RequestPipelineCacheAdapter
 	/// </summary>
 	/// <typeparam name="TRequest">The concrete paged stream request type implementing IStreamPagedRequest{TResponse}.</typeparam>
 	/// <typeparam name="TResponse">The response item type.</typeparam>
-	/// <returns>A delegate that invokes StreamPagedPipelineCache{TRequest, TResponse}.HandlerAsync.</returns>
-	public static Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>> CreateStreamPagedHandler<TRequest, TResponse>()
+	/// <param name="shapes">The container's pipeline shapes, held by the delegate; <see langword="null"/> to look them up at
+	/// each call.</param>
+	/// <returns>A delegate that composes the pipeline of <typeparamref name="TRequest"/>.</returns>
+	public static Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>> CreateStreamPagedHandler<TRequest, TResponse>(
+		PipelineShapes? shapes = null)
 		where TRequest : class, IStreamPagedRequest<TResponse>
 	{
-		return static (provider, request, ct) =>
-			StreamPagedPipelineCache<TRequest, TResponse>.HandlerAsync(provider, (TRequest)request, ct);
+		return shapes is null
+			? static (provider, request, ct) => StreamPagedPipelineCache<TRequest, TResponse>.HandlerAsync(provider, (TRequest)request, ct)
+			: (provider, request, ct) => StreamPagedPipelineCache<TRequest, TResponse>.Create(provider, shapes, (TRequest)request, ct);
 	}
 }

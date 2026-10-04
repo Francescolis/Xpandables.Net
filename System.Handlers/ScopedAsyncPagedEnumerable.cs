@@ -15,111 +15,44 @@
  *
  ********************************************************************************/
 
-using System.Runtime.CompilerServices;
-
 namespace System.Handlers;
 
 /// <summary>
-/// Wraps an <see cref="IAsyncEnumerable{T}"/> produced by a request pipeline so that the ambient request
-/// scope established by <see cref="RequestScopeAccessor"/> is active for every step of the enumeration.
-/// </summary>
-internal static class ScopedAsyncEnumerable
-{
-	/// <summary>
-	/// Enumerates <paramref name="source"/> with <paramref name="provider"/> ambient.
-	/// </summary>
-	/// <remarks>
-	/// The scope is re-established around each individual call rather than once around the whole loop.
-	/// <see cref="AsyncLocal{T}"/> mutations made inside an async iterator do not survive a
-	/// <see langword="yield" /> <see langword="return"/>: control returns to the consumer, whose execution
-	/// context is restored, and the body resumes on that context. Setting the scope once at the top would
-	/// therefore only cover the first element.
-	/// </remarks>
-	public static async IAsyncEnumerable<T> Create<T>(
-		IServiceProvider provider,
-		IAsyncEnumerable<T> source,
-		[EnumeratorCancellation] CancellationToken cancellationToken)
-	{
-		IAsyncEnumerator<T> enumerator;
-
-		using (PipelineServices.EnterScope(provider))
-		{
-			enumerator = source.GetAsyncEnumerator(cancellationToken);
-		}
-
-		try
-		{
-			while (true)
-			{
-				bool moved;
-
-				using (PipelineServices.EnterScope(provider))
-				{
-					moved = await enumerator.MoveNextAsync().ConfigureAwait(false);
-				}
-
-				if (!moved)
-				{
-					yield break;
-				}
-
-				yield return enumerator.Current;
-			}
-		}
-		finally
-		{
-			using (PipelineServices.EnterScope(provider))
-			{
-				await enumerator.DisposeAsync().ConfigureAwait(false);
-			}
-		}
-	}
-}
-
-/// <summary>
-/// Wraps an <see cref="IAsyncPagedEnumerable{T}"/> produced by a request pipeline so that the ambient
-/// request scope established by <see cref="RequestScopeAccessor"/> is active for every deferred operation.
+/// Wraps an <see cref="IAsyncPagedEnumerable{T}"/> produced by a request pipeline so that the ambient request
+/// scope established by <see cref="RequestScopeAccessor"/> is active for the deferred enumeration, the pagination
+/// request and the disposal.
 /// </summary>
 /// <remarks>
-/// <para>A paged enumerable returned from the mediator is consumed <em>after</em> the dispatching method has
-/// returned. Establishing the ambient scope around the dispatch call alone would therefore leave
-/// <see cref="RequestScopeAccessor.Current"/> null for the whole enumeration, forcing singleton consumers to
-/// fall back to the root provider.</para>
-/// <para>The scope is re-established inside each awaited member rather than once in
-/// <see cref="GetAsyncEnumerator"/>, so it remains correct even when the enumerator is handed to a different
-/// asynchronous flow than the one that created it.</para>
+/// Without it, the singleton consumers of the paged pipeline would find <see cref="RequestScopeAccessor.Current"/>
+/// null for the whole enumeration. A call whose caller already has the provider ambient is the inner sequence's own;
+/// any other enters the scope with one <see cref="AsyncLocal{T}"/> write inside an async method.
 /// </remarks>
-/// <typeparam name="T">The element type of the sequence.</typeparam>
-/// <param name="provider">The request-scoped service provider to make ambient during enumeration.</param>
-/// <param name="inner">The underlying paged sequence produced by the pipeline.</param>
+/// <typeparam name="T">The item type.</typeparam>
+/// <param name="provider">The request-scoped provider.</param>
+/// <param name="inner">The pipeline's paged sequence.</param>
 internal sealed class ScopedAsyncPagedEnumerable<T>(
 	IServiceProvider provider,
 	IAsyncPagedEnumerable<T> inner) : IAsyncPagedEnumerable<T>
 {
-	/// <inheritdoc />
 	public IAsyncPagedEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
 	{
 		using IDisposable? scope = PipelineServices.EnterScope(provider);
 		return new ScopedEnumerator(provider, inner.GetAsyncEnumerator(cancellationToken));
 	}
 
-	/// <inheritdoc />
-	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
-	{
-		using IDisposable? scope = PipelineServices.EnterScope(provider);
-		return await inner.GetPaginationAsync(cancellationToken).ConfigureAwait(false);
-	}
+	public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default) =>
+		ReferenceEquals(RequestScopeAccessor.Current, provider)
+			? inner.GetPaginationAsync(cancellationToken)
+			: ScopedAsyncEnumerable<T>.InScopeAsync(
+				provider, (inner, cancellationToken), static state => new ValueTask<Pagination>(state.inner.GetPaginationAsync(state.cancellationToken))).AsTask();
 
-	/// <inheritdoc />
 	public IAsyncPagedEnumerable<T> WithStrategy(PaginationStrategy strategy) =>
 		new ScopedAsyncPagedEnumerable<T>(provider, inner.WithStrategy(strategy));
 
-	/// <inheritdoc />
-	public async ValueTask DisposeAsync()
-	{
-		using IDisposable? scope = PipelineServices.EnterScope(provider);
-		await inner.DisposeAsync().ConfigureAwait(false);
-	}
+	public ValueTask DisposeAsync() =>
+		ReferenceEquals(RequestScopeAccessor.Current, provider)
+			? inner.DisposeAsync()
+			: ScopedAsyncEnumerable<T>.InScopeAsync(provider, inner, static source => source.DisposeAsync());
 
 	private sealed class ScopedEnumerator(
 		IServiceProvider provider,
@@ -131,16 +64,14 @@ internal sealed class ScopedAsyncPagedEnumerable<T>(
 
 		public PaginationStrategy Strategy => inner.Strategy;
 
-		public async ValueTask<bool> MoveNextAsync()
-		{
-			using IDisposable? scope = PipelineServices.EnterScope(provider);
-			return await inner.MoveNextAsync().ConfigureAwait(false);
-		}
+		public ValueTask<bool> MoveNextAsync() =>
+			ReferenceEquals(RequestScopeAccessor.Current, provider)
+				? inner.MoveNextAsync()
+				: ScopedAsyncEnumerable<T>.InScopeAsync(provider, inner, static source => source.MoveNextAsync());
 
-		public async ValueTask DisposeAsync()
-		{
-			using IDisposable? scope = PipelineServices.EnterScope(provider);
-			await inner.DisposeAsync().ConfigureAwait(false);
-		}
+		public ValueTask DisposeAsync() =>
+			ReferenceEquals(RequestScopeAccessor.Current, provider)
+				? inner.DisposeAsync()
+				: ScopedAsyncEnumerable<T>.InScopeAsync(provider, inner, static source => source.DisposeAsync());
 	}
 }

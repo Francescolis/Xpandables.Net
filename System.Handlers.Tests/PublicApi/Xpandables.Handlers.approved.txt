@@ -138,6 +138,7 @@ namespace System.Handlers
     {
         public HandlerOptions() { }
         public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> BehaviorOrders { get; init; }
+        public bool FlowRequestScope { get; init; }
         public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PostBehaviorOrders { get; init; }
         public System.Collections.Generic.IReadOnlyCollection<System.Handlers.HandlerOptions.PipelineOrder> PreBehaviorOrders { get; init; }
         public static System.Handlers.HandlerOptions Default { get; }

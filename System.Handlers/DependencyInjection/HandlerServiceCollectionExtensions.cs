@@ -45,9 +45,13 @@ public static class HandlerServiceCollectionExtensions
 		// The default pipeline order; AddXHandlerOptions replaces this registration to change it.
 		services.TryAddSingleton(HandlerOptions.Default);
 
-		// Singleton: the resolvers are stateless (Resolve ignores the provider it is handed and
-		// returns a delegate built once), so the type map is built once for the container rather
-		// than once per scope.
+		// The pipeline of each request type, computed at its first request: registrations are fixed once the container
+		// is built, so one per container.
+		services.TryAddSingleton<PipelineShapes>();
+
+		// Singleton: the resolvers hold only container-wide state (Resolve ignores the provider it is
+		// handed and returns a delegate built once), so the type map is built once for the container
+		// rather than once per scope.
 		services.TryAddSingleton<IRequestProvider>(static sp =>
 		{
 			IEnumerable<IRequestResolver> resolvers = sp.GetServices<IRequestResolver>();
