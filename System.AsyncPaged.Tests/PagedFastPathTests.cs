@@ -127,14 +127,13 @@ public sealed class PagedFastPathTests
 		}
 	}
 
-	[Fact]
-	public async Task MoveNext_OverASourceThatThrowsSynchronously_ReturnsAFaultedTask()
+	[Fact] // the source's call is not wrapped: a try block on the path of every item costs as much as the enumeration
+	public async Task MoveNext_OverASourceThatThrowsSynchronously_LetsTheExceptionThrough()
 	{
 		await using IAsyncPagedEnumerator<int> enumerator = new ThrowingSource().ToAsyncPagedEnumerable(1).GetAsyncEnumerator();
 
-		ValueTask<bool> moving = default;
-		Assert.Null(Record.Exception(() => moving = enumerator.MoveNextAsync()));
-		_ = await Assert.ThrowsAsync<InvalidOperationException>(async () => await moving);
+		InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => _ = enumerator.MoveNextAsync());
+		Assert.Equal("synchronous", exception.Message);
 	}
 
 	private sealed class ThrowingSource : IAsyncEnumerable<int>, IAsyncEnumerator<int>
