@@ -86,9 +86,7 @@ public static class MaterializationExtensions
 		List<TSource> items = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
 		Pagination pagination = Pagination.FromTotalCount(items.Count);
 
-		return AsyncPagedEnumerable.Create(
-			items.ToAsyncEnumerable(),
-			_ => ValueTask.FromResult(pagination));
+		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
 	}
 
 	/// <summary>
@@ -127,9 +125,7 @@ public static class MaterializationExtensions
 			totalCount: items.Count);
 
 		// Return new paged enumerable with materialized items
-		return AsyncPagedEnumerable.Create(
-			items.ToAsyncEnumerable(),
-			_ => ValueTask.FromResult(pagination));
+		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
 	}
 
 	/// <summary>
@@ -158,9 +154,7 @@ public static class MaterializationExtensions
 		var pagination = Pagination.FromTotalCount(items.Count);
 
 		// Return paged enumerable with pre-materialized items
-		return AsyncPagedEnumerable.Create(
-			items.ToAsyncEnumerable(),
-			_ => ValueTask.FromResult(pagination));
+		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
 	}
 
 	/// <summary>
@@ -193,8 +187,6 @@ public static class MaterializationExtensions
 			currentPage: currentPage,
 			totalCount: items.Count);
 
-		return AsyncPagedEnumerable.Create(
-			items.ToAsyncEnumerable(),
-			_ => ValueTask.FromResult(pagination));
+		return new AsyncPagedEnumerable<TSource>(items.ToAsyncEnumerable(), pagination, PaginationStrategy.Manual);
 	}
 }

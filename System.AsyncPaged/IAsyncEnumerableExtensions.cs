@@ -73,7 +73,7 @@ public static class IAsyncEnumerableExtensions
 	{
 		ArgumentNullException.ThrowIfNull(source);
 
-		return AsyncPagedEnumerable.Create(source, _ => ValueTask.FromResult(pagination));
+		return new AsyncPagedEnumerable<TSource>(source, pagination, PaginationStrategy.Manual);
 	}
 
 	/// <summary>
@@ -90,9 +90,7 @@ public static class IAsyncEnumerableExtensions
 		ArgumentNullException.ThrowIfNull(source);
 		ArgumentOutOfRangeException.ThrowIfNegative(totalCount);
 
-		return AsyncPagedEnumerable.Create(
-			source,
-			_ => ValueTask.FromResult(Pagination.FromTotalCount(totalCount)));
+		return new AsyncPagedEnumerable<TSource>(source, Pagination.FromTotalCount(totalCount), PaginationStrategy.Manual);
 	}
 
 	/// <summary>

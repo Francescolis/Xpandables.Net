@@ -61,8 +61,20 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		ArgumentNullException.ThrowIfNull(source);
 
 		_core = paginationFactory is null
-			? new Core(source, null, async token => Materialized(await source.ToListAsync(token).ConfigureAwait(false)), true, owner)
-			: new Core(source, null, async token => new State(await paginationFactory(token).ConfigureAwait(false), null), false, owner);
+			? new Core(source, null, null, null, true, owner)
+			: new Core(source, null, paginationFactory, null, false, owner);
+		_strategy = strategy;
+	}
+
+	/// <summary>
+	/// Initializes a new instance over a source whose pagination is known: no factory runs, and the pagination is
+	/// published, like a computed one, by the first <see cref="GetPaginationAsync"/>.
+	/// </summary>
+	internal AsyncPagedEnumerable(IAsyncEnumerable<T> source, Pagination pagination, PaginationStrategy strategy)
+	{
+		ArgumentNullException.ThrowIfNull(source);
+
+		_core = new Core(source, null, null, pagination, false, null);
 		_strategy = strategy;
 	}
 
@@ -92,7 +104,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		Func<CancellationToken, ValueTask<Pagination>> factory =
 			paginationFactory ?? QueryablePaginationFactory(query, cursorOptions, totalCountAsync);
-		_core = new Core(null, query, async token => new State(await factory(token).ConfigureAwait(false), null), false, null);
+		_core = new Core(null, query, factory, null, false, null);
 		_strategy = strategy;
 	}
 
@@ -134,26 +146,37 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 	/// <inheritdoc/>
 	/// <exception cref="ObjectDisposedException">This sequence or one of its views has been disposed.</exception>
-	public async Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
+	public Task<Pagination> GetPaginationAsync(CancellationToken cancellationToken = default)
 	{
-		ObjectDisposedException.ThrowIf(_core.IsDisposed, this);
+		if (_core.IsDisposed)
+		{
+			return Task.FromException<Pagination>(new ObjectDisposedException(GetType().FullName));
+		}
 
 		// A cached pagination is returned regardless of the token: a caller that only wants an
 		// already-computed value should not be denied it by an incidentally
 		// cancelled token. Only a caller that would actually start or wait for the computation observes a
-		// pre-cancelled token.
-		Task<State>? published = _core.PublishedState;
-		if (published is { IsCompletedSuccessfully: true })
+		// pre-cancelled token. The computed value is handed out as one task, shared by every later call.
+		if (_core.ComputedPagination is { } computed)
 		{
-			return (await published.ConfigureAwait(false)).Pagination;
+			return computed;
 		}
 
-		cancellationToken.ThrowIfCancellationRequested();
+		if (cancellationToken.IsCancellationRequested)
+		{
+			return Task.FromException<Pagination>(new OperationCanceledException(cancellationToken));
+		}
 
-		// The shared computation runs under the instance lifetime; each caller observes only its own token.
-		State state = await _core.GetStateAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-		return state.Pagination;
+		// The shared computation runs under the instance lifetime; each caller observes only its own token. One that
+		// completes synchronously (a known pagination) is handed out as the shared task.
+		Task<State> state = _core.GetStateAsync();
+		return state.IsCompletedSuccessfully && _core.ComputedPagination is { } completed
+			? completed
+			: WaitForPaginationAsync(state, cancellationToken);
 	}
+
+	private static async Task<Pagination> WaitForPaginationAsync(Task<State> state, CancellationToken cancellationToken) =>
+		(await state.WaitAsync(cancellationToken).ConfigureAwait(false)).Pagination;
 
 	/// <inheritdoc/>
 	/// <remarks>Cancels the in-flight pagination computation and releases the source once that computation has
@@ -242,12 +265,15 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 	private sealed class Core(
 		IAsyncEnumerable<T>? source,
 		IQueryable<T>? queryable,
-		Func<CancellationToken, ValueTask<State>> compute,
+		Func<CancellationToken, ValueTask<Pagination>>? paginationFactory,
+		Pagination? knownPagination,
 		bool materializes,
 		IAsyncDisposable? owner) : IAsyncDisposable, IDisposable
 	{
-		private readonly CancellationTokenSource _lifetime = new();
+		// Created by the first computation: a sequence whose pagination is never computed needs no lifetime.
+		private CancellationTokenSource? _lifetime;
 		private Task<State>? _state;
+		private Task<Pagination>? _computedPagination;
 		private TaskCompletionSource? _disposal;
 
 		public IAsyncEnumerable<T>? Source => source;
@@ -259,6 +285,26 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		public bool IsDisposed => Volatile.Read(ref _disposal) is not null;
 
 		public Task<State>? PublishedState => Volatile.Read(ref _state);
+
+		/// <summary>The pagination once computed, as one task shared by every caller; null before.</summary>
+		public Task<Pagination>? ComputedPagination
+		{
+			get
+			{
+				if (Volatile.Read(ref _computedPagination) is { } cached)
+				{
+					return cached;
+				}
+
+				if (Volatile.Read(ref _state) is not { IsCompletedSuccessfully: true } state)
+				{
+					return null;
+				}
+
+				Task<Pagination> created = Task.FromResult(state.GetAwaiter().GetResult().Pagination); // completed
+				return Interlocked.CompareExchange(ref _computedPagination, created, null) ?? created;
+			}
+		}
 
 		public Task<State> GetStateAsync()
 		{
@@ -284,13 +330,30 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			// exchange happened first, it is visible here — bail out without ever calling compute over a
 			// possibly-released source. Otherwise Dispose observes the task just published above and waits for
 			// it.
+			// The lifetime is published before the check below, by a full fence: a Dispose whose exchange lands
+			// after that check sees it and cancels it. A known pagination is not computed: it needs none.
+			CancellationTokenSource? lifetime = knownPagination is not null
+				? null
+				: Volatile.Read(ref _lifetime)
+					?? Interlocked.CompareExchange(ref _lifetime, new CancellationTokenSource(), null)
+					?? _lifetime!;
+
 			if (IsDisposed)
 			{
 				_ = published.TrySetException(new ObjectDisposedException(nameof(Core)));
 				return published.Task;
 			}
 
-			_ = ComputeAsync().ContinueWith(
+			// A computation that completes synchronously (a known pagination) is published as is; only one that
+			// waits gets a continuation.
+			ValueTask<State> computation = ComputeAsync(lifetime?.Token ?? default);
+			if (computation.IsCompleted)
+			{
+				CompleteFrom(published, computation);
+				return published.Task;
+			}
+
+			_ = computation.AsTask().ContinueWith(
 				static (computed, target) => ((TaskCompletionSource<State>)target!).TrySetFromTask(computed),
 				published,
 				CancellationToken.None,
@@ -375,7 +438,10 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			Exception? pending = null;
 			try
 			{
-				await _lifetime.CancelAsync().ConfigureAwait(false);
+				if (Volatile.Read(ref _lifetime) is { } lifetime)
+				{
+					await lifetime.CancelAsync().ConfigureAwait(false);
+				}
 			}
 			catch (Exception exception)
 			{
@@ -405,7 +471,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			}
 			finally
 			{
-				_lifetime.Dispose();
+				Volatile.Read(ref _lifetime)?.Dispose();
 			}
 
 			if (pending is not null)
@@ -434,7 +500,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			ExceptionDispatchInfo? cancelFailure = null;
 			try
 			{
-				_lifetime.Cancel();
+				Volatile.Read(ref _lifetime)?.Cancel();
 			}
 			catch (Exception exception)
 			{
@@ -490,7 +556,26 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		}
 
 		// Runs synchronously until the first incomplete await, and turns a synchronous throw into a faulted task.
-		private async Task<State> ComputeAsync() => await compute(_lifetime.Token).ConfigureAwait(false);
+		private async ValueTask<State> ComputeAsync(CancellationToken lifetime) => knownPagination is { } known
+			? new State(known, null)
+			: materializes
+				? Materialized(await source!.ToListAsync(lifetime).ConfigureAwait(false))
+				: new State(await paginationFactory!(lifetime).ConfigureAwait(false), null);
+
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Reliability",
+			"CA2012:Use ValueTasks correctly",
+			Justification = "Consumed once, after it completed.")]
+		private static void CompleteFrom(TaskCompletionSource<State> published, ValueTask<State> computation)
+		{
+			if (computation.IsCompletedSuccessfully)
+			{
+				_ = published.TrySetResult(computation.Result);
+				return;
+			}
+
+			_ = published.TrySetFromTask(computation.AsTask());
+		}
 
 		// The synchronous release: the source (or the owner standing for it), then the lifetime, once the source
 		// has ended. Its DisposeAsync is started, never blocked on, so an owning AsyncPagedEnumerable hands back its own
@@ -515,7 +600,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 				failure = exception;
 			}
 
-			_lifetime.Dispose();
+			Volatile.Read(ref _lifetime)?.Dispose();
 			return failure;
 		}
 
@@ -753,16 +838,18 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public PaginationStrategy Strategy => _inner?.Strategy ?? _parent._override ?? PaginationStrategy.Manual;
 
-		public async ValueTask<bool> MoveNextAsync()
+		public ValueTask<bool> MoveNextAsync()
 		{
 			_token.ThrowIfCancellationRequested();
 
-			if (_inner is null)
-			{
-				IAsyncPagedEnumerable<T> inner = await _parent._source.GetInnerAsync(_token).ConfigureAwait(false);
-				_inner = _parent.ViewOf(inner).GetAsyncEnumerator(_token);
-			}
+			// Once the inner sequence is created, each item is the inner enumerator's call, without a state machine.
+			return _inner is not null ? _inner.MoveNextAsync() : CreateInnerAndMoveNextAsync();
+		}
 
+		private async ValueTask<bool> CreateInnerAndMoveNextAsync()
+		{
+			IAsyncPagedEnumerable<T> inner = await _parent._source.GetInnerAsync(_token).ConfigureAwait(false);
+			_inner = _parent.ViewOf(inner).GetAsyncEnumerator(_token);
 			return await _inner.MoveNextAsync().ConfigureAwait(false);
 		}
 
