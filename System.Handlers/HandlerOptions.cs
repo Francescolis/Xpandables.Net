@@ -87,7 +87,8 @@ public sealed record HandlerOptions
 	/// resolving the request's scoped services. Entering it costs an <see cref="AsyncLocal{T}"/> write per request
 	/// (and per stream step) unless the caller already has the mediator's provider as the ambient scope. An application
 	/// whose pipeline never reads <see cref="RequestScopeAccessor.Current"/> sets it to <see langword="false"/>: a request
-	/// then writes nothing, and a stream is the handler's sequence itself.
+	/// then writes nothing, and a stream is the pipeline's sequence itself. The pipeline then sees whatever provider the
+	/// caller has ambient, possibly another scope's or none.
 	/// </remarks>
 	public bool FlowRequestScope { get; init; } = true;
 

@@ -62,14 +62,29 @@ internal static class PipelineServices
 		TPre[] pre = shape is { Pre.IsEmpty: true } ? [] : Resolve<TPre>(provider);
 		TPost[] post = shape is { Post.IsEmpty: true } ? [] : Resolve<TPost>(provider);
 
+		if (shape is null && shapes is null)
+		{
+			// Nothing is kept without the container's shapes: only a kind with two behaviors or more is ordered.
+			if (behaviors.Length < 2 && pre.Length < 2 && post.Length < 2)
+			{
+				return new PipelineStages<TBehavior, TPre, TPost>(behaviors, null, pre, null, post, null);
+			}
+
+			HandlerOptions current = Options(provider);
+			return new PipelineStages<TBehavior, TPre, TPost>(
+				behaviors, PipelineStage.For(behaviors, current.BehaviorOrders, HandlerOptions.Default.BehaviorOrders).OrderOf(behaviors),
+				pre, PipelineStage.For(pre, current.PreBehaviorOrders).OrderOf(pre),
+				post, PipelineStage.For(post, current.PostBehaviorOrders).OrderOf(post));
+		}
+
 		if (shape is null)
 		{
-			HandlerOptions options = shapes?.Options ?? Options(provider);
+			HandlerOptions options = shapes!.Options;
 			shape = new PipelineShape(
 				PipelineStage.For(behaviors, options.BehaviorOrders, HandlerOptions.Default.BehaviorOrders),
 				PipelineStage.For(pre, options.PreBehaviorOrders),
 				PipelineStage.For(post, options.PostBehaviorOrders));
-			shapes?.Keep(kind, shape);
+			shapes.Keep(kind, shape);
 		}
 
 		return new PipelineStages<TBehavior, TPre, TPost>(

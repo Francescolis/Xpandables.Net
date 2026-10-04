@@ -55,4 +55,21 @@ public static class RequestScopeAccessor
 
 		return AsyncLocalScope<IServiceProvider?>.Begin(s_provider, provider);
 	}
+
+	/// <summary>
+	/// Sets the ambient service provider and returns the previous one, without a scope object.
+	/// </summary>
+	/// <remarks>
+	/// The caller restores the previous value itself, or calls it inside an async method, whose return restores the
+	/// caller's execution context when it completes synchronously. A call from synchronous code that does not restore
+	/// the value leaves it set for the rest of the caller's flow.
+	/// </remarks>
+	/// <param name="provider">The provider to make ambient, or <see langword="null"/> to clear it.</param>
+	/// <returns>The provider that was ambient.</returns>
+	internal static IServiceProvider? Exchange(IServiceProvider? provider)
+	{
+		IServiceProvider? previous = s_provider.Value;
+		s_provider.Value = provider;
+		return previous;
+	}
 }

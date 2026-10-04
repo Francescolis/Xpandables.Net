@@ -49,9 +49,9 @@ public static class HandlerServiceCollectionExtensions
 		// is built, so one per container.
 		services.TryAddSingleton<PipelineShapes>();
 
-		// Singleton: the resolvers are stateless (Resolve ignores the provider it is handed and
-		// returns a delegate built once), so the type map is built once for the container rather
-		// than once per scope.
+		// Singleton: the resolvers hold only container-wide state (Resolve ignores the provider it is
+		// handed and returns a delegate built once), so the type map is built once for the container
+		// rather than once per scope.
 		services.TryAddSingleton<IRequestProvider>(static sp =>
 		{
 			IEnumerable<IRequestResolver> resolvers = sp.GetServices<IRequestResolver>();

@@ -112,8 +112,9 @@ behavior and post-behavior of the request, and then:
    receiving (and able to replace) the response; for streams each wraps the sequence, the first one outermost.
 
 The pipeline of a request type is known after its first dispatch in a container: the kinds of behaviors it has and
-their order (registrations are fixed once the container is built). Later dispatches do not resolve a kind that has no
-behavior and do not compute the order again; a request type with no behavior of any kind is the handler's own call.
+their order (registrations are fixed once the container is built; a container that adds registrations per scope is
+not supported). Later dispatches do not resolve a kind that has no behavior and do not compute the order again; a
+request type with no behavior of any kind goes straight to its handler.
 A behavior may call `nextHandler` more than once (a retry): each call runs the rest of the chain again.
 
 Pre- and post-behaviors run outside the behavior chain: a failure there is not handed to the exception behavior, and a
@@ -297,8 +298,7 @@ public sealed class OrderEndpoints(IMediator mediator)
 
 - `IMediator` is scoped and dispatches with the provider of its scope. Every method reports `ArgumentNullException`
   for a `null` request (through the returned task for `SendAsync`).
-- An exception the container or a handler throws synchronously leaves `SendAsync` synchronously when the request goes
-  straight to its handler; awaiting the call observes it the same way.
+- Every failure of `SendAsync`, the container's included, is reported through the returned task.
 - **Typed dispatch** (`SendAsync<TRequest>`, `SendAsync<TRequest, TResponse>`, `CreateStreamAsync<TRequest, TResponse>`,
   `CreateStreamPagedAsync<TRequest, TResponse>`) builds the pipeline of `TRequest`; a missing handler throws
   `InvalidOperationException` from the container.
@@ -321,7 +321,7 @@ public sealed class OrderEndpoints(IMediator mediator)
     provider ambient (a nested dispatch, or a unit of work that opened it once) writes nothing.
   - `HandlerOptions.FlowRequestScope` (`true` by default) turns it off: an application whose pipeline never reads
     `RequestScopeAccessor.Current` sets it to `false`, a dispatch then writes nothing, and a stream is the pipeline's
-    sequence itself.
+    sequence itself. The pipeline then sees whatever provider the caller has ambient, possibly another scope's or none.
 
 ```csharp
 services.AddXHandlerOptions(options => options with { FlowRequestScope = false });

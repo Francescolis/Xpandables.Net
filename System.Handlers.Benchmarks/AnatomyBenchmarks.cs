@@ -52,6 +52,66 @@ public class AnatomyBenchmarks
 		await Task.CompletedTask.ConfigureAwait(false);
 	}
 
+	/// <summary>The scope kept to be disposed if the work completes asynchronously, not when it completes synchronously.</summary>
+	[Benchmark]
+	public ValueTask<int> AmbientScopeKeptForAnAsynchronousCompletion() => KeepAsync(_scope.ServiceProvider);
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "Measured: disposed on the asynchronous path only.")]
+	private static async ValueTask<int> KeepAsync(IServiceProvider provider)
+	{
+		IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+		ValueTask<int> pending = ValueTask.FromResult(1);
+		if (pending.IsCompletedSuccessfully)
+		{
+			return pending.Result;
+		}
+
+		using (scope)
+		{
+			return await pending.ConfigureAwait(false);
+		}
+	}
+
+	[Benchmark]
+	public ValueTask<int> AmbientScopeDiscardedThenChecked() => DiscardThenCheckAsync(_scope.ServiceProvider);
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "Measured: ended by the method builder.")]
+	private static async ValueTask<int> DiscardThenCheckAsync(IServiceProvider provider)
+	{
+		_ = RequestScopeAccessor.BeginScope(provider);
+		ValueTask<int> pending = ValueTask.FromResult(1);
+		if (pending.IsCompletedSuccessfully)
+		{
+			return pending.Result;
+		}
+
+		return await pending.ConfigureAwait(false);
+	}
+
+	[Benchmark]
+	public ValueTask<int> AmbientScopeHandedToTheAsynchronousPath() => HandOverAsync(_scope.ServiceProvider);
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "Measured: ended by the method builder, or disposed by the asynchronous path.")]
+	private static async ValueTask<int> HandOverAsync(IServiceProvider provider)
+	{
+		IDisposable scope = RequestScopeAccessor.BeginScope(provider);
+		ValueTask<int> pending = ValueTask.FromResult(1);
+		return pending.IsCompletedSuccessfully
+			? pending.Result
+			: await CompleteInScopeAsync(pending, scope).ConfigureAwait(false);
+	}
+
+	private static async ValueTask<int> CompleteInScopeAsync(ValueTask<int> pending, IDisposable scope)
+	{
+		using (scope)
+		{
+			return await pending.ConfigureAwait(false);
+		}
+	}
+
 	[Benchmark]
 	public object Handler() => _scope.ServiceProvider.GetRequiredService<IRequestHandler<GetOrder, Order>>();
 

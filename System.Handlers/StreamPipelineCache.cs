@@ -30,17 +30,17 @@ namespace System.Handlers;
 internal static class StreamPipelineCache<TRequest, TResponse>
 	where TRequest : class, IStreamRequest<TResponse>
 {
+	private static readonly int Kind = PipelineShapes.Kind<IStreamRequestHandler<TRequest, TResponse>>.Index;
+
+	/// <summary>The pipeline for a caller that holds no shapes (a resolver of a container without <c>AddXMediator</c>): the
+	/// container's are looked up.</summary>
+	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> HandlerAsync =
+		static (provider, request, ct) => Create(provider, provider.GetService<PipelineShapes>(), request, ct);
+
 	/// <summary>
 	/// Resolves the handler and behaviors for <typeparamref name="TRequest"/> from the provider
 	/// and composes them into the returned sequence. Nothing is enumerated until the caller does.
 	/// </summary>
-	private static readonly int Kind = PipelineShapes.Kind<IStreamRequestHandler<TRequest, TResponse>>.Index;
-
-	/// <summary>The pipeline for a caller that holds no shapes (the untyped dispatch): the container's are looked up.</summary>
-	public static readonly Func<IServiceProvider, TRequest, CancellationToken, IAsyncEnumerable<TResponse>> HandlerAsync =
-		static (provider, request, ct) => Create(provider, provider.GetService<PipelineShapes>(), request, ct);
-
-	/// <summary>Composes the pipeline of <paramref name="request"/>.</summary>
 	public static IAsyncEnumerable<TResponse> Create(IServiceProvider provider, PipelineShapes? shapes, TRequest request, CancellationToken ct)
 	{
 		IStreamRequestHandler<TRequest, TResponse> handler =

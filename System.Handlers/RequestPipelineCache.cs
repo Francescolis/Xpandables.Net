@@ -24,19 +24,14 @@ namespace System.Handlers;
 /// </summary>
 /// <remarks>
 /// A request whose pipeline has no behavior of any kind is the handler's own call: no state machine and no allocation.
-/// Exceptions thrown synchronously, by the container or by the handler, leave the call synchronously; awaiting the
-/// call observes them the same way.
+/// An exception thrown synchronously, by the container or by the handler, leaves this method synchronously; the
+/// mediator reports it through the task it returns.
 /// </remarks>
 /// <typeparam name="TRequest">The request type.</typeparam>
 internal static class RequestPipelineCache<TRequest>
 	where TRequest : class, IRequest
 {
 	private static readonly int Kind = PipelineShapes.Kind<IRequestHandler<TRequest>>.Index;
-
-	/// <summary>The pipeline for a caller that holds no shapes: the container's are looked up.</summary>
-	public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask> HandlerAsync =
-		static (provider, request, cancellationToken) =>
-			SendAsync(provider, provider.GetService<PipelineShapes>(), request, cancellationToken);
 
 	/// <summary>Runs the pipeline of <paramref name="request"/>.</summary>
 	public static ValueTask SendAsync(
@@ -142,8 +137,8 @@ internal static class RequestPipelineCache<TRequest>
 /// </summary>
 /// <remarks>
 /// A request whose pipeline has no behavior of any kind is the handler's own call: no state machine and no allocation.
-/// Exceptions thrown synchronously, by the container or by the handler, leave the call synchronously; awaiting the
-/// call observes them the same way.
+/// An exception thrown synchronously, by the container or by the handler, leaves this method synchronously; the
+/// mediator reports it through the task it returns.
 /// </remarks>
 /// <typeparam name="TRequest">The request type.</typeparam>
 /// <typeparam name="TResponse">The response type.</typeparam>
@@ -152,7 +147,8 @@ internal static class RequestPipelineCache<TRequest, TResponse>
 {
 	private static readonly int Kind = PipelineShapes.Kind<IRequestHandler<TRequest, TResponse>>.Index;
 
-	/// <summary>The pipeline for a caller that holds no shapes (the untyped dispatch): the container's are looked up.</summary>
+	/// <summary>The pipeline for a caller that holds no shapes (a resolver of a container without <c>AddXMediator</c>): the
+	/// container's are looked up.</summary>
 	public static readonly Func<IServiceProvider, TRequest, CancellationToken, ValueTask<TResponse>> HandlerAsync =
 		static (provider, request, cancellationToken) =>
 			SendAsync(provider, provider.GetService<PipelineShapes>(), request, cancellationToken);
