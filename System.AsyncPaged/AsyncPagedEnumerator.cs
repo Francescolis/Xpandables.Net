@@ -15,15 +15,13 @@
  *
 ********************************************************************************/
 
-using System.Runtime.CompilerServices;
-
 namespace System.Collections.Generic;
 
 /// <summary>
 /// Provides asynchronous, paged enumeration over a sequence of elements, supporting various pagination strategies.
 /// </summary>
 /// <remarks>Wraps a source enumerator: the items are the source's, and the pagination starts from the value given at
-/// creation and is updated after each item according to the strategy. Create one with
+/// creation and follows the items read according to the strategy (it is brought up to date when it is read). Create one with
 /// <see cref="AsyncPagedEnumerator.Create{T}"/> or <see cref="AsyncPagedEnumerator.Empty{T}"/>. Disposing it disposes the source enumerator; a
 /// <see cref="MoveNextAsync"/> after disposal throws <see cref="ObjectDisposedException"/>.</remarks>
 /// <typeparam name="T">The type of elements to enumerate.</typeparam>
@@ -34,13 +32,28 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
     private readonly PaginationStrategy _strategy;
     private Pagination _pagination;
     private bool _disposed;
+    private bool _ended;
     private long _itemIndex;
+    private long _paginatedIndex;
 
     /// <inheritdoc/>
     public PaginationStrategy Strategy => _strategy;
 
     /// <inheritdoc/>
-    public ref readonly Pagination Pagination => ref _pagination;
+    public ref readonly Pagination Pagination
+    {
+        get
+        {
+            // The items read since the last access are applied here rather than after each item: reading an item
+            // costs an increment, whatever the strategy.
+            if (_strategy != PaginationStrategy.Manual && (_paginatedIndex != _itemIndex || _ended))
+            {
+                UpdatePagination();
+            }
+
+            return ref _pagination;
+        }
+    }
 
     /// <summary>
     /// Gets the current element.
@@ -79,34 +92,50 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
     }
 
     /// <inheritdoc/>
-    public async ValueTask<bool> MoveNextAsync()
+    /// <remarks>Disposal and cancellation are reported through the returned task. The source's
+    /// <see cref="IAsyncEnumerator{T}.MoveNextAsync"/> is called as is: an exception it throws synchronously, rather
+    /// than through its task, leaves this call synchronously too.</remarks>
+    public ValueTask<bool> MoveNextAsync()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _cancellationToken.ThrowIfCancellationRequested();
+        // The enumerator's own exceptions leave through the returned task, as from an async method.
+        if (_disposed)
+        {
+            return AsyncPagedEnumerator.FromExceptionAsync(new ObjectDisposedException(GetType().FullName));
+        }
+
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            return AsyncPagedEnumerator.FromExceptionAsync(new OperationCanceledException(_cancellationToken));
+        }
 
         if (_sourceEnumerator is null)
         {
             Current = default!;
-            return false;
+            return new ValueTask<bool>(false);
         }
 
-        if (!await _sourceEnumerator.MoveNextAsync().ConfigureAwait(false))
-        {
-            if (Strategy == PaginationStrategy.ItemAware && _pagination.TotalCount is null)
-            {
-                // A count past int.MaxValue does not fit TotalCount: it stays unknown.
-                _pagination = _pagination with { TotalCount = _itemIndex <= int.MaxValue ? (int)_itemIndex : null };
-            }
+        // No state machine when the source answers synchronously, which a buffered or in-memory source does for
+        // nearly every item.
+        ValueTask<bool> next = _sourceEnumerator.MoveNextAsync();
+        return next.IsCompletedSuccessfully
+            ? new ValueTask<bool>(OnMoved(next.Result))
+            : AwaitMoveNextAsync(next);
+    }
 
+    private async ValueTask<bool> AwaitMoveNextAsync(ValueTask<bool> next) =>
+        OnMoved(await next.ConfigureAwait(false));
+
+    private bool OnMoved(bool moved)
+    {
+        if (!moved)
+        {
+            _ended = true;
             Current = default!;
             return false;
         }
 
-        Current = _sourceEnumerator.Current;
+        Current = _sourceEnumerator!.Current;
         _itemIndex++;
-
-        UpdatePagination(_itemIndex);
-
         return true;
     }
 
@@ -126,7 +155,22 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
         _disposed = true;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void UpdatePagination()
+    {
+        long index = _itemIndex;
+        if (index != _paginatedIndex)
+        {
+            _paginatedIndex = index;
+            UpdatePagination(index);
+        }
+
+        if (_ended && _strategy == PaginationStrategy.ItemAware && _pagination.TotalCount is null)
+        {
+            // A count past int.MaxValue does not fit TotalCount: it stays unknown.
+            _pagination = _pagination with { TotalCount = index <= int.MaxValue ? (int)index : null };
+        }
+    }
+
     private void UpdatePagination(long index)
     {
         // Pagination holds ints: past int.MaxValue items the page saturates instead of overflowing (checked

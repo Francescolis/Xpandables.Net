@@ -529,8 +529,7 @@ internal static class Program
 
 		Require(count == 2, "rest generated stream request");
 
-		// R2: the pagination is asked for before the items, with "pagination" after "items" in the body: one parser
-		// reads both, so no item is lost.
+		// The pagination is asked for before the items: reading the header does not consume them, so no item is lost.
 		using RestResponse paged = await client.SendAsync(new ProbePagedItemsRequest()).ConfigureAwait(false);
 		var pagedItems = (IAsyncPagedEnumerable<ProbeItem?>)paged.Result.GetObjectValue()!;
 		Pagination pagination = await pagedItems.GetPaginationAsync().ConfigureAwait(false);
@@ -979,7 +978,7 @@ internal sealed class ProbeRestHandler : HttpMessageHandler
 				{
 					var path when path.EndsWith("/items", StringComparison.Ordinal) => """[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]""",
 					var path when path.EndsWith("/paged", StringComparison.Ordinal) =>
-						"""{"items":[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}],"pagination":{"TotalCount":2,"PageSize":2,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":2,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1}}""",
+						"""{"pagination":{"TotalCount":2,"PageSize":2,"CurrentPage":1,"ContinuationToken":null,"IsUnknown":false,"Skip":0,"Take":2,"HasContinuation":false,"IsFirstPage":true,"IsLastPage":true,"HasPreviousPage":false,"HasNextPage":false,"IsPaginated":true,"TotalPages":1},"items":[{"Id":1,"Name":"first"},{"Id":2,"Name":"second"}]}""",
 					_ => """{"Id":1,"Name":"first"}"""
 				},
 				System.Text.Encoding.UTF8,

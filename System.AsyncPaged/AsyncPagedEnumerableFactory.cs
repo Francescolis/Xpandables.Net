@@ -133,9 +133,7 @@ public static class AsyncPagedEnumerable
     /// <returns>An empty <see cref="IAsyncPagedEnumerable{T}"/> instance with the specified pagination settings.</returns>
     public static IAsyncPagedEnumerable<T> Empty<T>(Pagination? pagination = null)
     {
-        Pagination p = pagination ?? Pagination.Empty;
-        return new AsyncPagedEnumerable<T>(
-            AsyncEnumerable.Empty<T>(),
-            _ => ValueTask.FromResult(p));
+        return new AsyncPagedEnumerable<T>(AsyncEnumerable.Empty<T>(), pagination ?? Pagination.Empty,
+            PaginationStrategy.Manual);
     }
 }
