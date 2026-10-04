@@ -41,7 +41,8 @@ That is **112 B and about 58 ns per item**; the handler's own sequence allocates
 
 | Part | Time | Allocated |
 |---|---|---|
-| Entering and leaving the ambient scope (`RequestScopeAccessor.BeginScope(...).Dispose()`) | 37 ns | **112 B** |
+| Entering and leaving the ambient scope (`RequestScopeAccessor.BeginScope(...).Dispose()`) | 37-43 ns | **112 B** |
+| Entering it inside an async method and letting the method restore the caller's context (one write, the scope object kept) | 31 ns | 72 B |
 | Resolving the handler | 26 ns | 0 |
 | Resolving the three empty behavior lists (behaviors, pre, post) | 41 ns | 0 |
 | Resolving a list of three behaviors | 28 ns | 0 |
@@ -56,7 +57,7 @@ With three behaviors, about 250 ns more come from ordering them on every request
 |---|---|---|---|---|
 | H1 | Important | Every streamed item re-enters the ambient scope (two `AsyncLocal` writes) and goes through an extra async iterator | `ScopedAsyncEnumerable.Create`, `ScopedAsyncPagedEnumerable.ScopedEnumerator.MoveNextAsync` | 112 B and ~58 ns per item; 4.4-5.3x the handler's sequence |
 | H2 | Important | The behaviors are ordered on every request: per behavior, the type name, `IsGenericType`, `GetGenericTypeDefinition` and a scan of the configured orders (ten defaults), and the resolved array is copied to be sorted | `RequestPipelineCache`, `StreamPipelineCache`, `StreamPagedPipelineCache`, `PipelineOrdering.Sort`, `PipelineServices.Resolve` | ~250 ns with 3 behaviors (521 ns against ~270 expected) |
-| H3 | Important | Every send enters the ambient scope when no one has: nothing in an ASP.NET Core application sets `RequestScopeAccessor.Current`, so every request pays it | `Mediator`, `PipelineServices.EnterScope` | 37 ns and all of the 112 B of a send |
+| H3 | Important | Every send enters and leaves the ambient scope: two `AsyncLocal` writes and a scope object, although `SendAsync` is an async method, which restores the caller's context by itself; and the pipeline pays it even when nothing in it reads `RequestScopeAccessor.Current` | `Mediator`, `PipelineServices.EnterScope`, `AsyncLocalScope` | 37 ns and all of the 112 B of a send |
 | H4 | Moderate | The three behavior lists are resolved on every request, even when none is registered for the request type (fixed when the container is built) | `RequestPipelineCache` and the stream caches | 41 ns per send |
 | H5 | Moderate | Every send runs two or three async state machines (`Mediator.SendAsync`, the pipeline lambda, `RunPreBehaviorsAsync` called even with no pre-behavior), even when the handler completes synchronously | `Mediator`, `RequestPipelineCache`, `PipelineServices.RunPreBehaviorsAsync` | most of the remaining ~57 ns |
 | H6 | Moderate | `ExceptionBehavior` (void and response) keeps its state machine when no `IRequestHandlerException` is registered; the stream and paged variants already return `nextHandler()` directly in that case | `ExceptionBehavior.cs` | 66 ns and 208 B per send |
@@ -66,21 +67,13 @@ With three behaviors, about 250 ns more come from ordering them on every request
 
 ## Resolution plan
 
-Ordered by gain, then risk. Each step is measured with the same benchmark before and after; none changes the public API
-unless stated.
+Everything is done in System.Handlers: the mediator's performance must not depend on the host (ASP.NET Core, a worker, a
+console or a test). The only change outside it is a small entry point in System.Net, which owns
+`RequestScopeAccessor` and which System.Handlers already references. Steps are ordered by gain, then risk, and each
+is measured with the same benchmark before and after. None changes the public API, except the new option of step 3
+and the optional variant of step 6.
 
-1. **Streams without a scope per item (H1).**
-   - Replace the `ScopedAsyncEnumerable` iterator with a hand-written enumerator.
-   - Fast path: when `RequestScopeAccessor.Current` is already the mediator's provider, `MoveNextAsync` passes the call
-     straight through (no state machine, no write).
-   - Otherwise, capture an `ExecutionContext` carrying the scope once, when the stream is created. Run each inner
-     `MoveNextAsync` under it with `ExecutionContext.Run` and a static callback, which swaps the context without
-     allocating.
-   - Apply the same to `ScopedAsyncPagedEnumerable.ScopedEnumerator`.
-   - Tests: the scope is ambient inside the handler's iterator at every step, also after an asynchronous step; it never
-     leaks to the consumer.
-   - Expected: about the handler's own cost plus a pass-through layer, 0 B per item.
-2. **A pipeline shape computed once per request type (H2, H4).**
+1. **A pipeline shape computed once per request type (H2, H4).**
    - Add a singleton `PipelineShape` cache, registered by `AddXMediator` and injected into the scoped `Mediator`. Per
      request type it holds:
      - the number of behaviors, pre- and post-behaviors;
@@ -90,24 +83,57 @@ unless stated.
      - an empty kind is not resolved;
      - an ordered kind is reordered by the cached permutation, with no reflection and no copy beyond the array the
        chain needs.
-   - Tests: ordering parity with `PipelineOrdering.Sort` for every combination the existing ordering tests cover; a
-     factory registration that returns another type keeps working.
-   - Expected: -41 ns without behaviors, -250 ns with three.
-3. **The ambient scope opened once per HTTP request (H3).**
-   - Add middleware to Xpandables.AspNetCore.Net that opens `RequestScopeAccessor.BeginScope(context.RequestServices)`
-     around the request, and register it with the existing AspNetCore setup.
-   - `Mediator` then finds its provider ambient and skips the write.
-   - Document for hosted services and background work: open the scope once per unit of work.
-   - Expected: -37 ns and -112 B per send inside an HTTP request; together with steps 2 and 5, 0 B for a send without
-     behavior.
-4. **ExceptionBehavior without a handler is a pass-through (H6).**
+   - The same cache serves the stream and paged pipelines.
+   - Tests:
+     - ordering parity with `PipelineOrdering.Sort` for every combination the ordering tests cover;
+     - a factory registration whose instance has another run-time type keeps its order;
+     - one cache serves several containers without mixing them.
+   - Expected: -41 ns without behaviors, about -250 ns with three.
+2. **ExceptionBehavior without a handler is a pass-through (H6).**
    - `if (exceptionHandler is null) return nextHandler();` in both request variants, as the stream variants already do.
    - Expected: -66 ns and -208 B.
+3. **The ambient scope at the cost of one write, or none (H3).**
+   - **One write per send.**
+     - `Mediator.SendAsync` is an async method, and an async method restores the caller's `ExecutionContext` when it
+       returns, synchronously or not. So the scope is entered with a single write inside it, without a disposable
+       object and without the restore write.
+     - System.Net gets a non-disposable entry for that (for example an internal `RequestScopeAccessor.Enter`, visible
+       to Xpandables.Handlers), documented as valid only inside an async method.
+     - Measured: 43 ns / 112 B now; 31 ns / 72 B with one write and the scope object; about 40 B expected without the
+       object.
+     - In an application, other async-locals are set (`Activity`, logging scopes), and there the restore write also
+       allocates, so the gain is larger.
+   - **Already ambient.** As today, nothing is written when `RequestScopeAccessor.Current` is already the mediator's
+     provider: a host or a caller that opens the scope once for a unit of work pays nothing per send. Nothing in
+     System.Handlers relies on it.
+   - **None when the application does not need it.**
+     - New option `HandlerOptions.FlowRequestScope`, default `true`, the current behavior.
+     - It is needed only for code in the pipeline that reads `RequestScopeAccessor.Current`, such as the Events
+       consumers that run in a request scope. An application without such code sets it to `false`, and a send then
+       writes nothing at all.
+     - Owner decision: the default value.
+   - Tests:
+     - inside the handler, a behavior and a stream step, `RequestScopeAccessor.Current` is the mediator's provider;
+     - after the send, synchronous or asynchronous, the caller's value is back;
+     - with `FlowRequestScope = false`, nothing is written.
+4. **Streams without the extra iterator and with at most one write per item (H1).**
+   - Replace the `ScopedAsyncEnumerable` iterator, and `ScopedAsyncPagedEnumerable.ScopedEnumerator`, with a
+     hand-written enumerator.
+   - When the scope is ambient, or `FlowRequestScope` is `false`, `MoveNextAsync` passes the call straight through:
+     no state machine, no write.
+   - Otherwise one write per step, inside an async `MoveNextAsync` that restores the consumer's context (step 3's
+     entry).
+   - Not chosen: running each step under an `ExecutionContext` captured when the stream is created. It would be free
+     per item, but the handler's iterator would then see the context of the creation instead of the consumer's
+     (`Activity`, logging scopes, culture), which changes what the handler observes.
+   - Expected:
+     - 0 B and about 1.1x the handler's sequence when nothing has to be written;
+     - about 40 B and roughly 2.5x per item (against 112 B and 4.6x) when every step enters the scope.
 5. **Synchronous fast path (H5).**
-   - When no scope has to be entered (step 3) and the shape (step 2) has no pre-behavior, behavior or post-behavior,
-     `SendAsync` returns the handler's `ValueTask` directly, with no state machine.
+   - When nothing has to be written (step 3: already ambient, or `FlowRequestScope` is `false`) and the shape
+     (step 1) has no pre-behavior, behavior or post-behavior, `SendAsync` returns the handler's `ValueTask` directly,
+     with no state machine.
    - Otherwise only the needed parts are awaited, and `RunPreBehaviorsAsync` is not called for an empty list.
-   - Expected: a send without behavior close to the 26 ns of resolving the handler.
 6. **One invoker per chain (H7).**
    - Replace the per-link closures with one invoker object per request that holds the handler, the ordered behaviors,
      the request and the token, and creates the delegate of each link once: N + 1 allocations instead of 2N.
@@ -122,14 +148,14 @@ unless stated.
 
 **Expected outcome** (to confirm by measurement):
 
-| Scenario | Now | Expected |
-|---|---|---|
-| Send without behavior, inside an HTTP request | 161 ns, 112 B | ~30-40 ns, 0 B |
-| Send with three behaviors | 521 ns, 600 B | ~150 ns, the chain's allocations only |
-| Streams | 4.6x, 112 B per item | ~1.1x, 0 B per item |
+| Scenario | Now | Expected, scope flowed (default) | Expected, scope already ambient or `FlowRequestScope = false` |
+|---|---|---|---|
+| Send without behavior | 161 ns, 112 B | ~75-85 ns, ~40 B | ~30-40 ns, 0 B |
+| Send with three behaviors | 521 ns, 600 B | ~200-230 ns | ~170-200 ns, the chain's allocations only |
+| Streams, per item | 4.6x, 112 B | ~2.5x, ~40 B | ~1.1x, 0 B |
 
 Verification for every step:
 - the benchmark, before and after;
-- the System.Handlers, AspNetCore.Net and Events tests (the Events consumers read the ambient scope);
+- the System.Handlers tests and the Events tests (the Events consumers read the ambient scope);
 - the full Docker suite and the AOT probes;
 - a final review of the whole branch.

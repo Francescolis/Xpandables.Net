@@ -37,6 +37,21 @@ public class AnatomyBenchmarks
 	[Benchmark]
 	public void AmbientScope() => RequestScopeAccessor.BeginScope(_scope.ServiceProvider).Dispose();
 
+	/// <summary>
+	/// The scope entered inside an async method and left to the method's own context restoration: one write, no
+	/// restore write.
+	/// </summary>
+	[Benchmark]
+	public Task AmbientScopeRestoredByTheAsyncMethod() => EnterAsync(_scope.ServiceProvider);
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope",
+		Justification = "Measured: the async method restores the caller's context, which ends the scope.")]
+	private static async Task EnterAsync(IServiceProvider provider)
+	{
+		_ = RequestScopeAccessor.BeginScope(provider);
+		await Task.CompletedTask.ConfigureAwait(false);
+	}
+
 	[Benchmark]
 	public object Handler() => _scope.ServiceProvider.GetRequiredService<IRequestHandler<GetOrder, Order>>();
 
