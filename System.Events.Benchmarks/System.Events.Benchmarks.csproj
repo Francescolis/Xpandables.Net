@@ -17,6 +17,7 @@
          dependency that flows the generators to Xpandables.Data's consumers); align Roslyn with the version it builds
          against so reference resolution does not report a conflict (MSB3277) with BenchmarkDotNet's older one. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
   </ItemGroup>
 
   <ItemGroup>
