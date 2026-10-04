@@ -159,3 +159,36 @@ Verification for every step:
 - the System.Handlers tests and the Events tests (the Events consumers read the ambient scope);
 - the full Docker suite and the AOT probes;
 - a final review of the whole branch.
+
+## Results (2026-10-04, final code, three launches per benchmark)
+
+Reports: `.superpowers/sdd/handlers-benchmarks/final-*.md`.
+
+| Scenario | Before | After |
+|---|---|---|
+| Send without behavior (typed / untyped / void) | 161 / 175 / 138 ns, 112 B | **76 / 99 / 67 ns, 72 B** |
+| Send with one behavior | 213 ns, 320 B | **179 ns, 224 B** |
+| Send with three behaviors | 521 ns, 600 B | **207 ns, 416 B** |
+| A request in its own scope (as an HTTP request) | 282 ns (2.8x the handler), 552 B | **212 ns (1.9x), 520 B** |
+| `ExceptionBehavior` without an exception handler | 223 ns, 320 B | **165 ns, 224 B** |
+| One pre-behavior and one post-behavior | 244 ns | **159 ns** |
+| Stream of 10,000 items (normal / paged) | 4.6x / 4.4x, 112 B per item | **3.0x / 2.8x, 72 B per item** |
+
+The 72 B that remain on a send and on a stream step are the `AsyncLocal` write itself (the new execution context).
+With `FlowRequestScope = false`, or when the caller already has the mediator's provider ambient, a send without
+behavior allocates nothing, and a stream is the pipeline's sequence.
+
+Decisions taken during the implementation:
+
+- **Step 3: the entry is `RequestScopeAccessor.Exchange`.** It is internal to System.Net, visible to
+  Xpandables.Handlers through `InternalsVisibleTo` (as planned). It sets the ambient provider and returns the
+  previous one, without a scope object. On a synchronous completion the method builder ends the scope; on an
+  asynchronous one a second write restores the previous value before the task completes, so a continuation that does
+  not flow the execution context never runs in the scope.
+- **H8 is kept as is.** `IRequestResolver` documents a call to `Resolve` at each untyped dispatch. The resolvers now
+  hold the container's shapes, and the remaining gap with the typed dispatch (about 20 ns) is the type lookup that
+  contract asks for.
+- **H9 is accepted.** The cache key `"{request type full name}:{CacheKey}"` is documented, and applications remove
+  entries by it, so the concatenation stays.
+- **Failures go through the task.** Every failure of `SendAsync`, the container's included, is reported through the
+  returned task, whether the scope is entered or not. A `try` block on the call costs nothing measurable there.
