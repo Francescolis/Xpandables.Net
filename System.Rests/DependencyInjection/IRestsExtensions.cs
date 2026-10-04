@@ -37,6 +37,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// scenarios.</remarks>
 public static class IRestsExtensions
 {
+	private static readonly Lock s_strategyValidation = new();
+
 	/// <summary>
 	/// Configures resilience policies (retry, circuit breaker, timeout) on the given <see cref="IHttpClientBuilder"/>.
 	/// </summary>
@@ -48,75 +50,82 @@ public static class IRestsExtensions
 				.GetService<Options.IOptions<RestClientOptions>>()?.Value
 				?? new RestClientOptions();
 
-			// Add retry policy if configured
-			if (options.Retry is not null)
+			// Polly validates the options of each strategy as it is added, with DataAnnotations. RangeAttribute converts
+			// its TimeSpan bounds on first use, and that conversion is not thread-safe: two pipelines built at once can
+			// fail with an InvalidCastException. The strategies are added one pipeline at a time; a pipeline is built
+			// once per client, so the lock is not contended afterwards.
+			lock (s_strategyValidation)
 			{
-				RestRetryOptions retry = options.Retry;
-
-				resilienceBuilder.AddRetry(new HttpRetryStrategyOptions
+				// Add retry policy if configured
+				if (options.Retry is not null)
 				{
-					MaxRetryAttempts = retry.MaxRetryAttempts,
-					Delay = retry.Delay,
-					MaxDelay = retry.MaxDelay,
+					RestRetryOptions retry = options.Retry;
 
-					// The pipeline's own UseJitter is a flag with a fixed spread, which cannot express
-					// a configured magnitude. Jitter is applied through the delay generator so that
-					// JitterFactor sets its magnitude.
-					UseJitter = false,
-					// Always assigned, because it replaces the generator HttpRetryStrategyOptions installs for
-					// ShouldRetryAfterHeader: it honours the server's Retry-After itself (capped at MaxDelay). Jitter
-					// applies to the computed back-off only, never to a delay the server asked for.
-					DelayGenerator = args => ValueTask.FromResult(
-						RetryAfter(args.Outcome.Result, retry.MaxDelay)
-						?? (retry.JitterFactor > 0
-							? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
-							: (TimeSpan?)null)),
-
-					BackoffType = retry.UseExponentialBackoff
-						? DelayBackoffType.Exponential
-						: DelayBackoffType.Constant,
-					ShouldHandle = args =>
+					resilienceBuilder.AddRetry(new HttpRetryStrategyOptions
 					{
-						// Only methods the options allow — by default the idempotent ones. Retrying a POST
-						// or a PATCH after a timeout or a 503 can apply it twice.
-						if (args.Context.GetRequestMessage() is { } requestMessage
-							&& !retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase))
+						MaxRetryAttempts = retry.MaxRetryAttempts,
+						Delay = retry.Delay,
+						MaxDelay = retry.MaxDelay,
+
+						// The pipeline's own UseJitter is a flag with a fixed spread, which cannot express
+						// a configured magnitude. Jitter is applied through the delay generator so that
+						// JitterFactor sets its magnitude.
+						UseJitter = false,
+						// Always assigned, because it replaces the generator HttpRetryStrategyOptions installs for
+						// ShouldRetryAfterHeader: it honours the server's Retry-After itself (capped at MaxDelay). Jitter
+						// applies to the computed back-off only, never to a delay the server asked for.
+						DelayGenerator = args => ValueTask.FromResult(
+							RetryAfter(args.Outcome.Result, retry.MaxDelay)
+							?? (retry.JitterFactor > 0
+								? ApplyJitter(ComputeBaseDelay(retry, args.AttemptNumber), retry.JitterFactor, retry.MaxDelay)
+								: (TimeSpan?)null)),
+
+						BackoffType = retry.UseExponentialBackoff
+							? DelayBackoffType.Exponential
+							: DelayBackoffType.Constant,
+						ShouldHandle = args =>
 						{
-							return ValueTask.FromResult(false);
+							// Only methods the options allow — by default the idempotent ones. Retrying a POST
+							// or a PATCH after a timeout or a 503 can apply it twice.
+							if (args.Context.GetRequestMessage() is { } requestMessage
+								&& !retry.RetryableMethods.Contains(requestMessage.Method.Method, StringComparer.OrdinalIgnoreCase))
+							{
+								return ValueTask.FromResult(false);
+							}
+
+							if (args.Outcome.Result is not null)
+							{
+								int statusCode = (int)args.Outcome.Result.StatusCode;
+								bool shouldRetry = options.Retry.RetryableStatusCodes.Contains(statusCode);
+								return ValueTask.FromResult(shouldRetry);
+							}
+
+							// Cancellation is a decision, not a transient fault: a cancelled request is never
+							// re-issued.
+							return ValueTask.FromResult(
+								args.Outcome.Exception is not null and not OperationCanceledException);
 						}
+					});
+				}
 
-						if (args.Outcome.Result is not null)
-						{
-							int statusCode = (int)args.Outcome.Result.StatusCode;
-							bool shouldRetry = options.Retry.RetryableStatusCodes.Contains(statusCode);
-							return ValueTask.FromResult(shouldRetry);
-						}
-
-						// Cancellation is a decision, not a transient fault: a cancelled request is never
-						// re-issued.
-						return ValueTask.FromResult(
-							args.Outcome.Exception is not null and not OperationCanceledException);
-					}
-				});
-			}
-
-			// Add circuit breaker policy if configured
-			if (options.CircuitBreaker is not null)
-			{
-				resilienceBuilder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+				// Add circuit breaker policy if configured
+				if (options.CircuitBreaker is not null)
 				{
-					FailureRatio = options.CircuitBreaker.FailureRatio,
-					BreakDuration = options.CircuitBreaker.BreakDuration,
-					SamplingDuration = options.CircuitBreaker.SamplingDuration,
-					MinimumThroughput = options.CircuitBreaker.MinimumThroughput
-				});
-			}
+					resilienceBuilder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+					{
+						FailureRatio = options.CircuitBreaker.FailureRatio,
+						BreakDuration = options.CircuitBreaker.BreakDuration,
+						SamplingDuration = options.CircuitBreaker.SamplingDuration,
+						MinimumThroughput = options.CircuitBreaker.MinimumThroughput
+					});
+				}
 
-			// Per-attempt timeout, deliberately shorter than the client's overall budget, which the
-			// RestClient enforces with its own linked CancellationTokenSource (options.Timeout).
-			// AttemptTimeout divides that budget across the attempts that may be made, so a single
-			// attempt cannot consume it and leave no time for the configured retries.
-			resilienceBuilder.AddTimeout(options.AttemptTimeout);
+				// Per-attempt timeout, deliberately shorter than the client's overall budget, which the
+				// RestClient enforces with its own linked CancellationTokenSource (options.Timeout).
+				// AttemptTimeout divides that budget across the attempts that may be made, so a single
+				// attempt cannot consume it and leave no time for the configured retries.
+				resilienceBuilder.AddTimeout(options.AttemptTimeout);
+			}
 		});
 
 		return builder;
