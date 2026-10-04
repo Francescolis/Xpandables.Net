@@ -82,6 +82,9 @@ internal sealed class CommandCounter
 
 	public int Count => Volatile.Read(ref _count);
 
+	/// <summary>The last command sent, with its parameters.</summary>
+	public DataCommandContext Last { get; set; }
+
 	public void Add() => Interlocked.Increment(ref _count);
 
 	/// <summary>Runs <paramref name="operation"/> and returns how many commands it sent.</summary>
@@ -98,6 +101,7 @@ internal sealed class CountingInterceptor(CommandCounter counter) : IDataCommand
 	public ValueTask CommandExecutingAsync(DataCommandContext context, CancellationToken cancellationToken = default)
 	{
 		counter.Add();
+		counter.Last = context;
 		return default;
 	}
 

@@ -18,6 +18,8 @@ public class IntegrationCycleBenchmarks
 	private BenchDatabase _database = null!;
 	private ServiceProvider _provider = null!;
 	private IScheduler _scheduler = null!;
+	private ServiceProvider _sequentialProvider = null!;
+	private IScheduler _sequentialScheduler = null!;
 
 	[Params(10, 100)]
 	public int Events { get; set; }
@@ -32,6 +34,13 @@ public class IntegrationCycleBenchmarks
 			services.AddXScheduler();
 		});
 		_scheduler = _provider.GetRequiredService<IScheduler>();
+		_sequentialProvider = _database.CreateProvider(services =>
+		{
+			services.AddXEventConsumer<OrderShipped, NoopConsumer>(factory: null);
+			services.AddXScheduler();
+			services.Configure<SchedulerOptions>(options => options.MaxConcurrentProcessors = 1);
+		});
+		_sequentialScheduler = _sequentialProvider.GetRequiredService<IScheduler>();
 
 		await RawOutboxCycleAsync().ConfigureAwait(false);
 		await OutboxCycleAsync().ConfigureAwait(false);
@@ -45,6 +54,7 @@ public class IntegrationCycleBenchmarks
 	public async Task CleanupAsync()
 	{
 		await _provider.DisposeAsync().ConfigureAwait(false);
+		await _sequentialProvider.DisposeAsync().ConfigureAwait(false);
 		_database.Dispose();
 	}
 
@@ -64,6 +74,18 @@ public class IntegrationCycleBenchmarks
 		}
 
 		await _scheduler.ScheduleAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>The same cycle with one event published at a time: no concurrent writes to the in-memory database.</summary>
+	[Benchmark]
+	public async Task OutboxCycleSequentialAsync()
+	{
+		await using (AsyncServiceScope scope = _sequentialProvider.CreateAsyncScope())
+		{
+			await scope.ServiceProvider.GetRequiredService<IOutboxStore>().EnqueueAsync(NewEvents()).ConfigureAwait(false);
+		}
+
+		await _sequentialScheduler.ScheduleAsync().ConfigureAwait(false);
 	}
 
 	[Benchmark]
