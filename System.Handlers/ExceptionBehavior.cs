@@ -37,7 +37,7 @@ public sealed class ExceptionBehavior<TRequest>(
 	where TRequest : class, IRequest
 {
 	/// <inheritdoc/>
-	public async ValueTask HandleAsync(
+	public ValueTask HandleAsync(
 		TRequest request,
 		RequestHandler nextHandler,
 		CancellationToken cancellationToken = default)
@@ -45,12 +45,22 @@ public sealed class ExceptionBehavior<TRequest>(
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
+		// Without an exception handler there is nothing to recover to: the request is the next step's own call.
+		return exceptionHandler is null ? nextHandler() : GuardAsync(exceptionHandler, request, nextHandler, cancellationToken);
+	}
+
+	private static async ValueTask GuardAsync(
+		IRequestHandlerException<TRequest> exceptionHandler,
+		TRequest request,
+		RequestHandler nextHandler,
+		CancellationToken cancellationToken)
+	{
 		try
 		{
 			await nextHandler().ConfigureAwait(false);
 		}
 		catch (Exception exception)
-			when (exceptionHandler is not null && !ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
+			when (!ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
 		{
 			ExceptionDispatchInfo failure = ExceptionDispatchInfo.Capture(exception);
 
@@ -86,7 +96,7 @@ public sealed class ExceptionBehavior<TRequest, TResponse>(
 	where TRequest : class, IRequest<TResponse>
 {
 	/// <inheritdoc/>
-	public async ValueTask<TResponse> HandleAsync(
+	public ValueTask<TResponse> HandleAsync(
 		TRequest request,
 		RequestHandler<TResponse> nextHandler,
 		CancellationToken cancellationToken = default)
@@ -94,12 +104,22 @@ public sealed class ExceptionBehavior<TRequest, TResponse>(
 		ArgumentNullException.ThrowIfNull(request);
 		ArgumentNullException.ThrowIfNull(nextHandler);
 
+		// Without an exception handler there is nothing to recover to: the request is the next step's own call.
+		return exceptionHandler is null ? nextHandler() : GuardAsync(exceptionHandler, request, nextHandler, cancellationToken);
+	}
+
+	private static async ValueTask<TResponse> GuardAsync(
+		IRequestHandlerException<TRequest, TResponse> exceptionHandler,
+		TRequest request,
+		RequestHandler<TResponse> nextHandler,
+		CancellationToken cancellationToken)
+	{
 		try
 		{
 			return await nextHandler().ConfigureAwait(false);
 		}
 		catch (Exception exception)
-			when (exceptionHandler is not null && !ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
+			when (!ExceptionRecovery.IsCancellationOf(exception, cancellationToken))
 		{
 			return await ExceptionRecovery
 				.RecoverAsync(request, ExceptionDispatchInfo.Capture(exception), exceptionHandler, cancellationToken)

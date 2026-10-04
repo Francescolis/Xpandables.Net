@@ -23,11 +23,13 @@ namespace System.Handlers;
 /// Provides type-safe resolvers for retrieving request handlers for specific request types.
 /// These resolvers avoid reflection and improve performance when the request type is known at compilation time.
 /// </summary>
-internal sealed class RequestResolver<TRequest, TResponse> : IRequestResolver<TRequest, TResponse>
+/// <param name="shapes">The container's pipeline shapes, held by the delegate; <see langword="null"/> without
+/// <c>AddXMediator</c>, the delegate then looks them up at each call.</param>
+internal sealed class RequestResolver<TRequest, TResponse>(PipelineShapes? shapes = null) : IRequestResolver<TRequest, TResponse>
 	where TRequest : class, IRequest<TResponse>
 {
 	private readonly Func<IServiceProvider, IRequest<TResponse>, CancellationToken, ValueTask<TResponse>> _handler =
-		RequestPipelineCacheAdapter.CreateRequestHandler<TRequest, TResponse>();
+		RequestPipelineCacheAdapter.CreateRequestHandler<TRequest, TResponse>(shapes);
 
 	public Type RequestType => typeof(TRequest);
 
@@ -40,11 +42,13 @@ internal sealed class RequestResolver<TRequest, TResponse> : IRequestResolver<TR
 /// <summary>
 /// Provides type-safe resolvers for retrieving stream request handlers for specific stream request types.
 /// </summary>
-internal sealed class StreamRequestResolver<TRequest, TResponse> : IStreamRequestResolver<TRequest, TResponse>
+/// <param name="shapes">The container's pipeline shapes, held by the delegate; <see langword="null"/> without
+/// <c>AddXMediator</c>, the delegate then looks them up at each call.</param>
+internal sealed class StreamRequestResolver<TRequest, TResponse>(PipelineShapes? shapes = null) : IStreamRequestResolver<TRequest, TResponse>
 	where TRequest : class, IStreamRequest<TResponse>
 {
 	private readonly Func<IServiceProvider, IStreamRequest<TResponse>, CancellationToken, IAsyncEnumerable<TResponse>> _handler =
-		RequestPipelineCacheAdapter.CreateStreamHandler<TRequest, TResponse>();
+		RequestPipelineCacheAdapter.CreateStreamHandler<TRequest, TResponse>(shapes);
 
 	public Type RequestType => typeof(TRequest);
 
@@ -57,11 +61,13 @@ internal sealed class StreamRequestResolver<TRequest, TResponse> : IStreamReques
 /// <summary>
 /// Provides type-safe resolvers for retrieving paged stream request handlers for specific paged stream request types.
 /// </summary>
-internal sealed class StreamPagedRequestResolver<TRequest, TResponse> : IStreamPagedRequestResolver<TRequest, TResponse>
+/// <param name="shapes">The container's pipeline shapes, held by the delegate; <see langword="null"/> without
+/// <c>AddXMediator</c>, the delegate then looks them up at each call.</param>
+internal sealed class StreamPagedRequestResolver<TRequest, TResponse>(PipelineShapes? shapes = null) : IStreamPagedRequestResolver<TRequest, TResponse>
 	where TRequest : class, IStreamPagedRequest<TResponse>
 {
 	private readonly Func<IServiceProvider, IStreamPagedRequest<TResponse>, CancellationToken, IAsyncPagedEnumerable<TResponse>> _handler =
-		RequestPipelineCacheAdapter.CreateStreamPagedHandler<TRequest, TResponse>();
+		RequestPipelineCacheAdapter.CreateStreamPagedHandler<TRequest, TResponse>(shapes);
 
 	public Type RequestType => typeof(TRequest);
 

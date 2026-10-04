@@ -111,6 +111,11 @@ behavior and post-behavior of the request, and then:
 3. runs the post-behaviors: for void and response requests one after the other once the chain completed, each
    receiving (and able to replace) the response; for streams each wraps the sequence, the first one outermost.
 
+The pipeline of a request type is known after its first dispatch in a container: the kinds of behaviors it has and
+their order (registrations are fixed once the container is built). Later dispatches do not resolve a kind that has no
+behavior and do not compute the order again; a request type with no behavior of any kind is the handler's own call.
+A behavior may call `nextHandler` more than once (a retry): each call runs the rest of the chain again.
+
 Pre- and post-behaviors run outside the behavior chain: a failure there is not handed to the exception behavior, and a
 pre-behavior runs before the authorization behavior. For void and response requests, a failure in the chain skips
 the post-behaviors; a stream post-behavior wraps the chain's sequence, so it sees a failure raised during the
@@ -177,8 +182,9 @@ public sealed class GetOrderExceptionHandler : IRequestHandlerException<GetOrder
 }
 ```
 
-- The exception handler is resolved optionally. **Without one**, a void or response request lets the original
-  exception propagate with its stack trace, and a stream or paged stream is passed through untouched.
+- The exception handler is resolved optionally. **Without one**, the behavior is a pass-through: a void or response
+  request lets the original exception propagate with its stack trace, and a stream or paged stream is passed through
+  untouched.
 - **Every exception is handed over** except an `OperationCanceledException` raised while the request's
   `CancellationToken` is cancelled: a cancelled request stays cancelled.
 - The exception behavior is outermost by default (order 0), so it also receives the failures of the behaviors inside
@@ -289,8 +295,10 @@ public sealed class OrderEndpoints(IMediator mediator)
 }
 ```
 
-- `IMediator` is scoped and dispatches with the provider of its scope. Every method throws `ArgumentNullException`
-  for a `null` request.
+- `IMediator` is scoped and dispatches with the provider of its scope. Every method reports `ArgumentNullException`
+  for a `null` request (through the returned task for `SendAsync`).
+- An exception the container or a handler throws synchronously leaves `SendAsync` synchronously when the request goes
+  straight to its handler; awaiting the call observes it the same way.
 - **Typed dispatch** (`SendAsync<TRequest>`, `SendAsync<TRequest, TResponse>`, `CreateStreamAsync<TRequest, TResponse>`,
   `CreateStreamPagedAsync<TRequest, TResponse>`) builds the pipeline of `TRequest`; a missing handler throws
   `InvalidOperationException` from the container.
@@ -307,8 +315,17 @@ public sealed class OrderEndpoints(IMediator mediator)
   dispatched typed. When several resolvers target one request type, the last registered wins.
 - The mediator makes its scoped `IServiceProvider` ambient (`RequestScopeAccessor.Current`, from
   [Xpandables.Net](../System.Net/README.md)) for the whole dispatch, including every step of the enumeration and
-  pagination of a stream after the method returned; a nested dispatch in the same scope does not enter it again.
-  Singleton services can resolve the request's scoped services through it.
+  pagination of a stream after the method returned. Singleton services can resolve the request's scoped services
+  through it.
+  - Entering it is one `AsyncLocal` write per dispatch (and per stream step); a dispatch whose caller already has the
+    provider ambient (a nested dispatch, or a unit of work that opened it once) writes nothing.
+  - `HandlerOptions.FlowRequestScope` (`true` by default) turns it off: an application whose pipeline never reads
+    `RequestScopeAccessor.Current` sets it to `false`, a dispatch then writes nothing, and a stream is the pipeline's
+    sequence itself.
+
+```csharp
+services.AddXHandlerOptions(options => options with { FlowRequestScope = false });
+```
 
 ---
 
