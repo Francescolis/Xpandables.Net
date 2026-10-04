@@ -23,8 +23,8 @@ namespace System.Collections.Generic;
 /// <remarks>
 /// This interface extends <see cref="IAsyncEnumerator{T}"/> to include pagination support.
 /// <para>
-/// The <see cref="Pagination"/> property provides real-time access to the current pagination state,
-/// which is updated based on the strategy defined in the source <see cref="IAsyncPagedEnumerable{T}"/>.
+/// The <see cref="Pagination"/> property returns the current pagination state, brought up to date on each read of the
+/// property according to the strategy defined in the source <see cref="IAsyncPagedEnumerable{T}"/>.
 /// </para>
 /// <para>
 /// The generic type parameter supports ref struct types starting with .NET 10, enabling efficient enumeration
@@ -40,8 +40,9 @@ public interface IAsyncPagedEnumerator<out T> : IAsyncEnumerator<T>
     /// </summary>
     /// <remarks>
     /// This property provides a snapshot of the current pagination state. The returned reference
-    /// is read-only and reflects the state at the time of access. The pagination metadata may be
-    /// updated as enumeration progresses, depending on the configured <see cref="PaginationStrategy"/>.
+    /// is read-only and reflects the state at the time of access: a reference kept from an earlier read is not
+    /// brought up to date, read the property again. The pagination metadata follows the enumeration, depending on the
+    /// configured <see cref="PaginationStrategy"/>.
     /// <para>
     /// Use this property to access pagination information without allocating new objects, making it
     /// efficient for high-performance scenarios.

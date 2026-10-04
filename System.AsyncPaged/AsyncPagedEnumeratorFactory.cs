@@ -16,6 +16,7 @@
 ********************************************************************************/
 
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace System.Collections.Generic;
 
@@ -57,4 +58,15 @@ public static class AsyncPagedEnumerator
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static AsyncPagedEnumerator<T> Empty<T>(Pagination? pagination = null) =>
         new(pagination ?? Pagination.Empty);
+
+    /// <summary>
+    /// Returns <paramref name="exception"/> through a task, as an async method does: a cancellation makes it a
+    /// cancelled task, any other exception a faulted one.
+    /// </summary>
+    internal static async ValueTask<bool> FromExceptionAsync(Exception exception)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        ExceptionDispatchInfo.Throw(exception);
+        return false;
+    }
 }

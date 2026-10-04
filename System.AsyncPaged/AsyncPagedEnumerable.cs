@@ -164,7 +164,7 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 
 		if (cancellationToken.IsCancellationRequested)
 		{
-			return Task.FromException<Pagination>(new OperationCanceledException(cancellationToken));
+			return CanceledAsync(cancellationToken);
 		}
 
 		// The shared computation runs under the instance lifetime; each caller observes only its own token. One that
@@ -173,6 +173,14 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 		return state.IsCompletedSuccessfully && _core.ComputedPagination is { } completed
 			? completed
 			: WaitForPaginationAsync(state, cancellationToken);
+	}
+
+	// An async method makes the exception a cancelled task, which rethrows this same OperationCanceledException.
+	private static async Task<Pagination> CanceledAsync(CancellationToken cancellationToken)
+	{
+		await Task.CompletedTask.ConfigureAwait(false);
+		cancellationToken.ThrowIfCancellationRequested();
+		return default;
 	}
 
 	private static async Task<Pagination> WaitForPaginationAsync(Task<State> state, CancellationToken cancellationToken) =>
@@ -312,6 +320,14 @@ public sealed class AsyncPagedEnumerable<T> : IAsyncPagedEnumerable<T>, IAsyncDi
 			if (current is { IsFaulted: false, IsCanceled: false })
 			{
 				return current;
+			}
+
+			// A known pagination is published completed: nothing is computed, and the source is not read.
+			if (knownPagination is { } known)
+			{
+				Task<State> completed = Task.FromResult(new State(known, null));
+				Task<State>? previous = Interlocked.CompareExchange(ref _state, completed, current);
+				return ReferenceEquals(previous, current) ? completed : previous!;
 			}
 
 			// Publish before computing: only the caller that wins the exchange runs the computation, so a
@@ -840,7 +856,10 @@ public sealed class AsyncPagedFactoryEnumerable<T> : IAsyncPagedEnumerable<T>, I
 
 		public ValueTask<bool> MoveNextAsync()
 		{
-			_token.ThrowIfCancellationRequested();
+			if (_token.IsCancellationRequested)
+			{
+				return AsyncPagedEnumerator.FromExceptionAsync(new OperationCanceledException(_token));
+			}
 
 			// Once the inner sequence is created, each item is the inner enumerator's call, without a state machine.
 			return _inner is not null ? _inner.MoveNextAsync() : CreateInnerAndMoveNextAsync();

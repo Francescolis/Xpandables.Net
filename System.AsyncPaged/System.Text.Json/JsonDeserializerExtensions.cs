@@ -106,6 +106,7 @@ public static class JsonDeserializerExtensions
 		/// <summary>
 		/// Deserializes a UTF-8 encoded JSON pipe reader into an asynchronous paged enumerable of values.
 		/// </summary>
+		/// <remarks>The reader is borrowed: disposing the sequence leaves it open, and the caller completes it.</remarks>
 		/// <typeparam name="TValue">The type of objects to deserialize from the JSON data.</typeparam>
 		/// <param name="utf8Json">The pipe reader that provides the UTF-8 encoded JSON data to be deserialized.</param>
 		/// <param name="jsonTypeInfo">Metadata used to control the deserialization of objects of type TValue.</param>
@@ -179,6 +180,10 @@ public static class JsonDeserializerExtensions
 		return new AsyncPagedEnumerable<TValue?>(reader, reader.ReadPaginationAsync, strategy, owner: reader);
 	}
 
+	private static ReadOnlySpan<byte> JsonWhitespace => " \t\r\n"u8;
+
+	private static ReadOnlySpan<byte> Utf8ByteOrderMark => [0xEF, 0xBB, 0xBF];
+
 	/// <summary>
 	/// Reads a paged body, <c>{"pagination":{…},"items":[…]}</c>: the header up to the items array here, the items
 	/// array by <see cref="JsonSerializer.DeserializeAsyncEnumerable{TValue}(Stream, JsonTypeInfo{TValue}, CancellationToken)"/>
@@ -186,12 +191,14 @@ public static class JsonDeserializerExtensions
 	/// </summary>
 	/// <remarks>
 	/// <para>The body is frozen: <c>pagination</c> is optional and first, <c>items</c> is last, and the root object
-	/// holds nothing else. With <c>topLevelValues</c>, a root array is the items. The header is read once, by whichever
-	/// consumer asks first, and never reads past the opening bracket of the items, so a pagination request does not
-	/// consume them.</para>
-	/// <para>The items can be enumerated once (the input is a stream). Their failure is kept and reported to a later
-	/// enumeration. The stream is released when the enumeration ends (at the end, on a failure, or when its enumerator
-	/// is disposed) or when the sequence is disposed, whichever comes first.</para>
+	/// holds nothing else. With <c>topLevelValues</c>, a root array is the items. The header is read once, under the
+	/// reader's own lifetime (the creation token, cancelled when the stream is released), and never past the opening
+	/// bracket of the items, so a pagination request does not consume them; each caller waits for it with its own
+	/// token.</para>
+	/// <para>The items can be enumerated once (the input is a stream): the enumeration that reads them owns the stream,
+	/// and a failure of the items is kept and reported to a later enumeration. The stream is released when that
+	/// enumeration ends (at the end, on a failure, or when its enumerator is disposed) or when the sequence is
+	/// disposed, whichever comes first, once a header read in progress has ended.</para>
 	/// </remarks>
 	private sealed class PagedJsonReader<TValue>(
 		Stream utf8Json,
@@ -202,12 +209,16 @@ public static class JsonDeserializerExtensions
 		private const int InitialHeaderBufferSize = 4096;
 
 		private readonly Lock _gate = new();
-		private Task<Header>? _header;
+		private TaskCompletionSource<Header>? _header;
+		private CancellationTokenSource? _lifetime;
+		private bool _released;
+		private int _enumerated;
+		private Exception? _failure;
+
+		// The header read fills the buffer; once it has completed, only the items stream reads the bytes after the
+		// header, and it is the one that returns the buffer to the pool.
 		private byte[]? _buffer;
 		private int _length;
-		private int _enumerated;
-		private int _released;
-		private Exception? _failure;
 
 		public IAsyncEnumerator<TValue?> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
 			new ItemsEnumerator(this, cancellationToken);
@@ -217,39 +228,65 @@ public static class JsonDeserializerExtensions
 
 		public ValueTask DisposeAsync() => ReleaseAsync();
 
-		/// <summary>The header, read once; a read cancelled by its caller's token is started again by the next caller.</summary>
-		private async Task<Header> GetHeaderAsync(CancellationToken cancellationToken)
+		private JsonTypeInfo<TValue> TypeInfo => jsonTypeInfo;
+
+		private CancellationToken CreationToken => creationToken;
+
+		private Stream Source => utf8Json;
+
+		/// <summary>The header, read once; the caller's token stops its wait, never the read.</summary>
+		private Task<Header> GetHeaderAsync(CancellationToken cancellationToken)
 		{
-			while (true)
+			TaskCompletionSource<Header>? started = null;
+			TaskCompletionSource<Header> header;
+			lock (_gate)
 			{
-				Task<Header> header;
-				lock (_gate)
+				if (_header is null)
 				{
-					if (_header is null || _header.IsCanceled)
+					if (_released)
 					{
-						// Once the stream is released, an unread header is an empty one.
-						_header = Volatile.Read(ref _released) != 0
-							? Task.FromResult(new Header(Pagination.Empty, null))
-							: ReadHeaderAsync(cancellationToken);
+						return Task.FromException<Header>(new ObjectDisposedException(typeof(IAsyncPagedEnumerable<TValue>).FullName));
 					}
 
-					header = _header;
+					_lifetime = creationToken.CanBeCanceled
+						? CancellationTokenSource.CreateLinkedTokenSource(creationToken)
+						: new CancellationTokenSource();
+					_header = started = new TaskCompletionSource<Header>(TaskCreationOptions.RunContinuationsAsynchronously);
 				}
 
-				try
-				{
-					return await header.WaitAsync(cancellationToken).ConfigureAwait(false);
-				}
-				catch (OperationCanceledException) when (header.IsCanceled && !cancellationToken.IsCancellationRequested)
-				{
-					// Another caller's token cancelled the read: this caller reads the header itself.
-				}
+				header = _header;
+			}
+
+			// Started outside the lock: the read runs synchronously up to its first incomplete await.
+			if (started is not null)
+			{
+				_ = ReadHeaderAsync(started, _lifetime!.Token);
+			}
+
+			return header.Task.WaitAsync(cancellationToken);
+		}
+
+		[Diagnostics.CodeAnalysis.SuppressMessage(
+			"Design",
+			"CA1031:Do not catch general exception types",
+			Justification = "Every failure is handed to the header's waiters through the completion source.")]
+		private async Task ReadHeaderAsync(TaskCompletionSource<Header> header, CancellationToken cancellationToken)
+		{
+			try
+			{
+				_ = header.TrySetResult(await ReadHeaderCoreAsync(cancellationToken).ConfigureAwait(false));
+			}
+			catch (Exception exception)
+			{
+				// The exception itself, cancellation included, so a waiter rethrows the instance the read raised.
+				ReturnBuffer();
+				_ = header.TrySetException(exception);
 			}
 		}
 
-		private async Task<Header> ReadHeaderAsync(CancellationToken cancellationToken)
+		private async Task<Header> ReadHeaderCoreAsync(CancellationToken cancellationToken)
 		{
-			_buffer ??= ArrayPool<byte>.Shared.Rent(InitialHeaderBufferSize);
+			_buffer = ArrayPool<byte>.Shared.Rent(InitialHeaderBufferSize);
 			while (true)
 			{
 				if (_length == _buffer.Length)
@@ -261,50 +298,123 @@ public static class JsonDeserializerExtensions
 				}
 
 				int read = await utf8Json.ReadAsync(_buffer.AsMemory(_length), cancellationToken).ConfigureAwait(false);
+				int previous = _length;
 				_length += read;
 
-				if (TryParseHeader(_buffer.AsSpan(0, _length), isFinalBlock: read == 0, topLevelValues,
-					out Pagination pagination, out int itemsStart, out bool itemsCloseTheRoot))
+				// The header can only end at the items' opening bracket, at the root object's closing brace, or with
+				// the body: a read bringing none of them leaves the parse as it was.
+				if (read != 0 && _buffer.AsSpan(previous, read).IndexOfAny("[}"u8) < 0)
 				{
-					return new Header(pagination,
-						itemsStart < 0 ? null : new ItemsArrayStream(this, itemsStart, itemsCloseTheRoot));
+					continue;
+				}
+
+				bool parsed;
+				Pagination pagination;
+				int itemsStart;
+				bool itemsCloseTheRoot;
+				int bodyEnd;
+				try
+				{
+					parsed = TryParseHeader(_buffer.AsSpan(0, _length), isFinalBlock: read == 0, topLevelValues,
+						out pagination, out itemsStart, out itemsCloseTheRoot, out bodyEnd);
+				}
+				catch (JsonException exception) when (exception.GetType() != typeof(JsonException))
+				{
+					// The reader's own exception type is internal: reported as a JsonException, as the serializer does.
+					throw new JsonException(exception.Message, exception);
+				}
+
+				if (parsed)
+				{
+					if (itemsStart >= 0)
+					{
+						return new Header(pagination, new ItemsArrayStream(this, itemsStart, itemsCloseTheRoot));
+					}
+
+					await EnsureTheBodyEndsAsync(bodyEnd, read == 0, cancellationToken).ConfigureAwait(false);
+					ReturnBuffer();
+					return new Header(pagination, null);
+				}
+
+				if (read == 0)
+				{
+					throw new JsonException("Incomplete JSON data encountered while reading a paged body.");
 				}
 			}
 		}
 
-		/// <summary>Copies the bytes read with the header that follow <paramref name="offset"/>; -1 once there are none.</summary>
-		private int CopyBufferedBytes(ref int offset, Span<byte> destination)
+		/// <summary>Reads what follows a body without items: whitespace only, up to the end of the stream.</summary>
+		private async Task EnsureTheBodyEndsAsync(int bodyEnd, bool ended, CancellationToken cancellationToken)
 		{
-			byte[]? buffer = Volatile.Read(ref _buffer);
-			if (buffer is null || offset >= _length)
+			byte[] buffer = _buffer!;
+			if (buffer.AsSpan(bodyEnd, _length - bodyEnd).ContainsAnyExcept(JsonWhitespace))
 			{
-				ReturnBuffer();
-				return -1;
+				throw ContentAfterTheBody();
 			}
 
+			while (!ended)
+			{
+				int read = await utf8Json.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+				ended = read == 0;
+				if (buffer.AsSpan(0, read).ContainsAnyExcept(JsonWhitespace))
+				{
+					throw ContentAfterTheBody();
+				}
+			}
+		}
+
+		private static JsonException ContentAfterTheBody() =>
+			new("A paged JSON body ends with the closing brace of its object; content follows it.");
+
+		/// <summary>Copies the bytes read with the header from <paramref name="offset"/>; returns the buffer once all are copied.</summary>
+		private int CopyBufferedBytes(ref int offset, Span<byte> destination, out bool exhausted)
+		{
 			int count = Math.Min(destination.Length, _length - offset);
-			buffer.AsSpan(offset, count).CopyTo(destination);
+			_buffer.AsSpan(offset, count).CopyTo(destination);
 			offset += count;
+			exhausted = offset == _length;
+			if (exhausted)
+			{
+				ReturnBuffer();
+			}
+
 			return count;
 		}
 
 		private void ReturnBuffer()
 		{
-			if (Interlocked.Exchange(ref _buffer, null) is { } buffer)
+			if (_buffer is { } buffer)
 			{
+				_buffer = null;
 				ArrayPool<byte>.Shared.Return(buffer);
 			}
 		}
 
-		private ValueTask ReleaseAsync()
+		/// <summary>Releases the stream once, after a header read in progress has ended.</summary>
+		private async ValueTask ReleaseAsync()
 		{
-			if (Interlocked.Exchange(ref _released, 1) != 0)
+			TaskCompletionSource<Header>? header;
+			CancellationTokenSource? lifetime;
+			lock (_gate)
 			{
-				return default;
+				if (_released)
+				{
+					return;
+				}
+
+				_released = true;
+				header = _header;
+				lifetime = _lifetime;
 			}
 
-			ReturnBuffer();
-			return utf8Json.DisposeAsync();
+			if (header is not null && !header.Task.IsCompleted)
+			{
+				await lifetime!.CancelAsync().ConfigureAwait(false);
+				await ((Task)header.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			}
+
+			lifetime?.Dispose();
+			await utf8Json.DisposeAsync().ConfigureAwait(false);
 		}
 
 		private readonly record struct Header(Pagination Pagination, Stream? Items);
@@ -318,6 +428,7 @@ public static class JsonDeserializerExtensions
 		{
 			private IAsyncEnumerator<TValue?>? _items;
 			private CancellationTokenSource? _linked;
+			private bool _owns;
 			private bool _ended;
 
 			public TValue? Current => _items is null ? default : _items.Current;
@@ -328,9 +439,14 @@ public static class JsonDeserializerExtensions
 				Justification = "Consumed once: read synchronously when complete, otherwise awaited once.")]
 			public ValueTask<bool> MoveNextAsync()
 			{
-				if (_items is null || _ended)
+				if (_ended)
 				{
-					return _ended ? new ValueTask<bool>(false) : StartAsync();
+					return new ValueTask<bool>(false);
+				}
+
+				if (_items is null)
+				{
+					return StartAsync();
 				}
 
 				ValueTask<bool> next = _items.MoveNextAsync();
@@ -345,6 +461,12 @@ public static class JsonDeserializerExtensions
 			public async ValueTask DisposeAsync()
 			{
 				_ended = true;
+				if (!_owns)
+				{
+					DisposeLinked();
+					return;
+				}
+
 				try
 				{
 					if (_items is not null)
@@ -354,18 +476,21 @@ public static class JsonDeserializerExtensions
 				}
 				finally
 				{
-					_linked?.Dispose();
+					DisposeLinked();
 					await reader.ReleaseAsync().ConfigureAwait(false);
 				}
 			}
 
+			[Diagnostics.CodeAnalysis.SuppressMessage(
+				"Design",
+				"CA1031:Do not catch general exception types",
+				Justification = "Recorded for later enumerations, then rethrown.")]
 			private async ValueTask<bool> StartAsync()
 			{
-				_ended = true;
-
 				// One enumeration reads the items; a later one reports their failure, or has none left to read.
 				if (Interlocked.Exchange(ref reader._enumerated, 1) != 0)
 				{
+					_ended = true;
 					if (Volatile.Read(ref reader._failure) is { } failure)
 					{
 						ExceptionDispatchInfo.Throw(failure);
@@ -374,42 +499,41 @@ public static class JsonDeserializerExtensions
 					return false;
 				}
 
-				CancellationToken token = cancellationToken;
-				if (reader.CreationToken.CanBeCanceled)
-				{
-					if (token.CanBeCanceled)
-					{
-						_linked = CancellationTokenSource.CreateLinkedTokenSource(reader.CreationToken, token);
-						token = _linked.Token;
-					}
-					else
-					{
-						token = reader.CreationToken;
-					}
-				}
-
+				_owns = true;
+				CancellationToken token = LinkTokens();
+				Header header;
 				try
 				{
-					Header header = await reader.GetHeaderAsync(token).ConfigureAwait(false);
-					if (header.Items is null)
-					{
-						await reader.ReleaseAsync().ConfigureAwait(false);
-						return false;
-					}
-
-					_items = JsonSerializer.DeserializeAsyncEnumerable(header.Items, reader.TypeInfo, token)
-						.GetAsyncEnumerator(token);
+					header = await reader.GetHeaderAsync(token).ConfigureAwait(false);
 				}
-				catch (Exception exception) when (exception is not OperationCanceledException)
+				catch (OperationCanceledException) when (token.IsCancellationRequested)
+				{
+					// Only the wait was cancelled: nothing was read for this enumeration, a later one reads the items.
+					_owns = false;
+					DisposeLinked();
+					Volatile.Write(ref reader._enumerated, 0);
+					throw;
+				}
+				catch (Exception exception)
 				{
 					await FailAsync(exception).ConfigureAwait(false);
 					throw;
 				}
 
-				_ended = false;
+				if (header.Items is null)
+				{
+					return await EndAsync().ConfigureAwait(false);
+				}
+
+				_items = JsonSerializer.DeserializeAsyncEnumerable(header.Items, reader.TypeInfo, token)
+					.GetAsyncEnumerator(token);
 				return await AwaitNextAsync(_items.MoveNextAsync()).ConfigureAwait(false);
 			}
 
+			[Diagnostics.CodeAnalysis.SuppressMessage(
+				"Design",
+				"CA1031:Do not catch general exception types",
+				Justification = "Recorded for later enumerations, then rethrown.")]
 			private async ValueTask<bool> AwaitNextAsync(ValueTask<bool> next)
 			{
 				try
@@ -419,8 +543,9 @@ public static class JsonDeserializerExtensions
 						return true;
 					}
 				}
-				catch (Exception exception) when (exception is not OperationCanceledException)
+				catch (Exception exception)
 				{
+					// Once the items are being read, a cancellation also loses them: it is kept like any failure.
 					await FailAsync(exception).ConfigureAwait(false);
 					throw;
 				}
@@ -431,6 +556,7 @@ public static class JsonDeserializerExtensions
 			private async ValueTask<bool> EndAsync()
 			{
 				_ended = true;
+				DisposeLinked();
 				await reader.ReleaseAsync().ConfigureAwait(false);
 				return false;
 			}
@@ -439,27 +565,46 @@ public static class JsonDeserializerExtensions
 			{
 				_ended = true;
 				_ = Interlocked.CompareExchange(ref reader._failure, exception, null);
+				DisposeLinked();
 				return reader.ReleaseAsync();
 			}
+
+			private CancellationToken LinkTokens()
+			{
+				if (!reader.CreationToken.CanBeCanceled)
+				{
+					return cancellationToken;
+				}
+
+				if (!cancellationToken.CanBeCanceled)
+				{
+					return reader.CreationToken;
+				}
+
+				_linked = CancellationTokenSource.CreateLinkedTokenSource(reader.CreationToken, cancellationToken);
+				return _linked.Token;
+			}
+
+			private void DisposeLinked()
+			{
+				_linked?.Dispose();
+				_linked = null;
+			}
 		}
-
-		private JsonTypeInfo<TValue> TypeInfo => jsonTypeInfo;
-
-		private CancellationToken CreationToken => creationToken;
-
-		private Stream Source => utf8Json;
 
 		/// <summary>
 		/// The body from the items array on: the bytes read with the header, then the rest of the stream. When the
 		/// items close the root object, its closing brace is left out, since System.Text.Json reads a root array and
-		/// refuses anything after it: the last <c>}</c> of each read is held back and released when more JSON follows,
-		/// and the one held at the end is the root object's.
+		/// refuses anything after it: a <c>}</c> that ends a read is held back with the whitespace after it until more
+		/// JSON follows, and the one held at the end of the stream is the root object's.
 		/// </summary>
 		private sealed class ItemsArrayStream(PagedJsonReader<TValue> reader, int start, bool closesTheRoot) : Stream
 		{
 			private int _offset = start;
-			private bool _holdsBrace;
+			private bool _buffered = true;
 			private bool _ended;
+			private byte[] _held = new byte[16];
+			private int _heldLength;
 			private byte[]? _spill;
 			private int _spillStart;
 			private int _spillEnd;
@@ -485,26 +630,50 @@ public static class JsonDeserializerExtensions
 					return 0;
 				}
 
-				if (_spillStart < _spillEnd)
-				{
-					return Drain(buffer.Span);
-				}
-
 				if (!closesTheRoot)
 				{
 					return await ReadSourceAsync(buffer, cancellationToken).ConfigureAwait(false);
 				}
 
-				// A held brace needs a byte of its own next to the new data: a one-byte read goes through a spill.
-				if (buffer.Length < 2)
+				while (true)
 				{
-					_spill ??= new byte[64];
-					_spillStart = 0;
-					_spillEnd = await FillAsync(_spill, cancellationToken).ConfigureAwait(false);
-					return Drain(buffer.Span);
-				}
+					if (_spillStart < _spillEnd)
+					{
+						int count = Math.Min(buffer.Length, _spillEnd - _spillStart);
+						_spill.AsSpan(_spillStart, count).CopyTo(buffer.Span);
+						_spillStart += count;
+						return count;
+					}
 
-				return await FillAsync(buffer, cancellationToken).ConfigureAwait(false);
+					if (_ended)
+					{
+						return 0;
+					}
+
+					// The held bytes go first: a buffer that cannot also take new data is filled through the spill.
+					if (buffer.Length > _heldLength)
+					{
+						int written = await FillAsync(buffer, cancellationToken).ConfigureAwait(false);
+						if (written >= 0)
+						{
+							return written;
+						}
+					}
+					else
+					{
+						if (_spill is null || _spill.Length <= _heldLength)
+						{
+							_spill = new byte[Math.Max(64, _heldLength * 2)];
+						}
+
+						int written = await FillAsync(_spill, cancellationToken).ConfigureAwait(false);
+						if (written >= 0)
+						{
+							_spillStart = 0;
+							_spillEnd = written;
+						}
+					}
+				}
 			}
 
 			public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
@@ -519,88 +688,110 @@ public static class JsonDeserializerExtensions
 
 			public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
-			/// <summary>Reads into <paramref name="buffer"/> (two bytes at least) the JSON before the last held brace.</summary>
-			private async ValueTask<int> FillAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+			/// <summary>
+			/// One read into <paramref name="target"/> (longer than the held bytes): writes the held bytes, then the new
+			/// JSON up to a <c>}</c> that ends it; returns the count written, 0 at the end, -1 when nothing can be
+			/// written yet.
+			/// </summary>
+			private async ValueTask<int> FillAsync(Memory<byte> target, CancellationToken cancellationToken)
 			{
-				while (!_ended)
+				int held = _heldLength;
+				int read = await ReadSourceAsync(target[held..], cancellationToken).ConfigureAwait(false);
+				if (read == 0)
 				{
-					int reserved = _holdsBrace ? 1 : 0;
-					int read = await ReadSourceAsync(buffer[reserved..], cancellationToken).ConfigureAwait(false);
-					if (read == 0)
-					{
-						_ended = true;
-						if (!_holdsBrace)
-						{
-							throw new JsonException("A paged JSON body must end with the closing brace of its object.");
-						}
-
-						break;
-					}
-
-					Span<byte> data = buffer.Span.Slice(reserved, read);
-					int last = data.LastIndexOfAnyExcept(" \t\r\n"u8);
-					if (last < 0)
-					{
-						continue;
-					}
-
-					if (_holdsBrace)
-					{
-						buffer.Span[0] = (byte)'}';
-					}
-
-					_holdsBrace = data[last] == (byte)'}';
-					int length = reserved + (_holdsBrace ? last : read);
-					if (length > 0)
-					{
-						return length;
-					}
+					_ended = true;
+					return held > 0
+						? 0
+						: throw new JsonException("A paged JSON body must end with the closing brace of its object.");
 				}
 
-				return 0;
+				Span<byte> data = target.Span.Slice(held, read);
+				int last = data.LastIndexOfAnyExcept(JsonWhitespace);
+				if (last < 0 && held > 0)
+				{
+					// Whitespace after a held brace: held with it, since that brace may still be the root object's.
+					Hold(data, append: true);
+					return -1;
+				}
+
+				_held.AsSpan(0, held).CopyTo(target.Span);
+				if (last >= 0 && data[last] == (byte)'}')
+				{
+					Hold(data[last..], append: false);
+					int written = held + last;
+					return written > 0 ? written : -1;
+				}
+
+				_heldLength = 0;
+				return held + read;
+			}
+
+			private void Hold(ReadOnlySpan<byte> bytes, bool append)
+			{
+				int start = append ? _heldLength : 0;
+				if (_held.Length < start + bytes.Length)
+				{
+					Array.Resize(ref _held, Math.Max(_held.Length * 2, start + bytes.Length));
+				}
+
+				bytes.CopyTo(_held.AsSpan(start));
+				_heldLength = start + bytes.Length;
 			}
 
 			private ValueTask<int> ReadSourceAsync(Memory<byte> buffer, CancellationToken cancellationToken)
 			{
-				int copied = reader.CopyBufferedBytes(ref _offset, buffer.Span);
-				return copied >= 0 ? new ValueTask<int>(copied) : reader.Source.ReadAsync(buffer, cancellationToken);
-			}
+				if (!_buffered)
+				{
+					return reader.Source.ReadAsync(buffer, cancellationToken);
+				}
 
-			private int Drain(Span<byte> destination)
-			{
-				int count = Math.Min(destination.Length, _spillEnd - _spillStart);
-				_spill.AsSpan(_spillStart, count).CopyTo(destination);
-				_spillStart += count;
-				return count;
+				int copied = reader.CopyBufferedBytes(ref _offset, buffer.Span, out bool exhausted);
+				_buffered = !exhausted;
+				return new ValueTask<int>(copied);
 			}
 		}
 	}
 
 	/// <summary>
-	/// Reads the header of a paged body up to its items array; false when <paramref name="json"/> ends inside it and
+	/// Reads the header of a paged body up to its items array; false when <paramref name="body"/> ends inside it and
 	/// more data may follow.
 	/// </summary>
-	/// <param name="json">The bytes read so far, from the start of the body.</param>
-	/// <param name="isFinalBlock">Whether the body ends with <paramref name="json"/>.</param>
+	/// <param name="body">The bytes read so far, from the start of the body.</param>
+	/// <param name="isFinalBlock">Whether the body ends with <paramref name="body"/>.</param>
 	/// <param name="topLevelValues">Whether a root array is read as the items.</param>
 	/// <param name="pagination">The pagination of the body; <see cref="Pagination.Empty"/> when it has none.</param>
 	/// <param name="itemsStart">The offset of the items array's opening bracket; -1 when the body has no items.</param>
 	/// <param name="itemsCloseTheRoot">Whether the root object's closing brace follows the items array.</param>
-	private static bool TryParseHeader(ReadOnlySpan<byte> json, bool isFinalBlock, bool topLevelValues,
-		out Pagination pagination, out int itemsStart, out bool itemsCloseTheRoot)
+	/// <param name="bodyEnd">When the body has no items, the offset that follows it.</param>
+	private static bool TryParseHeader(ReadOnlySpan<byte> body, bool isFinalBlock, bool topLevelValues,
+		out Pagination pagination, out int itemsStart, out bool itemsCloseTheRoot, out int bodyEnd)
 	{
 		pagination = Pagination.Empty;
 		itemsStart = -1;
 		itemsCloseTheRoot = false;
+		bodyEnd = body.Length;
+
+		// A UTF-8 byte order mark is skipped, as System.Text.Json's stream readers do.
+		int origin = 0;
+		if (body.StartsWith(Utf8ByteOrderMark))
+		{
+			origin = Utf8ByteOrderMark.Length;
+		}
+		else if (!isFinalBlock && body.Length < Utf8ByteOrderMark.Length && Utf8ByteOrderMark.StartsWith(body))
+		{
+			return false;
+		}
+
+		ReadOnlySpan<byte> json = body[origin..];
 
 		// An empty body is an empty page: no items, no pagination (a 200 with an empty chunked body).
-		if (json.TrimStart(" \t\r\n"u8).IsEmpty)
+		if (json.TrimStart(JsonWhitespace).IsEmpty)
 		{
 			return isFinalBlock;
 		}
 
-		var reader = new Utf8JsonReader(json, isFinalBlock,
-			new JsonReaderState(new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip }));
+		// Comments are not part of the format: the reader's defaults reject them.
+		var reader = new Utf8JsonReader(json, isFinalBlock, state: default);
 
 		if (!reader.Read())
 		{
@@ -616,7 +807,7 @@ public static class JsonDeserializerExtensions
 					"its root is an array. Read a root array with topLevelValues: true.");
 			}
 
-			itemsStart = (int)reader.TokenStartIndex;
+			itemsStart = origin + (int)reader.TokenStartIndex;
 			return true;
 		}
 
@@ -656,6 +847,7 @@ public static class JsonDeserializerExtensions
 
 		if (reader.TokenType == JsonTokenType.EndObject)
 		{
+			bodyEnd = origin + (int)reader.BytesConsumed;
 			return true;
 		}
 
@@ -679,7 +871,7 @@ public static class JsonDeserializerExtensions
 			throw new JsonException($"The \"items\" of a paged JSON body must be an array; found a {reader.TokenType} value.");
 		}
 
-		itemsStart = (int)reader.TokenStartIndex;
+		itemsStart = origin + (int)reader.TokenStartIndex;
 		itemsCloseTheRoot = true;
 		return true;
 	}

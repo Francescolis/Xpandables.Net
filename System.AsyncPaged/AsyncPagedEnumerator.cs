@@ -92,10 +92,22 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
     }
 
     /// <inheritdoc/>
+    [Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1031:Do not catch general exception types",
+        Justification = "Not handled: handed to the returned task, as an async method would.")]
     public ValueTask<bool> MoveNextAsync()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _cancellationToken.ThrowIfCancellationRequested();
+        // Every exception leaves through the returned task, as from an async method.
+        if (_disposed)
+        {
+            return AsyncPagedEnumerator.FromExceptionAsync(new ObjectDisposedException(GetType().FullName));
+        }
+
+        if (_cancellationToken.IsCancellationRequested)
+        {
+            return AsyncPagedEnumerator.FromExceptionAsync(new OperationCanceledException(_cancellationToken));
+        }
 
         if (_sourceEnumerator is null)
         {
@@ -105,7 +117,16 @@ public sealed class AsyncPagedEnumerator<T> : IAsyncPagedEnumerator<T>
 
         // No state machine when the source answers synchronously, which a buffered or in-memory source does for
         // nearly every item.
-        ValueTask<bool> next = _sourceEnumerator.MoveNextAsync();
+        ValueTask<bool> next;
+        try
+        {
+            next = _sourceEnumerator.MoveNextAsync();
+        }
+        catch (Exception exception)
+        {
+            return AsyncPagedEnumerator.FromExceptionAsync(exception);
+        }
+
         return next.IsCompletedSuccessfully
             ? new ValueTask<bool>(OnMoved(next.Result))
             : AwaitMoveNextAsync(next);

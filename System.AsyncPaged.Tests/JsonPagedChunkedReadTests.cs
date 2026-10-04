@@ -270,6 +270,101 @@ public sealed class JsonPagedChunkedReadTests
         await Assert.ThrowsAsync<JsonException>(() => sut.GetPaginationAsync());
     }
 
+    private const string PayloadWithBlanksInStrings =
+        """{"pagination":""" + PaginationJson + ""","items":[{"Id":1,"Name":"Alice Smith"},{"Id":2,"Name":"x} y  "},{"Id":3,"Name":" } \t\n "}]}""";
+
+    public static TheoryData<int> EverySplitPointOfBlanksInStrings
+    {
+        get
+        {
+            TheoryData<int> data = [];
+            for (int split = 1; split < Encoding.UTF8.GetByteCount(PayloadWithBlanksInStrings); split++)
+            {
+                data.Add(split);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>
+    /// The closing brace the reader holds back, and the blanks after it, are data inside a string: none of them
+    /// may be lost wherever a read ends.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(EverySplitPointOfBlanksInStrings))]
+    public async Task BlanksAndBracesInStrings_SurviveASplitAnywhere(int firstReadLength)
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new SplitStream(Encoding.UTF8.GetBytes(PayloadWithBlanksInStrings), firstReadLength), s_typeInfo);
+
+        Assert.Equal(["Alice Smith", "x} y  ", " } \t\n "], await ReadNamesAsync(sut));
+    }
+
+    [Fact]
+    public async Task BlanksAndBracesInStrings_SurviveReadsOfOneByte()
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(PayloadWithBlanksInStrings);
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(new SplitStream(bytes, EveryOffset(bytes.Length)), s_typeInfo);
+
+        Assert.Equal(["Alice Smith", "x} y  ", " } \t\n "], await ReadNamesAsync(sut));
+    }
+
+    /// <summary>
+    /// System.Text.Json reads into what is left of its buffer, down to one byte: with a buffer of one byte every
+    /// read is that small, and the held brace goes through the reader's spill.
+    /// </summary>
+    [Fact]
+    public async Task ReadsIntoADestinationOfOneByte_KeepEveryItem()
+    {
+        var context = new TestItemJsonContext(new JsonSerializerOptions { DefaultBufferSize = 1 });
+        var typeInfo = (JsonTypeInfo<JsonExtensionsTests.TestItem>)context.GetTypeInfo(typeof(JsonExtensionsTests.TestItem))!;
+        byte[] bytes = Encoding.UTF8.GetBytes(PayloadWithBlanksInStrings);
+
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(new SplitStream(bytes, EveryOffset(bytes.Length)), typeInfo);
+
+        Assert.Equal(["Alice Smith", "x} y  ", " } \t\n "], await ReadNamesAsync(sut));
+    }
+
+    [Theory] // comments are not part of the format: a body of comments is not read as an empty page
+    [InlineData("//x")]
+    [InlineData("/**/")]
+    [InlineData(" /* */ ")]
+    [InlineData("""{/**/"items":[]}""")]
+    public async Task Comments_AreAJsonException(string body)
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes(body)), s_typeInfo);
+
+        await Assert.ThrowsAsync<JsonException>(() => Task.Run(() => ReadIdsAsync(sut)).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Theory] // a body without items still ends with its closing brace
+    [InlineData("""{"pagination":""" + PaginationJson + "} x")]
+    [InlineData("{} x")]
+    [InlineData("{}}")]
+    public async Task ContentAfterABodyWithoutItems_IsAJsonException(string body)
+    {
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut = JsonSerializer.DeserializeAsyncPagedEnumerable(
+            new MemoryStream(Encoding.UTF8.GetBytes(body)), s_typeInfo);
+
+        await Assert.ThrowsAsync<JsonException>(() => sut.GetPaginationAsync());
+        await Assert.ThrowsAsync<JsonException>(() => ReadIdsAsync(sut));
+    }
+
+    [Fact] // a UTF-8 byte order mark is skipped, as System.Text.Json's stream readers do
+    public async Task AByteOrderMark_IsSkipped()
+    {
+        byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(Payload)];
+        IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sut =
+            JsonSerializer.DeserializeAsyncPagedEnumerable(new SplitStream(bytes, EveryOffset(bytes.Length)), s_typeInfo);
+
+        Assert.Equal(3, (await sut.GetPaginationAsync()).TotalCount);
+        Assert.Equal([1, 2, 3], await ReadIdsAsync(sut));
+    }
+
     [Theory] // an empty body is an empty page, not a JsonException
     [InlineData("")]
     [InlineData(" \r\n\t ")]
@@ -303,6 +398,17 @@ public sealed class JsonPagedChunkedReadTests
         }
 
         return ids;
+    }
+
+    private static async Task<List<string>> ReadNamesAsync(IAsyncPagedEnumerable<JsonExtensionsTests.TestItem?> sequence)
+    {
+        var names = new List<string>();
+        await foreach (JsonExtensionsTests.TestItem? item in sequence)
+        {
+            names.Add(item!.Name);
+        }
+
+        return names;
     }
 
     private static int[] EveryOffset(int length)

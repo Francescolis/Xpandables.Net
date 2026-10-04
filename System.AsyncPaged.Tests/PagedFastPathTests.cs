@@ -82,6 +82,72 @@ public sealed class PagedFastPathTests
 		Assert.Equal(3, enumerator.Pagination.CurrentPage);
 	}
 
+	[Fact]
+	public async Task GetPagination_WithACancelledToken_IsACancelledTaskCarryingTheOperationCanceledException()
+	{
+		IAsyncPagedEnumerable<int> sut = AsyncPagedEnumerable.Create(
+			AsyncEnumerable.Range(0, 3), _ => ValueTask.FromResult(Pagination.FromTotalCount(3)));
+		using CancellationTokenSource cancellation = new();
+		cancellation.Cancel();
+
+		Task<Pagination> pagination = sut.GetPaginationAsync(cancellation.Token);
+
+		Assert.True(pagination.IsCanceled);
+		_ = await Assert.ThrowsAsync<OperationCanceledException>(() => pagination);
+	}
+
+	[Fact]
+	public async Task MoveNext_AfterDisposal_ReturnsAFaultedTaskRatherThanThrowing()
+	{
+		IAsyncPagedEnumerator<int> enumerator = AsyncEnumerable.Range(0, 3).ToAsyncPagedEnumerable(3).GetAsyncEnumerator();
+		await enumerator.DisposeAsync();
+
+		ValueTask<bool> moving = default;
+		Assert.Null(Record.Exception(() => moving = enumerator.MoveNextAsync()));
+		_ = await Assert.ThrowsAsync<ObjectDisposedException>(async () => await moving);
+	}
+
+	[Fact]
+	public async Task MoveNext_WithACancelledToken_ReturnsACancelledTaskRatherThanThrowing()
+	{
+		using CancellationTokenSource cancellation = new();
+		cancellation.Cancel();
+		IAsyncPagedEnumerable<int> factoryBuilt = AsyncPagedEnumerable.Create<int>(
+			_ => ValueTask.FromResult(AsyncEnumerable.Range(0, 3).ToAsyncPagedEnumerable(3)));
+
+		foreach (IAsyncPagedEnumerable<int> sut in new[] { AsyncEnumerable.Range(0, 3).ToAsyncPagedEnumerable(3), factoryBuilt })
+		{
+			await using IAsyncPagedEnumerator<int> enumerator = sut.GetAsyncEnumerator(cancellation.Token);
+
+			ValueTask<bool> moving = default;
+			Assert.Null(Record.Exception(() => moving = enumerator.MoveNextAsync()));
+			Task<bool> task = moving.AsTask();
+			Assert.True(task.IsCanceled);
+			_ = await Assert.ThrowsAsync<OperationCanceledException>(() => task);
+		}
+	}
+
+	[Fact]
+	public async Task MoveNext_OverASourceThatThrowsSynchronously_ReturnsAFaultedTask()
+	{
+		await using IAsyncPagedEnumerator<int> enumerator = new ThrowingSource().ToAsyncPagedEnumerable(1).GetAsyncEnumerator();
+
+		ValueTask<bool> moving = default;
+		Assert.Null(Record.Exception(() => moving = enumerator.MoveNextAsync()));
+		_ = await Assert.ThrowsAsync<InvalidOperationException>(async () => await moving);
+	}
+
+	private sealed class ThrowingSource : IAsyncEnumerable<int>, IAsyncEnumerator<int>
+	{
+		public int Current => 0;
+
+		public IAsyncEnumerator<int> GetAsyncEnumerator(CancellationToken cancellationToken = default) => this;
+
+		public ValueTask<bool> MoveNextAsync() => throw new InvalidOperationException("synchronous");
+
+		public ValueTask DisposeAsync() => default;
+	}
+
 	private static async IAsyncEnumerable<int> YieldingRange(int count, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
 		for (int i = 0; i < count; i++)
