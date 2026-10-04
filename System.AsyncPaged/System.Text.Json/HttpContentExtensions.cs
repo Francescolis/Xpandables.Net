@@ -14,7 +14,6 @@
  * limitations under the License.
  *
 ********************************************************************************/
-using System.IO.Pipelines;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -88,19 +87,11 @@ public static class HttpContentExtensions
 		return AsyncPagedEnumerable.Create<TValue?>(async ct =>
 		{
 			Stream contentStream = await GetContentStreamAsync(content, ct).ConfigureAwait(false);
-			PipeReader reader = PipeReader.Create(
-				contentStream,
-				new StreamPipeReaderOptions(leaveOpen: false));
 
 			// The first use's token opens the body; the method's token is the sequence's for its whole life, as with the
-			// Stream and PipeReader overloads.
-			IAsyncPagedEnumerable<TValue?> inner = JsonSerializer.DeserializeAsyncPagedEnumerable(
-				reader, jsonTypeInfo, strategy, cancellationToken);
-
-			// The deserializer borrows the reader rather than owning it, and the reader owns the
-			// content stream. The wrapper completes the reader when the sequence is disposed, which
-			// releases the HTTP response body.
-			return new OwningAsyncPagedEnumerable<TValue?>(inner, reader);
+			// Stream and PipeReader overloads. The sequence owns the content stream: disposing it releases the HTTP
+			// response body.
+			return JsonSerializer.DeserializeAsyncPagedEnumerable(contentStream, jsonTypeInfo, strategy, cancellationToken);
 		});
 	}
 

@@ -551,8 +551,7 @@ public sealed class JsonExtensionsTests
 			TaskScheduler.UnobservedTaskException -= handler;
 		}
 
-		// Dispose() completes the reader in the background; a failure closing the stream faulted a task nobody
-		// held, which reported it to UnobservedTaskException once collected.
+		// Dispose() reports the failure closing the stream to its caller; no task carrying it is left unobserved.
 		Assert.Empty(unobserved);
 	}
 
@@ -563,7 +562,7 @@ public sealed class JsonExtensionsTests
 		var stream = new FailingCloseStream("{\"pagination\":{},\"items\":[1]}"u8.ToArray(), failure);
 		IAsyncPagedEnumerable<int> sequence = JsonSerializer.DeserializeAsyncPagedEnumerable(stream, TestItemJsonContext.Default.Int32);
 
-		((IDisposable)sequence).Dispose();
+		Assert.Same(failure, Assert.Throws<IOException>(() => ((IDisposable)sequence).Dispose()));
 	}
 
 	private sealed class FailingCloseStream(byte[] buffer, Exception failure) : MemoryStream(buffer)

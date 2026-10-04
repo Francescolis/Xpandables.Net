@@ -416,20 +416,23 @@ IAsyncPagedEnumerable<Order?> fromArray = JsonSerializer.DeserializeAsyncPagedEn
   end of the items, on a failure, or when the enumerator is disposed early) or when the sequence is disposed,
   whichever comes first. The `PipeReader` overloads borrow the reader (for example `HttpContext.Request.BodyReader`):
   the caller completes it.
-- **One parser, any order.** Items and pagination are read by a single parser from the same position, whichever is
-  asked first, whether the body places `pagination` before or after `items`. Only properties of the root object are
-  recognised; others are skipped, and so are an `items` value that is not an array and JSON comments between values.
-  Values split across buffers are re-read whole.
+- **Frozen format.** The body is the wire format above: `pagination` is optional and comes first, `items` comes last,
+  and the root object holds nothing else. With `topLevelValues: true`, a root array is read as the items (pagination
+  `Pagination.Empty`). The header, up to the opening bracket of `items`, is read once by whichever consumer asks
+  first, so requesting the pagination never consumes the items; the items array is then read by
+  `JsonSerializer.DeserializeAsyncEnumerable`, in one pass, with the options of the item metadata.
 - **Single pass.** The items can be enumerated once (the input is a stream). A pagination request after the items have
-  been read returns the pagination found, or `Pagination.Empty`. A body without `pagination` reports
-  `Pagination.Empty`.
-- **Empty body.** An empty body is an empty page: no items, `Pagination.Empty`.
-- **Errors** are `JsonException`s: a root array without `topLevelValues: true`, a scalar root, truncated or malformed
-  JSON, or a `pagination` object missing one of its required members. They are thrown by the enumeration and by
-  `GetPaginationAsync` (unless the pagination was read before the failure); a failure is kept and reported to every
-  later consumer, never turned into an empty page. An exception other than a `JsonException` raised while a value is
-  deserialized (for example the `ArgumentOutOfRangeException` of a negative `PageSize`, or one thrown by an item's own
-  constructor or setter) is kept and reported the same way.
+  been read returns the pagination of the header. A body without `pagination` reports `Pagination.Empty`.
+- **Empty body.** An empty (or blank) body is an empty page: no items, `Pagination.Empty`.
+- **Errors** are `JsonException`s. A body that is not in the frozen format (another property, `pagination` after
+  `items`, an `items` value that is not an array), a root array without `topLevelValues: true`, a scalar root, or a
+  `pagination` object missing one of its required members is reported by `GetPaginationAsync` and by the enumeration.
+  Truncated or malformed JSON in the items, or content after the closing brace, is reported by the enumeration; a
+  pagination that follows the items is such content, and a pagination requested before the enumeration reaches it is
+  `Pagination.Empty`. A failure of the items is kept and reported to every later enumeration, never turned into an
+  empty page; the pagination read before it stays available. An exception other than a `JsonException` raised while a
+  value is deserialized (for example the `ArgumentOutOfRangeException` of a negative `PageSize`, or one thrown by an
+  item's own constructor or setter) is kept and reported the same way.
 - The `cancellationToken` passed at creation is observed by the enumeration together with the enumeration's own
   token; `GetPaginationAsync` observes its own token only.
 
