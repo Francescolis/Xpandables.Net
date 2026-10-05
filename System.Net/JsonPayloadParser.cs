@@ -16,7 +16,8 @@ internal static class JsonPayloadParser
 		char first = trimmed[0];
 		if (first is '{' or '[')
 		{
-			payload = trimmed.ToString();
+			// The message itself when nothing was trimmed: no copy.
+			payload = trimmed.Length == message.Length ? message : trimmed.ToString();
 			return true;
 		}
 
