@@ -136,3 +136,60 @@ measured with the benchmark that showed the finding and kept only if it gains. B
 Expected after the plan: 1,000 rows from +44% to about +10% and 113 KB less; a command 3 KB less; a select by key from
 an expression from 5.0 to about 3 µs to build, compiled from 1.8 to under 1 µs; a batch of 100 rows from 166 µs and
 386 KB to about 50 µs and 150 KB to build.
+
+## Results (2026-10-05, final code, three launches per benchmark)
+
+Reports: `.superpowers/sdd/data-benchmarks/final-*.md`. "Before" is the measurement above (one launch); ratios are to the
+statement written by hand in the same run.
+
+### Reads
+
+| | Before | After |
+|---|---|---|
+| By key | 1.13x, 16.6 KB | 1.11x, 13.7 KB |
+| By key, compiled | 1.09x, 11.2 KB | 1.05x, 9.8 KB |
+| Page of 20, projected | 1.06x, 21.8 KB | 1.11x, 18.5 KB |
+| Page of 20, compiled | 0.99x, 12.3 KB | 1.03x, 10.6 KB |
+| Count | 1.05x, 10.5 KB | 1.06x, 9.4 KB |
+| All 1,000 rows | **1.44x, 368 KB** | **1.24x, 257 KB** (by hand 253 KB) |
+
+The anatomy's run of the same 1,000 rows gives 1.10x through the repository (1,045 µs against 954 µs) and 1.11x for
+the mapper on a raw reader: the rows cost what typed reads cost, and the repository's pipeline adds no time.
+
+### Writes
+
+| | Before | After |
+|---|---|---|
+| Insert one | 1.03x, 12.8 KB | 1.04x, 9.6 KB |
+| Insert returning the identity | 1.02x, 10.5 KB | 1.04x, 9.0 KB |
+| Update by key (updater) | 1.10x, 12.6 KB | 1.09x, 11.0 KB |
+| Update the entity | 1.08x, 12.5 KB | 1.05x, 9.7 KB |
+| Delete by key | 1.08x, 9.3 KB | 1.06x, 8.4 KB |
+| Transaction: insert, update, commit | 1.06x, 22.8 KB | 1.05x, 18.7 KB |
+| Insert 100 rows | 1.04x, **613 KB** | 0.93x, **343 KB** (by hand 319 KB) |
+
+### Anatomy
+
+| Step | Before | After |
+|---|---|---|
+| `BuildSelect` by key, from an expression | 5.0 µs, 5.6 KB | 2.1 µs, 4.1 KB |
+| `BuildSelect` by key, compiled and bound | 1.8 µs, 3.8 KB | 1.5 µs, 2.8 KB |
+| `BuildUpdate` by key | 6.2 µs, 6.4 KB | 2.9 µs, 5.1 KB |
+| `BuildInsert`, one entity | 1.8 µs, 4.8 KB | 0.39 µs, 1.8 KB |
+| `BuildInsertBatch`, 100 entities | 166 µs, 386 KB | 24 µs, 109 KB |
+| 8 parameters bound (by hand 0.30 µs, 1.9 KB) | 0.79 µs | 0.50 µs, 1.8 KB |
+| A compiled command by key repeated in one scope | 9.9 KB per command | 1.04x, 8.5 KB (by hand 6.3 KB) |
+| 1,000 rows of a `SqlDataReader` through the repository | 377 KB | 1.10x, 262 KB (by hand 260 KB) |
+
+Within the run-to-run variation of a round trip (2 to 3%), every operation but the expression-built page and update
+costs what the statement written by hand costs; those two keep the translation of their expression (about 2 and 3 µs)
+and their command allocations. The repository allocates 2 to 4 KB more per operation than the hand-written code: its
+scope, the command observation, the bound statement.
+
+### What changed in behaviour
+
+- `IDataSqlMapper.CreateRowMapper` (default implementations), `IBoundDataQuery.BuildExists`; `ExistsAsync` of a
+  compiled query sends `EXISTS`, and `Prepare` builds it.
+- `QueryAsync` and `QueryRawAsync` check their arguments when called; the SQL is built and the command sent at each
+  enumeration.
+- A raw `DBNull` parameter is typed `Object`, a data value parameter its primitive's type.
