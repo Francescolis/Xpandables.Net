@@ -39,8 +39,54 @@ public sealed class StreamStampTests
 		public void Raise(IDomainEvent @event) => AppendEvent(@event);
 	}
 
+	/// <summary>A domain event that does not derive from <see cref="DomainEvent"/>: it gets the default stamp.</summary>
+	public sealed record Plain : IDomainEvent
+	{
+		public DateTime OccurredOn { get; init; } = DateTime.UtcNow;
+		public Guid EventId { get; init; } = Guid.CreateVersion7();
+		public string? CausationId { get; init; }
+		public string? CorrelationId { get; init; }
+		public Guid StreamId { get; init; }
+		public string StreamName { get; init; } = string.Empty;
+		public long StreamVersion { get; init; }
+		public IReadOnlyDictionary<string, object?> Metadata { get; init; } = Collections.ObjectModel.ReadOnlyDictionary<string, object?>.Empty;
+
+		public IDomainEvent WithStreamVersion(long streamVersion) => this with { StreamVersion = streamVersion };
+		public IDomainEvent WithStreamId(Guid streamId) => this with { StreamId = streamId };
+		public IDomainEvent WithStreamName(string streamName) => this with { StreamName = streamName };
+		public IDomainEvent WithCausation(string causationId) => this with { CausationId = causationId };
+		public IDomainEvent WithCorrelation(string correlationId) => this with { CorrelationId = correlationId };
+		public IDomainEvent WithMetadata(string key, object? value) => this;
+	}
+
+	public sealed class PlainLedger : Aggregate, IAggregateFactory<PlainLedger>
+	{
+		public PlainLedger() => On<Plain>(_ => { });
+
+		public static PlainLedger Create(CreateArgs args) => new();
+
+		public void Raise(IDomainEvent @event) => AppendEvent(@event);
+	}
+
 	[Fact]
-	public void A_raised_event_is_stamped_in_one_copy()
+	public void WithStream_OfAnEventNotDerivedFromDomainEvent_SetsTheThreeValues()
+	{
+		var plain = new Plain { CausationId = "c" };
+
+		IDomainEvent stamped = ((IDomainEvent)plain).WithStream(Guid.CreateVersion7(), "n", 4);
+
+		Assert.Equal(("n", 4L, "c", plain.EventId), (stamped.StreamName, stamped.StreamVersion, stamped.CausationId, stamped.EventId));
+		Assert.NotEqual(Guid.Empty, stamped.StreamId);
+
+		var ledger = new PlainLedger();
+		Guid id = Guid.CreateVersion7();
+		ledger.Raise(new Plain { StreamId = id });
+		IDomainEvent raised = Assert.Single(ledger.GetUncommittedEvents());
+		Assert.Equal((id, nameof(PlainLedger), 0L), (raised.StreamId, raised.StreamName, raised.StreamVersion));
+	}
+
+	[Fact]
+	public void RaisedEvent_IsStampedInOneCopy()
 	{
 		var ledger = new Ledger();
 		Guid id = Guid.CreateVersion7();
@@ -56,7 +102,7 @@ public sealed class StreamStampTests
 	}
 
 	[Fact]
-	public void An_event_already_stamped_is_not_copied()
+	public void StampedEvent_IsNotCopied()
 	{
 		var ledger = new Ledger();
 		var stamped = new Counted { StreamId = Guid.CreateVersion7(), StreamName = nameof(Ledger), StreamVersion = 0 };
@@ -68,7 +114,7 @@ public sealed class StreamStampTests
 	}
 
 	[Fact]
-	public void A_stamp_through_the_interface_keeps_the_event_values()
+	public void WithStream_CopiesOnce_AndKeepsTheEventValues()
 	{
 		var original = new Counted { StreamId = Guid.CreateVersion7(), StreamName = "a", StreamVersion = 1, CausationId = "c" };
 

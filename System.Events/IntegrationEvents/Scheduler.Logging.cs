@@ -93,22 +93,10 @@ public sealed partial class Scheduler
     private static partial void LogCircuitBreakerFailureCountReset(ILogger logger);
 
     [LoggerMessage(
-        EventId = 1016,
-        Level = LogLevel.Debug,
-        Message = "Applied exponential backoff: {BackoffDelay}ms for {ConsecutiveFailures} consecutive failures")]
-    private static partial void LogBackoffApplied(ILogger logger, double backoffDelay, int consecutiveFailures);
-
-    [LoggerMessage(
         EventId = 1018,
         Level = LogLevel.Error,
         Message = "Failed to process event {EventId} of type {EventType}")]
     private static partial void LogEventProcessingFailed(ILogger logger, Exception exception, Guid eventId, string eventType);
-
-    [LoggerMessage(
-        EventId = 1019,
-        Level = LogLevel.Error,
-        Message = "Failed to update outbox status for event {EventId}")]
-    private static partial void LogOutboxUpdateFailed(ILogger logger, Exception exception, Guid eventId);
 
     [LoggerMessage(
         EventId = 1020,

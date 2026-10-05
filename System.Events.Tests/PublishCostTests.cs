@@ -16,6 +16,8 @@ public sealed class PublishCostTests
 	{
 		public List<IServiceProvider> Providers { get; } = [];
 
+		public List<ScopedProbe> Probes { get; } = [];
+
 		public Task ConsumeAsync(Handled @event, CancellationToken cancellationToken = default)
 		{
 			Providers.Add(RequestScopeAccessor.Current!);
@@ -40,7 +42,7 @@ public sealed class PublishCostTests
 	}
 
 	[Fact]
-	public async Task Publishing_an_event_nobody_handles_costs_nothing()
+	public async Task PublishAsync_WithoutAHandler_CompletesAtOnceAndAllocatesNothing()
 	{
 		var registry = new StaticEventConsumerRegistry(new ServiceCollection().BuildServiceProvider());
 		using var publisher = new EventPublisherSubscriber(registry);
@@ -57,10 +59,14 @@ public sealed class PublishCostTests
 	}
 
 	[Fact]
-	public async Task Consumers_published_without_a_scope_get_one_from_a_factory_resolved_once()
+	public async Task Wrapper_WithoutAnAmbientScope_ConsumesInAScopeOfItsOwn_FromAFactoryResolvedOnce()
 	{
 		var recorder = new Recorder();
-		ServiceProvider root = new ServiceCollection().AddSingleton<IEventConsumer<Handled>>(recorder).BuildServiceProvider();
+		ServiceProvider root = new ServiceCollection()
+			.AddSingleton(recorder)
+			.AddScoped<ScopedProbe>()
+			.AddScoped<IEventConsumer<Handled>, ProbeConsumer>()
+			.BuildServiceProvider();
 		var provider = new CountingProvider(root);
 		var wrapper = new EventConsumerWrapper<Handled>(provider);
 
@@ -69,8 +75,31 @@ public sealed class PublishCostTests
 
 		Assert.Equal(2, recorder.Providers.Count);
 		Assert.NotSame(recorder.Providers[0], recorder.Providers[1]);
+		Assert.Equal(2, recorder.Probes.Count);
+		Assert.All(recorder.Probes, probe => Assert.True(probe.Disposed));
 		Assert.Null(RequestScopeAccessor.Current);
 		Assert.Equal(1, provider.ScopeFactoryRequests);
 		await root.DisposeAsync();
+	}
+
+	/// <summary>A scoped service: disposed with the scope the consumer ran in.</summary>
+	private sealed class ScopedProbe : IAsyncDisposable
+	{
+		public bool Disposed { get; private set; }
+
+		public ValueTask DisposeAsync()
+		{
+			Disposed = true;
+			return default;
+		}
+	}
+
+	private sealed class ProbeConsumer(ScopedProbe probe, Recorder recorder) : IEventConsumer<Handled>
+	{
+		public Task ConsumeAsync(Handled @event, CancellationToken cancellationToken = default)
+		{
+			recorder.Probes.Add(probe);
+			return recorder.ConsumeAsync(@event, cancellationToken);
+		}
 	}
 }

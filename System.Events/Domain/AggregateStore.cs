@@ -292,7 +292,7 @@ public sealed partial class AggregateStore<TAggregate>(
 		CancellationToken cancellationToken)
 	{
 		TAggregate aggregate = TAggregate.Create(CreateArgs.Empty);
-		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = 0, MaxCount = int.MaxValue }, cancellationToken)
+		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = 0, MaxCount = 0 }, cancellationToken)
 			.ConfigureAwait(false);
 
 		if (aggregate.IsEmpty)
@@ -352,7 +352,7 @@ public sealed partial class AggregateStore<TAggregate>(
 		}
 
 		// Reads are inclusive: the snapshot covers its own version.
-		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = aggregate.StreamVersion + 1, MaxCount = int.MaxValue }, cancellationToken)
+		await ReplayAsync(aggregate, new ReadStreamRequest { StreamId = streamId, FromVersion = aggregate.StreamVersion + 1, MaxCount = 0 }, cancellationToken)
 			.ConfigureAwait(false);
 
 		if (aggregate.IsEmpty)

@@ -677,7 +677,8 @@ The ranges are `[Range]` annotations: they are checked only when you validate th
 `MaxBatchSize` and uses at least one processor.
 
 - **Claim and lease.** Each run claims up to `BatchSize` events for `ClaimLease`; when it is not set, the lease is
-  `max(5 min, ceil(BatchSize / MaxConcurrentProcessors) × EventProcessingTimeout)`, long enough to publish the batch.
+  `max(5 min, (ceil(BatchSize / MaxConcurrentProcessors) + 1) × EventProcessingTimeout)`, long enough to publish the
+  batch and complete it at the end of the run. A `ClaimLease` set by hand must leave that time too.
   The claim runs in its own scope, released before publishing.
 - **Publishing.** Events are published in parallel (`MaxConcurrentProcessors`), each in its own DI scope (the ambient
   scope of its consumers), and each bounded by `EventProcessingTimeout` even when its consumer ignores the cancellation

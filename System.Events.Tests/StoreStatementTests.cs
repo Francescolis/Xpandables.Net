@@ -46,7 +46,7 @@ public sealed class StoreStatementTests : IDisposable
 	private static SqliteDeposited Deposit(Guid id) => new() { StreamId = id, Amount = 1m };
 
 	[Fact]
-	public async Task The_version_of_a_stream_is_read_from_one_row_without_its_event()
+	public async Task StreamVersion_IsReadFromOneRow_WithoutItsEvent()
 	{
 		var commands = new Commands();
 		await using ServiceProvider provider = Provider(commands);
@@ -69,7 +69,7 @@ public sealed class StoreStatementTests : IDisposable
 	}
 
 	[Fact]
-	public async Task A_read_of_a_stream_honours_its_count()
+	public async Task ReadStream_HonoursItsCount()
 	{
 		await using ServiceProvider provider = Provider(new Commands());
 		await using AsyncServiceScope scope = provider.CreateAsyncScope();

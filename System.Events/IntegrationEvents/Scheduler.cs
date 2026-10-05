@@ -232,7 +232,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 	/// <summary>
 	/// The lease of a claim: <see cref="SchedulerOptions.ClaimLease"/>, else long enough for the whole batch to be
-	/// published one timeout per event per processor, and at least five minutes.
+	/// published one timeout per event per processor and then completed (one more timeout), and at least five minutes.
 	/// </summary>
 	internal static TimeSpan GetClaimLease(SchedulerOptions options)
 	{
@@ -243,7 +243,7 @@ public sealed partial class Scheduler : IDisposable, IScheduler
 
 		int batch = Math.Min((int)options.BatchSize, SchedulerOptions.MaxBatchSize);
 		long rounds = (long)Math.Ceiling(batch / (double)Math.Max(1, options.MaxConcurrentProcessors));
-		long ticks = rounds * TimeSpan.FromMilliseconds(options.EventProcessingTimeout).Ticks;
+		long ticks = (rounds + 1) * TimeSpan.FromMilliseconds(options.EventProcessingTimeout).Ticks;
 		return TimeSpan.FromTicks(Math.Max(TimeSpan.FromMinutes(5).Ticks, ticks));
 	}
 

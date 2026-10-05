@@ -20,7 +20,8 @@ public sealed class SchedulerDeliveryTests
 
 		await scheduler.ScheduleAsync();
 
-		Assert.Equal(TimeSpan.FromMinutes(25), outbox.LastLease);
+		// 50 rounds of 30 s to publish, and one more for the completion that ends the run.
+		Assert.Equal(TimeSpan.FromSeconds(51 * 30), outbox.LastLease);
 	}
 
 	[Fact]
