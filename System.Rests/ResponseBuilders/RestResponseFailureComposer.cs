@@ -59,15 +59,12 @@ public sealed class RestResponseFailureComposer(IOptions<RestClientOptions>? opt
 			_ => errorContent.ToResult().WithStatusCode(response.StatusCode)
 		};
 
-		var exceptionMessage = $"Response status code does not indicate success: " +
-			$"{(int)response.StatusCode} ({response.ReasonPhrase}).";
-		if (!string.IsNullOrEmpty(errorContent))
-		{
-			// Capped, so an unbounded error body is never copied whole into the message.
-			exceptionMessage += errorContent.Length <= _maxBodyLength
-				? " " + errorContent
-				: string.Concat(" ", errorContent.AsSpan(0, _maxBodyLength), "…[truncated]");
-		}
+		// One string: the body capped, so an unbounded error body is never copied whole into the message.
+		string exceptionMessage = string.IsNullOrEmpty(errorContent)
+			? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase})."
+			: errorContent.Length <= _maxBodyLength
+				? $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}). {errorContent}"
+				: $"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}). {errorContent.AsSpan(0, _maxBodyLength)}…[truncated]";
 
 		var exception = new HttpRequestException(exceptionMessage, inner: null, statusCode: response.StatusCode);
 

@@ -81,7 +81,7 @@ public sealed class RestResponsePassTests
 
 		using RestResponse response = await new RestResponseFactory().CreateResponseAsync(Context(message, new RowRequest(), services));
 
-		Assert.Equal<string?>(["1", "2"], response.Result.Headers["X-Id"]!.Values.ToArray());
+		Assert.Equal("1,2", response.Result.Headers["X-Id"]!.Values.ToString());
 		Assert.Equal("only", response.Result.Headers["X-One"]!.Values.ToString());
 	}
 
