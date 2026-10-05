@@ -203,7 +203,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	/// value never becomes SQL text.
 	/// </summary>
 	internal static string AddSourceParameter(object? value, SqlWriter writer) =>
-		writer.ParameterReference(name => CreateSqlParameter(name, value, null));
+		writer.AddParameter(CreateSqlParameter(writer.NextParameterName, value, null));
 
 	/// <inheritdoc />
 	public SqlQueryResult BuildCount<TEntity, TResult>(IDataQuery<TEntity, TResult> query)
@@ -258,7 +258,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		SqlWriter w = NewWriter();
 		DataRecordMetadata<TEntity> metadata = DataRecords.Get<TEntity>();
 		int[] generated = GeneratedColumns(metadata, onUpdate: false);
-		DataColumnMetadata? identity = metadata.Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity);
+		DataColumnMetadata? identity = IdentityColumn(metadata);
 
 		// A dialect that selects the inserted row again cannot find a row with neither identity nor key: insert only.
 		if (generated.Length == 0 || (identity is null && metadata.Keys.Count == 0 && Definition.SelectsInsertedRowByKey))
@@ -287,10 +287,23 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		where TData : class
 	{
 		ArgumentNullException.ThrowIfNull(data);
-		_ = DataRecords.Get<TData>().Columns.FirstOrDefault(column => column.Generation == DataColumnGeneration.Identity)
+		_ = IdentityColumn(DataRecords.Get<TData>())
 			?? throw new InvalidOperationException(
 				$"'{typeof(TData).Name}' has no property marked [DatabaseGenerated(DatabaseGeneratedOption.Identity)].");
 		return BuildInsert(data);
+	}
+
+	private static DataColumnMetadata? IdentityColumn(DataRecordMetadata metadata)
+	{
+		foreach (DataColumnMetadata column in metadata.Columns)
+		{
+			if (column.Generation == DataColumnGeneration.Identity)
+			{
+				return column;
+			}
+		}
+
+		return null;
 	}
 
 	/// <inheritdoc />
@@ -468,9 +481,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 			else if (!column.IsKey && !column.IsConcurrencyToken && column.Generation == DataColumnGeneration.None)
 			{
 				WriteSeparator(w, ref any, ", ");
-				object? value = metadata.GetValue(entity, i);
-				ColumnBinding binding = bindings[column.PropertyName];
-				w.Write(name).Write(" = ").WriteParameter(parameter => CreateSqlParameter(parameter, value, binding));
+				w.Write(name).Write(" = ");
+				WriteValueParameter(w, metadata.GetValue(entity, i), bindings[column.PropertyName]);
 			}
 		}
 	}
@@ -829,6 +841,9 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		}
 	}
 
+	private static readonly bool[] KeysThenTokens = [true, false];
+	private static readonly bool[] KeysOnly = [true];
+
 	// Every key, then every concurrency token (unless withTokens is false), compared with the value the entity holds; a
 	// NULL token matches IS NULL.
 	private void WriteMatchByKey<TEntity>(
@@ -839,7 +854,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		bool withTokens = true)
 	{
 		bool any = false;
-		foreach (bool keys in withTokens ? [true, false] : (bool[])[true])
+		foreach (bool keys in withTokens ? KeysThenTokens : KeysOnly)
 		{
 			for (int i = 0; i < metadata.Columns.Count; i++)
 			{
@@ -858,8 +873,8 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 				}
 				else
 				{
-					ColumnBinding binding = bindings[column.PropertyName];
-					w.Write(name).Write(" = ").WriteParameter(parameter => CreateSqlParameter(parameter, value, binding));
+					w.Write(name).Write(" = ");
+					WriteValueParameter(w, value, bindings[column.PropertyName]);
 				}
 			}
 		}

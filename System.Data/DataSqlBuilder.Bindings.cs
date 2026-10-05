@@ -556,8 +556,7 @@ public partial class DataSqlBuilder
 		w.Write(quotedColumn).Write(" = ");
 		if (update.IsConstant)
 		{
-			object? value = ExtractConstantValue(update.ValueExpression);
-			w.WriteParameter(name => CreateSqlParameter(name, value, targetColumn));
+			WriteValueParameter(w, ExtractConstantValue(update.ValueExpression), targetColumn);
 			return;
 		}
 

@@ -45,7 +45,8 @@ public class DataUnitOfWork : IDataUnitOfWork
 	private readonly IDataSqlServiceAccessor _sqlServiceAccessor;
 	private readonly IDataCommandInterceptor _interceptor;
 	private readonly bool _ownsConnectionScope;
-	private readonly ConcurrentDictionary<Type, object> _repositories = new();
+	// One repository per entity type, read and written under the lock; created when the first repository is asked for.
+	private Dictionary<Type, object>? _repositories;
 	private readonly Lock _repositoryLock = new();
 	private volatile bool _isDisposed;
 
@@ -139,9 +140,15 @@ public class DataUnitOfWork : IDataUnitOfWork
 		Type key = typeof(TEntity);
 
 		// Fast path: cached instance is still alive
-		if (_repositories.TryGetValue(key, out object? cached) && cached is IDataRepository<TEntity> repo && !IsDisposed(repo))
+		lock (_repositoryLock)
 		{
-			return repo;
+			if (_repositories is not null
+				&& _repositories.TryGetValue(key, out object? cached)
+				&& cached is IDataRepository<TEntity> repo
+				&& !IsDisposed(repo))
+			{
+				return repo;
+			}
 		}
 
 		// Slow path: replace the stale entry and dispose whatever it displaced.
@@ -153,6 +160,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		lock (_repositoryLock)
 		{
+			_repositories ??= [];
 			if (_repositories.TryGetValue(key, out object? current)
 				&& current is IDataRepository<TEntity> live
 				&& !IsDisposed(live))
@@ -171,6 +179,22 @@ public class DataUnitOfWork : IDataUnitOfWork
 		}
 
 		return fresh;
+	}
+
+	// The repositories made, taken out under the lock: a repository asked for while the unit of work disposes is not missed.
+	private object[] TakeRepositories()
+	{
+		lock (_repositoryLock)
+		{
+			if (_repositories is null)
+			{
+				return [];
+			}
+
+			object[] taken = [.. _repositories.Values];
+			_repositories.Clear();
+			return taken;
+		}
 	}
 
 	/// <summary>
@@ -234,7 +258,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		try
 		{
-			foreach (object repo in _repositories.Values)
+			foreach (object repo in TakeRepositories())
 			{
 				try
 				{
@@ -248,7 +272,6 @@ public class DataUnitOfWork : IDataUnitOfWork
 				}
 			}
 
-			_repositories.Clear();
 		}
 		finally
 		{
@@ -279,7 +302,7 @@ public class DataUnitOfWork : IDataUnitOfWork
 
 		try
 		{
-			foreach (object repo in _repositories.Values)
+			foreach (object repo in TakeRepositories())
 			{
 				try
 				{
@@ -303,7 +326,6 @@ public class DataUnitOfWork : IDataUnitOfWork
 				}
 			}
 
-			_repositories.Clear();
 		}
 		finally
 		{

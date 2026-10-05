@@ -32,8 +32,12 @@ public partial class DataSqlBuilder
 			return;
 		}
 
-		w.WriteParameter(name => CreateSqlParameter(name, value, targetColumn));
+		WriteValueParameter(w, value, targetColumn);
 	}
+
+	/// <summary>Writes a parameter holding <paramref name="value"/>, typed like <paramref name="column"/>, without a closure.</summary>
+	private static void WriteValueParameter(SqlWriter w, object? value, ColumnBinding? column) =>
+		w.Write(w.AddParameter(CreateSqlParameter(w.NextParameterName, value, column)));
 
 	/// <summary>
 	/// Writes the placeholder of a compiled-query argument slot. The value is not known here;

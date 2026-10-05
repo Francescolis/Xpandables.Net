@@ -847,7 +847,12 @@ public class DataRepository<TData>(
 	private async Task<object?[]> ExecuteReadingBackAsync(SqlQueryResult queryResult, TData entity, bool update, CancellationToken cancellationToken)
 	{
 		IReadOnlyList<int> generated = queryResult.GeneratedColumns!;
-		bool output = queryResult.Parameters.Any(parameter => parameter.Direction is not ParameterDirection.Input);
+		bool output = false;
+		for (int i = 0; i < queryResult.Parameters.Count && !output; i++)
+		{
+			output = queryResult.Parameters[i].Direction is not ParameterDirection.Input;
+		}
+
 		var context = new DataCommandContext(
 			queryResult.Sql,
 			queryResult.Parameters,

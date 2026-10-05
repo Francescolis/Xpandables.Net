@@ -653,9 +653,31 @@ public static class DataQueryArgs
 	public static bool ContainsSlot(Expression expression)
 	{
 		ArgumentNullException.ThrowIfNull(expression);
-		var visitor = new SlotVisitor();
-		visitor.Visit(expression);
-		return visitor.Found;
+
+		// The common shapes (a literal, a captured local, a member chain, a conversion) are answered without a visitor.
+		for (Expression? node = expression; ;)
+		{
+			switch (node)
+			{
+				case null or ConstantExpression or ParameterExpression:
+					return false;
+				case MemberExpression member:
+					if (TryGetSlot(member.Member, out _))
+					{
+						return true;
+					}
+
+					node = member.Expression;
+					continue;
+				case UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unary:
+					node = unary.Operand;
+					continue;
+				default:
+					var visitor = new SlotVisitor();
+					visitor.Visit(node);
+					return visitor.Found;
+			}
+		}
 	}
 
 	private sealed class SlotVisitor : ExpressionVisitor
