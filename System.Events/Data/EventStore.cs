@@ -55,6 +55,70 @@ public sealed class EventStore<
 	private readonly TimeProvider _clock;
 	private const string DeletedStatus = nameof(EventStatus.DELETED);
 
+	// The statements of a fixed shape are compiled once: their SQL is built once per builder, only the arguments change.
+
+	// The head of a stream (its last row, deleted or not): the version and the status, not the event.
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, StreamHead> HeadOfStream =
+		DataQuery.Compile<TDataEventDomain, Guid, StreamHead>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.StreamId == args.Value)
+			.OrderByDescending(e => e.StreamVersion)
+			.Take(1)
+			.Select(e => new StreamHead(e.StreamVersion, e.Status)));
+
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, StreamHead> HeadOfLiveStream =
+		DataQuery.Compile<TDataEventDomain, Guid, StreamHead>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.StreamId == args.Value && e.Status != DeletedStatus)
+			.OrderByDescending(e => e.StreamVersion)
+			.Take(1)
+			.Select(e => new StreamHead(e.StreamVersion, e.Status)));
+
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, long, TDataEventDomain> StreamFrom =
+		DataQuery.Compile<TDataEventDomain, Guid, long, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.StreamId == args.Value1 && e.StreamVersion >= args.Value2 && e.Status != DeletedStatus)
+			.OrderBy(e => e.StreamVersion)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, long, int, TDataEventDomain> StreamPage =
+		DataQuery.Compile<TDataEventDomain, Guid, long, int, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.StreamId == args.Value1 && e.StreamVersion >= args.Value2 && e.Status != DeletedStatus)
+			.OrderBy(e => e.StreamVersion)
+			.Take(args.Value3)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, long, TDataEventDomain> AllFrom =
+		DataQuery.Compile<TDataEventDomain, long, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.Sequence >= args.Value && e.Status != DeletedStatus)
+			.OrderBy(e => e.Sequence)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, long, int, TDataEventDomain> AllPage =
+		DataQuery.Compile<TDataEventDomain, long, int, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.Sequence >= args.Value1 && e.Status != DeletedStatus)
+			.OrderBy(e => e.Sequence)
+			.Take(args.Value2)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, Guid, long, TDataEventDomain> StreamPoll =
+		DataQuery.Compile<TDataEventDomain, Guid, long, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.StreamId == args.Value1 && e.StreamVersion > args.Value2 && e.Status != DeletedStatus)
+			.OrderBy(e => e.StreamVersion)
+			.Take(100)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventDomain, long, DateTime, TDataEventDomain> AllPoll =
+		DataQuery.Compile<TDataEventDomain, long, DateTime, TDataEventDomain>(args => DataQuery.For<TDataEventDomain>()
+			.Where(e => e.Sequence > args.Value1 && e.Status != DeletedStatus && e.CreatedOn <= args.Value2)
+			.OrderBy(e => e.Sequence)
+			.Take(100)
+			.Build());
+
+	private static readonly CompiledDataQuery<TDataEventSnapshot, Guid, TDataEventSnapshot> LatestSnapshot =
+		DataQuery.Compile<TDataEventSnapshot, Guid, TDataEventSnapshot>(args => DataQuery.For<TDataEventSnapshot>()
+			.Where(e => e.OwnerId == args.Value && e.Status != DeletedStatus)
+			.OrderByDescending(e => e.Sequence)
+			.Take(1)
+			.Build());
+
 	/// <summary>
 	/// Initializes a new instance of the EventStore class.
 	/// </summary>
@@ -102,8 +166,8 @@ public sealed class EventStore<
 
 		// Soft-deleted rows keep their versions (the unique (StreamId, StreamVersion) index), so the latest row, deleted or
 		// not, gives the stream's version; a deleted latest row means the stream is a tombstone.
-		TDataEventDomain? latest = await LatestRowAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
-		long current = latest?.StreamVersion ?? -1;
+		StreamHead? latest = await HeadAsync(request.StreamId, includeDeleted: true, cancellationToken).ConfigureAwait(false);
+		long current = latest?.Version ?? -1;
 		if (batch.Length == 0)
 		{
 			long unchanged = request.ExpectedVersion ?? current;
@@ -241,15 +305,8 @@ public sealed class EventStore<
 		Guid ownerId,
 		CancellationToken cancellationToken = default)
 	{
-		DataQuery<TDataEventSnapshot, TDataEventSnapshot> query = DataQuery
-			.For<TDataEventSnapshot>()
-			.Where(e => e.OwnerId == ownerId && e.Status != DeletedStatus)
-			.OrderByDescending(e => e.Sequence)
-			.Take(1)
-			.Build();
-
 		TDataEventSnapshot? last = await _snapshotRepository
-			.QueryFirstOrDefaultAsync(query, cancellationToken)
+			.QueryFirstOrDefaultAsync(LatestSnapshot.Bind(ownerId), cancellationToken)
 			.ConfigureAwait(false);
 
 		if (last == null)
@@ -279,13 +336,10 @@ public sealed class EventStore<
 		ReadAllStreamsRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DataQueryBuilder<TDataEventDomain> builder = DataQuery
-			.For<TDataEventDomain>()
-			.Where(e => e.Sequence >= request.FromPosition && e.Status != DeletedStatus)
-			.OrderBy(e => e.Sequence);
-
 		// MaxCount 0 means no limit.
-		DataQuery<TDataEventDomain, TDataEventDomain> query = (request.MaxCount > 0 ? builder.Take(request.MaxCount) : builder).Build();
+		IDataQuery<TDataEventDomain, TDataEventDomain> query = request.MaxCount > 0
+			? AllPage.Bind(request.FromPosition, request.MaxCount)
+			: AllFrom.Bind(request.FromPosition);
 
 		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
@@ -310,11 +364,9 @@ public sealed class EventStore<
 		ReadStreamRequest request,
 		[EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{
-		DataQueryBuilder<TDataEventDomain> builder = DataQuery
-			.For<TDataEventDomain>()
-			.Where(e => e.StreamId == request.StreamId && e.StreamVersion >= request.FromVersion && e.Status != DeletedStatus)
-			.OrderBy(e => e.StreamVersion);
-		DataQuery<TDataEventDomain, TDataEventDomain> query = (request.MaxCount > 0 ? builder.Take(request.MaxCount) : builder).Build();
+		IDataQuery<TDataEventDomain, TDataEventDomain> query = request.MaxCount > 0
+			? StreamPage.Bind(request.StreamId, request.FromVersion, request.MaxCount)
+			: StreamFrom.Bind(request.StreamId, request.FromVersion);
 
 		await foreach (TDataEventDomain? entity in _domainRepository.QueryAsync(query, cancellationToken).ConfigureAwait(false))
 		{
@@ -380,14 +432,7 @@ public sealed class EventStore<
 		Guid streamId = request.StreamId;
 		return new PollingSubscription<TDataEventDomain>(
 			request.FromVersion - 1,
-			(last, token) => PollAsync(
-				DataQuery
-					.For<TDataEventDomain>()
-					.Where(e => e.StreamId == streamId && e.StreamVersion > last && e.Status != DeletedStatus)
-					.OrderBy(e => e.StreamVersion)
-					.Take(100)
-					.Build(),
-				token),
+			(last, token) => PollAsync(StreamPoll.Bind(streamId, last), token),
 			static e => e.StreamVersion,
 			request.OnEvent,
 			_domainConverter,
@@ -409,14 +454,7 @@ public sealed class EventStore<
 			(last, token) =>
 			{
 				DateTime cutoff = _clock.GetUtcNow().UtcDateTime - commitLag;
-				return PollAsync(
-					DataQuery
-						.For<TDataEventDomain>()
-						.Where(e => e.Sequence > last && e.Status != DeletedStatus && e.CreatedOn <= cutoff)
-						.OrderBy(e => e.Sequence)
-						.Take(100)
-						.Build(),
-					token);
+				return PollAsync(AllPoll.Bind(last, cutoff), token);
 			},
 			static e => e.Sequence,
 			request.OnEvent,
@@ -431,7 +469,7 @@ public sealed class EventStore<
 	// resolved as this one was, so it reads through the unit of work the store is registered with; a decorated or custom
 	// store falls back to the events unit of work (AddXEventUnitOfWork), then to the default one.
 	private async Task<List<TDataEventDomain>> PollAsync(
-		DataQuery<TDataEventDomain, TDataEventDomain> query,
+		IDataQuery<TDataEventDomain, TDataEventDomain> query,
 		CancellationToken cancellationToken)
 	{
 		if (_scopeFactory is null)
@@ -452,7 +490,7 @@ public sealed class EventStore<
 
 		static async Task<List<TDataEventDomain>> ToListAsync(
 			IDataRepository<TDataEventDomain> repository,
-			DataQuery<TDataEventDomain, TDataEventDomain> query,
+			IDataQuery<TDataEventDomain, TDataEventDomain> query,
 			CancellationToken cancellationToken)
 		{
 			var entities = new List<TDataEventDomain>();
@@ -466,21 +504,13 @@ public sealed class EventStore<
 	}
 
 	private async Task<long> GetStreamVersionCoreAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken) =>
-		(await LatestRowAsync(streamId, includeDeleted, cancellationToken).ConfigureAwait(false))?.StreamVersion ?? -1;
+		(await HeadAsync(streamId, includeDeleted, cancellationToken).ConfigureAwait(false))?.Version ?? -1;
 
 	private DateTime UtcNow => _clock.GetUtcNow().UtcDateTime;
 
-	private async Task<TDataEventDomain?> LatestRowAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken)
-	{
-		DataQueryBuilder<TDataEventDomain> builder = includeDeleted
-			? DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == streamId)
-			: DataQuery.For<TDataEventDomain>().Where(e => e.StreamId == streamId && e.Status != DeletedStatus);
-		DataQuery<TDataEventDomain, TDataEventDomain> query = builder
-			.OrderByDescending(e => e.StreamVersion)
-			.Build();
+	private Task<StreamHead?> HeadAsync(Guid streamId, bool includeDeleted, CancellationToken cancellationToken) =>
+		_domainRepository.QueryFirstOrDefaultAsync((includeDeleted ? HeadOfStream : HeadOfLiveStream).Bind(streamId), cancellationToken);
 
-		return await _domainRepository
-			.QueryFirstOrDefaultAsync(query, cancellationToken)
-			.ConfigureAwait(false);
-	}
+	/// <summary>The version and the status of a stream's last row.</summary>
+	private sealed record StreamHead(long Version, string Status);
 }

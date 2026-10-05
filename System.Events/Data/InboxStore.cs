@@ -42,6 +42,12 @@ public sealed partial class InboxStore<
 	TDataEventInbox> : IInboxStore
 	where TDataEventInbox : class, IDataEventInbox
 {
+	// The row of an event for a consumer: compiled once, only the arguments change.
+	private static readonly CompiledDataQuery<TDataEventInbox, Guid, string, TDataEventInbox> RowOf =
+		DataQuery.Compile<TDataEventInbox, Guid, string, TDataEventInbox>(args => DataQuery.For<TDataEventInbox>()
+			.Where(e => e.KeyId == args.Value1 && e.Consumer == args.Value2)
+			.Build());
+
 	private readonly IDataUnitOfWork _unitOfWork;
 	private readonly IDataRepository<TDataEventInbox> _inboxRepository;
 	private readonly IEventConverter<TDataEventInbox, IIntegrationEvent> _converter;
@@ -96,10 +102,7 @@ public sealed partial class InboxStore<
 		TimeSpan lease = visibilityTimeout ?? (_inboxOptions?.CurrentValue ?? new InboxOptions()).Lease;
 		Guid eventId = @event.EventId;
 
-		DataQuery<TDataEventInbox, TDataEventInbox> query = DataQuery
-			.For<TDataEventInbox>()
-			.Where(e => e.KeyId == eventId && e.Consumer == consumer)
-			.Build();
+		IDataQuery<TDataEventInbox, TDataEventInbox> query = RowOf.Bind(eventId, consumer);
 
 		TDataEventInbox? existing = await _inboxRepository
 			.QueryFirstOrDefaultAsync(query, cancellationToken)
@@ -288,7 +291,7 @@ public sealed partial class InboxStore<
 		string consumer,
 		DateTime now,
 		TimeSpan lease,
-		DataQuery<TDataEventInbox, TDataEventInbox> query,
+		IDataQuery<TDataEventInbox, TDataEventInbox> query,
 		CancellationToken cancellationToken)
 	{
 		TDataEventInbox entity = _converter.ConvertEventToData(@event);
