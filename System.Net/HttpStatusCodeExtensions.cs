@@ -319,9 +319,9 @@ public static class HttpStatusCodeExtensions
 		/// </summary>
 		public string Detail => statusCode switch
 		{
-			HttpStatusCode.InternalServerError or HttpStatusCode.Unauthorized
-				=> "Please refer to the errors/or contact administrator for additional details",
-			_ => "Please refer to the errors property for additional details",
+			HttpStatusCode.Unauthorized => "The request requires valid authentication credentials.",
+			>= HttpStatusCode.InternalServerError => "An unexpected error occurred. Contact the administrator if it persists.",
+			_ => "The request could not be processed.",
 		};
 
 		/// <summary>

@@ -206,7 +206,7 @@ public sealed class HttpStatusCodeExtensionsTests
 	{
 		var detail = HttpStatusCode.BadRequest.Detail;
 
-		Assert.Equal("Please refer to the errors property for additional details", detail);
+		Assert.Equal("The request could not be processed.", detail);
 	}
 
 	[Fact]
@@ -214,7 +214,14 @@ public sealed class HttpStatusCodeExtensionsTests
 	{
 		var detail = HttpStatusCode.InternalServerError.Detail;
 
-		Assert.Equal("Please refer to the errors/or contact administrator for additional details", detail);
+		Assert.Equal("An unexpected error occurred. Contact the administrator if it persists.", detail);
+	}
+
+	[Fact]
+	public void Detail_EveryServerError_ReturnsTheServerDetail()
+	{
+		Assert.Equal("An unexpected error occurred. Contact the administrator if it persists.", HttpStatusCode.ServiceUnavailable.Detail);
+		Assert.Equal("An unexpected error occurred. Contact the administrator if it persists.", HttpStatusCode.GatewayTimeout.Detail);
 	}
 
 	[Fact]
@@ -222,7 +229,7 @@ public sealed class HttpStatusCodeExtensionsTests
 	{
 		var detail = HttpStatusCode.Unauthorized.Detail;
 
-		Assert.Equal("Please refer to the errors/or contact administrator for additional details", detail);
+		Assert.Equal("The request requires valid authentication credentials.", detail);
 	}
 
 	[Fact]

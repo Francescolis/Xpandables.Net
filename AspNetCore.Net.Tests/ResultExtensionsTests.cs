@@ -146,7 +146,7 @@ public sealed class ResultExtensionsTests
         var problemDetails = result.ToProblemDetails(context);
 
         Assert.Equal("Not Found", problemDetails.Title);
-        Assert.Equal("Please refer to the errors property for additional details", problemDetails.Detail);
+        Assert.Equal("The request could not be processed.", problemDetails.Detail);
     }
 
     private sealed class TestWebHostEnvironment : IWebHostEnvironment

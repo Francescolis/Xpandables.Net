@@ -1,4 +1,5 @@
 using System.Collections;
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Results;
 
@@ -78,6 +79,65 @@ public sealed class ResultCollectionTests
 		Assert.Single(merged.Errors);
 		Assert.Single(merged.Extensions);
 		Assert.Empty(merged.Headers);
+	}
+
+	[Fact]
+	public void HasCollections_TellWithoutCreating()
+	{
+		Result empty = Result.Success();
+		long before = GC.GetAllocatedBytesForCurrentThread();
+		bool any = empty.HasHeaders || empty.HasErrors || empty.HasExtensions;
+		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+		Assert.False(any);
+		Assert.Equal(0, allocated);
+
+		_ = empty.Headers.Count;
+		Assert.False(empty.HasHeaders);
+
+		Result full = Result.Failure().WithHeader("h", "1").WithError("e", "2").WithExtension("x", "3");
+		Assert.True(full.HasHeaders);
+		Assert.True(full.HasErrors);
+		Assert.True(full.HasExtensions);
+	}
+
+	[Fact]
+	public void ValidationFailure_IsTitledAsAspNetCoreTitlesIt()
+	{
+		Result fromResults = new[] { new ValidationResult("required", ["Name"]) }.ToResult();
+		Result fromException = new ValidationException(new ValidationResult("required", ["Name"]), null, null).ToResult();
+		Result fromAnyException = ((Exception)new ValidationException(new ValidationResult("required", ["Name"]), null, null)).ToResult();
+
+		Assert.Equal("One or more validation errors occurred.", fromResults.Title);
+		Assert.Equal("One or more validation errors occurred.", fromException.Title);
+		Assert.Equal("One or more validation errors occurred.", fromAnyException.Title);
+	}
+
+	[Fact]
+	public void Exception_WithoutInnerOrJson_CostsTheResultAlone()
+	{
+		Exception boom = new InvalidOperationException("boom");
+		long least = long.MaxValue;
+		for (int round = 0; round < 5; round++)
+		{
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			Result result = boom.ToResult();
+			least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+			Assert.False(result.HasErrors);
+			Assert.Same(boom, result.Exception);
+		}
+
+		Assert.InRange(least, 1, 200);
+	}
+
+	[Fact]
+	public void Exception_InnerJsonErrors_AreStillCollected()
+	{
+		Exception wrapped = new InvalidOperationException("outer", new InvalidOperationException("""{"errors":{"name":["taken"]}}"""));
+
+		Result result = wrapped.ToResult();
+
+		Assert.True(result.HasErrors);
 	}
 
 	[Fact]

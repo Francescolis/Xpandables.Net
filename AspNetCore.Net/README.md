@@ -141,7 +141,7 @@ response has not started (an exception thrown after that goes back to the host).
 | anything else | 500 |
 
 The title and detail come from the registered status texts (`IHttpStatusCodeExtension`, or the default ones); a
-`ValidationException` is titled "one or more validation errors occurred.", and a `ResultException` keeps its result as
+`ValidationException` is titled "One or more validation errors occurred.", and a `ResultException` keeps its result as
 it is. The exception message reaches the problem title — and a `BadHttpRequestException`'s message its parameter error,
 or its detail when it names no parameter — only when the host's `IWebHostEnvironment.IsDevelopment()`; a host without
 an `IWebHostEnvironment` is production.
