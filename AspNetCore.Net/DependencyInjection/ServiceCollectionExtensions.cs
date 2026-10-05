@@ -288,13 +288,17 @@ public static class ServiceCollectionExtensions
 	/// </summary>
 	/// <remarks>Call this method during application startup to ensure that event context information
 	/// is available throughout the request pipeline. This is typically used to support distributed tracing or
-	/// correlation scenarios.</remarks>
+	/// correlation scenarios. <see cref="EventContextMiddleware"/> is registered once, as a singleton: its dependencies
+	/// are singletons and it keeps no request state.</remarks>
 	/// <returns>The <see cref="IServiceCollection"/> instance with the XEvent context middleware registered. This enables
 	/// event context propagation for subsequent middleware and services.</returns>
 	public static IServiceCollection AddXEventContextMiddleware(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		return services.AddXEventContextMiddleware<EventContextMiddleware>();
+
+		// Its dependencies are singletons and it keeps no request state: one for the application, not one per request.
+		services.TryAddSingleton<EventContextMiddleware>();
+		return services;
 	}
 
 	/// <summary>
@@ -412,7 +416,7 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// Adds the default result header writer to the service collection for use in HTTP responses.
 	/// </summary>
-	/// <remarks>This method registers <see cref="ResultHeaderWriter"/> (scoped) as the implementation of
+	/// <remarks>This method registers <see cref="ResultHeaderWriter"/> (a singleton: it is stateless) as the implementation of
 	/// <see cref="IResultHeaderWriter"/>, which writes a result's status, location and headers, unless an
 	/// implementation is already registered.</remarks>
 	/// <returns>The updated <see cref="IServiceCollection"/> instance with the result header writer registered.</returns>
@@ -420,8 +424,9 @@ public static class ServiceCollectionExtensions
 	{
 		ArgumentNullException.ThrowIfNull(services);
 
-		// The default never replaces a writer the application registered, whatever the call order.
-		services.TryAddScoped<IResultHeaderWriter, ResultHeaderWriter>();
+		// The default never replaces a writer the application registered, whatever the call order. It is stateless: one
+		// for the application.
+		services.TryAddSingleton<IResultHeaderWriter, ResultHeaderWriter>();
 		return services;
 	}
 
