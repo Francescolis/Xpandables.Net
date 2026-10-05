@@ -902,6 +902,13 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 		}
 	}
 
+	/// <summary>An empty collection sized for <paramref name="capacity"/> entries.</summary>
+	internal static ElementCollection WithCapacity(int capacity) => new(capacity);
+
+	/// <summary>Adds <paramref name="entry"/> to a collection its caller has just created and not yet handed out: no other
+	/// thread can observe it, so the lock is not needed.</summary>
+	internal void AddWhileOwned(ElementEntry entry) => AddCore(entry);
+
 	// Caller holds the lock, or owns the instance exclusively (Copy): the index of key, or -1.
 	private int IndexOf(string key)
 	{
@@ -980,10 +987,10 @@ public sealed class ElementCollection : IReadOnlyCollection<ElementEntry>, IEqua
 /// ElementEntry and StringValues types, and their array, list and dictionary variants. The metadata of
 /// <see cref="ElementCollection"/> and <see cref="ElementEntry"/> uses their own converters
 /// (<see cref="ElementCollectionJsonConverter"/> and <see cref="ElementEntryJsonConverter"/>, declared on the types with
-/// <see cref="JsonConverterAttribute"/>). The context writes indented, camel-cased JSON, omits <see langword="null"/>
+/// <see cref="JsonConverterAttribute"/>). The context writes compact, camel-cased JSON, omits <see langword="null"/>
 /// values, reads property names case-insensitively and writes enums as strings.</remarks>
 [JsonSourceGenerationOptions(
-	WriteIndented = true,
+	WriteIndented = false,
 	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
 	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
 	PropertyNameCaseInsensitive = true,

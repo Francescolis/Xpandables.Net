@@ -54,6 +54,13 @@ public sealed class ElementEntryJsonConverterFactory : JsonConverterFactory
 public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 {
 	/// <inheritdoc/>
+	// The property names, encoded once.
+	private static readonly JsonEncodedText KeyName = JsonEncodedText.Encode("key");
+	private static readonly JsonEncodedText ValuesName = JsonEncodedText.Encode("values");
+
+	/// <inheritdoc/>
+	/// <remarks>The property names are matched ignoring case, compared as UTF-8 without being read as strings; a single
+	/// value is kept without an array.</remarks>
 	public override ElementEntry Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 	{
 		if (reader.TokenType != JsonTokenType.StartObject)
@@ -73,36 +80,19 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 
 			if (reader.TokenType == JsonTokenType.PropertyName)
 			{
-				string? propertyName = reader.GetString();
+				bool isKey = IsProperty(ref reader, "key"u8, "key");
+				bool isValues = !isKey && IsProperty(ref reader, "values"u8, "values");
 				reader.Read();
 
-				if (string.Equals(propertyName, "key", StringComparison.OrdinalIgnoreCase))
+				if (isKey)
 				{
 					key = reader.GetString();
 				}
-				else if (string.Equals(propertyName, "values", StringComparison.OrdinalIgnoreCase)
-					&& reader.TokenType == JsonTokenType.StartArray)
+				else if (isValues && reader.TokenType == JsonTokenType.StartArray)
 				{
-					var valuesList = new List<string>();
-					while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-					{
-						if (reader.TokenType == JsonTokenType.String)
-						{
-							string? value = reader.GetString();
-							if (value is not null)
-							{
-								valuesList.Add(value);
-							}
-						}
-						else
-						{
-							reader.Skip();
-						}
-					}
-					values = new StringValues([.. valuesList]);
+					values = ReadValues(ref reader);
 				}
-				else if (string.Equals(propertyName, "values", StringComparison.OrdinalIgnoreCase)
-					&& reader.TokenType == JsonTokenType.String)
+				else if (isValues && reader.TokenType == JsonTokenType.String)
 				{
 					string? singleValue = reader.GetString();
 					values = singleValue is not null ? new StringValues(singleValue) : StringValues.Empty;
@@ -129,6 +119,49 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 		return new ElementEntry(key, values);
 	}
 
+	/// <summary>Whether the current property name is <paramref name="name"/>, ignoring case: compared as UTF-8, read as a
+	/// string only when escaped or split across segments.</summary>
+	private static bool IsProperty(ref Utf8JsonReader reader, ReadOnlySpan<byte> utf8Name, string name)
+	{
+		if (reader.ValueIsEscaped || reader.HasValueSequence)
+		{
+			return string.Equals(reader.GetString(), name, StringComparison.OrdinalIgnoreCase);
+		}
+
+		return System.Text.Ascii.EqualsIgnoreCase(reader.ValueSpan, utf8Name);
+	}
+
+	/// <summary>The string values of an array (other items skipped): one without an array, several in an exact one.</summary>
+	private static StringValues ReadValues(ref Utf8JsonReader reader)
+	{
+		string? first = null;
+		List<string>? more = null;
+		while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+		{
+			if (reader.TokenType != JsonTokenType.String)
+			{
+				reader.Skip();
+				continue;
+			}
+
+			if (reader.GetString() is not { } value)
+			{
+				continue;
+			}
+
+			if (first is null)
+			{
+				first = value;
+			}
+			else
+			{
+				(more ??= [first]).Add(value);
+			}
+		}
+
+		return more is not null ? new StringValues([.. more]) : first is not null ? new StringValues(first) : StringValues.Empty;
+	}
+
 	/// <inheritdoc/>
 	public override void Write(Utf8JsonWriter writer, ElementEntry value, JsonSerializerOptions options)
 	{
@@ -136,9 +169,9 @@ public sealed class ElementEntryJsonConverter : JsonConverter<ElementEntry>
 		ArgumentNullException.ThrowIfNull(writer);
 
 		writer.WriteStartObject();
-		writer.WriteString("key", value.Key);
+		writer.WriteString(KeyName, value.Key);
 
-		writer.WriteStartArray("values");
+		writer.WriteStartArray(ValuesName);
 		foreach (string? val in value.Values)
 		{
 			writer.WriteStringValue(val);

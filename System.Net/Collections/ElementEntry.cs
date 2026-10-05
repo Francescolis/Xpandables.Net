@@ -71,7 +71,7 @@ public sealed record ElementEntry
 /// Provides a source generation context for serializing and deserializing ElementEntry objects using System.Text.Json.
 /// </summary>
 /// <remarks>The generated metadata of <see cref="ElementEntry"/> uses <see cref="ElementEntryJsonConverter"/>, declared
-/// on the type with <see cref="JsonConverterAttribute"/>, so no converter needs registering. The context writes indented,
+/// on the type with <see cref="JsonConverterAttribute"/>, so no converter needs registering. The context writes compact,
 /// camel-cased JSON, omits <see langword="null"/> values and reads property names case-insensitively. Put it in the
 /// resolver chain next to your own source-generated context; no reflection-based resolver is needed.</remarks>
 /// <example>
@@ -91,7 +91,7 @@ public sealed record ElementEntry
 /// </code>
 /// </example>
 [JsonSourceGenerationOptions(
-	WriteIndented = true,
+	WriteIndented = false,
 	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
 	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
 	PropertyNameCaseInsensitive = true)]

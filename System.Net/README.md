@@ -528,7 +528,7 @@ string text = errors.ToString();                           // "key=v1,v2" lines
 `Converter<StringValues, T>`; type the lambda parameter to pick one. `GetValue`, `GetEntry`, `GetStringEntry` and
 `GetStringValues` throw `KeyNotFoundException` for an absent key; a `null` or empty key throws `ArgumentException`.
 
-Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (indented JSON, for any sequence of entries),
+Related extensions: `IEnumerable<ElementEntry>.ToJsonString()` (compact JSON, for any sequence of entries),
 `ToDictionaryObject()` and `ToDictionaryString()` (values joined by spaces); `HttpHeaders.ToElementCollection()` (header
 values as received; a header without a value adds no entry); `string.ToElementCollection()`
 (deserializes the JSON form); `IEnumerable<T>.StringJoin(separator)`.
@@ -885,7 +885,7 @@ at construction when there is none, so JSON never falls back to reflection.
 | `ElementCollectionContext` | `ElementCollection`, `ElementEntry`, `StringValues`, array, list and dictionary variants |
 | `ElementEntryContext` | `ElementEntry`, `StringValues`, array and list variants |
 
-`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write indented JSON.
+`ElementCollectionContext`, `ElementEntryContext` and `OptionalJsonContext` write compact JSON.
 
 A `Result` is an outcome, not a payload: the library declares no JSON metadata for it, and its integrations never write
 one (ASP.NET Core writes its value or its problem details; System.Rests reads a response into one). A Native AOT minimal
