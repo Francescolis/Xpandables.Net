@@ -73,14 +73,15 @@ public partial class DataSqlBuilder
 	/// <summary>Creates a parameter while respecting the mapped SQL type of an entity column.</summary>
 	private static SqlParameter CreateSqlParameter(string name, object? value, ColumnBinding? column)
 	{
-		// A data value is bound as its primitive; a primitive enum then follows the enum rules below.
-		if (value is not null && DataValues.TryUnwrap(value, out object? primitive))
+		// A data value is bound as its primitive; a primitive enum then follows the enum rules below. A column that holds
+		// no data value needs no lookup.
+		if (value is not null && (column is null || column.ValueType is not null) && DataValues.TryUnwrap(value, out object? primitive))
 		{
 			value = primitive;
 		}
 
 		// A nullable enum column is an enum column: its values are bound the same way.
-		Type? columnType = column is null ? null : Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
+		Type? columnType = column?.UnderlyingType;
 		if (value is not null && column is not null && columnType!.IsEnum)
 		{
 			if (IsStringSqlType(column.SqlTypeName))

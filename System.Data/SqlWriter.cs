@@ -15,6 +15,7 @@
  *
 ********************************************************************************/
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -229,15 +230,48 @@ public sealed partial class SqlWriter
 	internal string ParameterReference(Func<string, SqlParameter> create)
 	{
 		ArgumentNullException.ThrowIfNull(create);
-		string name = string.Create(CultureInfo.InvariantCulture, $"p{Parameters.Count}");
-		SqlParameter parameter = create(name);
-		if (!string.Equals(parameter.Name, name, StringComparison.Ordinal))
+		return AddParameter(create(NextParameterName));
+	}
+
+	/// <summary>The name the next parameter declared takes.</summary>
+	internal string NextParameterName => ParameterNames.Name(Parameters.Count);
+
+	/// <summary>Declares <paramref name="parameter"/>, named <see cref="NextParameterName"/>, and returns its placeholder.</summary>
+	internal string AddParameter(in SqlParameter parameter)
+	{
+		int index = Parameters.Count;
+		if (!string.Equals(parameter.Name, ParameterNames.Name(index), StringComparison.Ordinal))
 		{
-			throw new ArgumentException($"The parameter must be named '{name}', the name it was given.", nameof(create));
+			throw new ArgumentException($"The parameter must be named '{ParameterNames.Name(index)}', the name it was given.", nameof(parameter));
 		}
 
 		Parameters.Add(parameter);
-		return ParameterPrefix + name;
+		return ParameterNames.Reference(ParameterPrefix, index);
+	}
+
+	/// <summary>The parameter names (<c>p0</c>, <c>p1</c>…) and their placeholders, made once for the first indexes.</summary>
+	private static class ParameterNames
+	{
+		private const int Cached = 4096;
+		private static readonly string?[] _names = new string?[Cached];
+		private static readonly ConcurrentDictionary<string, string?[]> _references = new(StringComparer.Ordinal);
+
+		public static string Name(int index) =>
+			index >= Cached ? Create(index)
+			: _names[index] ??= Create(index);
+
+		public static string Reference(string prefix, int index)
+		{
+			if (index >= Cached)
+			{
+				return prefix + Name(index);
+			}
+
+			string?[] references = _references.GetOrAdd(prefix, static _ => new string?[Cached]);
+			return references[index] ??= prefix + Name(index);
+		}
+
+		private static string Create(int index) => string.Create(CultureInfo.InvariantCulture, $"p{index}");
 	}
 
 	internal bool IsZeroLiteral(int index) => _fragments[index].Text == "0";

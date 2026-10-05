@@ -38,7 +38,11 @@ internal sealed record TableBinding(Type EntityType, string Alias, IReadOnlyDict
 /// <see cref="NullSemantics.CSharp"/>. Defaults to <see langword="true"/>, which over-expands
 /// comparisons rather than silently dropping rows.</param>
 /// <param name="ValueType">The data value the property holds, or <see langword="null"/>.</param>
-internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null);
+internal sealed record ColumnBinding(string Name, Type ClrType, string? SqlTypeName, bool IsNullable = true, Type? ValueType = null)
+{
+	/// <summary>The column's type without its nullable wrapper.</summary>
+	public Type UnderlyingType { get; } = Nullable.GetUnderlyingType(ClrType) ?? ClrType;
+}
 
 public partial class DataSqlBuilder
 {

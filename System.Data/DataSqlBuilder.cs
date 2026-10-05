@@ -19,6 +19,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Text;
 
 using Bindings = System.Collections.Generic.IReadOnlyDictionary<System.Linq.Expressions.ParameterExpression, System.Data.TableBinding>;
 
@@ -54,6 +55,7 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	private const string AlwaysFalse = "(1 = 0)";
 
 	private readonly ConcurrentDictionary<Type, InsertColumn[]> _insertColumnsCache = new();
+	private readonly ConcurrentDictionary<Type, string> _insertColumnListCache = new();
 	private readonly ConcurrentDictionary<Type, string> _tableNameCache = new();
 
 	// Quoted names are written into every statement: each is quoted once per builder. The caches are bounded, since a
@@ -267,11 +269,11 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 
 		// Every generated column is read back in the same round trip.
 		InsertColumn[] columns = GetInsertColumns(typeof(TEntity));
-		string values = RenderInsertValues(w, entity, columns);
+		string values = RenderInsertValues(w, entity, columns, new StringBuilder(columns.Length * 8));
 		IReadOnlyDictionary<string, ColumnBinding> bindings = GetColumnBindingsForType(typeof(TEntity));
 		Definition.WriteInsertReturning(w, new SqlInsertReturning(
 			GetTableName<TEntity>(),
-			RenderInsertColumns(columns),
+			RenderInsertColumns(typeof(TEntity), columns),
 			values,
 			ReturnedColumns(metadata, generated),
 			identity is null ? null : QuoteIdentifier(identity.ColumnName),
@@ -747,14 +749,16 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 	private void WriteInsert<TEntity>(SqlWriter w, IReadOnlyList<TEntity> entities, int start, int count, InsertColumn[] columns)
 		where TEntity : class
 	{
+		_ = w.Parameters.EnsureCapacity(w.Parameters.Count + (count * columns.Length));
+		var row = new StringBuilder(columns.Length * 8);
 		string[] rows = new string[count];
 		for (int i = 0; i < count; i++)
 		{
-			rows[i] = RenderInsertValues(w, entities[start + i], columns);
+			rows[i] = RenderInsertValues(w, entities[start + i], columns, row);
 		}
 
 		string table = GetTableName<TEntity>();
-		string columnList = RenderInsertColumns(columns);
+		string columnList = RenderInsertColumns(typeof(TEntity), columns);
 		if (count == 1)
 		{
 			w.Write("INSERT INTO ").Write(table).Write(' ').Write(columnList).Write(" VALUES ").Write(rows[0]);
@@ -794,22 +798,27 @@ public partial class DataSqlBuilder : IDataSqlBuilder
 		return _insertColumnsCache.GetOrAdd(type, [.. columns]);
 	}
 
-	/// <summary>Renders the parenthesized column list of an INSERT.</summary>
-	private string RenderInsertColumns(InsertColumn[] columns) =>
-		$"({string.Join(", ", columns.Select(column => QuoteIdentifier(column.Column.Name)))})";
+	/// <summary>Renders the parenthesized column list of an INSERT, once per type.</summary>
+	private string RenderInsertColumns(Type type, InsertColumn[] columns) =>
+		_insertColumnListCache.TryGetValue(type, out string? list)
+			? list
+			: _insertColumnListCache.GetOrAdd(type, $"({string.Join(", ", columns.Select(column => QuoteIdentifier(column.Column.Name)))})");
 
-	/// <summary>Declares one parameter per column for <paramref name="entity"/> and renders the parenthesized value list.</summary>
-	private static string RenderInsertValues(SqlWriter w, object entity, InsertColumn[] columns)
+	/// <summary>
+	/// Declares one parameter per column for <paramref name="entity"/> and renders the parenthesized value list in
+	/// <paramref name="row"/>, a buffer the caller reuses from row to row.
+	/// </summary>
+	private static string RenderInsertValues(SqlWriter w, object entity, InsertColumn[] columns, StringBuilder row)
 	{
-		string[] values = new string[columns.Length];
+		_ = row.Clear().Append('(');
 		for (int i = 0; i < columns.Length; i++)
 		{
 			InsertColumn column = columns[i];
 			object? value = column.Metadata.GetValueObject(entity, column.Index);
-			values[i] = w.ParameterReference(name => CreateSqlParameter(name, value, column.Column));
+			_ = row.Append(i == 0 ? "" : ", ").Append(w.AddParameter(CreateSqlParameter(w.NextParameterName, value, column.Column)));
 		}
 
-		return $"({string.Join(", ", values)})";
+		return row.Append(')').ToString();
 	}
 
 	private static void ThrowIfKeyless(DataRecordMetadata metadata)
