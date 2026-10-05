@@ -113,21 +113,50 @@ public partial class Result : IEquatable<Result>
 		set { _isValueSet = true; _value = value; }
 	}
 
+	// Created when first used, through the property: most results carry none of them. Read through the fields, a null
+	// collection is an empty one, and comparing, hashing, copying or merging an empty one creates nothing.
+	private ElementCollection? _errors;
+	private ElementCollection? _headers;
+	private ElementCollection? _extensions;
+
 	/// <summary>
 	/// Represents a collection of errors associated with the operation result.
 	/// </summary>
-	public ElementCollection Errors { get; init; } = [];
+	public ElementCollection Errors
+	{
+		get => LazyInitializer.EnsureInitialized(ref _errors, static () => []);
+		init => _errors = value;
+	}
 
 	/// <summary>
 	/// Represents a collection of headers associated with the operation result.
 	/// The headers can include additional metadata relevant to the operation context.
 	/// </summary>
-	public ElementCollection Headers { get; init; } = [];
+	public ElementCollection Headers
+	{
+		get => LazyInitializer.EnsureInitialized(ref _headers, static () => []);
+		init => _headers = value;
+	}
 
 	/// <summary>
 	/// Represents a collection of extensions associated with the operation result.
 	/// </summary>
-	public ElementCollection Extensions { get; init; } = [];
+	public ElementCollection Extensions
+	{
+		get => LazyInitializer.EnsureInitialized(ref _extensions, static () => []);
+		init => _extensions = value;
+	}
+
+	private static bool SameEntries(ElementCollection? left, ElementCollection? right) =>
+		left is not { Count: > 0 } ? right is not { Count: > 0 } : right is not null && left.Equals(right);
+
+	// An empty collection hashes to 0, as ElementCollection.GetHashCode gives for no entry.
+	private static int EntriesHash(ElementCollection? entries) => entries is null ? 0 : entries.GetHashCode();
+
+	private static ElementCollection? CopyOf(ElementCollection? entries) =>
+		entries is { Count: > 0 } ? ElementCollection.With(entries) : null;
+
+	private protected int CollectionsHash() => HashCode.Combine(EntriesHash(_errors), EntriesHash(_headers), EntriesHash(_extensions));
 
 	/// <summary>
 	/// Gets the current value held by the instance.
@@ -210,12 +239,12 @@ public partial class Result : IEquatable<Result>
 			Exception = Exception,
 		};
 
-		MergeCollection(result.Errors, Errors, strategy);
-		MergeCollection(result.Errors, other.Errors, strategy);
-		MergeCollection(result.Headers, Headers, strategy);
-		MergeCollection(result.Headers, other.Headers, strategy);
-		MergeCollection(result.Extensions, Extensions, strategy);
-		MergeCollection(result.Extensions, other.Extensions, strategy);
+		MergeCollection(ref result._errors, _errors, strategy);
+		MergeCollection(ref result._errors, other._errors, strategy);
+		MergeCollection(ref result._headers, _headers, strategy);
+		MergeCollection(ref result._headers, other._headers, strategy);
+		MergeCollection(ref result._extensions, _extensions, strategy);
+		MergeCollection(ref result._extensions, other._extensions, strategy);
 
 		if (other.Exception is not null)
 		{
@@ -225,8 +254,14 @@ public partial class Result : IEquatable<Result>
 		return result;
 	}
 
-	private static void MergeCollection(ElementCollection target, ElementCollection source, MergeStrategy strategy)
+	private static void MergeCollection(ref ElementCollection? targetField, ElementCollection? source, MergeStrategy strategy)
 	{
+		if (source is not { Count: > 0 })
+		{
+			return;
+		}
+
+		ElementCollection target = targetField ??= [];
 		foreach (ElementEntry entry in source)
 		{
 			if (target.ContainsKey(entry.Key))
@@ -277,9 +312,9 @@ public partial class Result : IEquatable<Result>
 			&& Title == other.Title
 			&& Detail == other.Detail
 			&& Location == other.Location
-			&& Errors.Equals(other.Errors)
-			&& Headers.Equals(other.Headers)
-			&& Extensions.Equals(other.Extensions)
+			&& SameEntries(_errors, other._errors)
+			&& SameEntries(_headers, other._headers)
+			&& SameEntries(_extensions, other._extensions)
 			&& ValueEquals(other);
 	}
 
@@ -289,7 +324,7 @@ public partial class Result : IEquatable<Result>
 
 	/// <inheritdoc/>
 	public override int GetHashCode() =>
-		HashCode.Combine(StatusCode, Title, Detail, Location, Errors, Headers, Extensions, Value);
+		HashCode.Combine(StatusCode, Title, Detail, Location, CollectionsHash(), Value);
 
 	/// <summary>Determines whether two Result instances are equal.</summary>
 	public static bool operator ==(Result? left, Result? right) =>
@@ -313,11 +348,11 @@ public partial class Result : IEquatable<Result>
 			Title = Title,
 			Detail = Detail,
 			Location = Location,
-			// Copies: the converted result changes its own collections, not this one's.
-			Headers = ElementCollection.With(Headers),
-			Errors = ElementCollection.With(Errors),
+			// Copies: the converted result changes its own collections, not this one's; an empty one is created when used.
+			_headers = CopyOf(_headers),
+			_errors = CopyOf(_errors),
 			Exception = Exception,
-			Extensions = ElementCollection.With(Extensions),
+			_extensions = CopyOf(_extensions),
 			Value = value is TValue typedValue ? typedValue : Value is TValue existingValue ? existingValue : default
 		};
 	}
@@ -369,7 +404,7 @@ public class Result<TValue> : Result, IEquatable<Result<TValue>>
 
 	/// <summary>Serves as the default hash function.</summary>
 	public override int GetHashCode() =>
-		HashCode.Combine(StatusCode, Title, Detail, Location, Errors, Headers, Extensions, Value);
+		HashCode.Combine(StatusCode, Title, Detail, Location, CollectionsHash(), Value);
 }
 
 /// <summary>

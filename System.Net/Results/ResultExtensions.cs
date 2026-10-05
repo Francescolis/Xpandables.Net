@@ -27,11 +27,6 @@ namespace System.Results;
 /// </summary>
 public static partial class ResultExtensions
 {
-	private static readonly HashSet<string> s_problemDetailsFields = new(StringComparer.OrdinalIgnoreCase)
-	{
-		"type", "title", "status", "detail", "instance", "errors"
-	};
-
 	/// <summary>
 	/// Converts a collection of validation results into a structured Result object that represents a bad request.
 	/// </summary>
@@ -296,9 +291,10 @@ public static partial class ResultExtensions
 			out _,
 			out _,
 			out _,
-			out ElementCollection errors,
+			out ElementCollection? errors,
 			out _,
 			out _)
+			&& errors is not null
 			? errors
 			: [];
 	}
@@ -316,9 +312,9 @@ public static partial class ResultExtensions
 			out HttpStatusCode statusCode,
 			out string title,
 			out string detail,
-			out ElementCollection errors,
+			out ElementCollection? errors,
 			out Uri? location,
-			out ElementCollection extensions))
+			out ElementCollection? extensions))
 		{
 			return CreateDefaultFailure(message);
 		}
@@ -326,15 +322,19 @@ public static partial class ResultExtensions
 		Result result = Result
 			.Failure(statusCode)
 			.WithTitle(title)
-			.WithDetail(detail)
-			.WithErrors(errors);
+			.WithDetail(detail);
+
+		if (errors is not null)
+		{
+			result = result.WithErrors(errors);
+		}
 
 		if (location is not null)
 		{
 			result = result.WithLocation(location);
 		}
 
-		if (!extensions.IsEmpty)
+		if (extensions is not null)
 		{
 			result = result.WithExtensions(extensions);
 		}
@@ -347,16 +347,16 @@ public static partial class ResultExtensions
 		out HttpStatusCode statusCode,
 		out string title,
 		out string detail,
-		out ElementCollection errors,
+		out ElementCollection? errors,
 		out Uri? location,
-		out ElementCollection extensions)
+		out ElementCollection? extensions)
 	{
 		statusCode = HttpStatusCode.BadRequest;
 		title = string.Empty;
 		detail = string.Empty;
-		errors = [];
+		errors = null;
 		location = null;
-		extensions = [];
+		extensions = null;
 
 		if (!JsonPayloadParser.TryGetJsonPayload(message, out string jsonPayload))
 		{
@@ -373,20 +373,51 @@ public static partial class ResultExtensions
 				return false;
 			}
 
-			statusCode = TryGetStatusCode(root, out HttpStatusCode parsedStatusCode)
+			// One pass: each known field is taken from its first match ignoring case, unless a match of its exact name
+			// comes, which wins (the last one, when the name is repeated); every other property is an extension.
+			ProblemFields fields = default;
+			Span<byte> found = stackalloc byte[KnownFields.Length];
+			foreach (JsonProperty property in root.EnumerateObject())
+			{
+				string name = property.Name;
+				int field = KnownField(name);
+				if (field < 0)
+				{
+					AddEntry(ref extensions, name, property.Value, includeNonStringValues: true);
+					continue;
+				}
+
+				bool exact = string.Equals(name, KnownFields[field], StringComparison.Ordinal);
+				if (found[field] == 0 || exact)
+				{
+					fields[field] = property.Value;
+					found[field] = exact ? (byte)2 : (byte)1;
+				}
+			}
+
+			statusCode = found[StatusField] != 0 && TryGetStatusCode(fields[StatusField], out HttpStatusCode parsedStatusCode)
 				? parsedStatusCode
 				: TryExtractStatusCodeFromPrefix(message, out HttpStatusCode prefixStatusCode)
 					? prefixStatusCode
 					: HttpStatusCode.BadRequest;
-			title = TryGetStringPropertyIgnoreCase(root, "title", out string? parsedTitle) && !string.IsNullOrWhiteSpace(parsedTitle)
+			title = found[TitleField] != 0 && NonBlankString(fields[TitleField]) is { } parsedTitle
 				? parsedTitle
 				: statusCode.Title;
-			detail = TryGetStringPropertyIgnoreCase(root, "detail", out string? parsedDetail) && !string.IsNullOrWhiteSpace(parsedDetail)
+			detail = found[DetailField] != 0 && NonBlankString(fields[DetailField]) is { } parsedDetail
 				? parsedDetail
 				: statusCode.Detail;
-			errors = GetErrors(root);
-			location = TryGetInstance(root);
-			extensions = GetExtensions(root);
+			if (found[ErrorsField] != 0 && fields[ErrorsField].ValueKind == JsonValueKind.Object)
+			{
+				errors = ReadEntries(fields[ErrorsField], includeNonStringValues: false);
+			}
+
+			if (found[InstanceField] != 0
+				&& NonBlankString(fields[InstanceField]) is { } instance
+				&& Uri.TryCreate(instance, UriKind.RelativeOrAbsolute, out Uri? uri))
+			{
+				location = uri;
+			}
+
 			return true;
 		}
 		catch
@@ -396,40 +427,48 @@ public static partial class ResultExtensions
 #pragma warning restore CA1031 // Do not catch general exception types
 	}
 
+	// The problem-details fields, in the order of the indexes below; "type" is known so that it is not an extension.
+	private static readonly string[] KnownFields = ["type", "title", "status", "detail", "instance", "errors"];
+	private const int TitleField = 1;
+	private const int StatusField = 2;
+	private const int DetailField = 3;
+	private const int InstanceField = 4;
+	private const int ErrorsField = 5;
+
+	/// <summary>The values of the known fields of one problem-details body, on the stack.</summary>
+	[System.Runtime.CompilerServices.InlineArray(6)]
+	private struct ProblemFields
+	{
+		private JsonElement _first;
+	}
+
+	private static int KnownField(string name)
+	{
+		for (int index = 0; index < KnownFields.Length; index++)
+		{
+			if (string.Equals(name, KnownFields[index], StringComparison.OrdinalIgnoreCase))
+			{
+				return index;
+			}
+		}
+
+		return -1;
+	}
+
+	private static string? NonBlankString(JsonElement element) =>
+		element.ValueKind == JsonValueKind.String && element.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
+			? text
+			: null;
+
 	private static Result CreateDefaultFailure(string message) =>
 		Result
 			.Failure()
 			.WithTitle(message)
 			.WithDetail(HttpStatusCode.BadRequest.Detail);
 
-	private static Uri? TryGetInstance(JsonElement root)
-	{
-		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "instance", out JsonElement element)
-			|| element.ValueKind != JsonValueKind.String)
-		{
-			return null;
-		}
-
-		string? value = element.GetString();
-		if (string.IsNullOrWhiteSpace(value))
-		{
-			return null;
-		}
-
-		return Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri) ? uri : null;
-	}
-
-	private static ElementCollection GetExtensions(JsonElement root) =>
-		ReadEntries(root, s_problemDetailsFields, includeNonStringValues: true);
-
-	private static bool TryGetStatusCode(JsonElement root, out HttpStatusCode statusCode)
+	private static bool TryGetStatusCode(JsonElement statusElement, out HttpStatusCode statusCode)
 	{
 		statusCode = HttpStatusCode.BadRequest;
-		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, "status", out JsonElement statusElement))
-		{
-			return false;
-		}
-
 		if (statusElement.ValueKind == JsonValueKind.Number && statusElement.TryGetInt32(out int statusValue)
 			&& Enum.IsDefined((HttpStatusCode)statusValue))
 		{
@@ -440,85 +479,72 @@ public static partial class ResultExtensions
 		return false;
 	}
 
-	private static bool TryGetStringPropertyIgnoreCase(JsonElement root, string name, out string? value)
+	/// <summary>
+	/// Reads the properties of a JSON object into an <see cref="ElementCollection"/>, created with its first entry
+	/// (<see cref="AddEntry"/> says which values are kept).
+	/// </summary>
+	private static ElementCollection? ReadEntries(JsonElement element, bool includeNonStringValues)
 	{
-		value = null;
-		if (!JsonPayloadParser.TryGetPropertyIgnoreCase(root, name, out JsonElement element) || element.ValueKind != JsonValueKind.String)
+		ElementCollection? entries = null;
+		foreach (JsonProperty property in element.EnumerateObject())
 		{
-			return false;
+			AddEntry(ref entries, property.Name, property.Value, includeNonStringValues);
 		}
 
-		value = element.GetString();
-		return true;
+		return entries;
 	}
 
-	private static ElementCollection GetErrors(JsonElement root) =>
-		JsonPayloadParser.TryGetPropertyIgnoreCase(root, "errors", out JsonElement errorsElement)
-			&& errorsElement.ValueKind == JsonValueKind.Object
-			? ReadEntries(errorsElement, excludedNames: null, includeNonStringValues: false)
-			: [];
-
 	/// <summary>
-	/// Reads the properties of a JSON object into an <see cref="ElementCollection"/>. String values and arrays are
+	/// Adds one property to <paramref name="entries"/>, created when the first is added. String values and arrays are
 	/// kept; blank names and blank values are skipped. When <paramref name="includeNonStringValues"/> is
 	/// <see langword="true"/>, numbers, booleans and objects (and non-string array items) are kept as raw JSON text;
 	/// otherwise they are skipped.
 	/// </summary>
-	private static ElementCollection ReadEntries(
-		JsonElement element,
-		HashSet<string>? excludedNames,
-		bool includeNonStringValues)
+	private static void AddEntry(ref ElementCollection? entries, string name, JsonElement value, bool includeNonStringValues)
 	{
-		ElementCollection entries = [];
-		foreach (JsonProperty property in element.EnumerateObject())
+		if (string.IsNullOrWhiteSpace(name))
 		{
-			if (string.IsNullOrWhiteSpace(property.Name) || excludedNames?.Contains(property.Name) == true)
-			{
-				continue;
-			}
-
-			JsonElement value = property.Value;
-			switch (value.ValueKind)
-			{
-				case JsonValueKind.String:
-				{
-					string? text = value.GetString();
-					if (!string.IsNullOrWhiteSpace(text))
-					{
-						entries.Add(new ElementEntry(property.Name, text));
-					}
-
-					break;
-				}
-				case JsonValueKind.Array:
-				{
-					List<string> values = [];
-					foreach (JsonElement item in value.EnumerateArray())
-					{
-						string? itemText = item.ValueKind == JsonValueKind.String
-							? item.GetString()
-							: includeNonStringValues ? item.GetRawText() : null;
-						if (!string.IsNullOrWhiteSpace(itemText))
-						{
-							values.Add(itemText);
-						}
-					}
-
-					if (values.Count > 0)
-					{
-						entries.Add(new ElementEntry(property.Name, values.ToArray()));
-					}
-
-					break;
-				}
-				case JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Object
-					when includeNonStringValues:
-					entries.Add(new ElementEntry(property.Name, value.GetRawText()));
-					break;
-			}
+			return;
 		}
 
-		return entries;
+		switch (value.ValueKind)
+		{
+			case JsonValueKind.String:
+			{
+				string? text = value.GetString();
+				if (!string.IsNullOrWhiteSpace(text))
+				{
+					(entries ??= []).Add(new ElementEntry(name, text));
+				}
+
+				break;
+			}
+			case JsonValueKind.Array:
+			{
+				List<string>? values = null;
+				foreach (JsonElement item in value.EnumerateArray())
+				{
+					string? itemText = item.ValueKind == JsonValueKind.String
+						? item.GetString()
+						: includeNonStringValues ? item.GetRawText() : null;
+					if (!string.IsNullOrWhiteSpace(itemText))
+					{
+						(values ??= []).Add(itemText);
+					}
+				}
+
+				if (values is not null)
+				{
+					(entries ??= []).Add(new ElementEntry(name, values.ToArray()));
+				}
+
+				break;
+			}
+			case JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False or JsonValueKind.Object
+				when includeNonStringValues:
+				(entries ??= []).Add(new ElementEntry(name, value.GetRawText()));
+				break;
+		}
 	}
 
 	private static bool TryExtractStatusCodeFromPrefix(string message, out HttpStatusCode statusCode)
