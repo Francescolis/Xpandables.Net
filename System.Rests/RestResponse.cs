@@ -174,7 +174,8 @@ public sealed class RestResponse : Response
 	   TransferOwnershipTo(
 		   new RestResponse<TResult>
 		   {
-			   Result = Result.ToResult<TResult>(),
+			   // The composed result when it has the type already (a request declaring TResult): no copy.
+			   Result = Result as Result<TResult> ?? Result.ToResult<TResult>(),
 			   Version = Version,
 			   ReasonPhrase = ReasonPhrase
 		   },

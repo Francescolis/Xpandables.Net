@@ -16,6 +16,8 @@
 ********************************************************************************/
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Results;
 
 namespace System.Rests;
 
@@ -55,6 +57,9 @@ public interface IRestRequestResult : IRestRequest
 	[NotNull]
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	Type? IRestRequest.ResultType => ResultType;
+
+	/// <summary>The success result of a deserialized value, typed by <see cref="IRestRequestResult{TResult}"/>.</summary>
+	internal Result ToSuccess(object? value, HttpStatusCode statusCode) => Result.Success(value, statusCode);
 }
 
 /// <summary>
@@ -72,6 +77,13 @@ public interface IRestRequestResult<TResult> : IRestRequestResult
 
 	[EditorBrowsable(EditorBrowsableState.Never)]
 	Type IRestRequestResult.ResultType => ResultType;
+
+	/// <summary>A <see cref="Result{TValue}"/> of <typeparamref name="TResult"/>: the typed response is this result, not a
+	/// copy.</summary>
+	[SuppressMessage("Design", "CA1033:Interface methods should be callable by child types",
+		Justification = "An internal member of the library, called by its result composer; implementers have nothing to call.")]
+	Result IRestRequestResult.ToSuccess(object? value, HttpStatusCode statusCode) =>
+		Result.Success(value is TResult typed ? typed : default, statusCode);
 }
 
 /// <summary>
