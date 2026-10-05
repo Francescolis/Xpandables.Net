@@ -129,10 +129,10 @@ public sealed class EventStore<
 		{
 			next++;
 
-			IDomainEvent nextEvent = @event
-				.WithStreamId(request.StreamId)
-				.WithStreamVersion(next)
-				.WithStreamName(@event.StreamName);
+			// One copy stamps the stream and the version; an event that carries them already is stored as it is.
+			IDomainEvent nextEvent = @event.StreamId == request.StreamId && @event.StreamVersion == next
+				? @event
+				: @event.WithStream(request.StreamId, @event.StreamName, next);
 
 			TDataEventDomain entity = _domainConverter.ConvertEventToData(nextEvent);
 			entity.CreatedOn = now;
