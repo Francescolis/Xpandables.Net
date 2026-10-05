@@ -70,7 +70,7 @@ public sealed class ResultCopyTests
 
 		Assert.Equal(HttpStatusCode.Conflict, mapped.StatusCode);
 		Assert.Equal(2, mapped.Errors.Count);
-		Assert.InRange(least, 1, 470);
+		Assert.InRange(least, 1, 360);
 	}
 
 	[Fact]

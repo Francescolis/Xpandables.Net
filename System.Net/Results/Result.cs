@@ -274,36 +274,8 @@ public partial class Result : IEquatable<Result>
 			return;
 		}
 
-		ElementCollection target = targetField ??= [];
-		foreach (ElementEntry entry in source)
-		{
-			if (target.ContainsKey(entry.Key))
-			{
-				if (strategy is MergeStrategy.Throw)
-				{
-					throw new InvalidOperationException(
-						$"Duplicate key '{entry.Key}' encountered during merge with MergeStrategy.Throw.");
-				}
-				else if (strategy is MergeStrategy.Replace)
-				{
-					target.Remove(entry.Key);
-					target.Add(entry);
-				}
-				else if (strategy is MergeStrategy.KeepExisting)
-				{
-					// Do nothing, keep existing value
-				}
-				// MergeStrategy.Concat is the default; ElementCollection.Add handles merging automatically
-				else
-				{
-					target.Add(entry);
-				}
-			}
-			else
-			{
-				target.Add(entry);
-			}
-		}
+		// Under one lock of the target: a key present is concatenated, kept, replaced (moved last) or refused.
+		(targetField ??= []).MergeFrom(source, strategy);
 	}
 
 	/// <summary>Determines whether the specified Result is equal to the current Result.</summary>
