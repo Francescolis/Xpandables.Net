@@ -64,7 +64,7 @@ await app.RunAsync();
 - **JSON metadata.** `AddXJsonSerializerOptions` adds the library's own source-generated metadata
   (`ElementCollectionContext`, `ElementEntryContext`) to the HTTP JSON options, then applies your
   configuration, and registers those options as `JsonSerializerOptions` and as an `IJsonSerializerContext` (TryAdd).
-  Add your own context for your payloads, including every `Result<T>` an endpoint returns: a result is never
+  Add your own context for your payloads, including every `Result` and `Result<T>` an endpoint returns: a result is never
   written (the result filter writes its value or its problem details), but the Request Delegate Generator asks for the
   metadata of the declared return type when it builds the endpoint.
 

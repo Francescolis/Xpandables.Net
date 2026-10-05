@@ -889,7 +889,7 @@ at construction when there is none, so JSON never falls back to reflection.
 
 A `Result` is an outcome, not a payload: the library declares no JSON metadata for it, and its integrations never write
 one (ASP.NET Core writes its value or its problem details; System.Rests reads a response into one). A Native AOT minimal
-API lists each `Result<T>` its endpoints return on its own context all the same: the Request Delegate Generator asks
+API lists each `Result` and `Result<T>` its endpoints return on its own context all the same: the Request Delegate Generator asks
 for the metadata of the declared return type when it builds the endpoint.
 
 `JsonTypeInfoExtensions`, `JsonSerializerOptionsExtensions` (`GetReadOnlyTypeInfo`) and

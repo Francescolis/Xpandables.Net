@@ -272,6 +272,11 @@ internal sealed class ProbeTransaction(CommitLog log) : IDataTransaction
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(Order))]
+// Every result type an endpoint declares (the library declares none): the Request Delegate Generator asks for the
+// metadata of each declared return type when it builds the endpoints.
+[JsonSerializable(typeof(Result))]
+[JsonSerializable(typeof(Result<string>))]
+[JsonSerializable(typeof(Result<int>))]
 [JsonSerializable(typeof(Result<Order>))]
 [JsonSerializable(typeof(Signup))]
 [JsonSerializable(typeof(Result<Signup>))]

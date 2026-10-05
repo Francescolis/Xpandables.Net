@@ -642,8 +642,8 @@ can still change.
 ## Serialization
 
 A `Result` is an outcome, not a payload: it is not serialized. ASP.NET Core writes its value, or its problem details;
-System.Rests reads a response's value and problem details into one. A Native AOT minimal API lists each `Result<T>`
-its endpoints return on its own source-generated context, because the Request Delegate Generator asks for the metadata
+System.Rests reads a response's value and problem details into one. A Native AOT minimal API lists each `Result` and
+`Result<T>` its endpoints return on its own source-generated context, because the Request Delegate Generator asks for the metadata
 of the declared return type when it builds the endpoint; that metadata is never used to write the result.
 
 `ElementCollection` serializes on its own (`ElementCollectionContext`) as an array of
