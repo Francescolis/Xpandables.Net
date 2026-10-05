@@ -101,6 +101,65 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>The plans of the result set belong to the row mapper: no lookup by reader and no check of the column shape
+	/// per row.</remarks>
+	public Func<DbDataReader, TResult> CreateRowMapper<TData, TResult>(
+		IDataQuery<TData, TResult> query,
+		DbDataReader reader,
+		IReadOnlyList<int>? projectionLayout)
+		where TData : class
+	{
+		ArgumentNullException.ThrowIfNull(query);
+		ArgumentNullException.ThrowIfNull(reader);
+
+		var plans = new ReaderPlans();
+		if (query.SelectorEvaluation == SelectorEvaluation.Server)
+		{
+			if (ScalarTypes.IsScalar(typeof(TResult)))
+			{
+				int ordinal = query.Selector.Body is MemberExpression scalarMember
+					? plans.GetScalarOrdinal(scalarMember, reader)
+					: 0;
+				return row => DataRecordValue.Read<TResult>(row, ordinal);
+			}
+
+			return query.Selector.Body is ParameterExpression || plans.IsRecord(typeof(TResult))
+				? RecordMapper<TResult>(plans, reader)
+				: plans.GetServerReader<TResult>(query.Selector);
+		}
+
+		if (query.Selector.Parameters.Count > 1)
+		{
+			MultiSelectorPlan multi = plans.GetMultiSelectorPlan(query.Selector, reader, projectionLayout ?? []);
+			return row => (TResult)multi.Invoke(row);
+		}
+
+		DataRecordMetadata<TData> metadata = DataRecords.Get<TData>();
+		DataRecordPlan plan = plans.GetRecordPlan(metadata, reader, 0, -1);
+		Func<TData, TResult>? projector = plans.GetProjector<TData, TResult>(query.Selector);
+		return projector is null
+			? row => (TResult)(object)metadata.Read(row, plan)
+			: row => projector(metadata.Read(row, plan));
+	}
+
+	/// <inheritdoc/>
+	public Func<DbDataReader, TResult> CreateRowMapper<TResult>(DbDataReader reader)
+	{
+		ArgumentNullException.ThrowIfNull(reader);
+
+		return ScalarTypes.IsScalar(typeof(TResult))
+			? static row => DataRecordValue.Read<TResult>(row, 0)
+			: RecordMapper<TResult>(new ReaderPlans(), reader);
+	}
+
+	private static Func<DbDataReader, T> RecordMapper<T>(ReaderPlans plans, DbDataReader reader)
+	{
+		DataRecordMetadata<T> metadata = DataRecords.Get<T>();
+		DataRecordPlan plan = plans.GetRecordPlan(metadata, reader, 0, -1);
+		return row => metadata.Read(row, plan);
+	}
+
+	/// <inheritdoc/>
 	public TResult MapToResult<TResult>(DbDataReader reader)
 	{
 		ArgumentNullException.ThrowIfNull(reader);
@@ -164,12 +223,13 @@ public sealed class DataSqlMapper : IDataSqlMapper
 	/// </summary>
 	private sealed class ReaderPlans
 	{
-		private readonly Dictionary<(DataRecordMetadata Metadata, int Start, int End), DataRecordPlan> _recordPlans = [];
-		private readonly Dictionary<MemberInfo, int> _scalarOrdinals = [];
-		private readonly Dictionary<LambdaExpression, Delegate?> _projectors = new(ReferenceEqualityComparer.Instance);
-		private readonly Dictionary<LambdaExpression, Delegate> _serverReaders = new(ReferenceEqualityComparer.Instance);
-		private readonly Dictionary<LambdaExpression, MultiSelectorPlan> _multiSelectors = new(ReferenceEqualityComparer.Instance);
-		private readonly Dictionary<Type, bool> _isRecord = [];
+		// Created when first needed: a reader usually needs one or two of them.
+		private Dictionary<(DataRecordMetadata Metadata, int Start, int End), DataRecordPlan>? _recordPlans;
+		private Dictionary<MemberInfo, int>? _scalarOrdinals;
+		private Dictionary<LambdaExpression, Delegate?>? _projectors;
+		private Dictionary<LambdaExpression, Delegate>? _serverReaders;
+		private Dictionary<LambdaExpression, MultiSelectorPlan>? _multiSelectors;
+		private Dictionary<Type, bool>? _isRecord;
 		private string[] _shape = [];
 
 		/// <summary>
@@ -203,9 +263,9 @@ public sealed class DataSqlMapper : IDataSqlMapper
 			}
 
 			_shape = names;
-			_recordPlans.Clear();
-			_scalarOrdinals.Clear();
-			_multiSelectors.Clear();
+			_recordPlans?.Clear();
+			_scalarOrdinals?.Clear();
+			_multiSelectors?.Clear();
 
 			// Compiled projections are a function of the selector alone, not of the column shape.
 		}
@@ -213,6 +273,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// <summary>Whether <paramref name="type"/> is a data record, looked up once per reader (a miss runs module constructors).</summary>
 		public bool IsRecord(Type type)
 		{
+			_isRecord ??= [];
 			if (!_isRecord.TryGetValue(type, out bool isRecord))
 			{
 				_recordChecks++;
@@ -226,6 +287,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// <summary>The plan of a record over the columns <c>[start, end)</c> of this reader, built once per shape.</summary>
 		public DataRecordPlan GetRecordPlan(DataRecordMetadata metadata, DbDataReader reader, int start, int end)
 		{
+			_recordPlans ??= [];
 			if (!_recordPlans.TryGetValue((metadata, start, end), out DataRecordPlan? plan))
 			{
 				plan = DataRecordPlan.Create(metadata, reader, start, end);
@@ -238,6 +300,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// <summary>The ordinal of a scalar projection's member: its column name when its owner is a record, else its name.</summary>
 		public int GetScalarOrdinal(MemberExpression member, DbDataReader reader)
 		{
+			_scalarOrdinals ??= [];
 			if (!_scalarOrdinals.TryGetValue(member.Member, out int ordinal))
 			{
 				string columnName = member.Expression is not null
@@ -259,6 +322,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// </summary>
 		public Func<TData, TResult>? GetProjector<TData, TResult>(LambdaExpression selector)
 		{
+			_projectors ??= new(ReferenceEqualityComparer.Instance);
 			if (!_projectors.TryGetValue(selector, out Delegate? projector))
 			{
 				projector = SelectorCompiler.Client<TData, TResult>(selector);
@@ -271,6 +335,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 		/// <summary>Returns the reader of a server projection to a type that is not a record.</summary>
 		public Func<DbDataReader, TResult> GetServerReader<TResult>(LambdaExpression selector)
 		{
+			_serverReaders ??= new(ReferenceEqualityComparer.Instance);
 			if (!_serverReaders.TryGetValue(selector, out Delegate? read))
 			{
 				read = SelectorCompiler.Server<TResult>(selector);
@@ -282,6 +347,7 @@ public sealed class DataSqlMapper : IDataSqlMapper
 
 		public MultiSelectorPlan GetMultiSelectorPlan(LambdaExpression selector, DbDataReader reader, IReadOnlyList<int> layout)
 		{
+			_multiSelectors ??= new(ReferenceEqualityComparer.Instance);
 			if (_multiSelectors.TryGetValue(selector, out MultiSelectorPlan? plan))
 			{
 				return plan;

@@ -141,7 +141,7 @@ public class DataRepository<TData>(
 		await foreach (TResult result in ReadRowsAsync(
 			ConnectionScope.CreateCommand(queryResult),
 			context,
-			reader => _sqlMapper.MapToResult(query, reader, queryResult.ProjectionLayout),
+			reader => _sqlMapper.CreateRowMapper(query, reader, queryResult.ProjectionLayout),
 			behavior,
 			cancellationToken).ConfigureAwait(false))
 		{
@@ -149,11 +149,14 @@ public class DataRepository<TData>(
 		}
 	}
 
-	/// <summary>The one read loop: runs <paramref name="command"/>, maps each row, then disposes the reader and the command.</summary>
+	/// <summary>
+	/// The one read loop: runs <paramref name="command"/>, maps each row with the row mapper <paramref name="mapper"/>
+	/// returns for the reader, then disposes the reader and the command.
+	/// </summary>
 	private async IAsyncEnumerable<T> ReadRowsAsync<T>(
 		DbCommand command,
 		DataCommandContext context,
-		Func<DbDataReader, T> map,
+		Func<DbDataReader, Func<DbDataReader, T>> mapper,
 		CommandBehavior behavior,
 		[EnumeratorCancellation] CancellationToken cancellationToken)
 	{
@@ -163,6 +166,7 @@ public class DataRepository<TData>(
 				.ConfigureAwait(false);
 			await using (new ReaderClosing(reader, observation).ConfigureAwait(false))
 			{
+				Func<DbDataReader, T>? map = null;
 				while (true)
 				{
 					T item;
@@ -173,6 +177,7 @@ public class DataRepository<TData>(
 							break;
 						}
 
+						map ??= mapper(reader);
 						item = map(reader);
 					}
 					catch (Exception exception)
@@ -280,17 +285,17 @@ public class DataRepository<TData>(
 					selectContext,
 					reader =>
 					{
-						if (totalInRow)
+						Func<DbDataReader, TResult> map = _sqlMapper.CreateRowMapper(query, reader, selectResult.ProjectionLayout);
+						return !totalInRow ? map : row =>
 						{
 							if (Interlocked.Read(ref total) < 0)
 							{
-								_ = Interlocked.Exchange(ref total, Convert.ToInt64(reader.GetValue(reader.FieldCount - 1), CultureInfo.InvariantCulture));
+								_ = Interlocked.Exchange(ref total, Convert.ToInt64(row.GetValue(row.FieldCount - 1), CultureInfo.InvariantCulture));
 							}
 
 							_ = settledHere.TrySetResult();
-						}
-
-						return _sqlMapper.MapToResult(query, reader, selectResult.ProjectionLayout);
+							return map(row);
+						};
 					},
 					CommandBehavior.Default,
 					token).ConfigureAwait(false))
@@ -516,7 +521,7 @@ public class DataRepository<TData>(
 		ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
 		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		await foreach (TResult result in ReadRowsAsync(command, context, reader => _sqlMapper.MapToResult<TResult>(reader), CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult result in ReadRowsAsync(command, context, _sqlMapper.CreateRowMapper<TResult>, CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
 		{
 			yield return result;
 		}
@@ -534,7 +539,7 @@ public class DataRepository<TData>(
 		ArgumentNullException.ThrowIfNull(mapper);
 
 		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		await foreach (TResult result in ReadRowsAsync(command, context, reader => mapper(reader), CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult result in ReadRowsAsync(command, context, _ => mapper, CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
 		{
 			yield return result;
 		}
@@ -555,7 +560,16 @@ public class DataRepository<TData>(
 		Func<TData, TResult> project = SelectorCompiler.Client<TData, TResult>(selector) ?? (entity => (TResult)(object)entity);
 
 		(DbCommand command, DataCommandContext context) = PrepareRawCommand(sql, parameters, DataCommandOperationType.Reader);
-		await foreach (TResult result in ReadRowsAsync(command, context, reader => project(_sqlMapper.MapToResult<TData>(reader)), CommandBehavior.Default, cancellationToken).ConfigureAwait(false))
+		await foreach (TResult result in ReadRowsAsync<TResult>(
+			command,
+			context,
+			reader =>
+			{
+				Func<DbDataReader, TData> read = _sqlMapper.CreateRowMapper<TData>(reader);
+				return row => project(read(row));
+			},
+			CommandBehavior.Default,
+			cancellationToken).ConfigureAwait(false))
 		{
 			yield return result;
 		}

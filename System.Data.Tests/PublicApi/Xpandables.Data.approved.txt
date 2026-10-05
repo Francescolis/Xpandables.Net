@@ -763,6 +763,9 @@ namespace System.Data
     public sealed class DataSqlMapper : System.Data.IDataSqlMapper
     {
         public DataSqlMapper() { }
+        public System.Func<System.Data.Common.DbDataReader, TResult> CreateRowMapper<TResult>(System.Data.Common.DbDataReader reader) { }
+        public System.Func<System.Data.Common.DbDataReader, TResult> CreateRowMapper<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
+            where TData :  class { }
         public TResult MapToResult<TResult>(System.Data.Common.DbDataReader reader) { }
         public TResult MapToResult<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
             where TData :  class { }
@@ -1040,6 +1043,9 @@ namespace System.Data
     }
     public interface IDataSqlMapper
     {
+        System.Func<System.Data.Common.DbDataReader, TResult> CreateRowMapper<TResult>(System.Data.Common.DbDataReader reader);
+        System.Func<System.Data.Common.DbDataReader, TResult> CreateRowMapper<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader, System.Collections.Generic.IReadOnlyList<int>? projectionLayout)
+            where TData :  class;
         TResult MapToResult<TResult>(System.Data.Common.DbDataReader reader);
         TResult MapToResult<TData, TResult>(System.Data.IDataQuery<TData, TResult> query, System.Data.Common.DbDataReader reader)
             where TData :  class;
