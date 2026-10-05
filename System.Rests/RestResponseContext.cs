@@ -39,4 +39,9 @@ public sealed class RestResponseContext
 	/// response (and requires them), so that a component registered as scoped or transient sees the caller's scope rather
 	/// than the root and is never shared between callers. A composer called directly needs none.</remarks>
 	public IServiceProvider? Services { get; init; }
+
+	private bool? _hasNoContent;
+
+	/// <summary>Whether the response has no body, read once for every composer asked.</summary>
+	internal bool HasNoContent => _hasNoContent ??= ResponseBuilders.RestResponses.HasNoContent(Message);
 }

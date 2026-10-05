@@ -123,8 +123,13 @@ public static class IRestsExtensions
 				// Per-attempt timeout, deliberately shorter than the client's overall budget, which the
 				// RestClient enforces with its own linked CancellationTokenSource (options.Timeout).
 				// AttemptTimeout divides that budget across the attempts that may be made, so a single
-				// attempt cannot consume it and leave no time for the configured retries.
-				resilienceBuilder.AddTimeout(options.AttemptTimeout);
+				// attempt cannot consume it and leave no time for the configured retries. Without a retry and without
+				// a PerAttemptTimeout, the one attempt has the client's own budget: a second timer for the same limit
+				// would limit nothing.
+				if (options.Retry is not null || options.PerAttemptTimeout is { } perAttempt && perAttempt > TimeSpan.Zero)
+				{
+					resilienceBuilder.AddTimeout(options.AttemptTimeout);
+				}
 			}
 		});
 
@@ -562,17 +567,19 @@ public static class IRestsExtensions
 	public static IServiceCollection AddXRestRequestComposers(this IServiceCollection services)
 	{
 		ArgumentNullException.ThrowIfNull(services);
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
+		// Registered in their Order (path, query, cookie, basic authentication, the bodies, headers): the container's
+		// array needs no sorting.
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestQueryStringComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestCookieComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestBasicAuthComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPatchComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestByteArrayComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestFormUrlEncodedComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestMultipartComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStreamComposer>());
-		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestPathStringComposer>());
 		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestStringComposer>());
+		services.TryAddEnumerable(ServiceDescriptor.Singleton<IRestRequestComposer, RestHeaderComposer>());
 		return services;
 	}
 

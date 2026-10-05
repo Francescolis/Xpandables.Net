@@ -31,7 +31,7 @@ public sealed class RestResponseContentComposer : IRestResponseComposer
 
 		// Each alternative needs its own negation: 'is not A or B or C' parses as '(is not A) or (is B) or (is C)'.
 		return context.Message.IsSuccessStatusCode
-			&& !RestResponses.HasNoContent(context.Message)
+			&& !context.HasNoContent
 			&& context.Request.ResultType is null
 			&& context.Request is not (IRestRequestStream or IRestRequestStreamPaged or IRestRequestResult);
 	}

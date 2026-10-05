@@ -35,7 +35,7 @@ public sealed class RestResponseStreamPagedComposer(
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		return context.Message.IsSuccessStatusCode
-			&& !RestResponses.HasNoContent(context.Message)
+			&& !context.HasNoContent
 			&& context.Request.ResultType is not null
 			&& context.Request is IRestRequestStreamPaged;
 	}

@@ -88,7 +88,15 @@ internal class RestRequestDefinition :
 		_cookies = source._cookies;
 		_resolved = resolved;
 		_attribute = BuildAttribute(resolved);
+		IsPerSend = true;
 	}
+
+	/// <summary>Whether this is the snapshot of one send, whose attribute is built for that send only.</summary>
+	internal bool IsPerSend { get; }
+
+	/// <summary>The plan of the fixed attribute, kept by <see cref="RestRequestFactory"/> (written once, by any send).
+	/// </summary>
+	internal RestRequestPlan? Plan { get; set; }
 
 	/// <summary>
 	/// The values computed for one send.

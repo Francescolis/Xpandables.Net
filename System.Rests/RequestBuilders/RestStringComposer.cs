@@ -15,7 +15,6 @@
  *
 ********************************************************************************/
 using System.Diagnostics.CodeAnalysis;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -58,9 +57,7 @@ public sealed class RestStringComposer(IJsonSerializerContext jsonSerializerCont
 		byte[] json = JsonSerializer.SerializeToUtf8Bytes(contentObject, ResolveBodyTypeInfo(contentObject.GetType()));
 
 		ByteArrayContent content = new(json);
-		MediaTypeHeaderValue mediaType = RestComposition.MediaType(context.Attribute.ContentType);
-		mediaType.CharSet ??= "utf-8";
-		content.Headers.ContentType = mediaType;
+		RestComposition.SetContentType(context, content, addCharSet: true);
 
 		RestComposition.SetBody(context, content);
 		return ValueTask.CompletedTask;

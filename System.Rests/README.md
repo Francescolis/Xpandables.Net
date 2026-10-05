@@ -189,7 +189,7 @@ All attributes derive from `RestAttribute`, take the path in their constructor, 
 | `IRestCookie` | `IDictionary<string, object?> GetCookieHeaderValue()` | `Cookie` | One `Cookie` header, `name=value; …`, values percent-encoded (invariant culture), blank names skipped |
 | `IRestBasicAuthentication` | `AuthenticationHeaderValue GetAuthenticationHeaderValue()` | `BasicAuth` | The `Authorization` header (any scheme) |
 | `IRestString` | `object GetStringContent()` (the request itself by default) | `Body` + `String` | JSON, UTF-8 bytes with `Content-Length`; `charset=utf-8` added to the content type when absent |
-| `IRestPatch` | `Collection<IPatchOperation> PatchOperations` | `Body` + `String` | A JSON Patch document (see [JSON Patch](#-json-patch-rfc-6902)) |
+| `IRestPatch` | `Collection<IPatchOperation> PatchOperations` | `Body` + `String` | A JSON Patch document (see [JSON Patch](#-json-patch-rfc-6902)), UTF-8; `charset=utf-8` added to the content type when absent |
 | `IRestByteArray` | `ByteArrayContent GetByteArrayContent()` | `Body` + `ByteArray` | The content as given |
 | `IRestStream` | `StreamContent GetStreamContent()` | `Body` + `Stream` | The content as given |
 | `IRestFormUrlEncoded` | `FormUrlEncodedContent GetFormUrlEncodedContent()` | `Body` + `FormUrlEncoded` | The content as given |

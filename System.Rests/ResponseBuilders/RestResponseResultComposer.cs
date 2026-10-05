@@ -32,7 +32,7 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 		ArgumentNullException.ThrowIfNull(context);
 
 		return context.Message.IsSuccessStatusCode
-			&& !RestResponses.HasNoContent(context.Message)
+			&& !context.HasNoContent
 			&& context.Request.ResultType is not null
 			&& context.Request is IRestRequestResult;
 	}
@@ -52,7 +52,8 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 			return RestResponses.Create(response, Result.Success(response.StatusCode));
 		}
 
-		Type type = ((IRestRequestResult)context.Request).ResultType;
+		var request = (IRestRequestResult)context.Request;
+		Type type = request.ResultType;
 
 		JsonTypeInfo jsonTypeInfo = RestJsonMetadata.Resolve(jsonSerializerContext, type, "result type");
 
@@ -61,7 +62,7 @@ public sealed class RestResponseResultComposer(IJsonSerializerContext jsonSerial
 			Stream body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
 			object? value = await JsonSerializer.DeserializeAsync(body, jsonTypeInfo, cancellationToken).ConfigureAwait(false);
 
-			return RestResponses.Create(response, Result.Success(value, response.StatusCode));
+			return RestResponses.Create(response, request.ToSuccess(value, response.StatusCode));
 		}
 		catch (JsonException exception)
 		{
