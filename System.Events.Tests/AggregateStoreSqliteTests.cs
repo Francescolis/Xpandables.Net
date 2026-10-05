@@ -263,6 +263,26 @@ public sealed class AggregateStoreSqliteTests : IDisposable
 	}
 
 	[Fact]
+	public async Task ReadAsync_ReplaysAHundredEventsAsTheyAreRead()
+	{
+		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 0);
+		Guid id = Guid.CreateVersion7();
+		var counter = new SnapshotCounter();
+		for (int i = 0; i < 100; i++)
+		{
+			counter.Increment(id);
+		}
+
+		await using Session session = new(provider);
+		await session.Store.AppendAsync(counter);
+		SnapshotCounter read = await session.Store.ReadAsync(id);
+
+		Assert.Equal((100, 99L, 99L), (read.Count, read.StreamVersion, read.ExpectedStreamVersion));
+		Assert.Empty(read.GetUncommittedEvents());
+		await Assert.ThrowsAsync<System.ComponentModel.DataAnnotations.ValidationException>(() => session.Store.ReadAsync(Guid.CreateVersion7()));
+	}
+
+	[Fact]
 	public async Task ReadAsync_FromASnapshotThenItsTail()
 	{
 		await using ServiceProvider provider = Build(new FailureSwitch(0), snapshotFrequency: 3);
