@@ -15,7 +15,9 @@
  *
 ********************************************************************************/
 using System.Collections;
+using System.Collections.Frozen;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Results;
 
 namespace System.Rests.ResponseBuilders;
@@ -24,12 +26,28 @@ namespace System.Rests.ResponseBuilders;
 internal static class RestResponses
 {
 	/// <summary>The REST response of <paramref name="message"/> carrying <paramref name="result"/> and the message's headers.</summary>
-	internal static RestResponse Create(HttpResponseMessage message, Result result) => new()
+	internal static RestResponse Create(HttpResponseMessage message, Result result)
 	{
-		ReasonPhrase = message.ReasonPhrase,
-		Version = message.Version,
-		Result = result.WithHeaders(message.Headers.ToElementCollection())
-	};
+		// Copied once, into the result's own collection, as received (not parsed); a header without a value adds nothing.
+		foreach (KeyValuePair<string, HeaderStringValues> header in message.Headers.NonValidated)
+		{
+			if (header.Value.Count == 1)
+			{
+				result.Headers.Add(header.Key, header.Value.ToString());
+			}
+			else if (header.Value.Count > 1)
+			{
+				result.Headers.Add(header.Key, [.. header.Value]);
+			}
+		}
+
+		return new()
+		{
+			ReasonPhrase = message.ReasonPhrase,
+			Version = message.Version,
+			Result = result
+		};
+	}
 
 	/// <summary>Whether the response has no body to read: a 204 (which SocketsHttpHandler reports without a
 	/// Content-Length), no content, or a declared or buffered length of zero.</summary>
@@ -41,19 +59,20 @@ internal static class RestResponses
 	/// <summary>Whether the body is binary (octet stream, image, audio, video, PDF, archives, Office documents): it is
 	/// handed out as a stream, never buffered nor logged as text.</summary>
 	internal static bool HasBinaryContent(HttpResponseMessage message) =>
-		message.Content?.Headers.ContentType?.MediaType is { } mediaType && IsBinaryContentType(mediaType);
+		message.Content?.Headers.ContentType?.MediaType is { } mediaType && IsBinaryMediaType(mediaType);
 
-	private static bool IsBinaryContentType(string contentType) =>
-		contentType.Contains("application/octet-stream", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("image/", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("audio/", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("video/", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/pdf", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/zip", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/x-7z-compressed", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/x-msdownload", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/vnd.ms-", StringComparison.OrdinalIgnoreCase) ||
-		contentType.Contains("application/vnd.openxmlformats-", StringComparison.OrdinalIgnoreCase);
+	private static readonly FrozenSet<string> BinaryMediaTypes = FrozenSet.Create(StringComparer.OrdinalIgnoreCase,
+		"application/octet-stream", "application/pdf", "application/zip", "application/x-7z-compressed",
+		"application/x-msdownload");
+
+	// A media type is "type/subtype": a whole family is known by its start.
+	private static bool IsBinaryMediaType(string mediaType) =>
+		BinaryMediaTypes.Contains(mediaType)
+		|| mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+		|| mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
+		|| mediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase)
+		|| mediaType.StartsWith("application/vnd.ms-", StringComparison.OrdinalIgnoreCase)
+		|| mediaType.StartsWith("application/vnd.openxmlformats-", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>Throws when <paramref name="composer"/> cannot compose the response of <paramref name="context"/>.</summary>
 	internal static void EnsureCanCompose(IRestResponseComposer composer, RestResponseContext context)

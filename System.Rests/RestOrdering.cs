@@ -30,7 +30,9 @@ internal static class RestOrdering
 	{
 		try
 		{
-			return [.. services.GetServices<T>()];
+			// The container's array when it is one (only read): no copy per call.
+			IEnumerable<T> items = services.GetServices<T>();
+			return items as T[] ?? [.. items];
 		}
 		catch (InvalidOperationException exception) when (exception is not ObjectDisposedException)
 		{

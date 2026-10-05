@@ -29,7 +29,7 @@ public sealed class RestResponseNoContentComposer : IRestResponseComposer
 	public bool CanCompose(RestResponseContext context)
 	{
 		ArgumentNullException.ThrowIfNull(context);
-		return context.Message.IsSuccessStatusCode && RestResponses.HasNoContent(context.Message);
+		return context.Message.IsSuccessStatusCode && context.HasNoContent;
 	}
 
 	/// <inheritdoc/>
