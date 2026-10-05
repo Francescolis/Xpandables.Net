@@ -14,6 +14,7 @@
  * limitations under the License.
  *
 ********************************************************************************/
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
@@ -37,6 +38,16 @@ namespace System.Rests.RequestBuilders;
 /// <param name="jsonSerializerContext">The metadata for operation values that are not primitives.</param>
 public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerContext) : IRestRequestComposer
 {
+	// The operations are written into a buffer and a writer reused by the thread (the composer runs synchronously), then
+	// copied once into the body; a buffer grown past this size is not kept.
+	private const int MaxKeptBufferSize = 64 * 1024;
+
+	[ThreadStatic]
+	private static ArrayBufferWriter<byte>? t_buffer;
+
+	[ThreadStatic]
+	private static Utf8JsonWriter? t_writer;
+
 	/// <inheritdoc/>
 	public int Order => 100;
 
@@ -59,8 +70,11 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 
 		RestComposition.EnsureCanCompose(this, context);
 
-		using var body = new MemoryStream();
-		using (var writer = new Utf8JsonWriter(body))
+		ArrayBufferWriter<byte> body = t_buffer ??= new ArrayBufferWriter<byte>(256);
+		Utf8JsonWriter writer = t_writer ??= new Utf8JsonWriter(body);
+		writer.Reset(body);
+		byte[] json;
+		try
 		{
 			writer.WriteStartArray();
 			foreach (IPatchOperation item in ((IRestPatch)context.Request).PatchOperations)
@@ -84,10 +98,24 @@ public sealed class RestPatchComposer(IJsonSerializerContext jsonSerializerConte
 			}
 
 			writer.WriteEndArray();
+#pragma warning disable CA1849 // The writer writes to a buffer in memory: flushing it does not block.
+			writer.Flush();
+#pragma warning restore CA1849
+			json = body.WrittenSpan.ToArray();
+		}
+		finally
+		{
+			body.ResetWrittenCount();
+			if (body.Capacity > MaxKeptBufferSize)
+			{
+				t_buffer = null;
+				t_writer = null;
+			}
 		}
 
-		ByteArrayContent content = new(body.ToArray());
-		RestComposition.SetContentType(context, content, addCharSet: false);
+		// Labelled as a JSON body is: application/json-patch+json; charset=utf-8.
+		ByteArrayContent content = new(json);
+		RestComposition.SetContentType(context, content, addCharSet: true);
 
 		RestComposition.SetBody(context, content);
 		return ValueTask.CompletedTask;
