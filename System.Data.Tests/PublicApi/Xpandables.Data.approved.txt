@@ -900,6 +900,7 @@ namespace System.Data
     {
         System.Data.SqlQueryResult BuildCount(System.Data.IDataSqlBuilder builder);
         System.Data.SqlQueryResult BuildDelete(System.Data.IDataSqlBuilder builder);
+        System.Data.SqlQueryResult BuildExists(System.Data.IDataSqlBuilder builder);
         System.Data.SqlQueryResult BuildSelect(System.Data.IDataSqlBuilder builder);
         System.Data.SqlQueryResult BuildUpdate(System.Data.IDataSqlBuilder builder, System.Data.DataUpdater<TData> updater);
     }

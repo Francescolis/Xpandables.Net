@@ -486,13 +486,9 @@ public class DataRepository<TData>(
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(query);
 
-		// A compiled query has no prepared EXISTS form; counting is correct, only slower.
-		if (query is IBoundDataQuery<TData, TResult>)
-		{
-			return await CountAsync(query, cancellationToken).ConfigureAwait(false) > 0;
-		}
-
-		SqlQueryResult queryResult = _sqlBuilder.BuildExists(query);
+		SqlQueryResult queryResult = query is IBoundDataQuery<TData, TResult> bound
+			? bound.BuildExists(_sqlBuilder)
+			: _sqlBuilder.BuildExists(query);
 		var context = new DataCommandContext(queryResult.Sql, queryResult.Parameters, DataCommandOperationType.Scalar, _entityTypeName);
 
 		DbCommand command = ConnectionScope.CreateCommand(queryResult);
