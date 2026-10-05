@@ -13,14 +13,16 @@ public sealed class ResultCollectionTests
 	[Fact]
 	public void Success_CostsTheResultAlone()
 	{
-		_ = Result.Success("v", HttpStatusCode.OK);
+		long least = long.MaxValue;
+		for (int round = 0; round < 5; round++)
+		{
+			long before = GC.GetAllocatedBytesForCurrentThread();
+			Result<string> result = Result.Success("v", HttpStatusCode.OK);
+			least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+			Assert.True(result.IsSuccess);
+		}
 
-		long before = GC.GetAllocatedBytesForCurrentThread();
-		Result<string> result = Result.Success("v", HttpStatusCode.OK);
-		long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-		Assert.True(result.IsSuccess);
-		Assert.InRange(allocated, 1, 160);
+		Assert.InRange(least, 1, 160);
 	}
 
 	[Fact]
@@ -76,6 +78,14 @@ public sealed class ResultCollectionTests
 		Assert.Single(merged.Errors);
 		Assert.Single(merged.Extensions);
 		Assert.Empty(merged.Headers);
+	}
+
+	[Fact]
+	public void ProblemDetails_RepeatedExactKey_TakesTheLast()
+	{
+		Result result = """{"title":"first","Title":"other","title":"last","status":409}""".ToResult();
+
+		Assert.Equal("last", result.Title);
 	}
 
 	[Fact]

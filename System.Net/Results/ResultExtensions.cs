@@ -374,7 +374,7 @@ public static partial class ResultExtensions
 			}
 
 			// One pass: each known field is taken from its first match ignoring case, unless a match of its exact name
-			// comes, which wins; every other property is an extension.
+			// comes, which wins (the last one, when the name is repeated); every other property is an extension.
 			ProblemFields fields = default;
 			Span<byte> found = stackalloc byte[KnownFields.Length];
 			foreach (JsonProperty property in root.EnumerateObject())
@@ -388,7 +388,7 @@ public static partial class ResultExtensions
 				}
 
 				bool exact = string.Equals(name, KnownFields[field], StringComparison.Ordinal);
-				if (found[field] == 0 || (exact && found[field] == 1))
+				if (found[field] == 0 || exact)
 				{
 					fields[field] = property.Value;
 					found[field] = exact ? (byte)2 : (byte)1;
