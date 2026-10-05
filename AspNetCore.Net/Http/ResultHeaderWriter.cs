@@ -48,8 +48,6 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(result);
 
-		(HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) info = ExtractInfo(result);
-
 		// Nothing can be written once the response has started; assigning StatusCode then throws
 		// InvalidOperationException, turning a handled failure into an unhandled one. Reachable from
 		// the MVC result pipeline, where a filter may run after the body has begun.
@@ -58,7 +56,7 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 			return Task.CompletedTask;
 		}
 
-		context.Response.StatusCode = (int)info.StatusCode;
+		context.Response.StatusCode = (int)result.StatusCode;
 
 		// Only for a success with a body, and only as the endpoint declares it for this status. A failure's
 		// body is problem details, whose writer sets its own content type; a bodiless success has none. The
@@ -73,12 +71,19 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 			context.Response.ContentType ??= value is string ? TextContentType(declared) : declared;
 		}
 
-		if (info.Location is not null)
+		// A failure's location is not written: it locates nothing the client asked for.
+		if (result.IsSuccess && result.Location is { } location)
 		{
-			context.Response.Headers.Location = ToHeaderValue(info.Location);
+			context.Response.Headers.Location = ToHeaderValue(location);
 		}
 
-		foreach (ElementEntry header in info.Headers)
+		// Most results carry none: read without creating the collection.
+		if (!result.HasHeaders)
+		{
+			return Task.CompletedTask;
+		}
+
+		foreach (ElementEntry header in result.Headers)
 		{
 			// Result.Headers is application-supplied and may carry values derived from user input.
 			// A name or value containing CR/LF would split the response (header injection), and a name that is
@@ -155,14 +160,5 @@ public sealed class ResultHeaderWriter : IResultHeaderWriter
 		}
 
 		return builder.ToString();
-	}
-
-	private static (HttpStatusCode StatusCode, ElementCollection Headers, Uri? Location) ExtractInfo(Result result)
-	{
-		return result.IsSuccess switch
-		{
-			true => (result.StatusCode, result.Headers, result.Location),
-			false => (result.StatusCode, result.Headers, default),
-		};
 	}
 }

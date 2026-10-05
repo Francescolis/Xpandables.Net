@@ -48,52 +48,90 @@ public sealed class ResultEndpointFilter : IEndpointFilter
 	}
 
 	/// <inheritdoc/>
-	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Warning), the level LogResultFailure declares; the analyzer does not read the level of a source-generated log method.")]
-	public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+	/// <remarks>An endpoint that completes at once is written without a state machine. A failed endpoint is handed back to
+	/// the pipeline as it is: awaited here, its exception would be rethrown, and its stack trace captured, once more on
+	/// its way to the result middleware.</remarks>
+	public ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 	{
 		ArgumentNullException.ThrowIfNull(context);
 		ArgumentNullException.ThrowIfNull(next);
 
-		object? objectResult = await next(context).ConfigureAwait(false);
-
-		if (objectResult is Result result)
+		ValueTask<object?> pending = next(context);
+		if (pending.IsCompletedSuccessfully)
 		{
-			if (!result.IsSuccess)
-			{
-				// The message renders the exception or every error: built only when it will be written.
-				if (_logger.IsEnabled(LogLevel.Warning))
-				{
-					ResultLog.LogResultFailure(
-						_logger,
-						context.HttpContext.Request.Method,
-						context.HttpContext.Request.Path,
-						result.StatusCode,
-						result.Exception?.ToString() ?? result.Errors.ToString());
-				}
-
-				await ResultFailureWriter
-					.WriteAsync(context.HttpContext, result, result.Exception, _problemDetailsService)
-					.ConfigureAwait(false);
-
-				return Results.Empty;
-			}
-
-			IResultHeaderWriter headerWriter = context.HttpContext.RequestServices.GetService<IResultHeaderWriter>()
-				?? ResultFailureWriter.DefaultHeaderWriter;
-
-			await headerWriter
-				.WriteAsync(context.HttpContext, result)
-				.ConfigureAwait(false);
-
-			ResultLog.LogResultCompleted(
-				_logger,
-				context.HttpContext.Request.Method,
-				context.HttpContext.Request.Path,
-				result.StatusCode);
-
-			return result.GetObjectValue() ?? Results.Empty;
+			return WriteAsync(context.HttpContext, pending.Result);
 		}
 
-		return objectResult;
+		return pending.IsCompleted ? pending : AwaitThenWriteAsync(context.HttpContext, pending);
+	}
+
+	private async ValueTask<object?> AwaitThenWriteAsync(HttpContext httpContext, ValueTask<object?> pending) =>
+		await WriteAsync(httpContext, await pending.ConfigureAwait(false)).ConfigureAwait(false);
+
+	/// <summary>Writes a result returned by the endpoint and returns what the endpoint sends: a success's value (or
+	/// <see cref="Results.Empty"/>), <see cref="Results.Empty"/> after a failure's problem details; any other value as
+	/// it is.</summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Warning), the level LogResultFailure declares; the analyzer does not read the level of a source-generated log method.")]
+	private ValueTask<object?> WriteAsync(HttpContext httpContext, object? objectResult)
+	{
+		if (objectResult is not Result result)
+		{
+			return new ValueTask<object?>(objectResult);
+		}
+
+		if (!result.IsSuccess)
+		{
+			// The message renders the exception or every error: built only when it will be written.
+			if (_logger.IsEnabled(LogLevel.Warning))
+			{
+				ResultLog.LogResultFailure(
+					_logger,
+					httpContext.Request.Method,
+					httpContext.Request.Path,
+					result.StatusCode,
+					result.Exception?.ToString() ?? result.Errors.ToString());
+			}
+
+			Task writing = ResultFailureWriter.WriteAsync(httpContext, result, result.Exception, _problemDetailsService);
+			return writing.IsCompletedSuccessfully
+				? new ValueTask<object?>(Results.Empty)
+				: AwaitFailureAsync(writing);
+		}
+
+		IResultHeaderWriter headerWriter = httpContext.RequestServices.GetService<IResultHeaderWriter>()
+			?? ResultFailureWriter.DefaultHeaderWriter;
+
+		Task headers = headerWriter.WriteAsync(httpContext, result);
+		return headers.IsCompletedSuccessfully
+			? new ValueTask<object?>(Completed(httpContext, result))
+			: AwaitSuccessAsync(headers, httpContext, result);
+	}
+
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1873:Avoid potentially expensive logging", Justification = "The argument is built under IsEnabled(LogLevel.Debug), the level LogResultCompleted declares; the analyzer does not read the level of a source-generated log method.")]
+	private object Completed(HttpContext httpContext, Result result)
+	{
+		// The path is converted to text only when the message is written.
+		if (_logger.IsEnabled(LogLevel.Debug))
+		{
+			ResultLog.LogResultCompleted(
+				_logger,
+				httpContext.Request.Method,
+				httpContext.Request.Path,
+				result.StatusCode);
+		}
+
+		return result.GetObjectValue() ?? Results.Empty;
+	}
+
+	private async ValueTask<object?> AwaitSuccessAsync(Task headers, HttpContext httpContext, Result result)
+	{
+		await headers.ConfigureAwait(false);
+		return Completed(httpContext, result);
+	}
+
+	private static async ValueTask<object?> AwaitFailureAsync(Task writing)
+	{
+		await writing.ConfigureAwait(false);
+		return Results.Empty;
 	}
 }
